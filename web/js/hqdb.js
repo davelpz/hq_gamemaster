@@ -1,0 +1,111 @@
+// hqdb.js: browser client for the local HeroQuest game server.
+//
+// The board was first written as a claude.ai artifact and talked to the artifact database through
+// window.claude.use("db"). This file gives it the same tiny API over a WebSocket to the Python server,
+// so board.js needed almost no changes:
+//
+//   const db = HQDB.connect();
+//   const snap = await db.doc("game/state").get();      // snap.exists, snap.data(), snap.version
+//   await db.doc("game/state").set(obj);                  // full replace
+//   await db.doc("game/state").merge(patch, {ifVersion})  // deep merge (extra, not used by board.js yet)
+//   const off = db.doc("game/state").onSnapshot(cb, errCb);
+//
+// Wire protocol (JSON text frames, see docs/DESIGN.md section 5):
+//   client -> server  {op:"get"|"set"|"merge"|"sub"|"unsub", id, path, data?, ifVersion?}
+//   server -> client  {op:"ok", id, exists?, version?, data?}
+//                     {op:"err", id, code, message}
+//                     {op:"doc", path, exists, version, data}     pushed for every change to a subscribed path
+//
+// The socket reconnects by itself with backoff. Requests made while it is down wait in a queue.
+// On reconnect every subscription is re-sent, so the server pushes the latest copy of each document.
+"use strict";
+(function () {
+  function makeSnap(msg) {
+    const data = msg.data === undefined ? null : msg.data;
+    return {
+      exists: !!msg.exists,
+      version: msg.version || 0,
+      // Same shape as the artifact db: hasPendingWrites is always false because writes are not applied locally.
+      metadata: { hasPendingWrites: false },
+      data: () => (data === null ? undefined : JSON.parse(JSON.stringify(data)))
+    };
+  }
+
+  function connect(opts) {
+    opts = opts || {};
+    const url = opts.url || ((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    const onStatus = opts.onStatus || function () {};
+    let ws = null, open = false, nextId = 1, backoff = 500, closedByUser = false;
+    const waiting = new Map();          // id -> {resolve, reject}
+    const outbox = [];                  // frames queued while disconnected
+    const subs = new Map();             // path -> Set of {cb, errCb}
+    const lastDoc = new Map();          // path -> last snapshot message, replayed to late subscribers
+
+    function send(frame) {
+      const text = JSON.stringify(frame);
+      if (open) ws.send(text); else outbox.push(text);
+    }
+    function request(frame) {
+      return new Promise((resolve, reject) => {
+        frame.id = nextId++;
+        waiting.set(frame.id, { resolve, reject });
+        send(frame);
+      });
+    }
+    function dial() {
+      onStatus("Connecting…");
+      ws = new WebSocket(url);
+      ws.onopen = () => {
+        open = true; backoff = 500; onStatus("Connected");
+        for (const path of subs.keys()) ws.send(JSON.stringify({ op: "sub", path }));
+        while (outbox.length) ws.send(outbox.shift());
+      };
+      ws.onmessage = ev => {
+        let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        if (msg.op === "doc") {
+          lastDoc.set(msg.path, msg);
+          const set = subs.get(msg.path);
+          if (set) for (const s of set) { try { s.cb(makeSnap(msg)); } catch (e) { console.error(e); } }
+          return;
+        }
+        const w = waiting.get(msg.id);
+        if (!w) return;
+        waiting.delete(msg.id);
+        if (msg.op === "ok") w.resolve(msg);
+        else { const err = new Error(msg.message || msg.code); err.code = msg.code || "error"; err.version = msg.version; w.reject(err); }
+      };
+      ws.onclose = () => {
+        const wasOpen = open; open = false;
+        if (closedByUser) return;
+        if (wasOpen) for (const set of subs.values()) for (const s of set) { try { s.errCb && s.errCb({ code: "disconnected" }); } catch (e) {} }
+        onStatus("Disconnected, retrying…");
+        setTimeout(dial, backoff);
+        backoff = Math.min(backoff * 2, 8000);
+      };
+      ws.onerror = () => { /* onclose follows and handles the retry */ };
+    }
+    dial();
+
+    function doc(path) {
+      return {
+        get: () => request({ op: "get", path }).then(makeSnap),
+        set: (data, o) => request({ op: "set", path, data, ifVersion: o && o.ifVersion }),
+        merge: (data, o) => request({ op: "merge", path, data, ifVersion: o && o.ifVersion }),
+        onSnapshot(cb, errCb) {
+          const entry = { cb, errCb };
+          let set = subs.get(path);
+          if (!set) { set = new Set(); subs.set(path, set); send({ op: "sub", path }); }
+          else if (lastDoc.has(path)) setTimeout(() => cb(makeSnap(lastDoc.get(path))), 0);
+          set.add(entry);
+          return () => {
+            set.delete(entry);
+            if (!set.size) { subs.delete(path); lastDoc.delete(path); send({ op: "unsub", path }); }
+          };
+        }
+      };
+    }
+    return { doc, close: () => { closedByUser = true; if (ws) ws.close(); } };
+  }
+
+  window.HQDB = { connect };
+})();

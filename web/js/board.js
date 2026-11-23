@@ -1,0 +1,1121 @@
+"use strict";
+// ---------- Fixed gameboard (the printed board, same for every quest) ----------
+const W = 26, H = 19, CS = 40, PAD = 0;
+const SLOW = 1.1;                       // global animation slow-down (1 = original speed); keep --slow in the CSS in step
+const T = ms => Math.round(ms * SLOW);
+const ROOMS = {
+  A:[[1,1,4,3]], B:[[5,1,8,3]], C:[[1,4,4,8]], D:[[5,4,8,8]], E:[[9,1,11,5]],
+  F:[[14,1,16,5]], G:[[17,1,20,4]], H:[[21,1,24,4]], I:[[17,5,20,8]], J:[[21,5,24,8]],
+  K:[[10,7,15,11]],
+  L:[[1,10,4,13]], M:[[5,10,6,12]], N:[[7,10,8,12]], O:[[1,14,4,17]], P:[[5,13,8,17]], Q:[[9,13,11,17]],
+  R:[[14,13,17,17]], S:[[17,10,20,12],[18,13,20,13]], T:[[21,10,24,13]], U:[[18,14,20,17]], V:[[21,14,24,17]]
+};
+const REGION = Array.from({length:H}, () => Array(W).fill(null));
+for (const [k, rects] of Object.entries(ROOMS)) for (const [x1,y1,x2,y2] of rects)
+  for (let y=y1; y<=y2; y++) for (let x=x1; x<=x2; x++) REGION[y][x] = k;
+const reg = (x,y) => REGION[y][x];
+const inB = (x,y) => x>=0 && y>=0 && x<W && y<H;
+
+const HERO_META = {
+  barbarian: { label: "Barbarian", color: "#c8402f", init: "B" },
+  dwarf:     { label: "Dwarf",     color: "#d9902a", init: "D" },
+  elf:       { label: "Elf",       color: "#3e9e58", init: "E" },
+  wizard:    { label: "Wizard",    color: "#3d7fc4", init: "W" }
+};
+const MON_META = {
+  goblin: ["Goblin","Go"], skeleton: ["Skeleton","Sk"], zombie: ["Zombie","Zo"], orc: ["Orc","Or"],
+  abomination: ["Abomination","Ab"], mummy: ["Mummy","Mu"], dread_warrior: ["Dread Warrior","DW"], gargoyle: ["Gargoyle","Ga"]
+};
+const FURN_LABEL = { tomb:"Tomb", chest:"Chest", table:"Table", sorcerers_table:"Sorcerer's table", fireplace:"Fireplace",
+  throne:"Throne", rack:"Rack", bookcase:"Bookcase", alchemists_bench:"Alchemist's bench", weapons_rack:"Weapons rack", cupboard:"Cupboard" };
+const COMBAT = ["skull","skull","skull","white","white","black"];
+
+// ---------- State ----------
+let db = null, S = null, Q = null;
+let selected = null;        // selected monster id
+let busy = false;           // animating a move
+let resetArmed = false;
+const peek = () => location.hash === "#zargon";
+const $ = id => document.getElementById(id);
+const K = (x,y) => x + "," + y;
+const edgeKey = (d,x,y) => d + ":" + x + ":" + y;  // V:x:y = between (x-1,y)|(x,y); H:x:y = between (x,y-1)/(x,y)
+
+function setStatus(t) { $("status").textContent = t; }
+function showMsg(t) { const m = $("msg"); if (!t) { m.hidden = true; return; } m.hidden = false; m.textContent = t; }
+
+// ---------- Geometry helpers ----------
+function edgeBetween(ax,ay,bx,by) {
+  if (ax !== bx) return edgeKey("V", Math.max(ax,bx), ay);
+  return edgeKey("H", ax, Math.max(ay,by));
+}
+function doorState(key) { return S && S.doors ? S.doors[key] : undefined; }
+function isWallEdge(d,x,y) {           // true if the printed board has a wall here
+  if (d === "V") { if (x<=0 || x>=W) return true; return reg(x-1,y) !== reg(x,y); }
+  if (y<=0 || y>=H) return true; return reg(x,y-1) !== reg(x,y);
+}
+function edgeBlocks(d,x,y) {           // wall that is not an open door
+  if (!isWallEdge(d,x,y)) return false;
+  return doorState(edgeKey(d,x,y)) !== "open";
+}
+const rockSet = () => new Set((Q && Q.rock) || []);
+function secretBlockedSet() { return new Set(((Q && Q.blocked) || []).map(b => K(b.x,b.y))); }
+function revealedBlockedSet() { return new Set(Object.values(S.blocked || {}).map(b => K(b.x,b.y))); }
+function furnitureCells() {
+  const s = new Set();
+  for (const f of Object.values(S.furniture || {})) for (let y=f.y; y<f.y+f.h; y++) for (let x=f.x; x<f.x+f.w; x++) s.add(K(x,y));
+  return s;
+}
+// Melee reach: orthogonally adjacent with no wall or closed door on the shared edge.
+function canMelee(ax,ay,bx,by) {
+  if (Math.abs(ax-bx)+Math.abs(ay-by) !== 1) return false;
+  const e = edgeBetween(ax,ay,bx,by).split(":");
+  return !edgeBlocks(e[0], +e[1], +e[2]);
+}
+function monsterAt(x,y) { return Object.values(S.monsters || {}).find(m => m.x===x && m.y===y); }
+function heroAt(x,y, except) { return Object.entries(S.heroes).find(([id,h]) => h.alive && h.x===x && h.y===y && id!==except); }
+function isStairs(x,y) { return Q && Q.stairs && x>=Q.stairs.x && x<Q.stairs.x+2 && y>=Q.stairs.y && y<Q.stairs.y+2; }
+
+// Line of sight: centre to centre, blocked by walls and closed doors; a line that only touches a corner is clear.
+function los(ax,ay,bx,by, withFigures) {
+  const x0=ax+.5, y0=ay+.5, x1=bx+.5, y1=by+.5, dx=x1-x0, dy=y1-y0;
+  const near = v => Math.abs(v - Math.round(v)) < 1e-9;
+  const sx = Math.sign(dx), sy = Math.sign(dy);
+  // Passing exactly through a grid corner: clear if at least one of the two ways around the corner is open.
+  const cornerBlocked = (k, j) => {
+    const cx = sx > 0 ? k-1 : k, cy = sy > 0 ? j-1 : j, nx = cx+sx, ny = cy+sy;
+    const vA = edgeBlocks("V", Math.max(cx,nx), cy), hA = edgeBlocks("H", nx, Math.max(cy,ny));
+    const hB = edgeBlocks("H", cx, Math.max(cy,ny)), vB = edgeBlocks("V", Math.max(cx,nx), ny);
+    return (vA || hA) && (hB || vB);
+  };
+  for (let k=Math.min(ax,bx)+1; k<=Math.max(ax,bx); k++) {
+    const y = y0 + (k-x0)/dx*dy;
+    if (near(y)) { if (cornerBlocked(k, Math.round(y))) return false; continue; }
+    if (edgeBlocks("V", k, Math.floor(y))) return false;
+  }
+  for (let k=Math.min(ay,by)+1; k<=Math.max(ay,by); k++) {
+    const x = x0 + (k-y0)/dy*dx; if (near(x)) continue;
+    if (edgeBlocks("H", Math.floor(x), k)) return false;
+  }
+  const blk = revealedBlockedSet(), sb = secretBlockedSet();
+  const n = Math.ceil(Math.hypot(dx,dy) * 10);
+  for (let i=1; i<n; i++) {
+    const px = x0 + dx*i/n, py = y0 + dy*i/n;
+    if (near(px) || near(py)) continue;
+    const cx = Math.floor(px), cy = Math.floor(py);
+    if ((cx===ax && cy===ay) || (cx===bx && cy===by)) continue;
+    if (blk.has(K(cx,cy)) || sb.has(K(cx,cy))) return false;
+    if (withFigures && (monsterAt(cx,cy) || heroAt(cx,cy))) return false;
+  }
+  return true;
+}
+
+// ---------- Reveal (Zargon's job, automated from the private quest map) ----------
+function revealRoom(room) {
+  if (!room || !Q) return;
+  S.rooms = S.rooms || {};
+  if (S.rooms[room]) return;
+  S.rooms[room] = true;
+  const inRoom = (x,y) => inB(x,y) && reg(x,y) === room;
+  let found = [];
+  for (const f of Q.furniture) if (inRoom(f.x,f.y) && !S.furniture[f.id]) S.furniture[f.id] = f;
+  for (const b of Q.blocked) if (inRoom(b.x,b.y) && !S.blocked[b.id]) S.blocked[b.id] = b;
+  for (const m of Q.monsters) if (inRoom(m.x,m.y) && !(S.seenM||[]).includes(m.id)) { addMonster(m); found.push(m); }
+  for (const d of Q.doors) {
+    const [ax,ay,bx,by] = doorCells(d);
+    if ((inRoom(ax,ay) || inRoom(bx,by)) && !S.doors[d.key]) S.doors[d.key] = "closed";
+  }
+  if (found.length) log(`Revealed in the room: ${summarize(found)}.`, true);
+}
+function doorCells(d) { return d.d === "V" ? [d.x-1,d.y,d.x,d.y] : [d.x,d.y-1,d.x,d.y]; }
+function addMonster(m) {
+  S.seenM = S.seenM || []; S.seenM.push(m.id);
+  S.monsters[m.id] = { id:m.id, t:m.t, x:m.x, y:m.y, name:m.name||null, body:m.body, maxBody:m.body, attack:m.attack, defend:m.defend, move:m.move, mind:m.mind };
+}
+function summarize(list) {
+  const c = {}; for (const m of list) { const n = m.name || MON_META[m.t][0]; c[n] = (c[n]||0)+1; }
+  return Object.entries(c).map(([n,k]) => k>1 ? `${k} ${n}s` : n).join(", ");
+}
+function revealFrom(x,y) {
+  if (!Q) return;
+  const room = reg(x,y);
+  if (room) revealRoom(room);
+  const rock = rockSet();
+  const visible = new Set([K(x,y)]);
+  for (let cy=0; cy<H; cy++) for (let cx=0; cx<W; cx++) {
+    if (reg(cx,cy) || rock.has(K(cx,cy))) continue;      // corridor cells only
+    if (los(x,y,cx,cy,false)) visible.add(K(cx,cy));
+  }
+  let found = [];
+  for (const b of Q.blocked) if (visible.has(K(b.x,b.y)) && !S.blocked[b.id]) S.blocked[b.id] = b;
+  for (const m of Q.monsters) if (!reg(m.x,m.y) && visible.has(K(m.x,m.y)) && !(S.seenM||[]).includes(m.id)) { addMonster(m); found.push(m); }
+  for (const d of Q.doors) {
+    if (S.doors[d.key]) continue;
+    const [ax,ay,bx,by] = doorCells(d);
+    if ((!reg(ax,ay) && visible.has(K(ax,ay))) || (!reg(bx,by) && visible.has(K(bx,by)))) S.doors[d.key] = "closed";
+  }
+  if (found.length) log(`Spotted down the corridor: ${summarize(found)}.`, true);
+}
+
+// ---------- Movement ----------
+function reachable(hid) {
+  const h = S.heroes[hid], left = S.turn.moveLeft || 0;
+  const rock = rockSet(), sb = secretBlockedSet(), fc = furnitureCells();
+  const dist = new Map([[K(h.x,h.y), 0]]), prev = new Map();
+  const qq = [[h.x,h.y]];
+  while (qq.length) {
+    const [x,y] = qq.shift(); const d = dist.get(K(x,y));
+    if (d >= left) continue;
+    for (const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]) {
+      if (!inB(nx,ny) || dist.has(K(nx,ny))) continue;
+      const e = edgeBetween(x,y,nx,ny).split(":");
+      if (edgeBlocks(e[0], +e[1], +e[2])) continue;
+      if (rock.has(K(nx,ny)) || sb.has(K(nx,ny)) || fc.has(K(nx,ny)) || monsterAt(nx,ny)) continue;
+      dist.set(K(nx,ny), d+1); prev.set(K(nx,ny), K(x,y)); qq.push([nx,ny]);
+    }
+  }
+  const ends = new Map();
+  for (const [k,d] of dist) {
+    if (d === 0) continue;
+    const [x,y] = k.split(",").map(Number);
+    if (heroAt(x,y,hid) && !isStairs(x,y)) continue;  // may pass over heroes, not stop on them
+    ends.set(k, d);
+  }
+  return { ends, prev };
+}
+function pathTo(prev, from, to) {
+  const out = []; let k = to;
+  while (k && k !== from) { out.unshift(k); k = prev.get(k); }
+  return out;
+}
+
+// ---------- Dice ----------
+const rnd = n => Math.floor(Math.random()*n);
+const rollCombat = n => Array.from({length: Math.max(0,n)}, () => COMBAT[rnd(6)]);
+const count = (faces, f) => faces.filter(x => x===f).length;
+
+// ---------- Persistence ----------
+let saving = Promise.resolve();
+function save() {
+  S.rev = (S.rev||0) + 1; S.by = "board";
+  const snap = JSON.parse(JSON.stringify(S));
+  saving = saving.then(() => db.doc("game/state").set(snap)).then(() => setStatus(`Saved · rev ${snap.rev}`)).catch(e => { setStatus("Save failed: " + (e && e.code || e)); });
+  return saving;
+}
+function log(msg, quiet) {
+  S.log = S.log || [];
+  S.log.push({ r: S.round || 1, m: msg, z: !!quiet });
+  if (S.log.length > 80) S.log = S.log.slice(-80);
+}
+
+// ---------- Turn flow ----------
+const aliveOrder = () => S.order.filter(id => S.heroes[id].alive);
+function freshTurn(hid) {
+  const h = S.heroes[hid];
+  S.turn = { hero: hid, moveRoll: null, moveLeft: 0, moved: false, actionDone: false, sx: h.x, sy: h.y };
+}
+function endTurn() {
+  const order = aliveOrder(); const i = order.indexOf(S.active);
+  selected = null; S.dice = null;
+  if (i >= 0 && i < order.length-1) { S.active = order[i+1]; freshTurn(S.active); log(`${HERO_META[S.active].label}'s turn.`); }
+  else if (!Object.keys(S.monsters||{}).length && !(S.requests||[]).length && !(S.pending||[]).length) {
+    // Nothing on the board for Zargon to move: skip his turn without a round trip to Claude.
+    S.turn = null; log("No monsters on the board. Zargon's turn passes."); S.dice = null; startRound();
+  }
+  else { S.phase = "zargon"; S.active = null; S.zargonDone = false; S.turn = null; log("The heroes have moved. Zargon's turn."); }
+  save(); render();
+}
+function startRound() {
+  S.round = (S.round||1) + 1; S.phase = "heroes"; S.zargonDone = false;
+  const order = aliveOrder();
+  if (!order.length) { S.phase = "over"; log("All heroes have fallen."); return; }
+  S.active = order[0]; freshTurn(S.active);
+  S.log.push({ r: S.round, m: `Zargon's turn is over. Round ${S.round} begins.`, h: true });
+  log(`${HERO_META[S.active].label}'s turn.`);
+}
+
+function rollMove() {
+  const a = 1+rnd(6), b = 1+rnd(6);
+  S.turn.moveRoll = a+b; S.turn.moveLeft = a+b;
+  S.dice = { label: `${HERO_META[S.active].label} moves`, red: [a,b] };
+  log(`${HERO_META[S.active].label} rolls ${a+b} for movement.`);
+  save(); render();
+}
+async function moveHero(target) {
+  if (busy) return;
+  const hid = S.active, h = S.heroes[hid];
+  const { ends, prev } = reachable(hid);
+  if (!ends.has(target)) return;
+  const steps = pathTo(prev, K(h.x,h.y), target);
+  busy = true;
+  for (const k of steps) {
+    const [x,y] = k.split(",").map(Number);
+    h.x = x; h.y = y; S.turn.moveLeft -= 1; S.turn.moved = true;
+    revealFrom(x,y);
+    render();
+    await new Promise(r => setTimeout(r, T(110)));
+  }
+  busy = false;
+  if (S.turn.actionDone) S.turn.moveLeft = 0;
+  save(); render();
+}
+function undoMove() {
+  const h = S.heroes[S.active];
+  if (S.turn.actionDone || !S.turn.moved) return;
+  h.x = S.turn.sx; h.y = S.turn.sy; S.turn.moveLeft = S.turn.moveRoll; S.turn.moved = false;
+  log(`${HERO_META[S.active].label} takes the move back.`);
+  save(); render();
+}
+function openDoor(key) {
+  const d = Q.doors.find(x => x.key === key); if (!d) return;
+  S.doors[key] = "open";
+  log(`${HERO_META[S.active].label} opens a door.`);
+  const [ax,ay,bx,by] = doorCells(d);
+  revealRoom(reg(ax,ay)); revealRoom(reg(bx,by));
+  const h = S.heroes[S.active]; revealFrom(h.x,h.y);
+  save(); render();
+}
+function finishAction() { S.turn.actionDone = true; if (S.turn.moved) S.turn.moveLeft = 0; }
+function attack(mid) {
+  const h = S.heroes[S.active], m = S.monsters[mid];
+  if (!m || !canMelee(h.x,h.y,m.x,m.y)) return;
+  const bonus = h.bonusAttack || 0; const atk = rollCombat(h.attack + bonus), hits = count(atk,"skull");
+  if (bonus) { delete h.bonusAttack; log(`${HERO_META[S.active].label} rolls ${bonus} extra dice from Courage.`, true); }
+  let def = [], blocks = 0;
+  if (hits > 0) { def = rollCombat(m.defend); blocks = count(def,"black"); }
+  const dmg = Math.max(0, hits - blocks);
+  const mName = m.name || MON_META[m.t][0];
+  const fxEv = { type: "attack", a: { k: "h", id: S.active, x: h.x, y: h.y }, d: { k: "m", id: mid, t: m.t, name: m.name || null, x: m.x, y: m.y },
+    atk, def, am: "skull", dm: "black", hits, dmg, kill: dmg > 0 && m.body - dmg <= 0, left: Math.max(0, m.body - dmg) };
+  S.fx = { id: fxId(), ts: Date.now(), ev: [fxEv] };
+  m.body -= dmg;
+  S.dice = { label: `${HERO_META[S.active].label} attacks`, combat: atk, vs: def, mark: "skull", vsMark: "black" };
+  let msg = `${HERO_META[S.active].label} attacks ${mName}: ${hits} skull${hits===1?"":"s"}`;
+  if (hits) msg += `, ${mName} blocks ${blocks}`;
+  if (dmg && m.body <= 0) { msg += `. ${mName} is destroyed!`; delete S.monsters[mid]; S.dead = S.dead||[]; S.dead.push(mid); selected = null; }
+  else if (dmg) msg += `. ${mName} takes ${dmg} damage (${m.body} Body left).`;
+  else msg += ". No damage.";
+  log(msg);
+  finishAction(); save(); render();
+}
+function request(kind) {
+  const label = { treasure: "searches for treasure", secret: "searches for secret doors", traps: "searches for traps", spell: "wants to cast a spell", other: "asks Zargon something" }[kind];
+  S.requests = S.requests || [];
+  S.requests.push({ hero: S.active, kind, round: S.round, x: S.heroes[S.active].x, y: S.heroes[S.active].y });
+  log(`${HERO_META[S.active].label} ${label}. Ask Claude to resolve it.`);
+  if (kind !== "other") finishAction();
+  save(); render();
+}
+function defend(pid) {
+  const p = (S.pending||[]).find(x => x.id === pid); if (!p) return;
+  if (S.pending[0].id !== pid || !pendingReady(pid)) return;
+  const h = S.heroes[p.hero];
+  const dice = rollCombat(h.defend), blocks = count(dice,"white");
+  const dmg = Math.max(0, p.hits - blocks);
+  h.body = Math.max(0, h.body - dmg);
+  const pm = (S.monsters||{})[p.mid];
+  S.fx = { id: fxId(), ts: Date.now(), ev: [{ type: "defend", pid: p.id, a: pm ? { k: "m", id: pm.id, t: pm.t, name: pm.name || null, x: pm.x, y: pm.y } : null,
+    d: { k: "h", id: p.hero, x: h.x, y: h.y }, hits: p.hits, def: dice, dm: "white", dmg, fell: h.body <= 0, left: h.body }] };
+  S.dice = { label: `${HERO_META[p.hero].label} defends`, combat: dice, mark: "white" };
+  let msg = `${HERO_META[p.hero].label} blocks ${Math.min(blocks, p.hits)} of ${p.hits}`;
+  msg += dmg ? ` and loses ${dmg} Body (${h.body} left).` : " and takes no damage.";
+  if (h.body <= 0) { h.alive = false; msg += ` ${HERO_META[p.hero].label} has fallen!`; }
+  log(msg);
+  S.pending = S.pending.filter(x => x.id !== pid);
+  if (h.body <= 0) {
+    // Later attacks already queued against this hero are wasted: drop them so the turn finishes on its own.
+    for (const v of S.pending.filter(x => x.hero === p.hero)) {
+      const vm = (S.monsters||{})[v.mid];
+      log(`${vm ? (vm.name || MON_META[vm.t][0]) : "A monster"}'s blow lands on a fallen foe.`, true);
+    }
+    S.pending = S.pending.filter(x => x.hero !== p.hero);
+  }
+  if (!S.pending.length && S.phase === "zargon" && S.zargonDone) startRound();
+  if (S.phase === "heroes" && S.active && !S.heroes[S.active].alive) { endTurn(); return; }
+  save(); render();
+}
+
+// ---------- Rendering ----------
+const svgNS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(svgNS, tag);
+  for (const [k,v] of Object.entries(attrs||{})) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function shieldSvg(fill, stroke) {
+  return `<svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/></svg>`;
+}
+function faceHtml(f, hl) {
+  const cls = "die" + (hl ? " hit" : "");
+  if (f === "skull") return `<span class="${cls}" title="Skull">&#9760;</span>`;
+  if (f === "white") return `<span class="${cls}" title="White shield">${shieldSvg("#fff","#222")}</span>`;
+  return `<span class="${cls}" title="Black shield">${shieldSvg("#1b1b1b","#1b1b1b")}</span>`;
+}
+function renderDice() {
+  const d = S && S.dice, box = $("dice");
+  if (!d) { box.innerHTML = `<span class="label">No roll yet</span><div class="faces"></div>`; return; }
+  let faces = "";
+  if (d.red) faces = d.red.map(n => `<span class="die red">${n}</span>`).join("");
+  if (d.combat) faces = d.combat.map(f => faceHtml(f, f===d.mark)).join("");
+  if (d.vs && d.vs.length) faces += `<span style="align-self:center;color:var(--ink-dim)">vs</span>` + d.vs.map(f => faceHtml(f, f===d.vsMark)).join("");
+  box.innerHTML = `<span class="label">${esc(d.label)}</span><div class="faces">${faces}</div>`;
+  const sig = JSON.stringify(d);
+  if (lastDiceSig !== undefined && sig !== lastDiceSig && !reduceMotion()) {
+    box.querySelectorAll(".die").forEach((die, i) => {
+      const fin = die.innerHTML, red = die.classList.contains("red");
+      die.classList.add("tumble");
+      const iv = setInterval(() => { die.innerHTML = red ? String(1 + Math.floor(Math.random()*6)) : faceInner(FACES[Math.floor(Math.random()*6)]); }, 70);
+      setTimeout(() => { clearInterval(iv); die.innerHTML = fin; die.classList.remove("tumble"); die.classList.add("landed"); }, T(420 + i*90));
+    });
+  }
+  lastDiceSig = sig;
+}
+let lastDiceSig;
+const FACES = ["skull","skull","skull","white","white","black"];
+function faceInner(f) { return f === "skull" ? "&#9760;" : f === "white" ? shieldSvg("#fff","#222") : shieldSvg("#1b1b1b","#1b1b1b"); }
+const reduceMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]); }
+
+function renderBoard() {
+  const svg = $("board"); svg.innerHTML = "";
+  svg.setAttribute("viewBox", `0 0 ${W*CS} ${H*CS}`);
+  const g = el("g", {}, svg);
+  const rock = rockSet();
+  const myTurn = S && S.phase === "heroes" && S.turn && !busy;
+  // floor
+  for (let y=0; y<H; y++) for (let x=0; x<W; x++) {
+    const r = reg(x,y);
+    let fill = r ? "#e8dbbd" : "#b3ac9f";
+    if (peek() && rock.has(K(x,y))) fill = "#6b5560";
+    el("rect", { x:x*CS, y:y*CS, width:CS, height:CS, fill, stroke:"#00000022", "stroke-width":1 }, g);
+  }
+  // stairs
+  if (Q && Q.stairs) {
+    const sx = Q.stairs.x*CS, sy = Q.stairs.y*CS;
+    el("rect", { x:sx+2, y:sy+2, width:CS*2-4, height:CS*2-4, fill:"#8a7f70", stroke:"#3a2f28", "stroke-width":2 }, g);
+    for (let i=1; i<6; i++) el("line", { x1:sx+4, y1:sy+i*CS*2/6, x2:sx+CS*2-4, y2:sy+i*CS*2/6, stroke:"#3a2f28", "stroke-width":2 }, g);
+  }
+  // reachable highlight
+  let reach = null;
+  if (myTurn && S.turn.moveLeft > 0) {
+    reach = reachable(S.active);
+    for (const [k] of reach.ends) {
+      const [x,y] = k.split(",").map(Number);
+      const r = el("rect", { x:x*CS+3, y:y*CS+3, width:CS-6, height:CS-6, rx:5, fill:"#d1a84c55", stroke:"#d1a84c", "stroke-width":1.5, class:"cell-hot" }, g);
+      r.addEventListener("click", () => moveHero(k));
+    }
+  }
+  // furniture
+  const furn = Object.values(S.furniture||{});
+  const hidF = peek() && Q ? Q.furniture.filter(f => !S.furniture[f.id]) : [];
+  for (const [list, ghost] of [[furn,false],[hidF,true]]) for (const f of list) {
+    const gg = el("g", { opacity: ghost ? .35 : 1 }, g);
+    el("rect", { x:f.x*CS+4, y:f.y*CS+4, width:f.w*CS-8, height:f.h*CS-8, rx:4, fill: f.t==="chest" ? "#8b5a2b" : "#6e5a4b", stroke:"#2b211b", "stroke-width":2, "stroke-dasharray": ghost ? "5 4" : "" }, gg);
+    const lbl = FURN_LABEL[f.t];
+    const tall = f.h > f.w, room = (tall ? f.h : f.w) * CS - 10;
+    const fs = Math.max(7, Math.min(12, room / (lbl.length * 0.56)));
+    const tx = (f.x+f.w/2)*CS, ty = (f.y+f.h/2)*CS;
+    el("text", { x:tx, y:ty+fs*0.35, "text-anchor":"middle", "font-size": fs.toFixed(1), fill:"#f2ebdb", "font-weight":700, transform: tall ? `rotate(-90 ${tx} ${ty})` : "" }, gg, lbl);
+  }
+  // blocked squares
+  const blk = Object.values(S.blocked||{});
+  const hidB = peek() && Q ? Q.blocked.filter(b => !S.blocked[b.id]) : [];
+  for (const [list, ghost] of [[blk,false],[hidB,true]]) for (const b of list) {
+    const gg = el("g", { opacity: ghost ? .35 : 1 }, g);
+    el("rect", { x:b.x*CS+1, y:b.y*CS+1, width:CS-2, height:CS-2, fill:"#4a4040", stroke:"#1e1818", "stroke-width":2 }, gg);
+    el("path", { d:`M${b.x*CS+6} ${b.y*CS+6} L${b.x*CS+CS-6} ${b.y*CS+CS-6} M${b.x*CS+CS-6} ${b.y*CS+6} L${b.x*CS+6} ${b.y*CS+CS-6}`, stroke:"#9b8f8f", "stroke-width":3 }, gg);
+  }
+  // walls
+  const wallPath = [];
+  for (let y=0; y<H; y++) for (let x=0; x<=W; x++) if (isWallEdge("V",x,y)) wallPath.push(`M${x*CS} ${y*CS}V${(y+1)*CS}`);
+  for (let y=0; y<=H; y++) for (let x=0; x<W; x++) if (isWallEdge("H",x,y)) wallPath.push(`M${x*CS} ${y*CS}H${(x+1)*CS}`);
+  el("path", { d: wallPath.join(""), stroke:"#7e1d2a", "stroke-width":5, "stroke-linecap":"square", fill:"none" }, g);
+  // doors
+  const doorList = Q ? Q.doors : [];
+  for (const d of doorList) {
+    const st = S.doors[d.key];
+    if (!st && !peek()) continue;
+    const vert = d.d === "V";
+    const cx = vert ? d.x*CS : (d.x+.5)*CS, cy = vert ? (d.y+.5)*CS : d.y*CS;
+    const w = vert ? 12 : 26, hgt = vert ? 26 : 12;
+    const gg = el("g", { opacity: st ? 1 : .35 }, g);
+    if (st === "open") {
+      el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, fill:"#e8dbbd", stroke:"none" }, gg);
+      el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, fill:"none", stroke:"#8b5a2b", "stroke-width":2, "stroke-dasharray":"3 3" }, gg);
+    } else {
+      const canOpen = myTurn && st === "closed" && adjacentToDoor(d);
+      const r = el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, rx:2, fill: canOpen ? "#d1a84c" : "#8b5a2b", stroke:"#2b1a0e", "stroke-width":2, class: canOpen ? "cell-hot" : "" }, gg);
+      if (canOpen) { r.addEventListener("click", () => openDoor(d.key)); el("title", {}, r, "Open this door"); }
+    }
+  }
+  // letters (Zargon peek only)
+  if (peek() && Q && Q.letters) for (const [L,[x,y]] of Object.entries(Q.letters))
+    el("text", { x:(x+.5)*CS, y:(y+.5)*CS+8, "text-anchor":"middle", "font-size":22, "font-family":"Cinzel", fill:"#7e1d2a", opacity:.7, "font-weight":800 }, g, L);
+  // fallen heroes: tipped-over token with a skull badge (cosmetic only, does not block movement)
+  for (const id of S.order) {
+    const hh = S.heroes[id]; if (!hh || hh.alive) continue;
+    const cx = (hh.x+.5)*CS, cy = (hh.y+.5)*CS;
+    const f = heroFxActive(id, "fall");
+    const gg = el("g", { "pointer-events": "none" }, g);
+    if (f) el("circle", { cx, cy, r:15, class:"fx-ring red", style:`animation-delay:-${f}ms` }, gg);
+    el("ellipse", { cx, cy:cy+5, rx:17, ry:7, fill:"rgba(40,20,20,.28)" }, gg);
+    const tok = el("g", { class: "htok " + (f ? "falling" : "lying"), style: f ? `animation-delay:-${f}ms` : "" }, gg);
+    el("circle", { cx, cy, r:15, fill: HERO_META[id].color, stroke:"#4a4252", "stroke-width":2.5, opacity:.72 }, tok);
+    el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff", opacity:.9 }, tok, HERO_META[id].init);
+    el("circle", { cx:cx+12, cy:cy-10, r:8, fill:"#2a0f12", stroke:"#e0483f", "stroke-width":1.5 }, gg);
+    el("text", { x:cx+12, y:cy-6, "text-anchor":"middle", "font-size":11, fill:"#f2ebdb" }, gg, "\u2620");
+    el("title", {}, gg, `${HERO_META[id].label} has fallen here`);
+  }
+  // monsters
+  const mons = Object.values(S.monsters||{});
+  const hidM = peek() && Q ? Q.monsters.filter(m => !(S.seenM||[]).includes(m.id)) : [];
+  const h = myTurn ? S.heroes[S.active] : null;
+  for (const [list, ghost] of [[mons,false],[hidM,true]]) for (const m of list) {
+    const adj = h && !ghost && canMelee(h.x,h.y,m.x,m.y);
+    const gg = el("g", { opacity: ghost ? .4 : 1, class: (!ghost) ? "cell-hot" : "" }, g);
+    const lu = !ghost && lungeOf("m:" + m.id);
+    if (lu) { gg.classList.add("lunge"); gg.setAttribute("style", `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms`); }
+    const cx = (m.x+.5)*CS, cy = (m.y+.5)*CS;
+    el("circle", { cx, cy, r:16, fill: m.name ? "#1f4d2c" : "#2f6a3c", stroke: selected===m.id ? "#d1a84c" : (adj && !S.turn.actionDone ? "#e0483f" : "#0f2416"), "stroke-width": selected===m.id || (adj && !S.turn.actionDone) ? 4 : 2.5, "stroke-dasharray": ghost ? "4 3" : "" }, gg);
+    el("text", { x:cx, y:cy+5, "text-anchor":"middle", "font-size":13, "font-weight":700, fill:"#f2ebdb" }, gg, MON_META[m.t][1]);
+    if (!ghost && m.maxBody > 1) for (let i=0; i<m.maxBody; i++)
+      el("rect", { x:cx-(m.maxBody*7)/2+i*7, y:cy+12, width:5, height:5, fill: i < m.body ? "#6fae6a" : "#4b3f3f" }, gg);
+    if (m.name) el("text", { x:cx, y:cy-19, "text-anchor":"middle", "font-size":11, "font-weight":700, fill:"#1f4d2c" }, gg, m.name);
+    if (!ghost) gg.addEventListener("click", () => { selected = selected===m.id ? null : m.id; render(); });
+    el("title", {}, gg, `${m.name || MON_META[m.t][0]}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}`);
+  }
+  // heroes (offset when sharing the stairs)
+  const placed = {};
+  for (const id of S.order) {
+    const hh = S.heroes[id]; if (!hh.alive) continue;
+    const k = K(hh.x,hh.y); const n = placed[k] = (placed[k]||0) + 1;
+    const off = n > 1 ? [[0,0],[8,-8],[-8,8],[8,8]][n-1] : [0,0];
+    const cx = (hh.x+.5)*CS + off[0], cy = (hh.y+.5)*CS + off[1];
+    const active = S.active === id;
+    const lu = lungeOf("h:" + id);
+    const hg = el("g", lu ? { class: "lunge", style: `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms` } : {}, g);
+    if (active) el("circle", { cx, cy, r:19, fill:"none", stroke:"#d1a84c", "stroke-width":3 }, hg);
+    const r = heroFxActive(id, "rise");
+    if (r) el("circle", { cx, cy, r:15, class:"fx-ring green", style:`animation-delay:-${r}ms` }, hg);
+    const tok = el("g", { class: "htok" + (r ? " rising" : ""), style: r ? `animation-delay:-${r}ms` : "" }, hg);
+    el("circle", { cx, cy, r:15, fill: HERO_META[id].color, stroke:"#f2ebdb", "stroke-width":2 }, tok);
+    el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff" }, tok, HERO_META[id].init);
+  }
+}
+function adjacentToDoor(d) {
+  const h = S.heroes[S.active]; const [ax,ay,bx,by] = doorCells(d);
+  return (h.x===ax && h.y===ay) || (h.x===bx && h.y===by);
+}
+
+function renderSide() {
+  $("qname").textContent = Q ? `Quest ${Q.id}: ${Q.name}` : "HeroQuest";
+  $("round").textContent = S ? `Round ${S.round||1}` : "";
+  // banner
+  const b = $("banner");
+  if (S.phase === "heroes") {
+    const hm = HERO_META[S.active];
+    b.className = "banner";
+    let what = !S.turn.moveRoll && !S.turn.actionDone ? "Roll to move, or act first." :
+      S.turn.moveLeft > 0 ? `${S.turn.moveLeft} square${S.turn.moveLeft===1?"":"s"} of movement left. Click a gold square.` :
+      S.turn.actionDone ? "Action taken. End the turn when ready." : "Movement done. Take an action or end the turn.";
+    const fresh = (S.round||1) > 1 && S.active === aliveOrder()[0] && !S.turn.moveRoll && !S.turn.actionDone && !S.turn.moved;
+    b.innerHTML = `${fresh ? `<div class="eyebrow">Zargon's turn is over · Round ${S.round}</div>` : ""}<div class="who" style="color:${hm.color}">${hm.label}'s turn</div><div class="what">${esc(what)}</div>`;
+  } else if (S.phase === "zargon") {
+    b.className = "banner zargon";
+    const n = (S.pending||[]).length;
+    b.innerHTML = S.zargonDone
+      ? `<div class="eyebrow">Monsters have moved</div><div class="who">Zargon's turn: defend!</div><div class="what">Roll defense for the ${n === 1 ? "attack" : n + " attacks"} below. Zargon's turn ends after the last defense.</div>`
+      : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Type “ZT” in the chat. The board updates when the monsters move.</div>`;
+  } else {
+    b.className = "banner zargon";
+    b.innerHTML = `<div class="who">Quest over</div><div class="what">Restart the quest to play again.</div>`;
+  }
+  // pending defends
+  const pend = S.pending || [];
+  $("pending").innerHTML = pend.slice(0, 1).map(p => {
+    const m = S.monsters[p.mid]; const mn = m ? (m.name || MON_META[m.t][0]) : (p.mname || "A monster");
+    const hm = HERO_META[p.hero], ready = pendingReady(p.id);
+    const more = pend.length > 1 ? `<div class="t" style="opacity:.7;font-size:12px">${pend.length - 1} more attack${pend.length === 2 ? "" : "s"} to come</div>` : "";
+    return ready ? `<div class="pending"><div class="t">${esc(mn)} attacks the ${hm.label}: ${p.hits} skull${p.hits===1?"":"s"}.</div>
+      <div class="pnote">${hm.label} rolls Defend on the battle panel. <a href="#" data-show="${esc(p.id)}">Show attack</a></div>${more}</div>`
+      : `<div class="pending"><div class="t">${esc(mn)} is attacking the ${hm.label}…</div>${more}</div>`;
+  }).join("");
+  $("pending").querySelectorAll("[data-show]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); showAttack(a.dataset.show); }));
+  // actions
+  const a = $("actions"); a.innerHTML = ""; let hint = "";
+  if (S.phase === "heroes" && !pend.length) {
+    const t = S.turn, hh = S.heroes[S.active];
+    const near = Object.values(S.monsters||{}).filter(m => canMelee(hh.x,hh.y,m.x,m.y));
+    let sel = selected && S.monsters[selected];
+    if ((!sel || !near.includes(sel)) && near.length === 1) sel = near[0];
+    const adj = sel && near.includes(sel);
+    const inRoom = !!reg(hh.x,hh.y);
+    const btn = (label, fn, dis, cls) => { const x = document.createElement("button"); x.type = "button"; x.textContent = label; x.disabled = !!dis; if (cls) x.className = cls; x.addEventListener("click", fn); a.appendChild(x); return x; };
+    btn(t.moveRoll ? `Rolled ${t.moveRoll}` : "Roll to move", rollMove, t.moveRoll || (t.actionDone && t.moved) || busy, "brass");
+    btn("Take back move", undoMove, !t.moved || t.actionDone || busy);
+    btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), t.actionDone || !adj || busy, "primary");
+    btn("Cast spell", () => request("spell"), t.actionDone || busy || !["elf","wizard"].includes(S.active));
+    btn("Search treasure", () => request("treasure"), t.actionDone || busy || !inRoom);
+    btn("Search doors", () => request("secret"), t.actionDone || busy);
+    btn("Search traps", () => request("traps"), t.actionDone || busy);
+    btn("Ask Zargon", () => request("other"), busy);
+    btn("End turn", endTurn, busy, "wide primary");
+    if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are next to you. Click the one to attack.";
+    else if (sel && !adj) hint = "Move next to a monster to attack it.";
+  }
+  $("hint").textContent = hint;
+  // heroes
+  $("heroes").innerHTML = S.order.map(id => {
+    const h = S.heroes[id], hm = HERO_META[id];
+    return `<button type="button" class="hero${S.active===id?" active":""}${h.alive?"":" dead"}" data-hero="${id}" aria-label="${hm.label} details">
+      <div class="top">
+        <span class="name"><span class="dot" style="background:${hm.color}"></span>${hm.label}${h.alive?"":" ✝"}</span>
+        <span class="gauges">
+          <span class="gauge" title="Body ${h.body}/${h.maxBody}">${pie(h.body, h.maxBody, "#6fae6a")}${h.body}</span>
+          <span class="gauge" title="Mind ${h.mind}/${h.maxMind}">${pie(h.mind, h.maxMind, "#6f8fd1")}${h.mind}</span>
+        </span>
+      </div>
+      <div class="bottom">
+        <span><span class="lbl">Atk</span> <strong>${h.attack}${h.bonusAttack ? `<span style="color:var(--brass)">+${h.bonusAttack}</span>` : ""}</strong><span class="sep">•</span><span class="lbl">Def</span> <strong>${h.defend}</strong></span>
+        <span class="more">Details ›</span>
+      </div>
+    </button>`;
+  }).join("");
+  $("heroes").querySelectorAll("[data-hero]").forEach(b => b.addEventListener("click", () => openHero(b.dataset.hero)));
+  if (openHeroId) openHero(openHeroId);
+  // log
+  const L = (S.log||[]).slice(-40);
+  const box = $("log");
+  box.innerHTML = L.map(e => e.h ? `<div class="h">${esc(e.m)}</div>` : `<div class="${e.z?"z":""}"><span class="r">R${e.r}</span> ${esc(e.m)}</div>`).join("");
+  box.scrollTop = box.scrollHeight;
+}
+function pie(v, max, color) {
+  const f = max > 0 ? Math.max(0, Math.min(1, v / max)) : 0, c = 11, r = 9.5;
+  let wedge = "";
+  if (f >= 0.999) wedge = `<circle cx="${c}" cy="${c}" r="${r}" fill="${color}"/>`;
+  else if (f > 0) {
+    const a = f * 2 * Math.PI, x = c + r * Math.sin(a), y = c - r * Math.cos(a);
+    wedge = `<path d="M${c} ${c} L${c} ${c - r} A${r} ${r} 0 ${f > .5 ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)} Z" fill="${color}"/>`;
+  }
+  return `<svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.22)" stroke-width="1.5"/>${wedge}</svg>`;
+}
+let openHeroId = null;
+const HERO_ROLE = { barbarian: "Mighty Warrior", dwarf: "Stout Warrior · Disarms traps", elf: "Warrior & Spellcaster", wizard: "Arcane Caster" };
+const SPELL_SCHOOLS = { wizard: ["Fire", "Water", "Air"], elf: ["Earth"] };
+const SPELL_SCHOOL_OF = { "Water of Healing": "Water", "Veil of Mist": "Water", "Sleep": "Water", "Ball of Flame": "Fire", "Courage": "Fire", "Fire of Wrath": "Fire",
+  "Genie": "Air", "Swift Wind": "Air", "Tempest": "Air", "Heal Body": "Earth", "Pass Through Rock": "Earth", "Rock Skin": "Earth" };
+const SPELL_CARDS = {
+  Air: [["Genie", "Opens any door on the board (revealing what lies beyond), or attacks any monster in your line of sight with 5 combat dice."],
+        ["Tempest", "A small whirlwind envelops one monster of your choice. That monster misses its next turn."],
+        ["Swift Wind", "Cast on any one hero, including yourself. That hero rolls twice as many red dice as normal the next time they move."]],
+  Earth: [["Pass Through Rock", "Cast on any one hero, including yourself. That hero may move through walls on their next move. Ending a move in solid rock traps them forever!"],
+          ["Rock Skin", "Cast on any one hero, including yourself. That hero throws 1 extra combat die when defending. Broken when the hero suffers 1 Body Point of damage."],
+          ["Heal Body", "Cast on any one hero, including yourself. Restores up to 4 lost Body Points, but not above their starting number."]],
+  Fire: [["Courage", "Cast on any one hero, including yourself. The next time that hero attacks, they roll 2 extra combat dice. Broken the moment no monster is in the hero's line of sight."],
+         ["Ball of Flame", "Inflicts 2 Body Points of damage on one monster. The monster rolls 2 red dice; each 5 or 6 reduces the damage by 1."],
+         ["Fire of Wrath", "Inflicts 1 Body Point of damage on one monster, unless it immediately rolls a 5 or 6 on 1 red die."]],
+  Water: [["Water of Healing", "Cast on any one hero, including yourself. Restores up to 4 lost Body Points, but not above their starting number."],
+          ["Sleep", "Puts one monster into a deep sleep: it cannot move, attack or defend. It breaks free by rolling a 6 on 1 red die per Mind Point. Not usable on mummies, zombies or skeletons."],
+          ["Veil of Mist", "Cast on any one hero, including yourself. On their next move, that hero may move unseen through spaces occupied by monsters."]]
+};
+let openSchool = null;
+// ---------- Cards ----------
+// Files live beside the page at cards/<deck>/<slug>-<year>[-n].svg. When a card exists in several printings, the earliest year wins.
+const CARD_FILES = ["armory/bandolier-2022","armory/battle-axe-2021","armory/bracers-2021","armory/broadsword-2021","armory/caltrops-2023","armory/chain-mail-2021","armory/crossbow-2021","armory/dagger-2021","armory/dagger-2022","armory/handaxe-2021","armory/handaxe-2023","armory/helmet-2021","armory/helmet-2023","armory/holy-water-2021","armory/longsword-2021","armory/plate-mail-2021","armory/potion-of-battle-2021","armory/potion-of-battle-2022","armory/potion-of-dexterity-2021","armory/potion-of-dexterity-2022","armory/potion-of-restoration-2021","armory/potion-of-restoration-2022","armory/potion-of-speed-2021","armory/reagent-kit-2023","armory/shield-2021","armory/shortsword-2021","armory/smoke-bomb-2023","armory/staff-2021","armory/tool-kit-2021","armory/venom-antidote-2021","armory/venom-antidote-2022","artifacts/borins-armor-2021","artifacts/elixir-of-life-2021","artifacts/fortunes-longsword-2021","artifacts/orcs-bane-2021","artifacts/phantom-blade-2021","artifacts/ring-of-fortitude-2021","artifacts/ring-of-return-2021","artifacts/rod-of-telekinesis-2021","artifacts/spell-ring-2021","artifacts/spirit-blade-2021","artifacts/talisman-of-lore-2021","artifacts/wand-of-magic-2021","artifacts/wizards-cloak-2021","artifacts/wizards-staff-2021","dreadSpells/ball-of-flame-2021","dreadSpells/channel-dread-2024","dreadSpells/cloud-of-dread-2021","dreadSpells/command-2021","dreadSpells/creeping-grasp-2024","dreadSpells/dreadlights-2023","dreadSpells/escape-2021","dreadSpells/fear-2021","dreadSpells/firestorm-2021","dreadSpells/lightning-bolt-2021","dreadSpells/rust-2021","dreadSpells/sleep-2021","dreadSpells/summon-orcs-2021","dreadSpells/summon-specters-2023","dreadSpells/summon-undead-2021","dreadSpells/tempest-2021","spells/ball-of-flame-2021","spells/courage-2021","spells/fire-of-wrath-2021","spells/genie-2021","spells/heal-body-2021","spells/pass-through-rock-2021","spells/rock-skin-2021","spells/sleep-2021","spells/swift-wind-2021","spells/tempest-2021","spells/veil-of-mist-2021","spells/water-of-healing-2021","treasure/gem-2021","treasure/gold-2021","treasure/hazard-2021","treasure/hazard-2021-2","treasure/heroic-brew-2021","treasure/jewels-2021","treasure/potion-of-defense-2021","treasure/potion-of-healing-2021","treasure/potion-of-strength-2021","treasure/wandering-monster-2021"];
+const CARD_DECKS = ["artifacts", "armory", "treasure", "spells", "dreadSpells"];
+const CARD_INDEX = {};
+CARD_FILES.forEach(f => {
+  const [deck, file] = f.split("/"), m = file.match(/^(.*)-(\d{4})(?:-(\d+))?$/); if (!m) return;
+  const k = `${deck}/${m[1]}${m[3] ? "#" + m[3] : ""}`, year = +m[2];
+  if (!CARD_INDEX[k] || year < CARD_INDEX[k].year) CARD_INDEX[k] = { src: `cards/${f}.svg`, year };
+});
+const CARD_ALIAS = { "hazard! (pit)": "treasure/hazard", "hazard! (arrow)": "treasure/hazard#2", "hazard!": "treasure/hazard" };
+function cardSlug(n) { return String(n).toLowerCase().replace(/\(.*?\)/g, "").replace(/[’'!]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
+function cardSrc(name, deck) {
+  if (!name) return null;
+  const a = CARD_ALIAS[String(name).toLowerCase().trim()]; if (a && CARD_INDEX[a]) return CARD_INDEX[a].src;
+  const s = cardSlug(name);
+  for (const d of deck ? [deck, ...CARD_DECKS] : CARD_DECKS) if (CARD_INDEX[`${d}/${s}`]) return CARD_INDEX[`${d}/${s}`].src;
+  return null;
+}
+function cardFace(name, deck, stamp) {
+  const src = cardSrc(name, deck);
+  return (src ? `<img src="${src}" alt="${esc(name)}" draggable="false">` : `<span class="card-ph">${esc(name)}</span>`) + (stamp ? `<span class="stamp">${esc(stamp)}</span>` : "");
+}
+function cardThumb(name, deck, stamp, cap) {
+  return `<div class="cardcell"><button type="button" class="card${stamp ? " spent" : ""}" data-card="${esc(name)}" data-deck="${deck || ""}" data-stamp="${stamp || ""}" aria-label="${esc(name)}${stamp ? ` (${stamp.toLowerCase()})` : ""}: show full size">${cardFace(name, deck, stamp)}</button>${cap ? `<div class="cap">${esc(cap)}</div>` : ""}</div>`;
+}
+// One viewer for both zoom (instant) and reveal (card back first, then flips, auto-closes).
+let cvTimer = null, cvFlipTimer = null, cvSeq = 0;
+function showCard(name, deck, opt = {}) {
+  const v = $("cardView"), flip = $("cvFlip"), front = $("cvFront"), timer = $("cvTimer"), seq = ++cvSeq;
+  clearTimeout(cvTimer); clearTimeout(cvFlipTimer);
+  $("cvCaption").textContent = opt.caption || "";
+  front.innerHTML = cardFace(name, deck, opt.stamp);
+  flip.style.transition = "none"; flip.classList.toggle("front-up", !opt.reveal); void flip.offsetWidth; flip.style.transition = "";
+  v.setAttribute("aria-label", name);
+  v.hidden = false; requestAnimationFrame(() => v.classList.add("open"));
+  timer.hidden = !opt.autoMs; timer.classList.remove("run");
+  if (opt.reveal) {
+    const img = front.querySelector("img");
+    const go = () => { if (seq !== cvSeq) return; cvFlipTimer = setTimeout(() => flip.classList.add("front-up"), T(550)); };
+    (img && img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(go);
+  }
+  if (opt.autoMs) {
+    timer.querySelector("span").style.animationDuration = T(opt.autoMs) + "ms"; void timer.offsetWidth; timer.classList.add("run");
+    cvTimer = setTimeout(closeCard, T(opt.autoMs));
+  }
+}
+function closeCard() {
+  const v = $("cardView"); if (v.hidden) return;
+  clearTimeout(cvTimer); clearTimeout(cvFlipTimer); cvSeq++;
+  v.classList.remove("open"); setTimeout(() => { if (!v.classList.contains("open")) v.hidden = true; }, 300);
+}
+$("cardView").addEventListener("click", closeCard);
+// Zargon writes state.reveal = { id, card, deck, hero?, caption?, ts }. Each new id plays once on every open board.
+let lastRevealId;
+function revealCaption(r) { return r.caption || (r.hero && HERO_META[r.hero] ? `${HERO_META[r.hero].label}: ${r.card}` : r.card); }
+// ---------- Quest note scroll ----------
+// state.note = { id, title, text, gold?, hero?, ts }. Every open board unrolls a new id once.
+let lastNoteId, qnTimer = null;
+function checkNote() {
+  const n = S && S.note;
+  $("lastNoteBtn").hidden = !(n && n.text);
+  if (!n || !n.id || !n.text) return;
+  const first = lastNoteId === undefined;
+  if (n.id === lastNoteId) return;
+  lastNoteId = n.id;
+  if (Date.now() - (n.ts || 0) > (first ? 45000 : 120000)) return;
+  showNote(n, true);
+}
+function showNote(n, auto) {
+  const v = $("qnote");
+  $("qnEye").textContent = n.hero && HERO_META[n.hero] ? `${HERO_META[n.hero].label} searches` : "Quest note";
+  $("qnTitle").textContent = n.title || "";
+  $("qnText").textContent = n.text || "";
+  $("qnGold").textContent = n.gold ? `+${n.gold} gold` : "";
+  v.classList.remove("open"); v.hidden = false; void v.offsetWidth; v.classList.add("open");
+  clearTimeout(qnTimer); if (auto) qnTimer = setTimeout(closeNote, T(9000));
+}
+function closeNote() { clearTimeout(qnTimer); const v = $("qnote"); v.classList.remove("open"); setTimeout(() => { if (!v.classList.contains("open")) v.hidden = true; }, T(260)); }
+$("qnote").addEventListener("click", closeNote);
+$("lastNoteBtn").addEventListener("click", () => { const n = S && S.note; if (n && n.text) showNote(n, false); });
+function checkReveal() {
+  const r = S && S.reveal;
+  $("lastCardBtn").hidden = !(r && r.card);
+  if (!r || !r.card || !r.id) return;
+  const first = lastRevealId === undefined;
+  if (r.id === lastRevealId) return;
+  lastRevealId = r.id;
+  if (first && !(r.ts && Date.now() - r.ts < 45000)) return;   // don't replay an old reveal on page load
+  playReveal(r.card, r.deck, revealCaption(r));
+}
+// Two sources can announce the same card (state.reveal and a new treasure draw in zargon/deck). Play it once;
+// if the second source arrives while the card is up, only take its caption.
+let lastPlayed = { card: null, at: 0 };
+function playReveal(card, deck, caption) {
+  if (lastPlayed.card === card && Date.now() - lastPlayed.at < 20000) {
+    if (caption && !$("cardView").hidden) $("cvCaption").textContent = caption;
+    return;
+  }
+  lastPlayed = { card, at: Date.now() };
+  showCard(card, deck, { reveal: true, caption, autoMs: 12000 });
+}
+// Treasure draws reveal themselves: every new entry in zargon/deck.drawn flips up, even if Zargon wrote no reveal.
+let deckSeen;
+function onDeck(d) {
+  const drawn = (d && d.drawn) || [];
+  if (deckSeen === undefined || drawn.length < deckSeen) { deckSeen = drawn.length; return; }   // first load or deck reset
+  if (drawn.length === deckSeen) return;
+  const last = drawn[drawn.length - 1]; deckSeen = drawn.length;
+  if (!last || !last.card) return;
+  const who = HERO_META[last.hero] ? HERO_META[last.hero].label : "A hero";
+  playReveal(last.card, "treasure", `${who} draws a treasure card`);
+}
+$("lastCardBtn").addEventListener("click", () => { const r = S && S.reveal; if (r && r.card) showCard(r.card, r.deck, { caption: revealCaption(r) }); });
+
+let lastHeroHtml = "";
+function openHero(id) {
+  const h = S.heroes[id], hm = HERO_META[id]; if (!h) return;
+  if (openHeroId !== id) openSchool = null;
+  openHeroId = id;
+  const items = (S.items||{})[id] || [], usedItems = (S.itemsUsed||{})[id] || [], usedSpells = (S.spellsUsed||{})[id] || [];
+  const schools = SPELL_SCHOOLS[id] || [];
+  const left = sc => 3 - usedSpells.filter(n => SPELL_SCHOOL_OF[n] === sc).length;
+  const totalLeft = schools.reduce((a, sc) => a + left(sc), 0);
+  if (schools.length && !schools.includes(openSchool)) openSchool = schools.find(sc => left(sc) > 0) || schools[0];
+  const tile = (k, v, color) => `<div class="tile"><div class="k" style="${color ? `color:${color}` : ""}">${k}</div><div class="v">${v}</div></div>`;
+  const equip = [cardThumb(h.weapon || "None", "armory", "", "Weapon")];
+  if (h.armor) equip.push(cardThumb(h.armor, "armory", "", "Armor"));
+  const bag = items.map(it => cardThumb(it, null, "")).concat(usedItems.map(it => cardThumb(it, null, "Used")));
+  const html = `
+    <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : " (fallen)"}</h2>
+      <div class="sub">${HERO_ROLE[id]} · Movement 2d6</div></div>
+      <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
+    <div class="mbody">
+      <div class="tiles">${tile("Body", `${h.body} / ${h.maxBody}`, "#7fc47a")}${tile("Mind", `${h.mind} / ${h.maxMind}`, "#86a3e0")}${tile("Attack", h.bonusAttack ? `${h.attack}+${h.bonusAttack}` : h.attack)}${tile("Defend", h.defend)}</div>
+      <div class="gold-row"><div style="display:flex;align-items:center;gap:10px"><span class="coin">G</span><div><div class="lab">Gold Coins</div><div class="amt">${h.gold || 0}g</div></div></div>
+        <div class="adj"><button type="button" class="minus" data-act="body-" ${h.body <= 0 ? "disabled" : ""}>&minus;1 Body</button><button type="button" class="plus" data-act="body+" ${h.body >= h.maxBody ? "disabled" : ""}>+1 Body</button></div></div>
+      <div><div class="sec">Equipment</div><div class="cardgrid">${equip.join("")}</div></div>
+      <div><div class="sec">Items (${items.length})</div>${bag.length ? `<div class="cardgrid">${bag.join("")}</div>` : `<div class="muted">No items yet. Treasure and potions show up here.</div>`}</div>
+      ${schools.length ? `<div><div class="sec">Spells (${totalLeft} left)</div>
+        ${schools.length > 1 ? `<div class="chips" style="margin-bottom:12px">${schools.map(sc => `<button type="button" class="chip school${openSchool === sc ? " on" : ""}" data-school="${sc}" aria-pressed="${openSchool === sc}">${sc} (${left(sc)})</button>`).join("")}</div>` : ""}
+        <div class="cardgrid">${(SPELL_CARDS[openSchool] || []).map(([n]) => cardThumb(n, "spells", usedSpells.includes(n) ? "Cast" : "")).join("")}</div></div>` : ""}
+    </div>
+    <div class="mfoot"><button type="button" data-act="close">Done</button></div>`;
+  if (html !== lastHeroHtml || $("heroModal").hidden) { $("heroModalBody").innerHTML = html; lastHeroHtml = html; }
+  $("heroModal").hidden = false;
+}
+$("heroModalBody").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || b.disabled || !openHeroId) return;
+  const id = openHeroId;
+  if (b.dataset.card !== undefined) { showCard(b.dataset.card, b.dataset.deck || null, { stamp: b.dataset.stamp || "" }); return; }
+  if (b.dataset.school) { openSchool = b.dataset.school; openHero(id); return; }
+  const act = b.dataset.act;
+  if (act === "close") closeHero();
+  else if (act === "body-") adjustBody(id, -1);
+  else if (act === "body+") adjustBody(id, 1);
+});
+function adjustBody(id, d) {
+  const h = S.heroes[id], label = HERO_META[id].label;
+  const nb = Math.max(0, Math.min(h.maxBody, h.body + d)); if (nb === h.body) return;
+  h.body = nb;
+  if (nb === 0 && h.alive) { h.alive = false; log(`${label}'s Body set to 0 by hand. ${label} has fallen.`); }
+  else if (nb > 0 && !h.alive) { h.alive = true; log(`${label} restored to ${nb} Body by hand.`); }
+  else log(`${label}'s Body adjusted by hand to ${nb}.`);
+  if (S.phase === "heroes" && S.active === id && !h.alive) { endTurn(); return; }
+  save(); render();
+}
+function closeHero() { openHeroId = null; openSchool = null; lastHeroHtml = ""; $("heroModal").hidden = true; }
+$("heroModal").addEventListener("click", e => { if (e.target.id === "heroModal") closeHero(); });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (openHeroId) closeHero();
+});
+// ---------- Combat FX ----------
+// state.fx = { id, ts, ev: [event...] }. Every open board plays a new id once. Events:
+//  attack  (hero hits monster): a, d, atk[], def[], hits, dmg, kill, left
+//  mattack (monster hits hero, written by Zargon): a, d, atk[], hits
+//  defend  (hero defends): a (monster or null), d, hits, def[], dmg, fell, left
+// a / d = { k: "h"|"m", id, t?, name?, x, y }
+const fxId = () => "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+let lastFxId, fxQ = [], fxBusy = false, fxSkip = null; const lunges = {};
+function lungeOf(key) {
+  const l = lunges[key]; if (!l) return null;
+  const dt = performance.now() - l.t; return dt < T(520) ? { dx: l.dx, dy: l.dy, ms: Math.max(1, Math.round(dt)) } : null;
+}
+function fxWho(w) {
+  if (!w) return { label: "Unknown", color: "#555", init: "?" };
+  if (w.k === "h") { const hm = HERO_META[w.id]; return { label: hm.label, color: hm.color, init: hm.init }; }
+  const mm = MON_META[w.t] || ["Monster", "?"]; return { label: w.name || mm[0], color: w.name ? "#1f4d2c" : "#2f6a3c", init: mm[1] };
+}
+function checkFx() {
+  const f = S && S.fx; if (!f || !f.id) return;
+  const first = lastFxId === undefined;
+  if (f.id === lastFxId) return;
+  lastFxId = f.id;
+  if (Date.now() - (f.ts || 0) > (first ? 15000 : 60000)) return;
+  const evs = (f.ev || []).map(e => ({ ...e }));
+  // Tie each Zargon attack to its pending defense, so the next attack waits until that defense is rolled.
+  const claimed = new Set();
+  for (const e of evs) if (e.type === "mattack" && (e.hits ?? 0) > 0) {
+    if (!e.pid) { const p = (S.pending || []).find(p => !claimed.has(p.id) && p.mid === (e.a && e.a.id) && p.hero === (e.d && e.d.id)); if (p) e.pid = p.id; }
+    if (e.pid) { claimed.add(e.pid); fxUnplayed.add(e.pid); }
+  }
+  const rest = [];
+  for (const e of evs) {
+    if (e.type === "defend" && defWaiter && (e.pid ? e.pid === defWaiter.pid : true)) { const w = defWaiter; defWaiter = null; w.res(e); }
+    else rest.push(e);
+  }
+  if (rest.length && rest.every(e => e.type === "defend")) fxQ.unshift(...rest); else fxQ.push(...rest);
+  if (!fxBusy && fxQ.length) nextFx();
+}
+// The open panel waits here for the defense roll of the attack it shows (from the panel button or the sidebar).
+let defWaiter = null;
+function waitDefense(pid) {
+  return new Promise(res => {
+    defWaiter = { pid, res };
+    const tick = () => {
+      if (!defWaiter || defWaiter.pid !== pid) return;
+      if (!S || !(S.pending || []).some(p => p.id === pid)) {
+        setTimeout(() => { if (defWaiter && defWaiter.pid === pid) { defWaiter = null; res(null); } }, 400);
+        return;
+      }
+      setTimeout(tick, 250);
+    };
+    tick();
+  });
+}
+// After a reload, or for an attack Zargon sent without an animation: reopen the panel for the first open defense.
+const resumedPids = new Set();
+// Safety net from the sidebar: reopen the battle panel for an open defense if it is not on screen.
+function showAttack(pid) {
+  const box = $("cbx");
+  if (!box.hidden && box.classList.contains("show")) return;
+  fxQ.length = 0; defWaiter = null; fxBusy = false;
+  resumedPids.delete(pid); fxUnplayed.delete(pid);
+  maybeResume();
+}
+function maybeResume() {
+  if (fxBusy || !S) return;
+  const p = (S.pending || [])[0];
+  if (!p || resumedPids.has(p.id) || fxUnplayed.has(p.id) || !S.heroes[p.hero]) return;
+  resumedPids.add(p.id);
+  const m = (S.monsters || {})[p.mid], h = S.heroes[p.hero];
+  fxQ.push({ type: "mattack", resume: true, pid: p.id, hits: p.hits,
+    a: m ? { k: "m", id: m.id, t: m.t, name: m.name || null, x: m.x, y: m.y } : null, d: { k: "h", id: p.hero, x: h.x, y: h.y } });
+  nextFx();
+}
+// pending ids whose attack animation has not finished yet: their Defend button stays locked
+const fxUnplayed = new Set();
+function pendingReady(pid) { return !fxUnplayed.has(pid); }
+function waitPending(pid) {
+  return new Promise(res => {
+    const tick = () => { if (!S || !(S.pending || []).some(p => p.id === pid)) res(); else setTimeout(tick, 200); };
+    tick();
+  });
+}
+function nextFx() {
+  let e = fxQ.shift(); const box = $("cbx");
+  // Skip attack animations whose defense was cancelled (their target fell to an earlier attack).
+  while (e && e.type === "mattack" && e.pid && !e.resume && (e.hits ?? 0) > 0 && S && !(S.pending || []).some(p => p.id === e.pid)) { fxUnplayed.delete(e.pid); e = fxQ.shift(); }
+  if (!e) {
+    fxBusy = false;
+    if (S) { maybeResume(); if (fxBusy) return; }     // another defense still open: reopen the panel for it
+    box.classList.remove("show"); setTimeout(() => { if (!fxBusy) box.hidden = true; }, 200); return;
+  }
+  fxBusy = true;
+  const after = () => {
+    if (e.pid) { fxUnplayed.delete(e.pid); if (S) renderSide(); }
+    setTimeout(nextFx, 120);
+  };
+  waitOverlays().then(() => playFx(e)).then(after, after);
+}
+// Hold combat animations while a card reveal or quest-note scroll is up, so the overlay never hides them.
+function overlayUp() { return !$("cardView").hidden || !$("qnote").hidden; }
+function waitOverlays() {
+  return new Promise(res => {
+    const tick = () => { if (overlayUp()) setTimeout(tick, 150); else res(); };
+    setTimeout(tick, 80);          // the reveal for the same update opens a moment after the animation is queued
+  });
+}
+function fxWait(ms) { return new Promise(res => { const t = setTimeout(res, ms); fxSkip = () => { clearTimeout(t); res(); }; }); }
+function dieSpan(f) { const s = document.createElement("span"); s.className = "die"; s.innerHTML = faceInner(f); return s; }
+async function tumbleDice(holder, faces, mark, glow, skipped) {
+  holder.innerHTML = "";
+  const spans = faces.map(f => { const s = dieSpan(FACES[Math.floor(Math.random()*6)]); holder.appendChild(s); return s; });
+  if (!faces.length) return;
+  const land = (s, f) => { s.innerHTML = faceInner(f); s.classList.remove("tumble"); s.classList.add("landed"); if (f === mark) s.classList.add(glow); };
+  if (skipped() || reduceMotion()) { spans.forEach((s, i) => land(s, faces[i])); return; }
+  spans.forEach(s => s.classList.add("tumble"));
+  const iv = setInterval(() => spans.forEach(s => { if (s.classList.contains("tumble")) s.innerHTML = faceInner(FACES[Math.floor(Math.random()*6)]); }), 70);
+  for (let i = 0; i < spans.length; i++) {
+    await fxWait(T(i === 0 ? 560 : 110));
+    if (skipped()) { clearInterval(iv); spans.forEach((s, j) => land(s, faces[j])); return; }
+    land(spans[i], faces[i]);
+  }
+  clearInterval(iv);
+}
+function fxSvg(tag, attrs, parent) { return el(tag, attrs, parent || $("fxsvg")); }
+function fxFloat(x, y, text, color) {
+  const t = fxSvg("text", { x: (x+.5)*CS, y: (y+.5)*CS - 20, "text-anchor": "middle", "font-size": 22, fill: color, class: "fx-float" }); t.textContent = text;
+  setTimeout(() => t.remove(), T(1500));
+}
+function fxFlash(x, y, color) {
+  // Everything is drawn around a local origin inside a translated group, so scale/rotate pivot on the square's centre.
+  const g = fxSvg("g", { transform: `translate(${(x+.5)*CS},${(y+.5)*CS})` });
+  fxSvg("circle", { cx: 0, cy: 0, r: 17, fill: "none", stroke: color, "stroke-width": 5, class: "fx-flash" }, g);
+  setTimeout(() => g.remove(), T(700));
+}
+function fxBurst(w) {
+  const who = fxWho(w);
+  const g = fxSvg("g", { transform: `translate(${(w.x+.5)*CS},${(w.y+.5)*CS})` });
+  const crack = fxSvg("g", { class: "fx-crack" }, g);
+  fxSvg("circle", { cx: 0, cy: 0, r: 16, fill: who.color, stroke: "#0f2416", "stroke-width": 2.5 }, crack);
+  fxSvg("path", { d: "M-9 -12 L-2 -2 L-7 4 L3 13 M-2 -2 L9 -6", stroke: "#f2ebdb", "stroke-width": 2, fill: "none" }, crack);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + Math.random() * .4, d = 30 + Math.random() * 30;
+    const sz = 4 + Math.random() * 5;
+    fxSvg("rect", { x: -sz/2, y: -sz/2, width: sz, height: sz, fill: i % 3 ? who.color : "#f2ebdb", class: "fx-frag",
+      style: `--fx:${(Math.cos(a)*d).toFixed(1)}px;--fy:${(Math.sin(a)*d).toFixed(1)}px;--fr:${Math.round(Math.random()*360)}deg;animation-delay:${T(180 + Math.random()*80)}ms` }, g);
+  }
+  setTimeout(() => g.remove(), T(1200));
+}
+function fxLunge(a, d) {
+  if (!a || !d) return;
+  const dx = Math.sign(d.x - a.x) * CS * .38, dy = Math.sign(d.y - a.y) * CS * .38;
+  lunges[(a.k === "h" ? "h:" : "m:") + a.id] = { dx, dy, t: performance.now() };
+  renderBoard(); setTimeout(() => { if (S) renderBoard(); }, T(560));
+}
+async function playFx(e) {
+  const box = $("cbx"); let skipped = false; const isSkipped = () => skipped;
+  box.onclick = () => { skipped = true; if (fxSkip) fxSkip(); };
+  const A = fxWho(e.a), D = fxWho(e.d);
+  const tokHtml = w => `<span class="tok" style="background:${w.color}">${esc(w.init)}</span>`;
+  box.className = "cbx " + ((e.d && e.d.y < H/2) ? "bottom" : "top");
+  box.innerHTML = `<span class="skip">click to skip</span>
+    <div class="row">
+      <div class="col"><div class="who">${tokHtml(A)}${esc(A.label)}</div><div class="dd" id="cbA"></div><div class="note" id="cbAn"></div></div>
+      <div class="vs">VS</div>
+      <div class="col"><div class="who">${tokHtml(D)}${esc(D.label)}</div><div class="dd" id="cbD"></div><div class="note" id="cbDn"></div></div>
+    </div>
+    <div class="res" id="cbR"></div><div class="sub" id="cbS"></div>`;
+  box.hidden = false; void box.offsetWidth; box.classList.add("show");
+  const cbA = $("cbA"), cbD = $("cbD"), R = $("cbR"), Sb = $("cbS");
+  let res = "", cls = "", sub = "", boardFx = () => {}, mHits = 0;
+  if (e.type === "attack") {
+    $("cbAn").textContent = "Attack"; $("cbDn").textContent = (e.def && e.def.length) ? "Defend (black shields block)" : "";
+    await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);
+    if (e.def && e.def.length) { await fxWait(skipped ? 0 : T(200)); await tumbleDice(cbD, e.def, "black", "blk", isSkipped); }
+    if (!e.hits) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de"), T(220)); }; }
+    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} blocks every hit`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }, T(220)); }; }
+    else if (e.kill) { res = "DESTROYED!"; cls = "kill"; sub = `${A.label} slays the ${D.label}`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#ffcf5a"); fxBurst(e.d); }, T(200)); }; }
+    else { res = `${e.dmg} HIT${e.dmg === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }, T(220)); }; }
+  } else if (e.type === "mattack") {
+    $("cbAn").textContent = e.resume ? "Incoming" : "Attack";
+    cbD.innerHTML = "";
+    if (e.resume) { cbA.innerHTML = ""; for (let i = 0; i < (e.hits || 0); i++) { const s = dieSpan("skull"); s.classList.add("landed", "hit"); cbA.appendChild(s); } await fxWait(T(300)); }
+    else await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);
+    const n = e.hits ?? (e.atk || []).filter(f => f === "skull").length;
+    mHits = n;
+    if (!n) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de"), T(220)); }; }
+    else { res = `${n} SKULL${n === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} must defend`; boardFx = e.resume ? () => {} : () => { fxLunge(e.a, e.d); setTimeout(() => fxFlash(e.d.x, e.d.y, "#e0483f"), T(220)); }; }
+  } else if (e.type === "defend") {
+    $("cbAn").textContent = "Incoming"; $("cbDn").textContent = "Defend (white shields block)";
+    cbA.innerHTML = ""; for (let i = 0; i < (e.hits || 0); i++) { const s = dieSpan("skull"); s.classList.add("hit"); cbA.appendChild(s); }
+    await fxWait(skipped ? 0 : T(250));
+    await tumbleDice(cbD, e.def || [], "white", "blk", isSkipped);
+    if (e.fell) { res = "FALLEN!"; cls = "hit"; sub = `${D.label} drops to 0 Body`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); }; }
+    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} takes no damage`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }; }
+    else { res = `-${e.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }; }
+  } else { box.classList.remove("show"); return; }
+  R.textContent = res; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
+  try { boardFx(); } catch (err) {}
+  if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {
+    // Hold the panel open until this hero rolls Defend, here or in the sidebar.
+    const hh = S.heroes[e.d.id];
+    box.querySelector(".skip").textContent = "";
+    cbD.innerHTML = `<button class="primary cbbtn" type="button">${esc(D.label)}: roll ${hh ? hh.defend : 2} Defend dice</button>`;
+    const btn = cbD.querySelector("button");
+    btn.addEventListener("click", ev => { ev.stopPropagation(); btn.disabled = true; defend(e.pid); });
+    fxUnplayed.delete(e.pid); renderSide();
+    const dEv = await waitDefense(e.pid);
+    if (dEv) {
+      skipped = false; box.querySelector(".skip").textContent = "click to skip";
+      $("cbDn").textContent = "Defend (white shields block)";
+      R.className = "res"; Sb.classList.remove("on");
+      await tumbleDice(cbD, dEv.def || [], "white", "blk", isSkipped);
+      let bfx = () => {};
+      if (dEv.fell) { res = "FALLEN!"; cls = "hit"; sub = `${D.label} drops to 0 Body`; bfx = () => fxFlash(e.d.x, e.d.y, "#e0483f"); }
+      else if (!dEv.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} takes no damage`; bfx = () => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }; }
+      else { res = `-${dEv.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${dEv.left} Body left`; bfx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${dEv.dmg}`, "#ff7a70"); }; }
+      R.textContent = res; void R.offsetWidth; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
+      try { bfx(); } catch (err) {}
+      await fxWait(skipped ? 350 : T(1500));
+    }
+    box.classList.remove("show"); await fxWait(180);
+    return;
+  }
+  await fxWait(skipped ? 350 : T(1500));
+  box.classList.remove("show"); await fxWait(180);
+}
+let lastRound = null, lastPhase = null, toastTimer = null, toastQ = [], toastBusy = false;
+function toast(big, small, kind) { toastQ.push([big, small, kind || ""]); if (!toastBusy) nextToast(); }
+function nextToast() {
+  const t = $("toast"); const item = toastQ.shift();
+  if (!item) { toastBusy = false; return; }
+  toastBusy = true; const [big, small, kind] = item;
+  t.querySelector(".big").textContent = big; t.querySelector(".small").textContent = small;
+  t.classList.remove("fall", "rise"); if (kind) t.classList.add(kind);
+  t.classList.add("show"); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.classList.remove("show"); setTimeout(nextToast, 380); }, T(kind ? 3600 : 3200));
+}
+// Fall / rise effects: detected by comparing each hero's alive flag between renders.
+let prevAlive = null; const heroFx = {};
+const FX_MS = T(1300);
+function heroFxActive(id, type) {
+  const f = heroFx[id]; if (!f || f.type !== type) return 0;
+  const dt = performance.now() - f.t; return dt < FX_MS ? Math.max(1, Math.round(dt)) : 0;
+}
+function checkHeroFx() {
+  const now = {}; for (const [id, h] of Object.entries(S.heroes || {})) now[id] = !!h.alive;
+  const events = [];
+  if (prevAlive) for (const id of Object.keys(now)) {
+    if (prevAlive[id] === true && now[id] === false) { heroFx[id] = { type: "fall", t: performance.now() }; events.push(["fall", id]); }
+    else if (prevAlive[id] === false && now[id] === true) { heroFx[id] = { type: "rise", t: performance.now() }; events.push(["rise", id]); }
+  }
+  prevAlive = now;
+  if (events.length) setTimeout(() => { if (S) renderBoard(); }, FX_MS + 50);
+  return events;
+}
+function render() {
+  if (!S) return;
+  const fx = checkHeroFx();
+  checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws
+  maybeResume();
+  renderBoard(); renderSide(); renderDice(); checkReveal(); checkNote();
+  for (const [type, id] of fx) {
+    const lbl = HERO_META[id].label;
+    if (type === "fall") toast(`The ${lbl} has fallen!`, "Only healing magic or a potion can save them now", "fall");
+    else toast(`The ${lbl} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
+  }
+  if (lastRound !== null && S.phase === "heroes" && (S.round||1) > lastRound)
+    toast("Zargon's turn is over", `Round ${S.round} · ${HERO_META[S.active].label}'s turn`);
+  else if (lastPhase === "heroes" && S.phase === "zargon")
+    toast("Zargon's turn", "Type “ZT” in the chat");
+  lastRound = S.round || 1; lastPhase = S.phase;
+}
+
+// ---------- Restart ----------
+function initialState() {
+  const heroes = {}, order = ["barbarian","dwarf","elf","wizard"];
+  const start = [[0,0],[1,0],[0,1],[1,1]];
+  order.forEach((id,i) => {
+    const s = Q.heroStats[id];
+    heroes[id] = { x: Q.stairs.x+start[i][0], y: Q.stairs.y+start[i][1], body:s.body, maxBody:s.body, mind:s.mind, maxMind:s.mind, attack:s.attack, defend:s.defend, gold:0, alive:true, weapon:s.weapon };
+  });
+  S = { quest: Q.id, round: 1, phase: "heroes", order, heroes, active: "barbarian", monsters:{}, furniture:{}, blocked:{}, doors:{}, rooms:{}, seenM:[], dead:[], pending:[], requests:[], log:[], dice:null, zargonDone:false, rev:0 };
+  freshTurn("barbarian");
+  const h = heroes.barbarian; revealFrom(h.x, h.y);
+  log(`Quest ${Q.id}: ${Q.name}. ${Q.goal}`);
+  log("Barbarian's turn.");
+  return S;
+}
+$("resetBtn").addEventListener("click", () => {
+  if (!Q || !db) return;
+  if (!resetArmed) { resetArmed = true; $("resetBtn").textContent = "Click again to restart"; setTimeout(() => { resetArmed = false; $("resetBtn").textContent = "Restart quest"; }, 4000); return; }
+  resetArmed = false; $("resetBtn").textContent = "Restart quest";
+  initialState(); save(); render();
+});
+window.addEventListener("hashchange", render);
+
+// ---------- Boot ----------
+(async function boot() {
+  // Local client: the game store is the Python server this page was loaded from (see js/hqdb.js).
+  // HQDB mimics the small slice of the claude.ai artifact db API that this board used:
+  // db.doc(path).get() / .set(data) / .onSnapshot(cb, errCb).
+  if (!window.HQDB) { $("banner").innerHTML = `<div class="who">Store client missing</div><div class="what">js/hqdb.js did not load. Start the board with "python -m hqgm".</div>`; return; }
+  db = HQDB.connect({ onStatus: t => setStatus(t) });
+  const timer = setTimeout(() => showMsg("The game server isn't answering yet. Is \"python -m hqgm\" running?"), 10000);
+  try {
+    const qs = await db.doc("zargon/quest1").get();
+    if (qs.exists) Q = qs.data(); else showMsg("No quest loaded yet. Ask Claude to load Quest 1.");
+  } catch (e) { showMsg("Could not read the quest: " + (e && e.code || e)); }
+  try { db.doc("zargon/deck").onSnapshot(s => onDeck(s.exists ? s.data() : null), () => {}); } catch (e) {}
+  db.doc("game/state").onSnapshot(snap => {
+    clearTimeout(timer); showMsg(Q ? "" : "No quest loaded yet. Ask Claude to load Quest 1.");
+    if (!snap.exists) {
+      if (Q && !S) { initialState(); save(); }
+      render(); return;
+    }
+    if (snap.metadata.hasPendingWrites || busy) return;
+    const incoming = snap.data();
+    if (S && incoming.by === "board" && (incoming.rev||0) <= (S.rev||0)) return;
+    S = JSON.parse(JSON.stringify(incoming));
+    if (selected && !(S.monsters||{})[selected]) selected = null;
+    if (S.phase === "zargon" && S.zargonDone && !(S.pending||[]).length) { S.dice = null; startRound(); save(); }
+    setStatus(`Synced · rev ${S.rev||0}`);
+    render();
+  }, err => { clearTimeout(timer); showMsg("Lost connection to the game server (" + err.code + "). Reconnecting…"); });
+})();

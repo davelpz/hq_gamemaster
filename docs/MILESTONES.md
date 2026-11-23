@@ -1,0 +1,65 @@
+# Milestones
+
+Each milestone ends with: tests green (`pytest`), a short note in the "Status" line below, and the board
+still playable end to end. Keep the wire format and saves backward compatible unless a milestone says otherwise.
+
+## M1. Local board + compat store + MCP basics  (DONE, 23 Nov 2026)
+
+Delivered with the docs. Verified headless: board loads and creates `game/state`, MCP client lists 7 tools,
+`write_doc` updates the open board live, version conflicts reported, `draw_treasure` flips the card up on
+the board, browser cannot read notes or deck contents or write `zargon/*`. 10 pytest tests pass.
+
+- `hqgm/store.py`, `server.py`, `mcp_tools.py`, `dice.py`, `deck.py`, `__main__.py`
+- `web/` port of the artifact (split into html/css/js), `js/hqdb.js` WebSocket client
+- `data/cards.json`, `data/quests/quest1.json` (map + notes), 83 card SVGs
+- Status: playable with Claude using the compat tools and the existing reference doc.
+
+## M2. Developer comfort and Claude Desktop hookup
+
+1. Verify on Windows: venv, `pip install -e ".[dev]"`, `.\scripts\run.ps1`, board in Chrome/Edge.
+2. Claude Desktop: add the config from `config/`, confirm the 7 tools appear, run one ZT with the compat tools.
+3. `hqgm/relay.py`: stdio MCP server that proxies to `http://127.0.0.1:8765/mcp` (for no-Node setups).
+   Uses the SDK client + low-level server; forwards list_tools and call_tool. Config example for it.
+4. Rolling backups per round in `saves/history/`, CLI `python -m hqgm --restore <file>`.
+5. Board: banner during phase "zargon" says "Zargon's turn. Type ZT in Claude." and pending requests say
+   "Type resolve in Claude".
+6. pytest MCP test using the SDK client against the app (start uvicorn on a free port in a fixture).
+7. Playwright UI smoke test (`tests/test_ui_smoke.py`, skipped when Playwright is not installed).
+
+## M3. Server-side board geometry and reveals (secrets stay on the server)
+
+1. `hqgm/board.py` and `rules/geometry.py`, `rules/reveal.py`: port from board.js with unit tests that
+   reproduce Quest 1 situations (stairway room reveal, opening door H:3:18, corridor sightlines).
+2. New `act` ops for `open_door` and hero moves that trigger reveals: the server reveals rooms, monsters,
+   furniture and blocked squares into `game/state`.
+3. Remove browser access to `zargon/questN`. board.js stops loading `Q`; anything it used from `Q`
+   (stairs, rock, heroStats) moves into public state (`game/state.board` or similar).
+4. Quest number read from `game/state.quest` (no more hard-coded quest1).
+
+## M4. Hero actions as intents
+
+Move `rollMove`, `moveHero`, `undoMove`, `openDoor`, `attack`, `defend`, `request`, `endTurn`, `startRound`
+to `rules/` and expose them as `act` actions. board.js sends intents and renders what comes back.
+Browser write access to `game/state` is removed at the end of this milestone. Golden-game replay tests.
+
+## M5. Zargon tools v2
+
+`get_situation`, `monster_options`, `zargon_turn`, `narrate`, `gm_adjust`, `place_monster`
+(see DESIGN.md 6.2). Update `docs/ZARGON_PROJECT_INSTRUCTIONS.md` to prefer them. Target: one ZT in at
+most 2 tool calls, under 3 seconds of server time.
+
+## M6. Searches, spells, items
+
+`resolve_request` (quest notes, deck, hazards, wandering monster placement and attack), `cast_spell`
+for all hero and Dread spells in `data/cards.json`, `use_item` for potions and artifacts, board UI for
+spell picker, potion button and give-item action. Effects list on figures (DESIGN.md 4.3).
+
+## M7. Campaign and new quests
+
+`load_quest`, campaign document (gold, items, armory), armory shop screen, quest transcription workflow
+(PDF page -> JSON -> overlay check image -> load). Rogue support (token, card, choose four heroes).
+
+## M8. Polish (pick and choose)
+
+Sound effects with a mute button, spell animations for Ball of Flame and Fire of Wrath, LAN play with a
+token, fullscreen "table mode", optional paid-API "Zargon's Turn" button (DESIGN.md section 10).

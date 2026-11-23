@@ -1,0 +1,273 @@
+# HeroQuest Game Master: Design
+
+Version 0.1, 23 Nov 2026. Read REQUIREMENTS.md first. MILESTONES.md says what to build in which order.
+
+## 1. Big picture
+
+```
+ +-------------------+        WebSocket /ws         +-------------------------------------------+
+ | Browser tab(s)    | <--------------------------> |  hqgm  (one Python process, one event loop) |
+ | web/index.html    |   docs pushed on change      |                                           |
+ | board.js, hqdb.js |   intents / writes           |   FastAPI app                             |
+ +-------------------+                              |    /            static board (web/)       |
+                                                    |    /ws          browser protocol           |
+ +-------------------+   stdio     +------------+   |    /mcp         MCP Streamable HTTP        |
+ | Claude Desktop    | ----------> | mcp-remote | ->|    /api/health                             |
+ | (Dave types "ZT") |             |  (relay)   |   |                                           |
+ +-------------------+             +------------+   |   DocStore  (game/state, zargon/*)        |
+ +-------------------+   http transport             |   rules/    (M3+: movement, LOS, combat)  |
+ | Claude Code (dev) | -----------------------------|   saves/session.json                      |
+ +-------------------+                              +-------------------------------------------+
+```
+
+Principles:
+
+1. **The server is the single source of truth.** Browsers and Claude both change the game through it.
+   From M4 on, both go through the same rules code, so they can never disagree.
+2. **Claude does judgment, code does mechanics.** Legal moves, dice, reveals and bookkeeping are code.
+   Monster tactics, narration, quest-note wording and odd rule calls are Claude.
+3. **Incremental port.** M1 keeps the artifact's data model and lets the ported board keep its own
+   rules, so the table is playable on day one. Later milestones move logic into Python one area at a time.
+4. **Secrets stay on the server** (complete from M3).
+
+## 2. Repository layout
+
+```
+hq_gamemaster/
+  README.md                 quick start
+  CLAUDE.md                 rules for Claude Code working in this repo
+  pyproject.toml
+  config/claude_desktop_config.example.json
+  data/
+    cards.json              all card text (treasure, spells, dreadSpells, armory, artifacts)
+    quests/quest1.json      PRIVATE quest map + quest notes (The Trial)
+  docs/
+    REQUIREMENTS.md  DESIGN.md  MILESTONES.md
+    ZARGON_PROJECT_INSTRUCTIONS.md   paste into the claude.ai Project when switching to MCP mode
+    reference/heroquest-gm-reference.md   the artifact-era GM reference (schema + procedures)
+  hqgm/
+    __main__.py             CLI: python -m hqgm [--port] [--open] [--save]
+    server.py               FastAPI app, WebSocket hub, browser access rules, seeding
+    store.py                DocStore: versioned JSON docs, deep merge, listeners, persistence
+    mcp_tools.py            MCP server and tools
+    dice.py                 combat and red dice (SystemRandom)
+    deck.py                 treasure deck
+    (M3+) board.py rules/ views.py quests.py
+  web/
+    index.html  favicon.svg
+    css/board.css
+    js/hqdb.js              WebSocket client with the artifact db API shape
+    js/board.js             the ported artifact board (rules still client-side in M1)
+    cards/<deck>/*.svg      83 card images
+  scripts/  run.ps1  smoke_mcp.py
+  tests/    test_store.py  test_deck.py  test_server.py
+  saves/    session.json (git-ignored)
+```
+
+## 3. Technology choices
+
+| Concern | Choice | Why |
+|---|---|---|
+| Language | Python 3.11+ | Official MCP SDK, fast iteration on rules, turn-based so speed is irrelevant |
+| Web server | FastAPI + uvicorn[standard] | WebSocket and static files in one asyncio loop |
+| MCP | `mcp` SDK 2.x, `MCPServer` | Tools from type hints. Note: v2 renamed FastMCP to `mcp.server.mcpserver.MCPServer` |
+| UI | Plain HTML/CSS/JS, SVG board | Ported from the artifact as is, no build step |
+| Persistence | One JSON file, atomic replace | Tiny state, human-readable, easy to hand-edit or diff |
+| Dice | `random.SystemRandom` | Not seedable or predictable |
+| Tests | pytest, FastAPI TestClient, Playwright for UI smoke | All run headless |
+
+One process, one event loop: the MCP Streamable HTTP route is lifted into the FastAPI router and its
+session manager runs inside the app lifespan (`server.py`). No threads, no extra locks.
+
+## 4. Data model
+
+The M1 data model is exactly the artifact's, documented in `docs/reference/heroquest-gm-reference.md`
+sections 1 to 3. Summary:
+
+### 4.1 Documents
+
+| Path | Owner | Contents |
+|---|---|---|
+| `game/state` | shared | Live game: `quest, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won` |
+| `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, heroStats, wandering, secretDoors, traps, notes` |
+| `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
+
+Store semantics (`hqgm/store.py`), identical to the artifact db:
+- integer `version` per document, +1 on every write; `if_version` mismatch is a conflict;
+- `merge`: objects deep-merge, arrays replace, `{"__delete__": true}` removes a key;
+- `game/state.rev` is the board's own echo filter: the board ignores updates with `by == "board"` and
+  `rev <= its rev`. The MCP `write_doc` tool bumps `rev` and sets `by = "zargon"` automatically.
+
+### 4.2 Quest file format (`data/quests/questN.json`)
+
+Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer needs the quest PDF open:
+
+```json
+"notes": {
+  "D": {"kind": "treasure", "text": "First hero to search for treasure finds 84 gold coins.", "gold": 84, "once": true},
+  "C": {"kind": "monster",  "text": "Tomb Guardian rolls 4 Attack dice.", "monster": "mu1"}
+},
+"secretDoors": [], "traps": []
+```
+
+`kind` is `treasure`, `search` (flavor on any search), `monster` (changes a monster, not a treasure note)
+or `trap`/`secret` (later quests). The server never sends `notes` to a browser.
+
+### 4.3 Target model (M3+)
+
+Introduce typed models in `hqgm/models.py` (pydantic) for `GameState`, `Hero`, `Monster`, `Quest`,
+`Deck`, keeping the same JSON field names so saves and the board stay compatible. Add:
+- `effects` per figure: `[{"kind": "sleep"|"fear"|"courage"|"rockSkin"|"tempest"|..., "until": ..., "src": ...}]`
+  replacing ad hoc fields (`bonusAttack`, `rockSkin`, `skipRound`). Keep reading the old fields during migration.
+- `campaign` document: hero gold, items, armory purchases and completed quests across quests.
+
+## 5. Browser protocol (`/ws`)
+
+JSON text frames.
+
+```
+client -> server   {"op":"sub",   "path":"game/state"}
+                   {"op":"unsub", "path":"game/state"}
+                   {"op":"get",   "id":7, "path":"zargon/quest1"}
+                   {"op":"set",   "id":8, "path":"game/state", "data":{...}, "ifVersion":12}
+                   {"op":"merge", "id":9, "path":"game/state", "data":{...}, "ifVersion":12}
+                   (M4+) {"op":"act", "id":10, "action":"move", "hero":"elf", "to":[4,15]}
+
+server -> client   {"op":"doc", "path":"game/state", "exists":true, "version":13, "data":{...}}   pushed
+                   {"op":"ok",  "id":8, "version":13}
+                   {"op":"err", "id":8, "code":"conflict"|"permission-denied"|"illegal"|"bad-op", "message":"...", "version":13}
+```
+
+Access rules (`server.py: browser_view`, `browser_may_read`, `BROWSER_WRITABLE`):
+
+| Path | M1 compat | M3+ |
+|---|---|---|
+| `game/state` | read + write | read only (public view); changes go through `act` intents |
+| `zargon/questN` | read without `notes` | no access |
+| `zargon/deck` | read `quest` + `drawn` only | no access (server pushes reveals in `game/state`) |
+| anything else | denied | denied |
+
+`js/hqdb.js` wraps this in the artifact-shaped API (`db.doc(path).get/set/merge/onSnapshot`), queues
+requests while disconnected, reconnects with backoff and re-subscribes.
+
+## 6. MCP interface
+
+Endpoint `http://127.0.0.1:8765/mcp`. Server name `heroquest`. `INSTRUCTIONS` in `mcp_tools.py`
+tells Claude the write rules.
+
+### 6.1 M1 tools (shipped and tested)
+
+| Tool | Purpose |
+|---|---|
+| `get_doc(path)` | `{exists, version, data}` |
+| `write_doc(path, data, op="merge"\|"set", if_version)` | write; conflict returns `ok:false` + current version; bumps `rev`/`by` on `game/state`; `"$now"` becomes epoch ms |
+| `list_docs()` | paths and versions |
+| `roll_dice(combat, red)` | faces, skull/white/black counts, red values and total |
+| `draw_treasure(hero, round)` | random draw from `zargon/deck`, applies leave/return rule, returns card text; the board flips the card up |
+| `reset_deck(quest, minus)` | full 24-card deck minus carried cards |
+| `lookup_card(name)` | card text from `data/cards.json` |
+
+With these, the procedures in heroquest-gm-reference.md work unchanged: `db_get` becomes `get_doc`,
+`db_write merge` becomes `write_doc`, Python dice become `roll_dice`.
+
+### 6.2 Target tools (M5 to M7)
+
+Designed so one `ZT` is about two calls and Claude cannot make an illegal move.
+
+| Tool | Behavior |
+|---|---|
+| `get_situation()` | Compact text + JSON for Claude: round, phase, each hero (pos, Body/Mind, effects), each revealed monster (pos, stats, effects), open requests, pending defenses. Plus, per monster, the heroes it can reach and attack this turn with the path length. Replaces reading the whole state blob. |
+| `monster_options(monster)` | Reachable squares (BFS within Move), attackable heroes from each, choke points nearby. |
+| `zargon_turn(actions, narration)` | One call per ZT. `actions = [{"monster":"or2","to":[8,9],"attack":"elf"}, {"monster":"go1","to":[3,4]}]`. Server validates every path in order, moves, rolls attacks, writes `pending` + `fx` + `dice` + log, sets `zargonDone`. Rejects the whole batch with a clear reason if any step is illegal (nothing applied). |
+| `resolve_request(index?, ruling?)` | Applies the open request: treasure (quest note or deck draw incl. hazards and wandering monster placement), secret doors, traps. Returns what happened so Claude can narrate. |
+| `cast_spell(caster, spell, target)` | Hero or Dread spell: checks once-per-quest and line of sight, rolls, applies the effect, writes `reveal`. Unknown or judgment spells return `needs_ruling` and Claude uses `gm_adjust`. |
+| `use_item(hero, item, target?)` | Potions and artifacts. |
+| `narrate(text, note?, card?)` | Log line, optional parchment `note` or card `reveal`. |
+| `gm_adjust(patch, reason)` | Escape hatch: validated partial update of heroes/monsters/flags with a logged reason. |
+| `place_monster(type, at, name?)` | Wandering monsters, summons. |
+| `load_quest(n, carry_over)` | Load questN, reset deck, carry campaign items. |
+| `get_rules(topic)` | MCP resource or tool returning the relevant reference section (spells, searches, ...). |
+
+Compat tools stay for debugging and odd cases.
+
+### 6.3 Connecting Claude
+
+- **Claude Desktop:** `config/claude_desktop_config.example.json` uses `npx -y mcp-remote http://127.0.0.1:8765/mcp`
+  (needs Node.js). If Node is unwanted, M2 adds `python -m hqgm.relay`, a stdio MCP server that forwards
+  `tools/list` and `tools/call` to the HTTP endpoint. Start the game server before opening a chat.
+- **Claude Code (development):** `claude mcp add --transport http heroquest http://127.0.0.1:8765/mcp`.
+- The claude.ai Project keeps the rulebook PDFs and gets new instructions from
+  `docs/ZARGON_PROJECT_INSTRUCTIONS.md`.
+
+## 7. Rules engine (M3 to M6)
+
+Port from `web/js/board.js` (the artifact logic is proven in play), then extend. Pure functions over
+the state, no I/O, fully unit tested.
+
+| Module | Contents (board.js source) |
+|---|---|
+| `hqgm/board.py` | `W=26, H=19`, `ROOMS`, region map, `edge_between`, `is_wall_edge`, door keys `V:x:y`/`H:x:y` (board.js: "Fixed gameboard" and "Geometry helpers" sections) |
+| `rules/geometry.py` | `edge_blocks`, `can_melee`, `los` (centre-to-centre, corners allowed, figures block) |
+| `rules/movement.py` | hero `reachable` BFS (pass over heroes, not monsters), monster BFS (blocked by heroes and monsters), path reconstruction |
+| `rules/reveal.py` | `reveal_room`, `reveal_from` (corridor line-of-sight reveal), door reveal (board.js: "Reveal" section) |
+| `rules/combat.py` | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
+| `rules/turns.py` | turn order, `freshTurn`, `endTurn`, `startRound`, auto-advance after the last defense |
+| `rules/search.py` | treasure/secret/traps against quest notes and the deck |
+| `rules/spells.py` | per-spell effect functions keyed by card name |
+
+Migration of the browser: board.js keeps rendering, but its mutating functions (`moveHero`, `openDoor`,
+`attack`, `defend`, `request`, `endTurn`, `rollMove`) become `act` intents. The server answers with the new
+public state; animations still play from `fx`. Keep `save()` working until the last intent is moved, then delete it.
+
+Monster AI stays with Claude. `monster_options` gives Claude the facts; Claude picks targets
+(default: weakest reachable hero, hold doorways) and explains its choice in one line.
+
+## 8. Turn flow with Claude in the loop
+
+```
+heroes' turns (board) --> last hero ends turn --> phase = "zargon"
+   board banner: "Zargon's turn. Type ZT in Claude."
+Dave types ZT --> Claude: get_situation -> decides -> zargon_turn(...)
+   server: moves, rolls, writes pending + fx --> board animates, players click Defend
+last defense --> server/board starts next round --> heroes again
+```
+
+If no monsters are on the board, the round skips Zargon automatically (already true in M1).
+Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Claude calls `resolve_request`.
+
+## 9. Persistence and recovery
+
+- `saves/session.json` rewritten atomically after every write (fine at this size).
+- M2 adds rolling backups: `saves/history/<timestamp>-r<round>.json` at each round start, keep the last 50,
+  and an MCP/CLI `undo_to(round)`.
+- `python -m hqgm --save saves/other.json` runs a separate campaign.
+
+## 10. Later: paid API trigger (not now)
+
+Add `hqgm/agent.py` using the Anthropic Messages API with the same tool functions called in-process.
+A "Zargon's Turn" button sends `{"op":"act","action":"zargon_turn"}`; the server runs the agent loop with
+the quest rules as system prompt. The tool layer does not change, which is why tools must stay plain
+functions over the store.
+
+## 11. Security
+
+- Bind 127.0.0.1. The MCP SDK's DNS-rebinding protection stays on (host defaults to 127.0.0.1).
+- Browsers cannot write `zargon/*` and never see notes or deck contents (compat) or the quest map (M3+).
+- LAN play (later) needs `--host 0.0.0.0` plus a shared token on `/ws` and `/mcp`.
+
+## 12. Testing
+
+- Unit: store semantics, deck rules, every rules module (table-driven, e.g. "orc at (14,8) with Move 8
+  can reach (9,9) through open door V:16:9").
+- Server: TestClient WebSocket tests for access control and push updates.
+- MCP: `scripts/smoke_mcp.py` against a running server; pytest version using the SDK client in M2.
+- UI smoke: Playwright headless loads `/`, waits for "Barbarian's turn", clicks "Roll to move", checks the dice tray.
+- Golden games: record a list of intents and dice, replay, compare final state (M4+). Make dice injectable
+  for this (`dice.py` gets a `set_rng()` used only by tests).
+
+## 13. Known gaps carried over from the artifact
+
+From the reference doc section 10: no spell picker, potion button or give-item action on the board yet;
+quest number hard-coded to 1 in board.js (`zargon/quest1`); no campaign carry-over or armory screen;
+no sound; no animation for spells that kill without combat dice; Rogue not supported (needs token, color,
+card, turn order and a choice of which four heroes play).
