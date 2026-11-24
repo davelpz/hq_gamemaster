@@ -147,7 +147,7 @@ def roll_move(state: dict[str, Any], hero: str | None = None) -> list[int]:
     mult = max([e.get("mult", 1) for e in effects.get(h, "moveDice")] or [1])     # Swift Wind, Potion of Speed
     bonus = sum(e.get("n", 0) for e in effects.get(h, "moveBonus"))              # Potion of Dexterity
     srcs = [e["src"] for e in effects.get(h, "moveDice") + effects.get(h, "moveBonus")]
-    reds = dice.roll_red(2 * mult)
+    reds = dice.roll_red(int(h.get("moveDice", 2)) * mult)                      # plate mail: 1 red die (M7)
     total = sum(reds) + bonus
     effects.remove(h, "moveDice")
     effects.remove(h, "moveBonus")

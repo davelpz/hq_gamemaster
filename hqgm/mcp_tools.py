@@ -42,6 +42,8 @@ Prefer the checked tools (the server enforces the rules and rolls the dice):
 
 Searches: get_situation, then resolve_request. Spells and items: cast_spell, use_item (players also
 cast and use items from the board). Anything that returns needs_ruling: decide, then gm_adjust.
+Between quests: end_quest (gold and treasure go to the campaign, the board opens the armory), then
+load_quest(N). get_campaign shows gold, kit and stolen artifacts to bring back.
 
 Documents, for the rare case none of the tools above covers:
 - game/state (live game; browsers cannot write it), zargon/questN (private map and quest notes),
@@ -289,6 +291,40 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         Venom Antidote heals poison damage only: record it in the hero's poisonDamage with gm_adjust.
         """
         return await zg.use_item(store, hero, item, target)
+
+    @mcp.tool()
+    async def trigger_event(letter: str) -> dict[str, Any]:
+        """Play a quest event note (kind "event" in the quest's notes; get_doc zargon/questN shows them), for
+        example Quest 2's X: finding Sir Ragnar sounds the alarm, every room, monster and door appears and all
+        doors open. Returns what was revealed and any ally the heroes must escort (the board does not draw
+        allies yet: track the ally in narration and gm_adjust, and tell Dave)."""
+        return await zg.trigger_event(store, letter)
+
+    # ----- M7: campaign -----
+
+    @mcp.tool()
+    async def end_quest(outcome: str, reward_each: int = 0, give: dict[str, str | None] | None = None) -> dict[str, Any]:
+        """End the current quest and open the armory. ``outcome``: "won" (goal done and all living heroes back
+        on the stairway), "abandoned" (they went back early) or "failed" (all heroes died). ``reward_each``: the
+        quest's final reward per surviving hero, already split. ``give``: for each dead hero, the living hero in
+        the same room who picks up their weapons, armor, gold and treasure, e.g. {"elf": "dwarf"}; a dead hero
+        left out is robbed by the monsters (stolen artifacts come back as treasure early in the next quest:
+        see lostArtifacts). Gold, items and kit are saved to the campaign; Body, Mind and spells are restored.
+        """
+        return await zg.end_quest(store, outcome, reward_each, give)
+
+    @mcp.tool()
+    async def load_quest(quest: int, force: bool = False) -> dict[str, Any]:
+        """Start quest N (data/quests/questN.json) with the campaign heroes, after end_quest. A new Treasure deck
+        is shuffled without the potions the heroes carry. ``force`` throws away a quest in progress.
+        """
+        return await zg.load_quest(store, quest, force)
+
+    @mcp.tool()
+    async def get_campaign() -> dict[str, Any]:
+        """The campaign: each hero's gold, weapons, armor and items, completed quests, stolen artifacts to
+        bring back, and the quest history."""
+        return await zg.get_campaign(store)
 
     @mcp.tool()
     def lookup_card(name: str) -> dict[str, Any]:

@@ -48,12 +48,14 @@ DATA = ROOT / "data"
 SAVES = ROOT / "saves"
 
 BROWSER_WRITABLE: set[str] = set()   # M4: nothing; browsers send intents (op "act") instead
-BROWSER_READABLE = {"game/state", "zargon/deck"}
+BROWSER_READABLE = {"game/state", "zargon/deck", "campaign"}   # campaign: gold and kit, nothing secret
 
 
 def browser_view(path: str, doc: Doc | None) -> dict[str, Any] | None:
     """What a browser may see of a document, or None when it may not read it at all."""
     if path == "game/state":
+        return doc.data if doc else None
+    if path == "campaign":
         return doc.data if doc else None
     if path == "zargon/deck":
         # The board flips up new draws itself; what is left in the deck stays secret.
@@ -121,6 +123,18 @@ def create_app(save_file: Path | None = None) -> FastAPI:
     @app.get("/")
     async def index() -> FileResponse:
         return FileResponse(WEB / "index.html")
+
+    @app.get("/api/armory")
+    async def armory() -> JSONResponse:
+        """The armory deck for the board's shop screen (public card data: name, cost, slot, dice, who may use it).
+        One entry per card name (the earliest printing)."""
+        from . import cards as cardmod
+        seen: dict[str, dict[str, Any]] = {}
+        for c in cardmod.all_cards().get("armory", []):
+            if c["name"] not in seen:
+                seen[c["name"]] = {k: c.get(k) for k in ("name", "cost", "slot", "attack", "defendBonus", "notFor",
+                                                         "notWith", "diagonal", "ranged", "thrown", "text", "year")}
+        return JSONResponse(sorted(seen.values(), key=lambda c: (c["slot"] != "weapon", c["slot"], c["cost"] or 0)))
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

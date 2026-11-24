@@ -2,8 +2,10 @@
 
 Rules (docs/reference/heroquest-gm-reference.md section 4, step 2, Dave's procedure):
 * orthogonal steps only, up to the monster's Move;
-* blocked by walls and closed doors (an edge with no open door), furniture, blocked squares, rock,
-  other monsters and living heroes; a fallen hero does not block;
+* blocked by walls and closed doors (an edge with no open door), furniture, blocked squares, rock and
+  living heroes; a fallen hero does not block;
+* a monster may pass through another monster's square but not stop on it (rulebook p.20 forbids passing
+  over heroes only; Dave's ruling, 24 Nov 2026);
 * a monster attacks one orthogonally adjacent hero with no wall or closed door on the shared edge.
 
 Monsters only move where the board shows them, but the server knows the whole map, so furniture,
@@ -46,7 +48,9 @@ def monster_reach(state: dict[str, Any], quest: dict[str, Any], mid: str,
     """Every square monster ``mid`` can end its move on, with the number of steps (0 = stay put)."""
     m = state["monsters"][mid]
     doors = state.get("doors") or {}
-    blocked = (blockers if blockers is not None else static_blockers(quest)) | figure_squares(state, mid)
+    heroes = {cell_key(h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive")}
+    others = figure_squares(state, mid) - heroes          # other monsters: pass through, never stop on
+    blocked = (blockers if blockers is not None else static_blockers(quest)) | heroes
     start = (m["x"], m["y"])
     dist = {cell_key(*start): 0}
     queue = deque([start])
@@ -63,7 +67,7 @@ def monster_reach(state: dict[str, Any], quest: dict[str, Any], mid: str,
                 continue
             dist[k] = d + 1
             queue.append((nx, ny))
-    return dist
+    return {k: d for k, d in dist.items() if k not in others}
 
 
 def attack_options(state: dict[str, Any], quest: dict[str, Any], mid: str,

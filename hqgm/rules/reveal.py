@@ -142,6 +142,29 @@ def reveal_from(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) ->
     return found + spotted
 
 
+def reveal_all(state: dict[str, Any], quest: dict[str, Any], open_doors: bool = False) -> list[dict[str, Any]]:
+    """Put everything on the board (a quest event such as Quest 2's alarm): every room with its furniture,
+    blocked squares and monsters, every corridor monster and blocked square, and every door (opened when
+    ``open_doors``). Secret doors stay hidden unless already found. Returns the monsters revealed."""
+    found: list[dict[str, Any]] = []
+    for room in sorted({reg(x, y) for y in range(H) for x in range(W) if reg(x, y)}):
+        found += reveal_room(state, quest, room)
+    blocked = state.setdefault("blocked", {})
+    for b in quest.get("blocked", []):
+        blocked.setdefault(b["id"], dict(b))
+    corridor = [m for m in quest.get("monsters", []) if not reg(m["x"], m["y"]) and not _seen(state, m["id"])]
+    for m in corridor:
+        add_monster(state, m)
+    found += corridor
+    doors = state.setdefault("doors", {})
+    for d in quest.get("doors", []):
+        if open_doors or d["key"] not in doors:
+            doors[d["key"]] = "open" if open_doors else doors.get(d["key"], "closed")
+    if found:
+        log(state, f"Revealed: {summarize(found)}.", True)
+    return found
+
+
 def open_door_reveal(state: dict[str, Any], quest: dict[str, Any], key: str,
                      viewer: tuple[int, int] | None) -> list[dict[str, Any]]:
     """Open a door, reveal both sides, and let ``viewer`` (the active hero's square) look again."""

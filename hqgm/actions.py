@@ -26,7 +26,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .rules import Illegal, combat, intents, items, spells, turns
+from . import deck as deckmod
+from .rules import Illegal, campaign as camp, combat, intents, items, spells, turns
 from .store import Doc, DocStore
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -47,6 +48,8 @@ ACTIONS = {
     "give_item": '"item" and "to" (another hero), on the giver\'s turn',
     "free_hero": '"target": the hero held by vines (yourself or a hero next to you)',
     "finish_attack": '"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
+    "buy": '"hero" and "item" (an armory card), between quests',
+    "equip": '"hero" and "item" (a weapon they own, or armor they carry), between quests',
 }
 
 
@@ -158,14 +161,41 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     prev_rev = int((current.data.get("rev") if current else 0) or 0)
     fx = {"id": f"s{prev_rev + 1}", "ts": clock if clock is not None else now_ms()}
 
+    if action in ("buy", "equip"):
+        return await _armory(store, quest, current, action, args, prev_rev)
     if action == "new_game":
         state = intents.new_game(quest, prev_rev)
+        cdoc = store.get("campaign")
+        if cdoc:
+            # Restarting a quest mid-campaign: the heroes come in with their campaign kit, not the starter kit.
+            camp.apply_to_state(state, quest, cdoc.data)
     else:
         state = copy.deepcopy(current.data)
         apply_action(state, quest, action, args, fx, from_board)
     state["rev"] = prev_rev + 1
     state["by"] = "server"
     return await store.set("game/state", state, current.version if current else None)
+
+
+async def _armory(store: DocStore, quest: dict[str, Any], current: Doc, action: str, args: dict[str, Any],
+                  prev_rev: int) -> Doc:
+    """Buying and equipping between quests: change the campaign, then show the new stats in game/state."""
+    if current.data.get("phase") != "armory":
+        raise Illegal("The armory is open between quests only.")
+    hero = str(args.get("hero"))
+    if hero not in current.data["heroes"]:
+        raise Illegal(f"No hero {hero!r}.")
+    cdoc = store.get("campaign")
+    campaign = copy.deepcopy(cdoc.data) if cdoc else camp.new_campaign(quest)
+    item = str(args.get("item"))
+    line = camp.buy(campaign, hero, item) if action == "buy" else camp.equip(campaign, hero, item)
+    state = copy.deepcopy(current.data)
+    camp.apply_to_state(state, quest, campaign)
+    from .rules.reveal import log
+    log(state, line)
+    state["rev"], state["by"] = prev_rev + 1, "server"
+    await store.set("campaign", campaign, cdoc.version if cdoc else None)
+    return await store.set("game/state", state, current.version)
 
 
 async def migrate(store: DocStore) -> bool:

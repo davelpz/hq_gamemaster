@@ -53,7 +53,7 @@ proven game flow. Quest 1 (The Trial) was played to the end twice on the artifac
   furniture, blocked squares, rock, figures, orthogonal moves, melee adjacency, line of sight).
 - FR-15 Reveal rooms and corridors automatically as heroes see them, from the private quest map.
 - FR-16 Load quests from `data/quests/questN.json`. Quest 1 ships; more follow the same format.
-- FR-17 Carry gold, items and potions from one quest to the next (campaign state).
+- FR-17 (done in M7) Carry gold, items and potions from one quest to the next (campaign state).
 
 ### 4.3 MCP interface for Claude
 - FR-20 Serve MCP over Streamable HTTP at `http://127.0.0.1:8765/mcp`.
@@ -95,4 +95,5 @@ proven game flow. Quest 1 (The Trial) was played to the end twice on the artifac
 - Q1 (Answered 23 Nov 2026) Claude Desktop uses the Python relay (`python -m hqgm.relay`). Dave has npx
   (Nodist), but its shim exits immediately when the Microsoft Store build of Desktop launches it.
 - Q2 Rogue (2022 add-on) rules: take them from Dave's own cards when the Rogue joins.
-- Q3 Which quests come next, and when should campaign carry-over start?
+- Q3 (Partly answered 24 Nov 2026) Gold carries over from the Quest 1 games played. Which quest next: Quest 2
+  once the Quest Book is available to transcribe.

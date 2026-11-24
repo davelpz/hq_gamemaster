@@ -283,7 +283,7 @@ HERO_FIELDS = {"x": int, "y": int, "body": int, "maxBody": int, "mind": int, "ma
                "poisonDamage": int, "spellRing": str}
 MONSTER_FIELDS = {"x": int, "y": int, "body": int, "maxBody": int, "attack": int, "defend": int, "move": int,
                   "mind": int, "name": str, "skipRound": int}
-TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests", "doors"}
+TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests", "doors", "trapsDisarmed"}
 
 
 def _check_square(state: dict[str, Any], quest: dict[str, Any], x: Any, y: Any, what: str) -> None:
@@ -373,6 +373,28 @@ def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any
     log(state, f"Zargon rules: {reason.strip()}", True)
     settle(state)
     return changed
+
+
+def trigger_event(state: dict[str, Any], quest: dict[str, Any], letter: str, rev: int, now: int) -> dict[str, Any]:
+    """Play a quest note of kind "event" (Quest 2: finding Sir Ragnar sounds the alarm): reveal the whole map
+    and open every door when the note says so, and show the note as a scroll. An "ally" in the note (a figure
+    the heroes escort) is returned for Claude; the board does not draw allies yet."""
+    from .reveal import reveal_all
+    note = (quest.get("notes") or {}).get(letter)
+    if not note or note.get("kind") != "event":
+        events = [k for k, n in (quest.get("notes") or {}).items() if n.get("kind") == "event"]
+        raise Illegal(f"Note {letter!r} is not an event. Events in this quest: {', '.join(events) or 'none'}.")
+    if letter in (state.get("notesTaken") or []):
+        raise Illegal(f"Event {letter} has already happened.")
+    found = reveal_all(state, quest, bool(note.get("openAllDoors"))) if note.get("revealAll") else []
+    state["notesTaken"] = (state.get("notesTaken") or []) + [letter]
+    # What the players read on the scroll: the note's own "scroll" text when it has one (the full note text
+    # can hold instructions meant for Zargon only).
+    state["note"] = {"id": f"n{rev}", "title": note.get("title") or "Event", "text": note.get("scroll") or note["text"],
+                     "gold": 0, "hero": None, "ts": now}
+    log(state, note["text"].split(".")[0] + ".", True)
+    return {"event": letter, "revealed": [m["id"] for m in found], "doorsOpened": bool(note.get("openAllDoors")),
+            "ally": note.get("ally")}
 
 
 def place_monster(state: dict[str, Any], quest: dict[str, Any], kind: str, at: list[int],

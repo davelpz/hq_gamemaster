@@ -21,7 +21,7 @@ from .. import dice
 from ..board import monster_name
 from . import Illegal
 from . import effects as fx_
-from .geometry import can_melee
+from .geometry import can_melee, can_melee_diagonal
 from .reveal import log
 from .turns import end_turn, finish_action, label, start_round
 
@@ -51,7 +51,9 @@ def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any]) -> Non
     m = (state.get("monsters") or {}).get(mid)
     if not m:
         raise Illegal("There is no such monster on the board.")
-    if not can_melee(state.get("doors") or {}, h["x"], h["y"], m["x"], m["y"]):
+    doors = state.get("doors") or {}
+    if not (can_melee(doors, h["x"], h["y"], m["x"], m["y"])
+            or (h.get("diagonal") and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"]))):
         raise Illegal("Move next to the monster first (no wall or closed door between you).")
     bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
     extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)

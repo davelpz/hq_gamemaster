@@ -65,7 +65,13 @@ function furnitureCells() {
   return s;
 }
 // Melee reach: orthogonally adjacent with no wall or closed door on the shared edge.
-function canMelee(ax,ay,bx,by) {
+function canMelee(ax,ay,bx,by, diagonal) {
+  // Staff and Longsword (hero.diagonal, set by the server from the weapon) also reach diagonal neighbours,
+  // unless both ways around the shared corner are walled (the line-of-sight corner rule).
+  if (diagonal && Math.abs(ax-bx) === 1 && Math.abs(ay-by) === 1) {
+    const blocked = (x1,y1,x2,y2) => { const e = edgeBetween(x1,y1,x2,y2).split(":"); return edgeBlocks(e[0], +e[1], +e[2]); };
+    return !((blocked(ax,ay,bx,ay) || blocked(bx,ay,bx,by)) && (blocked(ax,ay,ax,by) || blocked(ax,by,bx,by)));
+  }
   if (Math.abs(ax-bx)+Math.abs(ay-by) !== 1) return false;
   const e = edgeBetween(ax,ay,bx,by).split(":");
   return !edgeBlocks(e[0], +e[1], +e[2]);
@@ -338,7 +344,7 @@ function renderBoard() {
   const hidM = [];
   const h = myTurn ? S.heroes[S.active] : null;
   for (const [list, ghost] of [[mons,false],[hidM,true]]) for (const m of list) {
-    const adj = h && !ghost && canMelee(h.x,h.y,m.x,m.y);
+    const adj = h && !ghost && canMelee(h.x,h.y,m.x,m.y, h.diagonal);
     const gg = el("g", { opacity: ghost ? .4 : 1, class: (!ghost) ? "cell-hot" : "" }, g);
     const lu = !ghost && lungeOf("m:" + m.id);
     if (lu) { gg.classList.add("lunge"); gg.setAttribute("style", `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms`); }
@@ -395,9 +401,12 @@ function renderSide() {
     b.innerHTML = S.zargonDone
       ? `<div class="eyebrow">Monsters have moved</div><div class="who">Zargon's turn: defend!</div><div class="what">Roll defense for the ${n === 1 ? "attack" : n + " attacks"} below. Zargon's turn ends after the last defense.</div>`
       : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Zargon's turn. Type ZT in Claude. The board updates when the monsters move.</div>`;
+  } else if (S.phase === "armory") {
+    b.className = "banner";
+    b.innerHTML = `<div class="eyebrow">Between quests</div><div class="who">The armory is open</div><div class="what">Spend your gold on weapons and armor. Ask Claude to load the next quest when everyone is ready.</div>`;
   } else {
     b.className = "banner zargon";
-    b.innerHTML = `<div class="who">Quest over</div><div class="what">Restart the quest to play again.</div>`;
+    b.innerHTML = `<div class="who">Quest over</div><div class="what">Ask Claude to end the quest (end_quest), or restart it.</div>`;
   }
   // pending defends
   const pend = S.pending || [];
@@ -419,9 +428,13 @@ function renderSide() {
       <div class="pnote">Type resolve in Claude.</div></div>` : "";
   // actions
   const a = $("actions"); a.innerHTML = ""; let hint = "";
+  if (S.phase === "armory") {
+    const x = document.createElement("button"); x.type = "button"; x.className = "brass wide"; x.textContent = "Open the armory";
+    x.addEventListener("click", () => openArmory()); a.appendChild(x);
+  }
   if (S.phase === "heroes" && !pend.length) {
     const t = S.turn, hh = S.heroes[S.active];
-    const near = Object.values(S.monsters||{}).filter(m => canMelee(hh.x,hh.y,m.x,m.y));
+    const near = Object.values(S.monsters||{}).filter(m => canMelee(hh.x,hh.y,m.x,m.y, hh.diagonal));
     let sel = selected && S.monsters[selected];
     if ((!sel || !near.includes(sel)) && near.length === 1) sel = near[0];
     const adj = sel && near.includes(sel);
@@ -676,6 +689,74 @@ $("heroModalBody").addEventListener("click", e => {
 function adjustBody(id, d) { return send("adjust_body", { hero: id, delta: d }); }   // a hand fix, any time
 function closeHero() { openHeroId = null; openSchool = null; itemPick = null; itemMsg = ""; lastHeroHtml = ""; $("heroModal").hidden = true; }
 
+
+// ---------- The armory (M7) ----------
+// Between quests (game/state phase "armory") heroes spend their gold. The campaign document holds what each
+// hero owns; the server checks gold, who may use what and one armor piece per slot (hqgm/rules/campaign.py).
+let campaignDoc = null, armoryCards = null, armoryOpen = false, armoryHero = "barbarian", armoryMsg = "";
+function loadArmoryCards() {
+  if (armoryCards) return Promise.resolve(armoryCards);
+  return fetch("/api/armory").then(r => r.json()).then(c => (armoryCards = c));
+}
+async function openArmory(hero) {
+  armoryOpen = true; if (hero) armoryHero = hero; armoryMsg = "";
+  await loadArmoryCards(); renderArmory();
+}
+function closeArmory() { armoryOpen = false; $("armoryModal").hidden = true; }
+// Carried things that can be put on or taken up: armory weapons and armor (a fallen friend's, picked up),
+// and the artifact weapons and armor. Potions, tool kits and rings work while carried.
+const ARTIFACT_GEAR = new Set(["Borin's Armor", "Spirit Blade", "Orc's Bane", "Wizard's Staff", "Phantom Blade", "Fortune's Longsword"]);
+function canEquip(name) {
+  const plain = String(name).replace(/’/g, "'");
+  if (ARTIFACT_GEAR.has(plain)) return true;
+  const c = (armoryCards || []).find(x => x.name === name);
+  return !!c && c.slot !== "misc";
+}
+function renderArmory() {
+  if (!armoryOpen || !armoryCards || !S) return;
+  const ch = ((campaignDoc || {}).heroes || {})[armoryHero] || { gold: S.heroes[armoryHero].gold || 0, weapons: [S.heroes[armoryHero].weapon].filter(Boolean), weapon: S.heroes[armoryHero].weapon, armor: [], items: [] };
+  const h = S.heroes[armoryHero], hm = HERO_META[armoryHero];
+  const tabs = S.order.map(id => `<button type="button" class="chip school${id === armoryHero ? " on" : ""}" data-ahero="${id}">${HERO_META[id].label} (${(((campaignDoc||{}).heroes||{})[id]||{gold: S.heroes[id].gold||0}).gold}g)</button>`).join("");
+  const ownedWeapons = (ch.weapons || []).map(w => itemThumb(w, `<div class="itemacts">${w === ch.weapon
+      ? '<span class="fxchip">In hand</span>' : `<button type="button" class="mini" data-equip="${esc(w)}">Use</button>`}</div>`)).join("");
+  const worn = (ch.armor || []).map(a => cardThumb(a, "armory", "", "Worn")).join("");
+  const carried = (ch.items || []).map(it => itemThumb(it, canEquip(it)
+      ? `<div class="itemacts"><button type="button" class="mini" data-equip="${esc(it)}">Equip</button></div>` : "")).join("");
+  const owned = new Set([...(ch.weapons || []), ...(ch.armor || [])]);
+  const shop = armoryCards.map(c => {
+    const notMine = (c.notFor || []).includes(armoryHero), poor = (c.cost || 0) > ch.gold, have = owned.has(c.name) && c.slot !== "misc";
+    const why = notMine ? `Not for the ${hm.label}` : have ? "Owned" : poor ? "Not enough gold" : "";
+    const stat = c.attack ? `${c.attack} attack` : c.defendBonus ? `+${c.defendBonus} defend` : "";
+    return itemThumb(c.name, `<div class="cap">${esc(c.cost)}g${stat ? " · " + esc(stat) : ""}</div>
+      <div class="itemacts"><button type="button" class="mini" data-buy="${esc(c.name)}" ${why ? "disabled" : ""} title="${esc(why)}">${why ? esc(why) : "Buy"}</button></div>`);
+  }).join("");
+  $("armoryModalBody").innerHTML = `<div class="mhead"><div><h2>The Armory</h2>
+      <div class="sub">Between quests. Gold is shared out as each hero earned it; a hero may own several weapons and fights with one.</div></div>
+      <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
+    <div class="mbody">
+      <div class="chips" style="margin-bottom:12px">${tabs}</div>
+      <div class="tiles">${["Attack", "Defend", "Body", "Mind"].map((k, i) => `<div class="tile"><div class="k">${k}</div><div class="v">${[h.attack, h.defend, h.maxBody, h.maxMind][i]}</div></div>`).join("")}</div>
+      ${armoryMsg ? `<div class="spellmsg" role="alert">${esc(armoryMsg)}</div>` : ""}
+      <div><div class="sec">Weapons</div><div class="cardgrid">${ownedWeapons || '<span class="muted">No weapon: attacks with 1 die.</span>'}</div></div>
+      ${worn ? `<div><div class="sec">Armor worn</div><div class="cardgrid">${worn}</div></div>` : ""}
+      ${carried ? `<div><div class="sec">Carried</div><div class="cardgrid">${carried}</div></div>` : ""}
+      <div><div class="sec">For sale (${ch.gold} gold)</div><div class="cardgrid">${shop}</div></div>
+    </div>
+    <div class="mfoot"><button type="button" data-act="close">Done</button></div>`;
+  $("armoryModal").hidden = false;
+}
+$("armoryModalBody").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  if (b.dataset.act === "close") { closeArmory(); return; }
+  if (b.dataset.card !== undefined) { showCard(b.dataset.card, b.dataset.deck || null, {}); return; }
+  if (b.dataset.ahero) { armoryHero = b.dataset.ahero; armoryMsg = ""; renderArmory(); return; }
+  if (b.dataset.buy || b.dataset.equip) {
+    const ok = await send(b.dataset.buy ? "buy" : "equip", { hero: armoryHero, item: b.dataset.buy || b.dataset.equip });
+    armoryMsg = ok ? "" : lastActError; renderArmory();
+  }
+});
+$("armoryModal").addEventListener("click", e => { if (e.target.id === "armoryModal") closeArmory(); });
+
 // ---------- Spell picker (M6) ----------
 // "Cast spell" opens this: the caster's spell cards (cast ones are stamped), then the targets for the chosen
 // spell. The server checks school, once per quest, line of sight and the turn, rolls and applies the card
@@ -775,7 +856,7 @@ async function itemClick(id, b) {
 $("heroModal").addEventListener("click", e => { if (e.target.id === "heroModal") closeHero(); });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (spellPick) closeSpells(); else if (openHeroId) closeHero();
+  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (spellPick) closeSpells(); else if (armoryOpen) closeArmory(); else if (openHeroId) closeHero();
 });
 // ---------- Combat FX ----------
 // state.fx = { id, ts, ev: [event...] }. Every open board plays a new id once. Events:
@@ -1078,6 +1159,8 @@ window.addEventListener("hashchange", render);
   db = HQDB.connect({ onStatus: t => { if (t === "Connected") Sver = 0; setStatus(t); } });
   const timer = setTimeout(() => showMsg("The game server isn't answering yet. Is \"python -m hqgm\" running?"), 10000);
   try { db.doc("zargon/deck").onSnapshot(s => onDeck(s.exists ? s.data() : null), () => {}); } catch (e) {}
+  // The campaign (gold and kit between quests) feeds the armory screen.
+  try { db.doc("campaign").onSnapshot(s => { campaignDoc = s.exists ? s.data() : null; if (armoryOpen) renderArmory(); }, () => {}); } catch (e) {}
   db.doc("game/state").onSnapshot(snap => {
     clearTimeout(timer); showMsg("");
     if (!snap.exists) {

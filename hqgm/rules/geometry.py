@@ -38,6 +38,16 @@ def can_melee(doors: dict[str, str], ax: int, ay: int, bx: int, by: int) -> bool
     return not step_edge_blocks(doors, ax, ay, bx, by)
 
 
+def can_melee_diagonal(doors: dict[str, str], ax: int, ay: int, bx: int, by: int) -> bool:
+    """A long weapon (Staff, Longsword) reaches a diagonal neighbour unless both ways around the shared corner
+    are walled (the same corner rule as line of sight: "touching a corner is fine")."""
+    if abs(ax - bx) != 1 or abs(ay - by) != 1:
+        return False
+    via_a = step_edge_blocks(doors, ax, ay, bx, ay) or step_edge_blocks(doors, bx, ay, bx, by)
+    via_b = step_edge_blocks(doors, ax, ay, ax, by) or step_edge_blocks(doors, ax, by, bx, by)
+    return not (via_a and via_b)
+
+
 def _sign(v: float) -> int:
     return (v > 0) - (v < 0)
 

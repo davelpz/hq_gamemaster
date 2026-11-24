@@ -15,7 +15,10 @@ import copy
 import time
 from typing import Any, Callable
 
+from . import deck as deckmod
 from .actions import _quest_number, ensure_quest, now_ms
+from .rules import campaign as camp
+from .rules.intents import new_game
 from .rules import Illegal, items, search, spells
 from .rules import zargon as rz
 from .store import DocStore, VersionConflict
@@ -150,6 +153,72 @@ async def use_item(store: DocStore, hero: str, item: str, target: str | None = N
         if res.get("needs_ruling"):
             return {"ok": False, "error": "needs_ruling", "message": res["needs_ruling"]}
         out.update(res)
+    return out
+
+
+async def get_campaign(store: DocStore) -> dict[str, Any]:
+    doc = store.get("campaign")
+    if not doc:
+        return {"ok": True, "exists": False, "message": "No campaign yet: it starts when the first quest ends (end_quest)."}
+    return {"ok": True, "exists": True, "version": doc.version, **doc.data}
+
+
+async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
+                    give: dict[str, str | None] | None = None) -> dict[str, Any]:
+    """Close the current quest into the campaign and open the armory (game/state phase "armory")."""
+    try:
+        doc, quest = await _load(store)
+        if doc.data.get("phase") == "armory":
+            raise Illegal("The quest is already over; the armory is open. Next: load_quest.")
+        cdoc = store.get("campaign")
+        campaign = copy.deepcopy(cdoc.data) if cdoc else camp.new_campaign(quest)
+        summary = camp.end_quest(campaign, doc.data, quest, outcome, reward_each, give)
+        state = copy.deepcopy(doc.data)
+        camp.to_armory(state, quest, campaign)
+        from .rules.reveal import log
+        log(state, f"Quest {quest['id']} is over ({outcome}). Body, Mind and spells are restored. The armory is open.", True)
+        state["rev"], state["by"] = int(state.get("rev") or 0) + 1, "zargon"
+        await store.set("campaign", campaign, cdoc.version if cdoc else None)
+        new = await store.set("game/state", state, doc.version)
+    except Illegal as e:
+        return _fail(e)
+    except VersionConflict as e:
+        return _fail(e, "version_conflict")
+    return {"ok": True, "version": new.version, **summary, "lostArtifacts": campaign.get("lostArtifacts", [])}
+
+
+async def load_quest(store: DocStore, quest_no: int, force: bool = False) -> dict[str, Any]:
+    """Start quest ``quest_no`` with the campaign heroes: fresh map, full Body and Mind, a new Treasure deck
+    without the potions the heroes carry. Normally after end_quest; ``force`` replaces a quest in progress."""
+    try:
+        doc = store.get("game/state")
+        if doc and doc.data.get("phase") not in ("armory", "over") and not force:
+            raise Illegal("A quest is in progress. End it first with end_quest (or pass force=true to throw it away).")
+        quest = await ensure_quest(store, int(quest_no))
+        cdoc = store.get("campaign")
+        campaign = cdoc.data if cdoc else camp.new_campaign(quest)
+        doc = store.get("game/state")
+        state = new_game(quest, int((doc.data.get("rev") if doc else 0) or 0))
+        camp.apply_to_state(state, quest, campaign)
+        state["rev"] += 1
+        state["by"] = "zargon"
+        minus = camp.carried_treasure(campaign)
+        await store.set("zargon/deck", deckmod.new_deck(quest["id"], minus))
+        if not cdoc:
+            await store.set("campaign", campaign)
+        new = await store.set("game/state", state, doc.version if doc else None)
+    except Illegal as e:
+        return _fail(e)
+    except VersionConflict as e:
+        return _fail(e, "version_conflict")
+    return {"ok": True, "version": new.version, "quest": quest["id"], "name": quest["name"], "goal": quest.get("goal"),
+            "deckWithout": minus, "lostArtifacts": campaign.get("lostArtifacts", [])}
+
+
+async def trigger_event(store: DocStore, letter: str) -> dict[str, Any]:
+    out = await _mutate(store, lambda s, q, rev, fx: rz.trigger_event(s, q, letter, rev, fx["ts"]))
+    if out["ok"]:
+        out.update(out.pop("result"))
     return out
 
 

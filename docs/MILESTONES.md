@@ -117,6 +117,23 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
 `load_quest`, campaign document (gold, items, armory), armory shop screen, quest transcription workflow
 (PDF page -> JSON -> overlay check image -> load). Rogue support (token, card, choose four heroes).
 
+- Status (in progress, 24 Nov 2026): campaign, armory and Quest 2 done. 423 pytest tests pass.
+  Rulebook read from docs/F3649_en-us_heroquest-game-instructions-rulebook.pdf (p.13 armory, p.21 dead heroes,
+  p.22 between quests). `campaign` document; MCP `end_quest`, `load_quest`, `get_campaign` (20 tools);
+  board armory screen (buy, choose weapon, equip carried armor) with `buy` / `equip` intents; stats from
+  equipment (weapon dice, armor, plate mail movement, diagonal long weapons, Talisman and Ring of Fortitude);
+  dead heroes' things to a friend or the monsters (stolen artifacts listed to bring back); Restart quest keeps
+  the campaign kit. Quest tools: `hqgm/quests.py`, `scripts/quest_check.py`, `scripts/quest_overlay.py`.
+  Quest 2 (The Rescue of Sir Ragnar) transcribed from the Quest Book in the same PDF (PDF page 17; the quests
+  run one per page from PDF page 16, the symbol legend is on PDF page 30) and checked against the printed map
+  with the overlay; trapped chests and quest events (`trigger_event`, reveal-all) added for it.
+  Dave's rulings (24 Nov 2026): Claude tracks Sir Ragnar in chat for now (no ally figure yet); Quest 2's
+  potion follows the Potion of Healing card (1 red die); the permissive reading of the rulebook conflicts:
+  a fallen hero can still be saved by another hero's Water of Healing, monsters may pass through other
+  monsters (not stop on them), and treasure searches stay unrestricted.
+  Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 3 to 14, Rogue
+  (needs Dave's card), ranged/thrown weapons and artifact weapon powers.
+
 ## M8. Polish (pick and choose)
 
 Sound effects with a mute button, spell animations for Ball of Flame and Fire of Wrath, LAN play with a

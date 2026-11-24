@@ -65,6 +65,11 @@ are kept. To go back, stop the server and run:
 
 The save you replaced is kept in `saves/history/` as `...-prerestore.json`, so a restore can be undone.
 
+Between quests: tell Claude the quest is over. It calls `end_quest`, the board opens the armory (gold and
+treasure carry over), and `load_quest(N)` starts the next one. New quests are transcribed into
+`data/quests/questN.json`; check one with `python scripts/quest_check.py N` and draw it with
+`python scripts/quest_overlay.py N` to compare with the printed map.
+
 ## Layout
 
 | Path | What |

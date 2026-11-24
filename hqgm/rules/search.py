@@ -86,6 +86,14 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
             log(state, f"The {who} searches: {ruling or note['text']}", True)
             result.update(questNote=letter, text=note["text"])
         elif note and note.get("kind") == "treasure" and not taken:
+            trap = note.get("trap")
+            if trap and letter not in (state.get("trapsDisarmed") or []):
+                # A trapped chest (Quest 2, note A): searching before the trap is disarmed springs it.
+                dmg = fx_.damage_hero(state, hid, int(trap.get("damage") or 1), trap.get("text") or "A trap springs")
+                if trap.get("poison"):
+                    h["poisonDamage"] = int(h.get("poisonDamage") or 0) + dmg   # Venom Antidote can heal it
+                state["trapsDisarmed"] = (state.get("trapsDisarmed") or []) + [letter]   # sprung: it is spent
+                result["trapSprung"] = {"damage": dmg, "poison": bool(trap.get("poison"))}
             gold = int(note.get("gold") or 0)
             h["gold"] = (h.get("gold") or 0) + gold
             for item in note.get("items") or []:

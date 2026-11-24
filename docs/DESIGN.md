@@ -99,6 +99,7 @@ sections 1 to 3. Summary:
 | `game/state` | shared | Live game: `quest, board{quest, name, goal, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken` |
 | `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, heroStats, wandering, secretDoors, traps, notes` |
 | `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
+| `campaign` (M7) | server, read by browsers | `heroes{id:{name, gold, items[], weapons[], weapon, armor[]}}, completed[], lostArtifacts[], history[]`. Written by `end_quest` and the armory intents; `load_quest` and Restart quest build heroes from it (`rules/campaign.py: hero_stats`). game/state phase `armory` = between quests. |
 
 Store semantics (`hqgm/store.py`), identical to the artifact db:
 - integer `version` per document, +1 on every write; `if_version` mismatch is a conflict;
@@ -120,7 +121,10 @@ Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer nee
 // "escapeTo": [x, y] is the safe place the quest map marks for the Dread spell Escape (Quest 1 has none).
 ```
 
-`kind` is `treasure`, `search` (flavor on any search), `monster` (changes a monster, not a treasure note)
+`kind` is `treasure` (optional `gold`, `items`, `once`, and `trap` {damage, poison, text}: a trapped chest that
+springs on the first search unless the trap was disarmed, listed in `game/state.trapsDisarmed`), `event` (a
+scripted moment played with the MCP tool `trigger_event`: `revealAll`, `openAllDoors`, `ally`, `title`,
+`scroll` for the players' text; Quest 2's alarm), `search` (flavor on any search), `monster` (changes a monster, not a treasure note)
 or `trap`/`secret` (later quests). The server never sends `notes` to a browser.
 
 ### 4.3 Target model (M3+)
@@ -133,7 +137,7 @@ Introduce typed models in `hqgm/models.py` (pydantic) for `GameState`, `Hero`, `
   break rolls happen when the spell lands (where the card allows) and at the start of the hero's turn (a
   sleeping monster: at the start of Zargon's turn). `bonusAttack` and the monster field `skipRound` are still
   read (Tempest and the Rod of Telekinesis keep using `skipRound`). The pydantic models are not done yet.
-- `campaign` document: hero gold, items, armory purchases and completed quests across quests.
+- `campaign` document (done in M7, see 4.1).
 
 ## 5. Browser protocol (`/ws`)
 
@@ -215,7 +219,7 @@ all-or-nothing (rules run on a copy) and stamped `by = "zargon"`; results carry 
 | `narrate(text, note?, card?)` | Log line, optional parchment `note` or card `reveal`. |
 | `gm_adjust(patch, reason)` | Escape hatch: validated partial update of heroes/monsters/flags with a logged reason. |
 | `place_monster(type, at, name?)` | Wandering monsters, summons. |
-| `load_quest(n, carry_over)` | Load questN, reset deck, carry campaign items. |
+| `load_quest(n, force?)` (M7, done) | Load questN with the campaign heroes, reset the deck minus carried potions. Also `end_quest(outcome, reward_each, give)` and `get_campaign()`. |
 | `get_rules(topic)` | MCP resource or tool returning the relevant reference section (spells, searches, ...). |
 
 Compat tools stay for debugging and odd cases.

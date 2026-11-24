@@ -30,6 +30,8 @@ Tools. Prefer the checked ones: the server enforces the rules and rolls the dice
 - `roll_dice(combat, red)`: every other die roll. Never roll in Python and never pick results yourself.
 - `draw_treasure(hero, round)`: draws from the deck, applies the leave/return rule, records the draw; the board flips the card up by itself. You still apply the effect.
 - `lookup_card(name)`: card text. `reset_deck(quest, minus)`: a full deck for a new quest.
+- `end_quest(outcome, reward_each?, give?)`, `load_quest(n)`, `get_campaign()`: between quests (see below).
+- `trigger_event(letter)`: a scripted quest moment, such as Quest 2's alarm (see below).
 - `get_doc(path)` / `write_doc(path, data, op="merge", if_version)` / `list_docs()`: raw documents, for the rare case none of the tools above covers. Read first, write with the `if_version` you read; arrays replace wholesale, objects deep-merge, `{"__delete__": true}` removes a key; `"$now"` becomes the server time. The server stamps `rev`/`by`. Browsers cannot write `game/state`; you can.
 
 Reveals happen on the server: when a hero moves or opens a door on the board, the rooms, monsters, furniture and doors they can see appear by themselves. Only monsters in `get_situation().monsters` are on the board; never move or mention one that is not there yet.
@@ -71,6 +73,17 @@ The result tells you what happened (card, gold, monster id, found doors). If it 
 - Potion of Battle: the board offers the reroll right after the attack roll, before the monster defends. Venom Antidote heals only poison needle or dart damage: when such a trap hits, add the damage to the hero's `poisonDamage` with `gm_adjust`.
 - `needs_ruling`: Summon Specters (no stat card yet), and Escape when the quest has no `escapeTo` square. Nothing was changed: decide, then apply with `gm_adjust`, `place_monster` or `narrate`.
 - Full rules for each spell, potions and fallen heroes: reference section 6. Card text: `lookup_card`.
+
+## Between quests (campaign)
+
+The rulebook (p.22): a quest is won when its goal is done and the living heroes are back on the stairway. Heroes keep the gold and treasure they found; Body, Mind and spells come back; between quests they shop at the armory.
+
+1. When the quest ends, give the final reward (the Quest Book says how much; split it) and call `end_quest(outcome, reward_each, give)`. `outcome` is "won", "abandoned" (they went back early) or "failed" (all fell). For each dead hero, `give` names the living hero in the same room who picks up their weapons, armor, gold and treasure, e.g. `{"elf": "dwarf"}`; leave a dead hero out and the monsters claim it all. A dead hero comes back as a new character with the starting kit.
+2. The board opens the armory: players buy weapons and armor and choose which weapon to fight with. The server checks gold, who may use what and one armor piece per slot. Stats follow the kit (helmet +1 defend, plate mail 1 red die for movement, Staff and Longsword attack diagonally).
+3. When everyone is ready: `load_quest(N)`. A new Treasure deck is shuffled without the potions the heroes carry. `get_campaign()` shows gold, kit, completed quests, and `lostArtifacts`: artifacts the monsters took from a dead hero, which you must place as a treasure early in the next quest (rulebook p.22).
+4. Not modelled by the server yet (apply with `gm_adjust` and narration): crossbow, dagger and handaxe ranged or thrown attacks, and the artifact weapons' special powers.
+
+Quest events: a quest note of kind "event" is played with `trigger_event(letter)`. Quest 2's X: when the heroes find Sir Ragnar, call `trigger_event("X")`; every room, monster and door appears and all doors open. Sir Ragnar himself is not drawn on the board yet: keep track of his square, Body (2) and moves (the hero who opened his cell rolls 1 red die after their own turn) in the chat, and tell Dave. Trapped chests (Quest 2's A) spring by themselves on the first treasure search unless the trap was disarmed (`gm_adjust` with `trapsDisarmed`).
 
 ## Rules and judgement
 

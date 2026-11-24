@@ -1,0 +1,249 @@
+"""The campaign: what the heroes carry from one quest to the next, and the armory between quests (M7).
+
+Rulebook (2021), "What happens between quests?" (p.22) and "A Trip to the Armory" (p.13):
+* starting Body and Mind come back and all spells return once a quest is over;
+* heroes keep the treasure they found (gold, potions, artifacts) and take it into the next quest;
+* between quests they may buy any number of weapons and armor from the armory with their gold; the
+  items are always in stock;
+* a hero may own several weapons but attacks with one at a time;
+* a dead hero is out for the rest of the quest and may be renamed and played as a new character next quest.
+  Their armor, weapons and treasure can be picked up by another hero in the same room; otherwise the
+  monsters claim them and they leave the game (an artifact the monsters steal turns up as treasure early in
+  the next quest);
+* a quest's final reward is split among the heroes.
+
+The ``campaign`` document:
+    {"heroes": {id: {"name", "gold", "items": [...], "weapons": [...], "weapon": <in use>, "armor": [...]}},
+     "completed": [quest ids], "lostArtifacts": [...], "history": [{quest, outcome, round}]}
+``weapons`` are the weapons a hero owns, ``weapon`` the one in use, ``armor`` the armor pieces worn (one per
+slot: armor, helmet, shield, bracers). Everything else they carry is in ``items`` (potions, tool kit,
+artifacts such as the Talisman of Lore, which work while carried).
+
+:func:`hero_stats` turns that into the numbers the game uses: attack = the weapon's dice (1 without a weapon,
+Dave's Rust ruling), defend = the character card's dice plus armor bonuses (no shield with a Battle Axe or a
+Staff), Body and Mind plus artifact bonuses, plate mail limits movement to 1 red die, and long weapons
+attack diagonally.
+
+Not modelled yet (Claude rules on them): ranged and thrown attacks (crossbow, dagger, handaxe), and the
+artifact weapons' special powers (Spirit Blade against undead, Orc's Bane, Phantom Blade, Fortune's Longsword).
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from .. import cards
+from ..board import HERO_LABELS, HERO_ORDER
+from . import Illegal
+
+ARMOR_SLOTS = ("armor", "helmet", "shield", "bracers")
+
+
+def _label(hid: str) -> str:
+    return HERO_LABELS.get(hid, hid)
+
+
+def _card(name: str) -> dict[str, Any]:
+    c = cards.find(name, "armory") or cards.find(name, "artifacts")
+    if not c:
+        raise Illegal(f"No armory or artifact card named {name!r}.")
+    return c
+
+
+def fresh_hero(quest: dict[str, Any], hid: str) -> dict[str, Any]:
+    """A hero as they start their first quest (or a new character after a death)."""
+    w = quest["heroStats"][hid].get("weapon")
+    return {"name": None, "gold": 0, "items": [], "weapons": [w] if w else [], "weapon": w, "armor": []}
+
+
+def new_campaign(quest: dict[str, Any]) -> dict[str, Any]:
+    return {"heroes": {h: fresh_hero(quest, h) for h in HERO_ORDER}, "completed": [], "lostArtifacts": [],
+            "history": []}
+
+
+def hero_stats(quest: dict[str, Any], hid: str, ch: dict[str, Any]) -> dict[str, Any]:
+    """Body, Mind, Attack, Defend and flags for a hero from their character card and equipment."""
+    base = quest["heroStats"][hid]
+    weapon = ch.get("weapon")
+    wcard = _card(weapon) if weapon else None
+    attack = int(wcard.get("attack", base["attack"])) if wcard else 1
+    defend = int(base["defend"])
+    worn = []
+    for a in ch.get("armor", []):
+        c = _card(a)
+        if c.get("slot") == "shield" and wcard and "Shield" in (wcard.get("notWith") or []):
+            continue          # no shield with a Battle Axe or a Staff
+        defend += int(c.get("defendBonus") or 0)
+        worn.append(a)
+    body, mind = int(base["body"]), int(base["mind"])
+    for it in ch.get("items", []):
+        c = cards.find(it, "artifacts")
+        if not c or c.get("slot") != "misc":
+            continue
+        if hid in (c.get("notFor") or []):
+            continue
+        defend += int(c.get("defendBonus") or 0)              # Wizard's Cloak
+        if "Body Points by 1" in c.get("text", ""):
+            body += 1                                          # Ring of Fortitude
+        if "Mind Points by 1" in c.get("text", ""):
+            mind += 1                                          # Talisman of Lore
+    out = {"attack": attack, "defend": defend, "body": body, "maxBody": body, "mind": mind, "maxMind": mind,
+           "weapon": weapon, "armor": ", ".join(worn) or None}
+    if "Plate Mail" in worn:
+        out["moveDice"] = 1                                    # plate mail: 1 red die for movement
+    if wcard and (wcard.get("diagonal") or "diagonally" in wcard.get("text", "")):
+        out["diagonal"] = True     # Staff, Longsword; artifacts say it in their text (Wizard's Staff, Fortune's Longsword)
+    return out
+
+
+def apply_to_state(state: dict[str, Any], quest: dict[str, Any], campaign: dict[str, Any]) -> None:
+    """Put the campaign heroes (stats, gold, items, names) into a fresh game/state."""
+    state["items"] = {}
+    for hid, h in state["heroes"].items():
+        ch = campaign["heroes"].get(hid) or fresh_hero(quest, hid)
+        for k in ("moveDice", "diagonal"):
+            h.pop(k, None)
+        h.update(hero_stats(quest, hid, ch))
+        h["gold"] = ch.get("gold", 0)
+        h["alive"] = True
+        if ch.get("name"):
+            h["name"] = ch["name"]
+        if ch.get("items"):
+            state["items"][hid] = list(ch["items"])
+
+
+def carried_treasure(campaign: dict[str, Any]) -> dict[str, int]:
+    """Treasure-deck cards the heroes carry into the next quest (they stay out of the deck)."""
+    deck_names = set(cards.names("treasure"))
+    out: dict[str, int] = {}
+    for ch in campaign["heroes"].values():
+        for it in ch.get("items", []):
+            if it in deck_names:
+                out[it] = out.get(it, 0) + 1
+    return out
+
+
+def end_quest(campaign: dict[str, Any], state: dict[str, Any], quest: dict[str, Any], outcome: str,
+              reward_each: int = 0, give: dict[str, str | None] | None = None) -> dict[str, Any]:
+    """Close the quest into the campaign. Returns a summary. ``campaign`` is mutated.
+
+    ``outcome``: "won" (goal reached and back at the stairway), "abandoned" (returned early) or "failed".
+    ``reward_each``: gold for every surviving hero (the quest's final reward, already split).
+    ``give``: for each dead hero, the living hero in their room who picks up their things; leave a dead hero
+    out (or null) and the monsters claim everything (artifacts go to ``lostArtifacts``).
+    """
+    if outcome not in ("won", "abandoned", "failed"):
+        raise Illegal('outcome must be "won", "abandoned" or "failed".')
+    give = give or {}
+    summary: dict[str, Any] = {"quest": quest["id"], "outcome": outcome, "heroes": {}}
+    dead = [h for h in HERO_ORDER if not state["heroes"][h].get("alive")]
+    for hid in HERO_ORDER:
+        sh = state["heroes"][hid]
+        ch = campaign["heroes"].setdefault(hid, fresh_hero(quest, hid))
+        ch["gold"] = int(sh.get("gold") or 0)
+        ch["items"] = list((state.get("items") or {}).get(hid, []))
+        lost = (state.get("lostItems") or {}).get(hid, [])
+        for name in lost:                                     # Rust: gone for good
+            if name in ch["weapons"]:
+                ch["weapons"].remove(name)
+            if name in ch["armor"]:
+                ch["armor"].remove(name)
+        ch["weapon"] = sh.get("weapon") if sh.get("weapon") in ch["weapons"] else (ch["weapons"][0] if ch["weapons"] else None)
+    for hid in dead:
+        ch = campaign["heroes"][hid]
+        heir = give.get(hid)
+        things = ch["weapons"] + ch["armor"] + ch["items"]
+        if heir:
+            if heir not in state["heroes"] or not state["heroes"][heir].get("alive"):
+                raise Illegal(f"{heir!r} cannot pick up the {_label(hid)}'s things (not a living hero).")
+            hh = campaign["heroes"][heir]
+            hh["gold"] += ch["gold"]
+            hh["items"] += ch["weapons"] + ch["armor"] + ch["items"]   # they choose what to use in the armory
+            summary["heroes"][hid] = {"died": True, "pickedUpBy": heir, "things": things, "gold": ch["gold"]}
+        else:
+            stolen = [t for t in things if cards.find(t, "artifacts")]
+            campaign["lostArtifacts"] = campaign.get("lostArtifacts", []) + stolen
+            summary["heroes"][hid] = {"died": True, "claimedByMonsters": things, "gold": ch["gold"],
+                                      "artifactsToReturn": stolen}
+        campaign["heroes"][hid] = fresh_hero(quest, hid)       # a new character next quest
+    for hid in HERO_ORDER:
+        if hid not in dead and reward_each:
+            campaign["heroes"][hid]["gold"] += int(reward_each)
+        if hid not in dead:
+            summary["heroes"][hid] = {"gold": campaign["heroes"][hid]["gold"], "items": campaign["heroes"][hid]["items"]}
+    if outcome == "won" and quest["id"] not in campaign["completed"]:
+        campaign["completed"].append(quest["id"])
+    campaign["history"].append({"quest": quest["id"], "outcome": outcome, "round": state.get("round")})
+    return summary
+
+
+def to_armory(state: dict[str, Any], quest: dict[str, Any], campaign: dict[str, Any]) -> None:
+    """game/state between quests: phase "armory", heroes restored (stats from the campaign)."""
+    state.update(phase="armory", active=None, turn=None, pending=[], requests=[], zargonDone=False, dice=None)
+    apply_to_state(state, quest, campaign)
+    for h in state["heroes"].values():
+        h.pop("effects", None)
+
+
+def buy(campaign: dict[str, Any], hid: str, item: str) -> str:
+    """Buy one armory item. Returns a log line. Raises Illegal (not enough gold, not for this hero, ...)."""
+    c = cards.find(item, "armory")
+    if not c:
+        raise Illegal(f"The armory has no {item!r}.")
+    ch = campaign["heroes"][hid]
+    cost = int(c.get("cost") or 0)
+    if hid in (c.get("notFor") or []):
+        raise Illegal(f"The {_label(hid)} may not use {item}.")
+    if ch["gold"] < cost:
+        raise Illegal(f"{item} costs {cost} gold; the {_label(hid)} has {ch['gold']}.")
+    slot = c.get("slot")
+    if slot == "weapon":
+        if item in ch["weapons"]:
+            raise Illegal(f"The {_label(hid)} already owns a {item}.")
+        ch["weapons"].append(item)
+    elif slot in ARMOR_SLOTS:
+        worn = {(_card(a).get("slot")): a for a in ch["armor"]}
+        if slot in worn:
+            raise Illegal(f"The {_label(hid)} already wears {worn[slot]} ({slot}).")
+        if slot == "shield" and ch.get("weapon") and "Shield" in (_card(ch["weapon"]).get("notWith") or []):
+            raise Illegal(f"No shield with a {ch['weapon']}. Pick another weapon first.")
+        ch["armor"].append(item)
+    else:
+        ch["items"].append(item)
+    ch["gold"] -= cost
+    return f"The {_label(hid)} buys {item} for {cost} gold ({ch['gold']} left)."
+
+
+def equip(campaign: dict[str, Any], hid: str, item: str) -> str:
+    """Fight with an owned weapon, or put on armor the hero carries (an artifact like Borin's Armor, or a
+    dead friend's things picked up). The piece it replaces goes back into the hero's items. A shield and a
+    Battle Axe or Staff may both be owned; the shield just does not count while that weapon is in use."""
+    ch = campaign["heroes"][hid]
+    c = _card(item)
+    if hid in (c.get("notFor") or []):
+        raise Illegal(f"The {_label(hid)} may not use {item}.")
+    slot = c.get("slot")
+    if slot == "weapon":
+        if item not in ch["weapons"]:
+            if item not in ch["items"]:
+                raise Illegal(f"The {_label(hid)} does not own a {item}.")
+            ch["items"].remove(item)
+            ch["weapons"].append(item)
+        ch["weapon"] = item
+        return f"The {_label(hid)} takes up the {item}."
+    if slot in ARMOR_SLOTS:
+        if item not in ch["items"]:
+            raise Illegal(f"The {_label(hid)} does not carry {item}.")
+        for a in list(ch["armor"]):
+            if _card(a).get("slot") == slot:
+                ch["armor"].remove(a)
+                ch["items"].append(a)
+        ch["items"].remove(item)
+        ch["armor"].append(item)
+        return f"The {_label(hid)} puts on {item}."
+    raise Illegal(f"{item} is not a weapon or armor; it works while carried.")
+
+
+def snapshot(campaign: dict[str, Any]) -> dict[str, Any]:
+    return copy.deepcopy(campaign)

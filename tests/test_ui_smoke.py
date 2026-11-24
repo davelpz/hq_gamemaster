@@ -229,3 +229,21 @@ def test_spells_and_items_from_the_board(page, live_server):
     page.wait_for_function("S.items.elf && S.items.elf.includes('Potion of Defense')")
     assert page.evaluate("S.items.wizard") == []
     expect(page.locator('#heroes [data-hero="wizard"] .fxchip')).to_contain_text("+2 attack")
+
+
+def test_armory_between_quests(page, live_server):
+    """M7: after end_quest the board opens the armory; buying a Helmet raises the Barbarian's defend."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"barbarian": {"gold": 300}}},
+                                                       "reason": "The heroes found a chest."})["ok"]
+    assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
+    expect(page.locator("#banner")).to_contain_text("The armory is open")
+    page.locator("#actions button", has_text="Open the armory").click()
+    expect(page.locator("#armoryModal")).to_be_visible()
+    page.locator('#armoryModal button[data-buy="Helmet"]').click()
+    page.wait_for_function("S.heroes.barbarian.defend === 3")
+    expect(page.locator("#armoryModal .chips")).to_contain_text("Barbarian (175g)")
+    expect(page.locator('#armoryModal button[data-buy="Plate Mail"]')).to_be_disabled()
+    campaign = mcp_call(live_server.mcp_url, "get_campaign", {})
+    assert campaign["heroes"]["barbarian"]["armor"] == ["Helmet"] and campaign["completed"] == [1]

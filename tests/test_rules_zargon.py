@@ -215,3 +215,12 @@ def test_place_monster_uses_card_stats_and_a_free_square():
     with pytest.raises(Illegal, match="Unknown monster type"):
         rz.place_monster(s, QUEST, "dragon", [3, 17])
     assert rz.place_monster(s, QUEST, "goblin", [3, 17])["id"] == "wm2"
+
+
+def test_monsters_pass_through_other_monsters_but_not_heroes():
+    """Dave's ruling (24 Nov 2026): rulebook p.20 forbids passing over heroes only."""
+    # Room O: an orc at 4,17 with another orc at 4,16 in the way north; the room's east wall is solid.
+    s = zstate(orc("or9", 4, 17, move=2), orc("or8", 4, 16))
+    reach = monster_reach(s, QUEST, "or9")
+    assert "4,15" in reach and reach["4,15"] == 2           # straight through or8's square
+    assert "4,16" not in reach                               # but it cannot stop there
