@@ -1,0 +1,105 @@
+"""Monster movement: where a monster can go this turn and whom it can attack from there.
+
+Rules (docs/reference/heroquest-gm-reference.md section 4, step 2, Dave's procedure):
+* orthogonal steps only, up to the monster's Move;
+* blocked by walls and closed doors (an edge with no open door), furniture, blocked squares, rock,
+  other monsters and living heroes; a fallen hero does not block;
+* a monster attacks one orthogonally adjacent hero with no wall or closed door on the shared edge.
+
+Monsters only move where the board shows them, but the server knows the whole map, so furniture,
+blocked squares and rock come from the private quest map (a monster cannot walk through a table the
+heroes have not seen yet either).
+
+Pure functions over ``state`` (game/state) and ``quest`` (zargon/questN). Nothing is mutated here.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from typing import Any
+
+from ..board import cell_key, door_cells, in_bounds
+from .geometry import can_melee, step_edge_blocks
+from .reveal import rock_set
+
+
+def static_blockers(quest: dict[str, Any]) -> set[str]:
+    """Squares no figure may enter: rock, blocked squares and furniture (whole footprint)."""
+    out = set(rock_set(quest))
+    out |= {cell_key(b["x"], b["y"]) for b in quest.get("blocked", [])}
+    for f in quest.get("furniture", []):
+        for y in range(f["y"], f["y"] + f["h"]):
+            for x in range(f["x"], f["x"] + f["w"]):
+                out.add(cell_key(x, y))
+    return out
+
+
+def figure_squares(state: dict[str, Any], except_monster: str | None = None) -> set[str]:
+    """Squares holding a living hero or another monster."""
+    out = {cell_key(h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive")}
+    out |= {cell_key(m["x"], m["y"]) for mid, m in (state.get("monsters") or {}).items() if mid != except_monster}
+    return out
+
+
+def monster_reach(state: dict[str, Any], quest: dict[str, Any], mid: str,
+                  blockers: set[str] | None = None) -> dict[str, int]:
+    """Every square monster ``mid`` can end its move on, with the number of steps (0 = stay put)."""
+    m = state["monsters"][mid]
+    doors = state.get("doors") or {}
+    blocked = (blockers if blockers is not None else static_blockers(quest)) | figure_squares(state, mid)
+    start = (m["x"], m["y"])
+    dist = {cell_key(*start): 0}
+    queue = deque([start])
+    while queue:
+        x, y = queue.popleft()
+        d = dist[cell_key(x, y)]
+        if d >= m["move"]:
+            continue
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            k = cell_key(nx, ny)
+            if not in_bounds(nx, ny) or k in dist or k in blocked:
+                continue
+            if step_edge_blocks(doors, x, y, nx, ny):
+                continue
+            dist[k] = d + 1
+            queue.append((nx, ny))
+    return dist
+
+
+def attack_options(state: dict[str, Any], quest: dict[str, Any], mid: str,
+                   reach: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    """For each living hero the monster can attack this turn: the closest square to attack from.
+
+    Sorted by the hero's Body (weakest first, the default tactic), then by steps.
+    """
+    reach = reach if reach is not None else monster_reach(state, quest, mid)
+    doors = state.get("doors") or {}
+    out = []
+    for hid, h in state["heroes"].items():
+        if not h.get("alive"):
+            continue
+        best = None
+        for nx, ny in ((h["x"] + 1, h["y"]), (h["x"] - 1, h["y"]), (h["x"], h["y"] + 1), (h["x"], h["y"] - 1)):
+            k = cell_key(nx, ny)
+            if k in reach and can_melee(doors, nx, ny, h["x"], h["y"]):
+                if best is None or reach[k] < best[1] or (reach[k] == best[1] and (nx, ny) < tuple(best[0])):
+                    best = ([nx, ny], reach[k])
+        if best:
+            out.append({"hero": hid, "from": best[0], "steps": best[1], "heroBody": h["body"]})
+    out.sort(key=lambda o: (o["heroBody"], o["steps"], o["hero"]))
+    return out
+
+
+def doorway_squares(state: dict[str, Any], reach: dict[str, int]) -> list[list[int]]:
+    """Reachable squares right next to an open door: the choke points a monster can hold."""
+    out = []
+    for key, st in (state.get("doors") or {}).items():
+        if st != "open":
+            continue
+        d, x, y = key.split(":")
+        ax, ay, bx, by = door_cells(d, int(x), int(y))
+        for cx, cy in ((ax, ay), (bx, by)):
+            if cell_key(cx, cy) in reach and [cx, cy] not in out:
+                out.append([cx, cy])
+    return out
+

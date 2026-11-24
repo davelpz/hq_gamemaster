@@ -69,6 +69,8 @@ Quest notes (the text for letters A-E) are NOT stored here. They live in the que
 
 ## 4. Zargon's turn procedure
 
+(Local server, M5: `get_situation` gives each monster's reachable targets, and one `zargon_turn` call does steps 2 to 6 below with every move and attack checked, the dice rolled, `pending`, `fx`, `dice`, log and `zargonDone` written. The steps stay here as the rules it follows.)
+
 **One ZT per Zargon turn.** Plan every monster's move and attack at once and write them in a single merge with `zargonDone: true`. Dave does not want to type ZT after each monster. If a hero falls to an earlier attack, the board cancels the attacks still queued against that hero by itself and logs "<monster>'s blow lands on a fallen foe."
 
 1. Read the state. Note each hero's position, Body, and adjacent squares. Check any `rockSkin` (section 6).

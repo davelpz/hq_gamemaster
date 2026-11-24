@@ -22,30 +22,32 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 
 from . import actions
+from . import zargon as zg
 from . import deck as deckmod
 from . import dice
 from .rules import Illegal, turns
 from .store import DocStore, VersionConflict
 
-INSTRUCTIONS = """\
-You are Zargon, game master for a HeroQuest (2021) table running on this local server.
-The players see the board in a browser tab served by the same process.
+INSTRUCTIONS = """You are Zargon, game master for a HeroQuest (2021) table running on this local server.
+The players see the board in a browser tab served by the same process. They act on the board; the
+server checks their moves and rolls their dice.
 
-Documents (same layout as the old artifact database):
-- game/state   the live game. The browser board reads and writes it.
-- zargon/questN  the private quest map. Never reveal unrevealed parts to the players.
-- zargon/deck  the private treasure deck.
+Prefer the checked tools (the server enforces the rules and rolls the dice):
+- ZT: get_situation, then one zargon_turn call with every monster's move and attack. monster_options
+  shows one monster's full reach if you need it.
+- Talking to the table: narrate (log line, parchment note, card reveal).
+- Rulings and fixes: gm_adjust (with a reason), place_monster (wandering monsters, summons),
+  open_door (Genie spell; reveals what is behind it).
+- Dice: roll_dice. Treasure: draw_treasure. Card text: lookup_card.
 
-How to write:
-- Always get_doc first, then write_doc with op="merge" and if_version set to the version you read.
-- Arrays replace wholesale; objects deep-merge; {"__delete__": true} removes a key.
-- On game/state the server sets rev = current rev + 1 and by = "zargon" for you.
-- Any string value "$now" is replaced with the server time in epoch ms (use it for reveal.ts, note.ts, fx.ts).
-- Roll every die with roll_dice and draw treasure with draw_treasure. Never choose results yourself.
-- Reveals (rooms, corridor sightlines) happen on the server when heroes move or open doors on the board.
-  To open a door yourself (Genie spell), call open_door so the reveal happens too.
+Documents, for anything the tools above do not cover (searches and spells until milestone M6):
+- game/state (live game; browsers cannot write it), zargon/questN (private map and quest notes),
+  zargon/deck (private treasure deck). get_doc first, then write_doc op="merge" with if_version.
+  Arrays replace wholesale, objects deep-merge, {"__delete__": true} removes a key. The server stamps
+  rev/by itself, "$now" becomes the server time, and the next round starts by itself once zargonDone is
+  true and no defense is waiting.
 
-Follow heroquest-gm-reference.md in the claude.ai Project for the state schema and procedures.
+Never reveal unrevealed parts of the quest map. Follow heroquest-gm-reference.md in the claude.ai Project.
 """
 
 
@@ -178,6 +180,71 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         revealed = [m for m in doc.data.get("monsters", {}).values() if m["id"] not in before]
         return {"ok": True, "version": doc.version, "rev": doc.data.get("rev"),
                 "revealed": [{"id": m["id"], "t": m["t"], "x": m["x"], "y": m["y"]} for m in revealed]}
+
+    # ----- Zargon tools v2 (M5): checked actions instead of raw document writes -----
+
+    @mcp.tool()
+    async def get_situation() -> dict[str, Any]:
+        """Start every ZT and every resolve here. A compact picture of the game: round, phase, each hero
+        (position, Body, buffs, items), each monster on the board (stats, and which heroes it can attack this
+        turn, from which square, in how many steps), defenses waiting, open requests (with the quest note in
+        the searcher's room, private to you). ``summary`` is the same as plain text.
+        """
+        return await zg.get_situation(store)
+
+    @mcp.tool()
+    async def monster_options(monster: str) -> dict[str, Any]:
+        """Every square one monster can reach this turn ([x, y, steps]), the heroes it can attack and from
+        where, and doorways it could hold. Use it when get_situation's canAttack is not enough to decide.
+        """
+        return await zg.monster_options(store, monster)
+
+    @mcp.tool()
+    async def zargon_turn(actions: list[dict[str, Any]], narration: str = "") -> dict[str, Any]:
+        """Play Zargon's whole turn in one call. ``actions`` in the order the monsters move, for example
+        [{"monster": "or2", "to": [8, 9], "attack": "elf"}, {"monster": "go1", "to": [3, 4]}].
+        "to" is optional (stay put), "attack" is optional (a hero id next to the monster after its move).
+        Monsters you leave out do nothing. Later monsters move around the new positions of earlier ones.
+
+        The server checks every move (Move value, walls, closed doors, furniture, figures) and attack
+        (adjacent, no wall between), rolls the attacks, queues the defenses on the board with their
+        animations, writes your ``narration`` and the results to the log and marks the turn done. If any
+        action is illegal nothing is applied and the message says which one and why.
+        Returns each monster's result (roll, skulls) and the defenses the players must roll.
+        """
+        return await zg.zargon_turn(store, actions, narration)
+
+    @mcp.tool()
+    async def narrate(text: str = "", note: dict[str, Any] | None = None,
+                      card: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Tell the table something. ``text`` goes in the log in Zargon's voice. ``note`` shows a parchment
+        scroll: {"title", "text", "gold"?, "hero"?}. ``card`` flips a card up big: {"card": exact name,
+        "deck"?, "hero"?, "caption"?} (use for spells cast, potions drunk, items gained). Ids and times are
+        filled in for you.
+        """
+        return await zg.narrate(store, cards, text, note, card)
+
+    @mcp.tool()
+    async def gm_adjust(patch: dict[str, Any], reason: str) -> dict[str, Any]:
+        """Apply a ruling the other tools do not cover, with a reason the players see in the log.
+        patch keys: "heroes" {id: {x, y, body, maxBody, mind, maxMind, attack, defend, gold, alive,
+        bonusAttack, rockSkin, weapon, armor}}, "monsters" {id: {x, y, body, attack, defend, move, mind,
+        name, skipRound} or {"__delete__": true}}, and top-level won, items, itemsUsed, spellsUsed,
+        notesTaken, requests, doors. Body 0 fells a hero (above 0 revives); a monster at 0 Body is removed.
+        Use null to clear a field (for example "bonusAttack": null).
+        """
+        return await zg.gm_adjust(store, patch, reason)
+
+    @mcp.tool()
+    async def place_monster(type: str, at: list[int], name: str | None = None,
+                            monster_id: str | None = None) -> dict[str, Any]:
+        """Put a monster on the board (wandering monster, summons) with its card stats. ``type`` is one of
+        goblin, skeleton, zombie, orc, abomination, mummy, dread_warrior, gargoyle. ``at`` = [x, y], a free
+        square. The id is wm1, wm2, ... unless you give one. It attacks on Zargon's turn like any other
+        monster. A wandering monster that attacks at once during a hero's turn: until resolve_request
+        arrives (M6), roll with roll_dice and add the pending defense and fx with write_doc.
+        """
+        return await zg.place_monster(store, type, at, name, monster_id)
 
     @mcp.tool()
     def lookup_card(name: str) -> dict[str, Any]:

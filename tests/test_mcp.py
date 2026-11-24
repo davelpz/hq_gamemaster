@@ -18,7 +18,8 @@ from hqgm.relay import DOWN_MESSAGE
 
 pytestmark = pytest.mark.anyio
 
-TOOLS = {"get_doc", "write_doc", "list_docs", "roll_dice", "draw_treasure", "reset_deck", "lookup_card", "open_door"}
+TOOLS = {"get_doc", "write_doc", "list_docs", "roll_dice", "draw_treasure", "reset_deck", "lookup_card", "open_door",
+         "get_situation", "monster_options", "zargon_turn", "narrate", "gm_adjust", "place_monster"}
 
 
 def payload(result):
@@ -96,3 +97,27 @@ async def test_zargon_finishing_without_attacks_starts_the_next_round(live_serve
             assert res["ok"]
             after = payload(await s.call_tool("get_doc", {"path": "game/state"}))["data"]
             assert after["round"] == 2 and after["phase"] == "heroes" and after["active"] == "barbarian"
+
+
+async def test_a_zt_takes_two_tool_calls(live_server):
+    """M5 target: get_situation + zargon_turn, under 3 seconds of server time."""
+    async with streamable_http_client(live_server.mcp_url) as streams:
+        async with ClientSession(streams[0], streams[1]) as s:
+            await s.initialize()
+            # Set the scene the way a game would reach it: an orc in the stairway room, Zargon's turn.
+            await s.call_tool("place_monster", {"type": "orc", "at": [4, 17]})
+            st = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+            await s.call_tool("write_doc", {"path": "game/state", "if_version": st["version"],
+                                            "data": {"phase": "zargon", "active": None, "turn": None}})
+
+            sit = payload(await s.call_tool("get_situation", {}))                       # call 1
+            orc = sit["monsters"][0]
+            best = orc["canAttack"][0]
+            res = payload(await s.call_tool("zargon_turn", {                              # call 2
+                "actions": [{"monster": orc["id"], "to": best["from"], "attack": best["hero"]}],
+                "narration": "An orc lunges out of the shadows."}))
+            assert res["ok"], res
+            assert res["serverMs"] < 3000
+            after = payload(await s.call_tool("get_doc", {"path": "game/state"}))["data"]
+            assert after["zargonDone"] or after["round"] == 2
+            assert any(e["m"] == "An orc lunges out of the shadows." for e in after["log"])

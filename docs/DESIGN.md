@@ -193,7 +193,10 @@ With these, the procedures in heroquest-gm-reference.md work unchanged: `db_get`
 
 ### 6.2 Target tools (M5 to M7)
 
-Designed so one `ZT` is about two calls and Claude cannot make an illegal move.
+Designed so one `ZT` is about two calls and Claude cannot make an illegal move. Shipped in M5 (`hqgm/zargon.py`
+over the store, pure rules in `hqgm/rules/zargon.py` and `rules/movement.py`, MCP wrappers in `mcp_tools.py`):
+`get_situation`, `monster_options`, `zargon_turn`, `narrate`, `gm_adjust`, `place_monster`. Every write is
+all-or-nothing (rules run on a copy) and stamped `by = "zargon"`; results carry `serverMs`.
 
 | Tool | Behavior |
 |---|---|
@@ -235,7 +238,8 @@ recorded by running the original board.js code in Node on every square of Quest 
 |---|---|
 | `hqgm/board.py` (M3, done) | `W=26, H=19`, `ROOMS`, region map, `edge_between`, `is_wall_edge`, door keys `V:x:y`/`H:x:y` (board.js: "Fixed gameboard" and "Geometry helpers" sections) |
 | `rules/geometry.py` (M3, done) | `edge_blocks`, `can_melee`, `los` (centre-to-centre, corners allowed, figures block) |
-| `rules/movement.py` (M5) | hero `reachable` BFS (pass over heroes, not monsters), monster BFS (blocked by heroes and monsters), path reconstruction |
+| `rules/movement.py` (M5, done) | monster BFS (blocked by walls, closed doors, furniture, blocked squares, rock, monsters and living heroes), attack squares per hero, doorways. Hero reachable squares are still computed in board.js for display; the server checks each step |
+| `rules/zargon.py` (M5, done) | `situation`, `monster_options`, `zargon_turn`, `narrate`, `gm_adjust`, `place_monster` |
 | `rules/reveal.py` (M3, done) | `reveal_room`, `reveal_from` (corridor line-of-sight reveal), door reveal (board.js: "Reveal" section) |
 | `rules/intents.py` (M3-M4, done) | `new_game`, `roll_move`, `step`, `undo_move`, `open_door`, `request`, `hero_end_turn`, `adjust_body` |
 | `rules/combat.py` (M4, done) | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |

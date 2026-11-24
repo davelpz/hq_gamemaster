@@ -40,6 +40,18 @@ MONSTER_NAMES = {
     "goblin": "Goblin", "skeleton": "Skeleton", "zombie": "Zombie", "orc": "Orc", "abomination": "Abomination",
     "mummy": "Mummy", "dread_warrior": "Dread Warrior", "gargoyle": "Gargoyle",
 }
+# Monster stat cards (docs/reference/heroquest-gm-reference.md section 7, from Dave's 2021 cards).
+# Used when Zargon places a monster that is not in the quest map (wandering monsters, summons).
+MONSTER_STATS = {
+    "goblin": {"move": 10, "attack": 2, "defend": 1, "body": 1, "mind": 1},
+    "skeleton": {"move": 6, "attack": 2, "defend": 2, "body": 1, "mind": 0},
+    "zombie": {"move": 5, "attack": 2, "defend": 3, "body": 1, "mind": 0},
+    "orc": {"move": 8, "attack": 3, "defend": 2, "body": 1, "mind": 2},
+    "abomination": {"move": 6, "attack": 3, "defend": 3, "body": 2, "mind": 3},
+    "mummy": {"move": 4, "attack": 3, "defend": 4, "body": 2, "mind": 0},
+    "dread_warrior": {"move": 7, "attack": 4, "defend": 4, "body": 3, "mind": 3},
+    "gargoyle": {"move": 6, "attack": 4, "defend": 5, "body": 3, "mind": 4},
+}
 HERO_LABELS = {"barbarian": "Barbarian", "dwarf": "Dwarf", "elf": "Elf", "wizard": "Wizard"}
 HERO_ORDER = ["barbarian", "dwarf", "elf", "wizard"]
 

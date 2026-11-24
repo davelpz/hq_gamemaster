@@ -69,11 +69,22 @@ Browser write access to `game/state` is removed at the end of this milestone. Go
   three deliberate rule bugs were each caught at the exact action. The UI smoke test now defends through the
   battle panel and checks that the page cannot write.
 
-## M5. Zargon tools v2
+## M5. Zargon tools v2  (DONE, 23 Nov 2026)
 
 `get_situation`, `monster_options`, `zargon_turn`, `narrate`, `gm_adjust`, `place_monster`
 (see DESIGN.md 6.2). Update `docs/ZARGON_PROJECT_INSTRUCTIONS.md` to prefer them. Target: one ZT in at
 most 2 tool calls, under 3 seconds of server time.
+
+- Status: 365 pytest tests pass. Six new MCP tools (14 in all). A ZT is `get_situation` + `zargon_turn`
+  (tested over real MCP; server time is milliseconds). `zargon_turn` checks every monster move (Move,
+  walls, closed doors, furniture, blocked squares, rock, figures) and attack in order, rolls, queues the
+  defenses with their animations and ends the turn; any illegal action rejects the whole batch with the
+  action number and reason. `gm_adjust` only accepts listed fields and logs the reason. Monster stats for
+  `place_monster` come from the reference doc's stat table. The UI smoke test plays its Zargon turn with
+  `zargon_turn` (fixed dice) and defends from the battle panel. Project instructions rewritten: ZT in two
+  calls, resolve via get_situation + narrate + gm_adjust.
+  Open question for Dave: monsters are blocked by other monsters (the reference doc's rule). If the 2021
+  rulebook lets monsters pass through each other, change `figure_squares` in rules/movement.py.
 
 ## M6. Searches, spells, items
 

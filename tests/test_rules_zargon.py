@@ -1,0 +1,217 @@
+"""Zargon tools v2 (M5): monster movement, the one-call Zargon turn, narration, rulings, placing monsters."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from hqgm import dice
+from hqgm import zargon as zg
+from hqgm.rules import Illegal
+from hqgm.rules import zargon as rz
+from hqgm.rules.intents import new_game
+from hqgm.rules.movement import attack_options, monster_reach
+from hqgm.store import DocStore
+
+ROOT = Path(__file__).resolve().parent.parent
+QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+CARDS = json.loads((ROOT / "data" / "cards.json").read_text(encoding="utf-8"))
+FX = {"id": "z9", "ts": 0}
+# Heroes start on the stairway in room O: barbarian 1,14  dwarf 2,14  elf 1,15  wizard 2,15.
+
+
+class Fixed:
+    """Every combat die shows ``face``; red dice show 1."""
+
+    def __init__(self, face: str):
+        self.face = face
+
+    def choice(self, seq):
+        return self.face
+
+    def randint(self, a, b):
+        return a
+
+
+@pytest.fixture
+def skulls():
+    prev = dice.set_rng(Fixed("skull"))
+    yield
+    dice.set_rng(prev)
+
+
+@pytest.fixture
+def blanks():
+    prev = dice.set_rng(Fixed("white"))
+    yield
+    dice.set_rng(prev)
+
+
+def orc(mid: str, x: int, y: int, **kw) -> dict:
+    return {"id": mid, "t": "orc", "x": x, "y": y, "name": None, "body": 1, "maxBody": 1, "attack": 3,
+            "defend": 2, "move": 8, "mind": 2, **kw}
+
+
+def zstate(*monsters: dict, doors: dict | None = None) -> dict:
+    s = new_game(QUEST)
+    s.update(phase="zargon", active=None, turn=None, zargonDone=False)
+    s["monsters"] = {m["id"]: m for m in monsters}
+    s["seenM"] = [m["id"] for m in monsters]
+    if doors:
+        s["doors"].update(doors)
+    return s
+
+
+# ----- movement -----
+
+def test_closed_door_stops_a_monster_and_an_open_one_lets_it_through():
+    s = zstate(orc("or9", 3, 18))
+    assert "3,17" not in monster_reach(s, QUEST, "or9")
+    s["doors"]["H:3:18"] = "open"
+    reach = monster_reach(s, QUEST, "or9")
+    assert reach["3,17"] == 1 and reach["3,14"] == 4
+
+
+def test_heroes_and_monsters_block_but_fallen_heroes_do_not():
+    s = zstate(orc("or9", 4, 14), orc("or8", 4, 15))
+    reach = monster_reach(s, QUEST, "or9")
+    assert "2,14" not in reach and "4,15" not in reach          # dwarf and the other orc
+    s["heroes"]["dwarf"]["alive"] = False
+    assert "2,14" in monster_reach(s, QUEST, "or9")
+
+
+def test_attack_options_weakest_hero_first():
+    s = zstate(orc("or9", 4, 16))
+    opts = attack_options(s, QUEST, "or9")
+    assert [o["hero"] for o in opts][0] == "wizard"             # Body 4, the weakest
+    assert all(o["steps"] <= 8 for o in opts)
+
+
+# ----- zargon_turn -----
+
+def test_zargon_turn_moves_attacks_and_queues_defenses(skulls):
+    s = zstate(orc("or9", 4, 16))
+    out = rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [3, 15], "attack": "wizard"}], "The orc charges!", FX)
+    assert (s["monsters"]["or9"]["x"], s["monsters"]["or9"]["y"]) == (3, 15)
+    assert s["pending"] == [{"id": "z9_1", "mid": "or9", "hero": "wizard", "hits": 3}]
+    ev = s["fx"]["ev"][0]
+    assert ev["type"] == "mattack" and ev["pid"] == "z9_1" and ev["a"]["x"] == 3 and ev["d"]["id"] == "wizard"
+    assert s["zargonDone"] and not out["nextRoundStarted"]
+    assert [e["m"] for e in s["log"][-2:]] == ["The orc charges!", "Orc attacks the Wizard: 3 skulls."]
+    assert out["defensesWaiting"] == [{"id": "z9_1", "hero": "wizard", "hits": 3}]
+
+
+def test_all_misses_start_the_next_round(blanks):
+    s = zstate(orc("or9", 3, 15))
+    out = rz.zargon_turn(s, QUEST, [{"monster": "or9", "attack": "wizard"}], "", FX)
+    assert out["nextRoundStarted"] and s["round"] == 2 and s["phase"] == "heroes"
+    assert s["fx"]["ev"][0]["hits"] == 0 and "pid" not in s["fx"]["ev"][0]
+
+
+def test_later_monsters_move_around_earlier_ones(skulls):
+    s = zstate(orc("or9", 4, 17), orc("or8", 4, 16))
+    rz.zargon_turn(s, QUEST, [{"monster": "or8", "to": [3, 15]}, {"monster": "or9", "to": [4, 16]}], "", FX)
+    assert (s["monsters"]["or9"]["x"], s["monsters"]["or9"]["y"]) == (4, 16)
+
+
+@pytest.mark.parametrize("actions, msg", [
+    ([{"monster": "or9", "to": [3, 13]}], "cannot reach"),                      # through room O's north wall
+    ([{"monster": "or9", "to": [2, 14]}], "cannot reach"),                      # onto the dwarf
+    ([{"monster": "or9", "attack": "wizard"}], "not next to"),
+    ([{"monster": "xx1"}], "no monster"),
+    ([{"monster": "or9"}, {"monster": "or9"}], "already acted"),
+    ([{"monster": "or9", "to": [3, 15], "attack": "rogue"}], "no hero"),
+])
+def test_illegal_actions_are_refused_with_a_reason(actions, msg):
+    s = zstate(orc("or9", 4, 17))
+    with pytest.raises(Illegal, match=msg):
+        rz.zargon_turn(s, QUEST, actions, "", FX)
+
+
+def test_only_on_zargons_turn_and_only_once():
+    s = new_game(QUEST)
+    with pytest.raises(Illegal, match="not Zargon's turn"):
+        rz.zargon_turn(s, QUEST, [], "", FX)
+    s = zstate()
+    s["zargonDone"] = True
+    with pytest.raises(Illegal, match="already done"):
+        rz.zargon_turn(s, QUEST, [], "", FX)
+
+
+def test_skip_round_monster_cannot_act_and_the_effect_wears_off(skulls):
+    s = zstate(orc("or9", 4, 17, skipRound=1))
+    with pytest.raises(Illegal, match="misses this turn"):
+        rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [3, 15]}], "", FX)
+    rz.zargon_turn(s, QUEST, [], "", FX)
+    assert "skipRound" not in s["monsters"]["or9"]
+
+
+def test_rejected_turn_changes_nothing_in_the_store(skulls):
+    async def go(tmp: Path):
+        store = DocStore(tmp / "s.json")
+        await store.set("zargon/quest1", QUEST)
+        await store.set("game/state", zstate(orc("or9", 4, 17)))
+        before = store.get("game/state")
+        out = await zg.zargon_turn(store, [{"monster": "or9", "to": [3, 15], "attack": "wizard"},
+                                           {"monster": "or9", "to": [4, 17]}])
+        assert out["ok"] is False and "action 2" in out["message"]
+        assert store.get("game/state") is before          # same object: nothing was written
+        ok = await zg.zargon_turn(store, [{"monster": "or9", "to": [3, 15], "attack": "wizard"}], "Grr.")
+        assert ok["ok"] and ok["serverMs"] < 3000 and store.get("game/state").data["by"] == "zargon"
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        asyncio.run(go(Path(d)))
+
+
+# ----- situation, narrate, gm_adjust, place_monster -----
+
+def test_situation_lists_reach_and_private_notes_for_requests():
+    s = zstate(orc("or9", 4, 17))
+    s["requests"] = [{"hero": "elf", "kind": "treasure", "round": 1, "x": 10, "y": 3}]   # room E, note D's room
+    out = rz.situation(s, QUEST)
+    orc_entry = out["monsters"][0]
+    assert orc_entry["canAttack"][0]["hero"] == "wizard"
+    note = out["requests"][0]["questNote"]
+    assert note["letter"] == "D" and note["kind"] == "treasure" and note["taken"] is False
+    assert "can attack Wizard" in out["summary"]
+
+
+def test_narrate_writes_every_key_of_note_and_card():
+    s = zstate()
+    rz.narrate(s, "The dust settles.", 7, 123, CARDS, note={"title": "Chest", "text": "Empty."},
+               card={"card": "Potion of Healing", "hero": "elf"})
+    assert s["note"] == {"id": "n7", "title": "Chest", "text": "Empty.", "gold": 0, "hero": None, "ts": 123}
+    assert s["reveal"]["deck"] == "treasure" and s["reveal"]["caption"] == "" and s["reveal"]["id"] == "r7"
+    with pytest.raises(Illegal, match="No card named"):
+        rz.narrate(s, "", 8, 0, CARDS, card={"card": "Potion of Flying"})
+
+
+def test_gm_adjust_rules():
+    s = zstate(orc("or9", 4, 17))
+    rz.gm_adjust(s, QUEST, {"heroes": {"elf": {"body": 0}}}, "The pit was deeper than it looked.")
+    assert s["heroes"]["elf"]["alive"] is False and "Zargon rules: The pit" in s["log"][-1]["m"]
+    rz.gm_adjust(s, QUEST, {"heroes": {"elf": {"body": 3}}, "monsters": {"or9": {"__delete__": True}}}, "Potion.")
+    assert s["heroes"]["elf"]["alive"] and "or9" in s["dead"] and "or9" not in s["monsters"]
+    for patch, msg in [({"heroes": {"elf": {"speed": 3}}}, "cannot be adjusted"),
+                       ({"heroes": {"rogue": {"body": 1}}}, "No hero"),
+                       ({"round": 5}, "Cannot adjust round"),
+                       ({"heroes": {"elf": {"x": 0, "y": 0}}}, "rock"),
+                       ({"doors": {"V:1:1": "open"}}, "door of this quest")]:
+        with pytest.raises(Illegal, match=msg):
+            rz.gm_adjust(s, QUEST, patch, "test")
+    with pytest.raises(Illegal, match="reason"):
+        rz.gm_adjust(s, QUEST, {"won": True}, " ")
+
+
+def test_place_monster_uses_card_stats_and_a_free_square():
+    s = zstate()
+    m = rz.place_monster(s, QUEST, "orc", [3, 16])
+    assert m["id"] == "wm1" and m["move"] == 8 and m["attack"] == 3 and "wm1" in s["seenM"]
+    with pytest.raises(Illegal, match="taken"):
+        rz.place_monster(s, QUEST, "goblin", [3, 16])
+    with pytest.raises(Illegal, match="Unknown monster type"):
+        rz.place_monster(s, QUEST, "dragon", [3, 17])
+    assert rz.place_monster(s, QUEST, "goblin", [3, 17])["id"] == "wm2"

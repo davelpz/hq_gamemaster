@@ -23,9 +23,35 @@ sync_api = pytest.importorskip("playwright.sync_api")
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
-from hqgm import backups  # noqa: E402
+from hqgm import backups, dice  # noqa: E402
 
 QUEST1 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+
+
+class AllSkulls:
+    """Fixed dice for the test: every combat die a skull, every red die a 1."""
+
+    def choice(self, seq):
+        return "skull"
+
+    def randint(self, a, b):
+        return a
+
+
+def mcp_call(url: str, tool: str, args: dict) -> dict:
+    """Call one MCP tool from a separate thread (Playwright's sync API owns this thread's event loop)."""
+    out: dict = {}
+
+    async def go() -> None:
+        async with streamable_http_client(url) as streams:
+            async with ClientSession(streams[0], streams[1]) as s:
+                await s.initialize()
+                out.update((await s.call_tool(tool, args)).structured_content)
+
+    t = threading.Thread(target=lambda: asyncio.run(go()))
+    t.start()
+    t.join(timeout=20)
+    return out
 
 
 def mcp_merge(url: str, patch: dict) -> dict:
@@ -110,7 +136,7 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     mcp_merge(live_server.mcp_url, {
         "requests": [],
         # A monster on the board, so the round does not skip Zargon's turn.
-        "monsters": {"sk1": {**sk, "maxBody": sk["body"]}},
+        "monsters": {"sk1": {**sk, "x": 6, "y": 18, "maxBody": sk["body"]}},   # down the corridor
         "log": [{"r": 1, "m": "Zargon: you find no secret doors.", "z": True}],
     })
     expect(page.locator("#requests")).to_be_empty()
@@ -121,23 +147,23 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     end_turn_and_expect(page, "Wizard's turn")
     end_turn_and_expect(page, "Type ZT in Claude")
 
-    # Zargon's turn: the skeleton attacks the Barbarian (a write like Claude's, with its animation).
-    hero = page.evaluate("S.heroes.barbarian")
-    mcp_merge(live_server.mcp_url, {
-        "monsters": {"sk1": {"x": hero["x"] + 1, "y": hero["y"]}},
-        "pending": [{"id": "p1", "mid": "sk1", "hero": "barbarian", "hits": 1}],
-        "fx": {"id": "z1", "ts": "$now", "ev": [{"type": "mattack", "pid": "p1",
-               "a": {"k": "m", "id": "sk1", "t": "skeleton", "name": None, "x": hero["x"] + 1, "y": hero["y"]},
-               "d": {"k": "h", "id": "barbarian", "x": hero["x"], "y": hero["y"]},
-               "atk": ["skull", "white"], "hits": 1}]},
-        "zargonDone": True,
-    })
-    # The battle panel holds the Defend button; the defense is an intent, and the server then starts round 2.
-    page.locator("#cbx button.cbbtn").click(timeout=15000)
-    expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+    # Zargon's turn, the M5 way: one zargon_turn call. The skeleton walks up the corridor and attacks.
+    # The test server runs in this process, so the dice can be fixed: every die is a skull.
+    previous = dice.set_rng(AllSkulls())
+    try:
+        res = mcp_call(live_server.mcp_url, "zargon_turn", {
+            "actions": [{"monster": "sk1", "to": [4, 18], "attack": "barbarian"}],
+            "narration": "A skeleton rattles out of the dark."})
+        assert res["ok"] and res["defensesWaiting"][0]["hits"] == 2, res
+        # The battle panel holds the Defend button; the defense is an intent, then the server starts round 2.
+        page.locator("#cbx button.cbbtn").click(timeout=15000)
+        expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+    finally:
+        dice.set_rng(previous)
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert page.evaluate("S.pending.length") == 0
-    expect(page.locator("#log")).to_contain_text("Barbarian blocks")
+    assert page.evaluate("S.heroes.barbarian.body") == 6                # 2 skulls, no shields: -2
+    expect(page.locator("#log")).to_contain_text("A skeleton rattles out of the dark.")
 
     # The round-2 backup is written by the server as the round starts; give the file a moment.
     deadline = time.time() + 5
