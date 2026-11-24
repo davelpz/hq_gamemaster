@@ -84,3 +84,29 @@ def test_quest_2_alarm_reveals_everything_and_opens_the_doors():
         rz.trigger_event(s, Q2, "X", 10, 0)
     with pytest.raises(Illegal, match="not an event"):
         rz.trigger_event(new_game(Q2), Q2, "A", 9, 0)
+
+
+# ----- Quest 3: Lair of the Orc Warlord (Quest Book page 9) -----
+
+Q3 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest3.json").read_text(encoding="utf-8"))
+
+
+def test_quest_3_is_valid_with_ulag_and_starts_in_room_e():
+    assert validate(Q3) == []
+    ulag = next(m for m in Q3["monsters"] if m["id"] == "ulag")
+    assert (ulag["name"], ulag["move"], ulag["attack"], ulag["defend"], ulag["body"], ulag["mind"]) == ("Ulag", 10, 4, 5, 2, 3)
+    s = new_game(Q3)
+    assert s["rooms"] == {"E": True} and (s["heroes"]["wizard"]["x"], s["heroes"]["wizard"]["y"]) == (10, 2)
+
+
+def test_quest_3_staff_from_the_armory_is_a_weapon_the_finder_can_use_and_keep():
+    from hqgm.rules import campaign as camp
+    s = new_game(Q3)
+    s["heroes"]["elf"].update(x=2, y=3)
+    s["requests"] = [{"hero": "elf", "kind": "treasure", "round": 1, "x": 2, "y": 3}]
+    out, _ = resolve_request(s, Q3, None, None, None, 5, 0, {"id": "s5", "ts": 0})
+    assert out["items"] == ["Staff"] and s["heroes"]["elf"]["weapons"] == ["Shortsword", "Staff"]
+    assert "Staff" not in (s.get("items") or {}).get("elf", [])
+    c = camp.new_campaign(Q3)
+    camp.end_quest(c, s, Q3, "won")
+    assert c["heroes"]["elf"]["weapons"] == ["Shortsword", "Staff"]

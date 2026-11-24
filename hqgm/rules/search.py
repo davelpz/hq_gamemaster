@@ -97,7 +97,14 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
             gold = int(note.get("gold") or 0)
             h["gold"] = (h.get("gold") or 0) + gold
             for item in note.get("items") or []:
-                state.setdefault("items", {}).setdefault(hid, []).append(item)
+                card = cards.find(item, "armory") or cards.find(item, "artifacts") or {}
+                if card.get("slot") == "weapon":
+                    # A weapon found (Quest 3's staff) joins the hero's weapons, so they can fight with it at
+                    # once (combat picks a weapon per attack) and keep it after the quest.
+                    from .combat import hero_weapons
+                    h["weapons"] = hero_weapons(h) + [item]
+                else:
+                    state.setdefault("items", {}).setdefault(hid, []).append(item)
             if note.get("once"):
                 state["notesTaken"] = (state.get("notesTaken") or []) + [letter]
             _note(state, rev, now, "Treasure", ruling or note["text"], gold, hid)

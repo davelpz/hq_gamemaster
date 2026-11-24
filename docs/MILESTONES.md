@@ -135,7 +135,9 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   attack; the crossbow shoots monsters in sight but not in the 8 squares around the hero; daggers and
   handaxes can be thrown and are lost for good (campaign too); with no usable weapon a hero fights with 1 die.
   Board shows one button per usable weapon. 428 pytest tests pass.
-  Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 3 to 14,
+  Quest 3 (Lair of the Orc Warlord, PDF page 18) transcribed and checked against the map; weapons found in a
+  quest join the hero's weapons and the campaign. 432 pytest tests pass.
+  Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 4 to 14,
   artifact weapon powers. The Rogue moved to M9 (2022 expansion).
 
 ## M9. Expansions (after the 2021 base game is complete)

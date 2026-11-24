@@ -146,6 +146,10 @@ def end_quest(campaign: dict[str, Any], state: dict[str, Any], quest: dict[str, 
         ch = campaign["heroes"].setdefault(hid, fresh_hero(quest, hid))
         ch["gold"] = int(sh.get("gold") or 0)
         ch["items"] = list((state.get("items") or {}).get(hid, []))
+        if sh.get("weapons") is not None:
+            # Weapons found during the quest (a staff from an orc armory) join the campaign kit; a thrown one
+            # is already gone from this list.
+            ch["weapons"] = list(dict.fromkeys(ch["weapons"] + list(sh["weapons"])))
         lost = (state.get("lostItems") or {}).get(hid, [])
         for name in lost:                                     # Rust: gone for good
             if name in ch["weapons"]:
