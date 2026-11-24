@@ -188,6 +188,11 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
         if cdoc:
             # Restarting a quest mid-campaign: the heroes come in with their campaign kit, not the starter kit.
             camp.apply_to_state(state, quest, cdoc.data)
+        # A restart is a new attempt: the Treasure deck is shuffled whole again, less the potions the heroes
+        # bring in from the campaign (the same deck load_quest deals). Cards drawn in the abandoned attempt
+        # are not kept.
+        minus = camp.carried_treasure(cdoc.data) if cdoc else None
+        await store.set("zargon/deck", deckmod.new_deck(quest["id"], minus))
     else:
         state = copy.deepcopy(current.data)
         apply_action(state, quest, action, args, fx, from_board)

@@ -161,3 +161,30 @@ def test_armory_screen_lists_only_2021_cards(tmp_path):
     names = {x["name"] for x in cards_listed}
     assert "Caltrops" not in names and "Bandolier" not in names and {"Helmet", "Crossbow", "Dagger"} <= names
     assert all(x["year"] == 2021 for x in cards_listed)
+
+
+def test_restarting_a_quest_reshuffles_the_treasure_deck():
+    """Dave's report (24 Nov 2026): Restart quest kept the half-drawn deck. A restart deals a whole new one,
+    less the potions carried in from the campaign, like load_quest."""
+    import asyncio
+    import tempfile
+
+    from hqgm import deck as deckmod
+    from hqgm.actions import act
+    from hqgm.store import DocStore
+
+    async def go(tmp: Path):
+        store = DocStore(tmp / "s.json")
+        await act(store, "new_game", {"quest": 1})
+        await store.set("zargon/deck", {"quest": 1, "note": "", "remaining": {"Gold (25)": 1}, "drawn": [
+            {"card": "Potion of Healing", "hero": "elf", "round": 2}]})
+        assert (await act(store, "new_game", {"quest": 1})).data["round"] == 1
+        assert store.get("zargon/deck").data == deckmod.new_deck(1)
+        c = camp.new_campaign(QUEST)
+        c["heroes"]["elf"]["items"] = ["Potion of Healing"]
+        await store.set("campaign", c)
+        await act(store, "new_game", {"quest": 1})
+        assert store.get("zargon/deck").data == deckmod.new_deck(1, {"Potion of Healing": 1})
+
+    with tempfile.TemporaryDirectory() as d:
+        asyncio.run(go(Path(d)))
