@@ -96,6 +96,8 @@ Every open board plays a new `fx.id` once: a VS panel where the dice tumble and 
 
 ## 5. Resolving requests
 
+(Local server, M6: `resolve_request` does everything in this section, including the deck draw, the hazard and the wandering monster's immediate attack. The rules below are what it follows.)
+
 - **Treasure:** if the room has a quest note, apply it and write a `note` (section 6b). The first searcher gets it, then the room is empty. (Local server: notes are in `zargon/questN.notes`, keyed by letter, with squares in `letters`; record a taken `once` note in `game/state.notesTaken`.) Otherwise the hero draws from the Treasure deck: read `zargon/deck`, expand `remaining` into a list and pick one card with Python `random`. Gold, jewels, gems and potions leave the deck (decrement the count, add potions to `items`, gold to the hero). Wandering monster and hazard cards stay in the deck (count unchanged). Append every draw to `drawn`. Write `zargon/deck` and `game/state` in one `db_write` call. Every deck draw also sets `reveal` (section 6a). (Local server: `draw_treasure` does the deck part.)
 - **Hazard:** the searcher loses 1 Body and their turn ends.
 - **Wandering monster:** use the quest's wandering monster type. Place it adjacent to the searcher (or as close as possible in the room), attack the searcher immediately, and add a pending entry plus an `fx` `mattack` event. Give it an id like `wm2` and add it to `seenM`.
@@ -104,6 +106,8 @@ Every open board plays a new `fx.id` once: a VS panel where the dice tumble and 
 - Clear `requests` when resolved and log the result.
 
 ## 6. Spells, potions and buffs
+
+(Local server, M6: `cast_spell` and `use_item` apply these, and the board has a spell picker and Use / Give buttons. Buffs are an `effects` list on each figure instead of the fields named below; Rock Skin now breaks by itself when the hero is hurt, and Courage when no monster is in sight.)
 
 - Full card text for hero spells, Dread spells, treasure, armory and artifacts is in `cards.json`.
 - The caster must see the target: centre-to-centre line not crossing walls, closed doors, heroes or monsters. Touching a corner is fine. The Genie's door option needs no line of sight, but its attack does.

@@ -82,7 +82,11 @@ function doorCells(d) { return d.d === "V" ? [d.x-1,d.y,d.x,d.y] : [d.x,d.y-1,d.
 
 // ---------- Movement ----------
 function reachable(hid) {
-  const h = S.heroes[hid], left = S.turn.moveLeft || 0;
+  const h = S.heroes[hid];
+  // Vines (Creeping Grasp) hold the hero in place; Pass Through Rock ignores walls (but never offers an end
+  // square in solid rock); Veil of Mist passes monsters (but never ends on one). The server checks each step.
+  const held = hasFx(h, "restrained"), throughWalls = hasFx(h, "passThroughRock"), veil = hasFx(h, "veilOfMist");
+  const left = held ? 0 : (S.turn.moveLeft || 0);
   // Only what the heroes know: revealed blocked squares and furniture. Anything still hidden is caught
   // by the server when the step is sent, and the move stops there.
   const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells();
@@ -94,8 +98,8 @@ function reachable(hid) {
     for (const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]) {
       if (!inB(nx,ny) || dist.has(K(nx,ny))) continue;
       const e = edgeBetween(x,y,nx,ny).split(":");
-      if (edgeBlocks(e[0], +e[1], +e[2])) continue;
-      if (rock.has(K(nx,ny)) || sb.has(K(nx,ny)) || fc.has(K(nx,ny)) || monsterAt(nx,ny)) continue;
+      if (!throughWalls && edgeBlocks(e[0], +e[1], +e[2])) continue;
+      if ((!throughWalls && rock.has(K(nx,ny))) || sb.has(K(nx,ny)) || fc.has(K(nx,ny)) || (!veil && monsterAt(nx,ny))) continue;
       dist.set(K(nx,ny), d+1); prev.set(K(nx,ny), K(x,y)); qq.push([nx,ny]);
     }
   }
@@ -104,6 +108,7 @@ function reachable(hid) {
     if (d === 0) continue;
     const [x,y] = k.split(",").map(Number);
     if (heroAt(x,y,hid) && !isStairs(x,y)) continue;  // may pass over heroes, not stop on them
+    if (monsterAt(x,y) || rock.has(k)) continue;      // Veil of Mist / Pass Through Rock: never end there
     ends.set(k, d);
   }
   return { ends, prev };
@@ -112,6 +117,22 @@ function pathTo(prev, from, to) {
   const out = []; let k = to;
   while (k && k !== from) { out.unshift(k); k = prev.get(k); }
   return out;
+}
+
+// ---------- Effects (M6) ----------
+// Spells, potions and Dread spells leave effects on figures: S.heroes[id].effects / S.monsters[id].effects,
+// each {kind, src, ...}. The server applies them (hqgm/rules/effects.py); the board only shows them.
+const hasFx = (fig, kind) => !!(fig && fig.effects && fig.effects.some(e => e.kind === kind));
+const FX_LABEL = {
+  attackDice: e => `+${e.n} attack`, defendDice: e => `+${e.n} defend`, rockSkin: () => "Rock Skin", extraAttack: () => "2 attacks",
+  moveDice: e => `x${e.mult} move dice`, moveBonus: e => `+${e.n} move`, passThroughRock: () => "Through walls",
+  veilOfMist: () => "Veil of Mist", fear: () => "Fear", sleep: () => "Asleep", paralyzed: () => "Paralyzed",
+  commanded: () => "Commanded", missTurn: () => "Misses a turn", dreadlights: () => "Dreadlights", restrained: () => "Vines" };
+const FX_BAD = new Set(["fear", "sleep", "paralyzed", "commanded", "missTurn", "dreadlights", "restrained"]);
+function fxChips(fig) {
+  const list = (fig && fig.effects) || [];
+  if (!list.length) return "";
+  return `<div class="fxchips">${list.map(e => `<span class="fxchip${FX_BAD.has(e.kind) ? " bad" : ""}" title="${esc(e.src)}">${esc((FX_LABEL[e.kind] || (() => e.kind))(e))}</span>`).join("")}</div>`;
 }
 
 // ---------- Talking to the server ----------
@@ -130,9 +151,11 @@ function adopt(data, version) {
 }
 // Resolves to true when the server applied the intent (S is then the new state), false when the rules
 // said no (the reason shows in the footer).
+let lastActError = "";
 function act(action, args) {
-  const p = acting.then(() => db.act(action, args)).then(res => { adopt(res.data, res.version); return true; }, e => {
-    setStatus(e && e.code === "illegal" ? e.message : "Server error: " + (e && (e.message || e.code) || e));
+  const p = acting.then(() => db.act(action, args)).then(res => { adopt(res.data, res.version); lastActError = ""; return true; }, e => {
+    lastActError = e && e.code === "illegal" ? e.message : "Server error: " + (e && (e.message || e.code) || e);
+    setStatus(lastActError);
     return false;
   });
   acting = p.then(() => {}, () => {});
@@ -325,8 +348,10 @@ function renderBoard() {
     if (!ghost && m.maxBody > 1) for (let i=0; i<m.maxBody; i++)
       el("rect", { x:cx-(m.maxBody*7)/2+i*7, y:cy+12, width:5, height:5, fill: i < m.body ? "#6fae6a" : "#4b3f3f" }, gg);
     if (m.name) el("text", { x:cx, y:cy-19, "text-anchor":"middle", "font-size":11, "font-weight":700, fill:"#1f4d2c" }, gg, m.name);
+    const asleep = hasFx(m, "sleep"), skips = m.skipRound != null && m.skipRound === S.round;
+    if (asleep || skips) el("text", { x:cx+14, y:cy-10, "text-anchor":"middle", "font-size":12, "font-weight":800, fill:"#86a3e0" }, gg, asleep ? "Zz" : "~");
     if (!ghost) gg.addEventListener("click", () => { selected = selected===m.id ? null : m.id; render(); });
-    el("title", {}, gg, `${m.name || MON_META[m.t][0]}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}`);
+    el("title", {}, gg, `${m.name || MON_META[m.t][0]}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}${asleep ? " · ASLEEP" : ""}${skips ? " · misses its next turn" : ""}`);
   }
   // heroes (offset when sharing the stairs)
   const placed = {};
@@ -402,19 +427,36 @@ function renderSide() {
     const adj = sel && near.includes(sel);
     const inRoom = !!reg(hh.x,hh.y);
     const btn = (label, fn, dis, cls) => { const x = document.createElement("button"); x.type = "button"; x.textContent = label; x.disabled = !!dis; if (cls) x.className = cls; x.addEventListener("click", fn); a.appendChild(x); return x; };
+    if (t.attackRoll) {
+      // Potion of Battle: the attack dice are rolled and shown in the tray; the monster has not defended yet.
+      const sk = t.attackRoll.atk.filter(f => f === "skull").length;
+      btn("Reroll (Potion of Battle)", () => send("finish_attack", { hero: S.active, reroll: true }), busy, "brass wide");
+      btn(`Keep the roll (${sk} skull${sk === 1 ? "" : "s"})`, () => send("finish_attack", { hero: S.active, reroll: false }), busy, "primary wide");
+      $("hint").textContent = "Drink the Potion of Battle to reroll all your attack dice (the new roll stands), or keep this roll.";
+      return renderHeroCards();
+    }
     btn(t.moveRoll ? `Rolled ${t.moveRoll}` : "Roll to move", rollMove, t.moveRoll || (t.actionDone && t.moved) || busy, "brass");
     btn("Take back move", undoMove, !t.moved || t.actionDone || busy);
     btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), t.actionDone || !adj || busy, "primary");
-    btn("Cast spell", () => request("spell"), t.actionDone || busy || !["elf","wizard"].includes(S.active));
+    btn("Cast spell", () => openSpells(), t.actionDone || busy || !["elf","wizard"].includes(S.active));
     btn("Search treasure", () => request("treasure"), t.actionDone || busy || !inRoom);
     btn("Search doors", () => request("secret"), t.actionDone || busy);
     btn("Search traps", () => request("traps"), t.actionDone || busy);
     btn("Ask Zargon", () => request("other"), busy);
+    // Creeping Grasp: the held hero, or a hero next to them, can spend the action to tear the vines away.
+    for (const [vid, vh] of Object.entries(S.heroes)) {
+      if (!vh.alive || !hasFx(vh, "restrained")) continue;
+      if (vid === S.active || Math.abs(vh.x - hh.x) + Math.abs(vh.y - hh.y) === 1)
+        btn(vid === S.active ? "Break free of the vines" : `Free the ${HERO_META[vid].label}`, () => send("free_hero", { hero: S.active, target: vid }), t.actionDone || busy, "wide");
+    }
     btn("End turn", endTurn, busy, "wide primary");
     if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are next to you. Click the one to attack.";
     else if (sel && !adj) hint = "Move next to a monster to attack it.";
   }
   $("hint").textContent = hint;
+  renderHeroCards();
+}
+function renderHeroCards() {
   // heroes
   $("heroes").innerHTML = S.order.map(id => {
     const h = S.heroes[id], hm = HERO_META[id];
@@ -430,6 +472,7 @@ function renderSide() {
         <span><span class="lbl">Atk</span> <strong>${h.attack}${h.bonusAttack ? `<span style="color:var(--brass)">+${h.bonusAttack}</span>` : ""}</strong><span class="sep">•</span><span class="lbl">Def</span> <strong>${h.defend}</strong></span>
         <span class="more">Details ›</span>
       </div>
+      ${fxChips(h)}
     </button>`;
   }).join("");
   $("heroes").querySelectorAll("[data-hero]").forEach(b => b.addEventListener("click", () => openHero(b.dataset.hero)));
@@ -598,17 +641,19 @@ function openHero(id) {
   const tile = (k, v, color) => `<div class="tile"><div class="k" style="${color ? `color:${color}` : ""}">${k}</div><div class="v">${v}</div></div>`;
   const equip = [cardThumb(h.weapon || "None", "armory", "", "Weapon")];
   if (h.armor) equip.push(cardThumb(h.armor, "armory", "", "Armor"));
-  const bag = items.map(it => cardThumb(it, null, "")).concat(usedItems.map(it => cardThumb(it, null, "Used")));
+  const bag = itemCells(id, items).concat(usedItems.map(it => cardThumb(it, null, "Used")));
   const html = `
     <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : " (fallen)"}</h2>
       <div class="sub">${HERO_ROLE[id]} · Movement 2d6</div></div>
       <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
     <div class="mbody">
       <div class="tiles">${tile("Body", `${h.body} / ${h.maxBody}`, "#7fc47a")}${tile("Mind", `${h.mind} / ${h.maxMind}`, "#86a3e0")}${tile("Attack", h.bonusAttack ? `${h.attack}+${h.bonusAttack}` : h.attack)}${tile("Defend", h.defend)}</div>
+      ${fxChips(h)}
       <div class="gold-row"><div style="display:flex;align-items:center;gap:10px"><span class="coin">G</span><div><div class="lab">Gold Coins</div><div class="amt">${h.gold || 0}g</div></div></div>
         <div class="adj"><button type="button" class="minus" data-act="body-" ${h.body <= 0 ? "disabled" : ""}>&minus;1 Body</button><button type="button" class="plus" data-act="body+" ${h.body >= h.maxBody ? "disabled" : ""}>+1 Body</button></div></div>
       <div><div class="sec">Equipment</div><div class="cardgrid">${equip.join("")}</div></div>
-      <div><div class="sec">Items (${items.length})</div>${bag.length ? `<div class="cardgrid">${bag.join("")}</div>` : `<div class="muted">No items yet. Treasure and potions show up here.</div>`}</div>
+      <div><div class="sec">Items (${items.length})</div>${bag.length ? `<div class="cardgrid">${bag.join("")}</div>` : `<div class="muted">No items yet. Treasure and potions show up here.</div>`}
+        ${itemMsg ? `<div class="spellmsg" role="alert">${esc(itemMsg)}</div>` : ""}</div>
       ${schools.length ? `<div><div class="sec">Spells (${totalLeft} left)</div>
         ${schools.length > 1 ? `<div class="chips" style="margin-bottom:12px">${schools.map(sc => `<button type="button" class="chip school${openSchool === sc ? " on" : ""}" data-school="${sc}" aria-pressed="${openSchool === sc}">${sc} (${left(sc)})</button>`).join("")}</div>` : ""}
         <div class="cardgrid">${(SPELL_CARDS[openSchool] || []).map(([n]) => cardThumb(n, "spells", usedSpells.includes(n) ? "Cast" : "")).join("")}</div></div>` : ""}
@@ -622,17 +667,115 @@ $("heroModalBody").addEventListener("click", e => {
   const id = openHeroId;
   if (b.dataset.card !== undefined) { showCard(b.dataset.card, b.dataset.deck || null, { stamp: b.dataset.stamp || "" }); return; }
   if (b.dataset.school) { openSchool = b.dataset.school; openHero(id); return; }
+  if (b.dataset.use !== undefined || b.dataset.give !== undefined || b.dataset.pick !== undefined) { itemClick(id, b); return; }
   const act = b.dataset.act;
   if (act === "close") closeHero();
   else if (act === "body-") adjustBody(id, -1);
   else if (act === "body+") adjustBody(id, 1);
 });
 function adjustBody(id, d) { return send("adjust_body", { hero: id, delta: d }); }   // a hand fix, any time
-function closeHero() { openHeroId = null; openSchool = null; lastHeroHtml = ""; $("heroModal").hidden = true; }
+function closeHero() { openHeroId = null; openSchool = null; itemPick = null; itemMsg = ""; lastHeroHtml = ""; $("heroModal").hidden = true; }
+
+// ---------- Spell picker (M6) ----------
+// "Cast spell" opens this: the caster's spell cards (cast ones are stamped), then the targets for the chosen
+// spell. The server checks school, once per quest, line of sight and the turn, rolls and applies the card
+// (hqgm/rules/spells.py); a refusal shows here in words.
+const SPELL_TARGET = { Genie: "any", Tempest: "monster", "Swift Wind": "hero", "Pass Through Rock": "hero", "Rock Skin": "hero",
+  "Heal Body": "hero", Courage: "hero", "Ball of Flame": "monster", "Fire of Wrath": "monster", "Water of Healing": "hero",
+  Sleep: "monster", "Veil of Mist": "hero" };
+let spellPick = null;   // {caster, spell, msg}
+function openSpells() { if (!S || !S.active) return; spellPick = { caster: S.active, spell: null, msg: "" }; renderSpells(); }
+function closeSpells() { spellPick = null; $("spellModal").hidden = true; }
+function renderSpells() {
+  if (!spellPick) return;
+  const id = spellPick.caster, hm = HERO_META[id], used = (S.spellsUsed||{})[id] || [];
+  const cardsHtml = (SPELL_SCHOOLS[id] || []).map(sc => `<div class="sec">${sc}</div><div class="cardgrid">${SPELL_CARDS[sc].map(([n]) => {
+    const spent = used.includes(n);
+    return `<div class="cardcell"><button type="button" class="card${spent ? " spent" : ""}${spellPick.spell === n ? " picked" : ""}" data-spell="${esc(n)}" ${spent ? "disabled" : ""} aria-label="${esc(n)}${spent ? " (cast)" : ""}">${cardFace(n, "spells", spent ? "Cast" : "")}</button><div class="cap">${esc(n)}</div></div>`;
+  }).join("")}</div>`).join("");
+  let targets = "";
+  if (spellPick.spell) {
+    const kind = SPELL_TARGET[spellPick.spell];
+    const desc = ((SPELL_CARDS[SPELL_SCHOOL_OF[spellPick.spell]] || []).find(c => c[0] === spellPick.spell) || [])[1] || "";
+    const tb = (label, data) => `<button type="button" class="tgt" ${data}>${esc(label)}</button>`;
+    let opts = [];
+    if (kind === "hero") opts = S.order.filter(h => S.heroes[h].alive).map(h => tb(HERO_META[h].label + (h === id ? " (yourself)" : ""), `data-target="${h}"`));
+    if (kind === "monster" || kind === "any") opts = opts.concat(Object.values(S.monsters || {}).map(m => tb(`${m.name || MON_META[m.t][0]} (${m.id})`, `data-target="${m.id}"`)));
+    if (kind === "any") opts = opts.concat(Object.entries(S.doors || {}).filter(([, v]) => v === "closed").map(([k]) => tb(`Open door ${k}`, `data-door="${k}"`)));
+    // Shown above the cards, so the targets are on screen as soon as a spell is picked.
+    targets = `<div class="spelltgt"><div class="sec">${esc(spellPick.spell)}</div><div class="muted">${esc(desc)}</div>
+      <div class="tgts">${opts.join("") || '<span class="muted">Nothing to cast it on right now.</span>'}</div></div>`;
+  }
+  $("spellModalBody").innerHTML = `<div class="mhead"><div><h2><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>The ${hm.label} casts a spell</h2>
+      <div class="sub">Pick a spell, then its target. The caster must be able to see the target.</div></div>
+      <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
+    <div class="mbody">${targets}${spellPick.msg ? `<div class="spellmsg" role="alert">${esc(spellPick.msg)}</div>` : ""}${cardsHtml}</div>
+    <div class="mfoot"><button type="button" data-act="close">Cancel</button></div>`;
+  $("spellModal").hidden = false;
+}
+$("spellModalBody").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b || b.disabled || !spellPick) return;
+  if (b.dataset.act === "close") { closeSpells(); return; }
+  if (b.dataset.spell) { spellPick.spell = b.dataset.spell; spellPick.msg = ""; renderSpells(); return; }
+  if (b.dataset.target || b.dataset.door) {
+    const args = { hero: spellPick.caster, spell: spellPick.spell };
+    if (b.dataset.target) args.target = b.dataset.target; else args.door = b.dataset.door;
+    const ok = await send("cast_spell", args);
+    if (ok) closeSpells(); else if (spellPick) { spellPick.msg = lastActError; renderSpells(); }
+  }
+});
+$("spellModal").addEventListener("click", e => { if (e.target.id === "spellModal") closeSpells(); });
+
+// ---------- Items in the hero popup (M6) ----------
+// Potions and usable artifacts get a Use button (any time; Holy Water and Heroic Brew on the hero's own turn),
+// and on the holder's turn a Give button. Items that need a target ask for it inline.
+const USABLE_ITEMS = new Set(["Potion of Healing", "Potion of Strength", "Potion of Defense", "Heroic Brew", "Potion of Restoration",
+  "Potion of Speed", "Potion of Dexterity", "Holy Water", "Elixir of Life", "Ring of Return", "Rod of Telekinesis", "Potion of Battle", "Venom Antidote"]);
+const ITEM_TARGET = { "Holy Water": "monster", "Rod of Telekinesis": "monster", "Elixir of Life": "fallen" };
+let itemPick = null, itemMsg = "";   // itemPick = {hero, idx, mode: "use" | "give"}
+function itemThumb(name, extra) {
+  return `<div class="cardcell"><button type="button" class="card" data-card="${esc(name)}" data-deck="" data-stamp="" aria-label="${esc(name)}: show full size">${cardFace(name, null, "")}</button>${extra || ""}</div>`;
+}
+function itemCells(id, items) {
+  const mine = S.phase === "heroes" && S.active === id && !(S.pending || []).length;
+  const others = S.order.filter(o => o !== id && S.heroes[o].alive);
+  return items.map((it, i) => {
+    const acts = [];
+    if (USABLE_ITEMS.has(it)) acts.push(`<button type="button" class="mini" data-use="${i}">Use</button>`);
+    if (mine && others.length) acts.push(`<button type="button" class="mini" data-give="${i}">Give</button>`);
+    let pick = "";
+    if (itemPick && itemPick.hero === id && itemPick.idx === i) {
+      let opts = [];
+      if (itemPick.mode === "give") opts = others.map(o => [o, HERO_META[o].label]);
+      else if (ITEM_TARGET[it] === "monster") opts = Object.values(S.monsters || {}).map(m => [m.id, `${m.name || MON_META[m.t][0]} (${m.id})`]);
+      else if (ITEM_TARGET[it] === "fallen") opts = S.order.filter(o => !S.heroes[o].alive).map(o => [o, HERO_META[o].label]);
+      pick = `<div class="itempick">${opts.map(([v, l]) => `<button type="button" class="tgt" data-pick="${esc(v)}">${esc(l)}</button>`).join("") || '<span class="muted">No one to choose.</span>'}</div>`;
+    }
+    return itemThumb(it, (acts.length ? `<div class="itemacts">${acts.join("")}</div>` : "") + pick);
+  });
+}
+async function itemClick(id, b) {
+  const items = (S.items || {})[id] || [];
+  if (b.dataset.use !== undefined) {
+    const i = +b.dataset.use, it = items[i];
+    if (ITEM_TARGET[it]) { itemPick = { hero: id, idx: i, mode: "use" }; itemMsg = ""; openHero(id); return; }
+    itemMsg = (await send("use_item", { hero: id, item: it })) ? "" : lastActError;
+  } else if (b.dataset.give !== undefined) {
+    itemPick = { hero: id, idx: +b.dataset.give, mode: "give" }; itemMsg = ""; openHero(id); return;
+  } else if (b.dataset.pick !== undefined && itemPick) {
+    const it = items[itemPick.idx], ok = itemPick.mode === "give"
+      ? await send("give_item", { hero: id, item: it, to: b.dataset.pick })
+      : await send("use_item", { hero: id, item: it, target: b.dataset.pick });
+    itemMsg = ok ? "" : lastActError;
+  }
+  itemPick = null;
+  if (openHeroId) openHero(openHeroId);
+}
+
 $("heroModal").addEventListener("click", e => { if (e.target.id === "heroModal") closeHero(); });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (openHeroId) closeHero();
+  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (spellPick) closeSpells(); else if (openHeroId) closeHero();
 });
 // ---------- Combat FX ----------
 // state.fx = { id, ts, ev: [event...] }. Every open board plays a new id once. Events:

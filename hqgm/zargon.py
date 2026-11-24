@@ -16,7 +16,7 @@ import time
 from typing import Any, Callable
 
 from .actions import _quest_number, ensure_quest, now_ms
-from .rules import Illegal
+from .rules import Illegal, items, search, spells
 from .rules import zargon as rz
 from .store import DocStore, VersionConflict
 
@@ -41,6 +41,8 @@ async def _mutate(store: DocStore, fn: Callable[[dict[str, Any], dict[str, Any],
         state = copy.deepcopy(doc.data)
         rev = int(state.get("rev") or 0) + 1
         result = fn(state, quest, rev, {"id": f"z{rev}", "ts": now_ms()})
+        if isinstance(result, dict) and result.get("needs_ruling"):
+            return {"ok": True, "result": result}          # nothing applied; the caller reports the ruling
         state["rev"], state["by"] = rev, "zargon"
         new = await store.set("game/state", state, doc.version)
     except Illegal as e:
@@ -85,6 +87,69 @@ async def gm_adjust(store: DocStore, patch: dict[str, Any], reason: str) -> dict
     out = await _mutate(store, lambda s, q, rev, fx: rz.gm_adjust(s, q, patch, reason))
     if out["ok"]:
         out["changed"] = out.pop("result")
+    return out
+
+
+async def resolve_request(store: DocStore, index: int | None = None, ruling: str | None = None) -> dict[str, Any]:
+    """Apply an open request. A treasure draw also updates zargon/deck (stored first, then game/state)."""
+    deck_doc = store.get("zargon/deck")
+    patch_box: dict[str, Any] = {}
+
+    def run(s, q, rev, fx):
+        res, patch = search.resolve_request(s, q, deck_doc.data if deck_doc else None, index, ruling, rev, fx["ts"], fx)
+        patch_box["patch"] = patch
+        return res
+
+    # Work out the result on copies first; store the deck draw only when game/state is stored too.
+    t0 = time.perf_counter()
+    try:
+        doc, quest = await _load(store)
+        state = copy.deepcopy(doc.data)
+        rev = int(state.get("rev") or 0) + 1
+        result = run(state, quest, rev, {"id": f"z{rev}", "ts": now_ms()})
+        state["rev"], state["by"] = rev, "zargon"
+        if patch_box.get("patch"):
+            await store.merge("zargon/deck", patch_box["patch"], deck_doc.version)
+        new = await store.set("game/state", state, doc.version)
+    except Illegal as e:
+        return _fail(e)
+    except VersionConflict as e:
+        return _fail(e, "version_conflict") | {"message": f"{e}. Something changed at the same moment: call again."}
+    return {"ok": True, "version": new.version, "rev": rev, **result,
+            "serverMs": round((time.perf_counter() - t0) * 1000, 1)}
+
+
+async def cast_spell(store: DocStore, caster: str, spell: str, target: str | None = None, door: str | None = None,
+                     at_death: bool = False, direction: str | None = None, adjacent_casters: int = 0,
+                     item: str | None = None) -> dict[str, Any]:
+    """A hero spell (caster = a hero id) or a Dread spell (caster = a monster id)."""
+    def run(s, q, rev, fx):
+        if caster in s["heroes"]:
+            return spells.cast_hero_spell(s, q, caster, spell, target, fx, door=door, at_death=at_death)
+        return spells.cast_dread_spell(s, q, caster, spell, target, fx, direction=direction,
+                                       adjacent_casters=adjacent_casters, item=item)
+    out = await _mutate(store, run)
+    if out["ok"]:
+        res = out.pop("result")
+        if res.get("needs_ruling"):
+            return {"ok": False, "error": "needs_ruling", "message": res["needs_ruling"]}
+        qmons = res.pop("questMonsters", None)
+        if qmons is not None:
+            # Escape: the caster went back into the private quest map at its escape square.
+            doc = store.get("game/state")
+            qpath = f"zargon/quest{_quest_number(doc.data)}"
+            await store.merge(qpath, {"monsters": qmons})
+        out.update(res)
+    return out
+
+
+async def use_item(store: DocStore, hero: str, item: str, target: str | None = None) -> dict[str, Any]:
+    out = await _mutate(store, lambda s, q, rev, fx: items.use_item(s, q, hero, item, target, rev, fx["ts"]))
+    if out["ok"]:
+        res = out.pop("result")
+        if res.get("needs_ruling"):
+            return {"ok": False, "error": "needs_ruling", "message": res["needs_ruling"]}
+        out.update(res)
     return out
 
 

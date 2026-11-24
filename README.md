@@ -7,7 +7,8 @@ the game state, and exposes MCP tools so Claude can be Zargon from the Claude de
   never reach the browser, so ask Claude when you need to know what is where)
 - MCP endpoint: http://127.0.0.1:8765/mcp
 - Status: milestones M1 to M4 done (compat tools, Claude Desktop hookup, round backups, reveals on the
-  server, every hero action checked and rolled by the server, and Zargon's turn in two checked tool calls).
+  server, every hero action checked and rolled by the server, Zargon's turn in two checked tool calls, and
+  searches, spells and items applied as their cards say).
   See `docs/MILESTONES.md`.
 
 ## Quick start (Windows, PowerShell)

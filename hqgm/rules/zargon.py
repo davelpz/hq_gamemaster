@@ -25,6 +25,7 @@ from . import Illegal
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach, static_blockers
 from .reveal import log
+from . import effects as fx_
 from .turns import settle
 
 
@@ -79,9 +80,12 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
         h = state["heroes"][hid]
         e = {"id": hid, "at": [h["x"], h["y"]], "body": h["body"], "maxBody": h["maxBody"], "mind": h["mind"],
              "attack": h["attack"], "defend": h["defend"], "alive": h.get("alive", True), "gold": h.get("gold", 0)}
-        for k in ("bonusAttack", "rockSkin", "armor"):
+        for k in ("bonusAttack", "rockSkin", "armor", "effects", "spellRing"):
             if h.get(k):
                 e[k] = h[k]
+        used = (state.get("spellsUsed") or {}).get(hid)
+        if used:
+            e["spellsUsed"] = used
         items = (state.get("items") or {}).get(hid)
         if items:
             e["items"] = items
@@ -94,6 +98,10 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
              "canAttack": [{"hero": o["hero"], "from": o["from"], "steps": o["steps"]} for o in attack_options(state, quest, mid, reach)]}
         if _skips(state, m):
             e["skipsThisTurn"] = True
+        if m.get("effects"):
+            e["effects"] = m["effects"]
+        if (state.get("dreadUsed") or {}).get(mid):
+            e["dreadUsed"] = state["dreadUsed"][mid]
         monsters.append(e)
     requests = []
     for r in state.get("requests") or []:
@@ -107,7 +115,8 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
              + (", Zargon's turn already done" if state.get("phase") == "zargon" and state.get("zargonDone") else "")]
     for h in heroes:
         lines.append(f"{_label(h['id'])} at {h['at'][0]},{h['at'][1]}: Body {h['body']}/{h['maxBody']}"
-                     + ("" if h["alive"] else " (fallen)"))
+                     + ("" if h["alive"] else " (fallen)")
+                     + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in h['effects'])}]" if h.get("effects") else ""))
     for m in monsters:
         opts = "; ".join(f"can attack {_label(o['hero'])} from {o['from'][0]},{o['from'][1]} ({o['steps']} steps)" for o in m["canAttack"])
         lines.append(f"{m['name']} ({m['id']}) at {m['at'][0]},{m['at'][1]}: Body {m['body']}, Move {m['move']}, "
@@ -148,6 +157,8 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
     seen: set[str] = set()
     events, pending, results = [], [], []
     last_roll = None
+    # Sleeping monsters try to wake before anything moves (M6 effects).
+    asleep = {mid for mid, m in (state.get("monsters") or {}).items() if not fx_.monster_wakes(state, m)}
     for i, a in enumerate(actions):
         where = f"action {i + 1}"
         mid = a.get("monster") if isinstance(a, dict) else None
@@ -158,9 +169,15 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
             raise Illegal(f"{where}: {mid} already acted this turn.")
         seen.add(mid)
         where = f"action {i + 1} ({monster_name(m)} {mid})"
-        to, target = a.get("to"), a.get("attack")
+        to, target, cast = a.get("to"), a.get("attack"), a.get("cast")
+        if target and cast:
+            raise Illegal(f"{where}: a monster attacks or casts a spell, not both.")
         if _skips(state, m) and (to and list(to) != [m["x"], m["y"]] or target):
             raise Illegal(f"{where}: it misses this turn (skipRound {m['skipRound']}); leave it out or give no move or attack.")
+        if mid in asleep and (to and list(to) != [m["x"], m["y"]] or target):
+            raise Illegal(f"{where}: it is asleep and cannot move or attack; leave it out.")
+        if target and m.get("castRound") == state.get("round"):
+            raise Illegal(f"{where}: it cast a Dread spell this turn instead of attacking (it may still move).")
         steps = 0
         if to is not None and list(to) != [m["x"], m["y"]]:
             if not (isinstance(to, (list, tuple)) and len(to) == 2):
@@ -173,6 +190,19 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
             steps = reach[k]
             m["x"], m["y"] = int(to[0]), int(to[1])
         res = {"monster": mid, "to": [m["x"], m["y"]], "steps": steps}
+        if cast:
+            # Move, then cast (rulebook p.20: move then act). Casting first is cast_spell before zargon_turn.
+            if not isinstance(cast, dict) or not cast.get("spell"):
+                raise Illegal(f'{where}: "cast" must be like {{"spell": "Fear", "target": "elf"}}.')
+            from .spells import cast_dread_spell
+            out = cast_dread_spell(state, quest, mid, cast["spell"], cast.get("target"), fx,
+                                   direction=cast.get("direction"), adjacent_casters=int(cast.get("adjacent_casters") or 0),
+                                   item=cast.get("item"), in_turn=True)
+            if out.get("needs_ruling"):
+                raise Illegal(f"{where}: {out['needs_ruling']}")
+            if out.get("questMonsters") is not None:
+                raise Illegal(f"{where}: cast Escape with cast_spell, not inside zargon_turn.")
+            res["cast"] = out
         if target:
             h = state["heroes"].get(target)
             if not h:
@@ -182,7 +212,7 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
             if not can_melee(doors, m["x"], m["y"], h["x"], h["y"]):
                 raise Illegal(f"{where}: the {_label(target)} at {h['x']},{h['y']} is not next to {m['x']},{m['y']} "
                               "(or a wall or closed door is between them).")
-            roll = dice.roll_combat(m["attack"])
+            roll = dice.roll_combat(m["attack"] + (1 if fx_.has(h, "dreadlights") else 0))   # Dreadlights: +1 die
             hits = sum(1 for f in roll if f == "skull")
             last_roll = roll
             ev = {"type": "mattack", "a": _mref(m), "d": {"k": "h", "id": target, "x": h["x"], "y": h["y"]},
@@ -249,7 +279,8 @@ def narrate(state: dict[str, Any], text: str, rev: int, now: int, cards: dict[st
 
 
 HERO_FIELDS = {"x": int, "y": int, "body": int, "maxBody": int, "mind": int, "maxMind": int, "attack": int,
-               "defend": int, "gold": int, "alive": bool, "bonusAttack": int, "rockSkin": int, "weapon": str, "armor": str}
+               "defend": int, "gold": int, "alive": bool, "bonusAttack": int, "rockSkin": int, "weapon": str, "armor": str,
+               "poisonDamage": int, "spellRing": str}
 MONSTER_FIELDS = {"x": int, "y": int, "body": int, "maxBody": int, "attack": int, "defend": int, "move": int,
                   "mind": int, "name": str, "skipRound": int}
 TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests", "doors"}

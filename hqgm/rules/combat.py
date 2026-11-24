@@ -20,6 +20,7 @@ from typing import Any
 from .. import dice
 from ..board import monster_name
 from . import Illegal
+from . import effects as fx_
 from .geometry import can_melee
 from .reveal import log
 from .turns import end_turn, finish_action, label, start_round
@@ -37,6 +38,11 @@ def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any]) -> Non
     """``hid`` (the active hero, already checked by the caller) attacks monster ``mid``.
 
     ``fx`` carries the new fx ``id`` and ``ts``; the caller makes them (rules stay free of clocks).
+
+    A hero carrying a Potion of Battle may reroll the attack dice before the monster defends (rulebook: a
+    hit monster "immediately defends", so the reroll comes in between). For that hero the attack stops after
+    the roll and waits in ``turn.attackRoll``; :func:`finish_attack` then rerolls or keeps it. Every other
+    attack resolves at once, exactly as before.
     """
     turn = state["turn"]
     if turn.get("actionDone"):
@@ -47,16 +53,64 @@ def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any]) -> Non
         raise Illegal("There is no such monster on the board.")
     if not can_melee(state.get("doors") or {}, h["x"], h["y"], m["x"], m["y"]):
         raise Illegal("Move next to the monster first (no wall or closed door between you).")
-    bonus = h.get("bonusAttack") or 0
-    atk = dice.roll_combat(h["attack"] + bonus)
-    hits = _count(atk, "skull")
+    bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
+    extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)
+    extra = sum(e.get("n", 0) for e in extra_fx)
+    n_dice = h["attack"] + bonus + extra
+    if fx_.has(h, "fear"):
+        n_dice = 1                                           # Fear: only 1 Attack die
+    atk = dice.roll_combat(n_dice)
     if bonus:
         del h["bonusAttack"]
         log(state, f"{label(hid)} rolls {bonus} extra dice from Courage.", True)
+    if extra:
+        fx_.remove(h, "attackDice")
+        if not fx_.has(h, "fear"):
+            log(state, f"{label(hid)} rolls {extra} extra dice ({', '.join(e['src'] for e in extra_fx)}).", True)
+    if fx_.has(h, "fear"):
+        log(state, f"{label(hid)} is afraid and rolls only 1 die.", True)
+    if "Potion of Battle" in (state.get("items") or {}).get(hid, []):
+        turn["attackRoll"] = {"monster": mid, "atk": atk, "n": n_dice}
+        state["dice"] = {"label": f"{label(hid)} attacks", "combat": atk, "mark": "skull"}
+        log(state, f"{label(hid)} rolls {_count(atk, 'skull')} skull{'' if _count(atk, 'skull') == 1 else 's'} "
+                   f"against the {monster_name(m)}. Keep the roll, or drink the Potion of Battle to reroll?", True)
+        return
+    _resolve_attack(state, hid, mid, atk, fx)
+
+
+def finish_attack(state: dict[str, Any], hid: str, reroll: bool, fx: dict[str, Any], rev: int | None = None) -> None:
+    """Finish an attack that waited for the Potion of Battle choice: reroll all the attack dice (the new roll
+    stands and the potion is used up) or keep the first roll. Then the monster defends."""
+    turn = state.get("turn") or {}
+    pend = turn.get("attackRoll")
+    if not pend:
+        raise Illegal("There is no attack roll waiting.")
+    atk = pend["atk"]
+    if reroll:
+        items = state.setdefault("items", {}).setdefault(hid, [])
+        if "Potion of Battle" not in items:
+            raise Illegal("No Potion of Battle to drink.")
+        items.remove("Potion of Battle")
+        state.setdefault("itemsUsed", {}).setdefault(hid, []).append("Potion of Battle")
+        atk = dice.roll_combat(pend["n"])
+        log(state, f"The {label(hid)} drinks the Potion of Battle and rerolls the attack.", True)
+        state["reveal"] = {"id": f"r{rev if rev is not None else fx['id'].lstrip('sz')}", "card": "Potion of Battle",
+                           "deck": "armory", "hero": hid, "caption": f"The {label(hid)} drinks a Potion of Battle", "ts": fx["ts"]}
+    del turn["attackRoll"]
+    if pend["monster"] not in (state.get("monsters") or {}):
+        raise Illegal("The monster is gone.")
+    _resolve_attack(state, hid, pend["monster"], atk, fx)
+
+
+def _resolve_attack(state: dict[str, Any], hid: str, mid: str, atk: list[str], fx: dict[str, Any]) -> None:
+    """The monster defends against ``atk``; damage, fx, dice tray, log and the action are applied."""
+    h = state["heroes"][hid]
+    m = state["monsters"][mid]
+    hits = _count(atk, "skull")
     defence: list[str] = []
     blocks = 0
     if hits > 0:
-        defence = dice.roll_combat(m["defend"])
+        defence = dice.roll_combat(0 if fx_.has(m, "sleep") else m["defend"])   # a sleeping monster cannot defend
         blocks = _count(defence, "black")
     dmg = max(0, hits - blocks)
     name = monster_name(m)
@@ -78,7 +132,11 @@ def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any]) -> Non
     else:
         msg += ". No damage."
     log(state, msg)
-    finish_action(state)
+    if fx_.remove(h, "extraAttack"):
+        # Heroic Brew: this attack does not use up the action, so the hero may attack once more.
+        log(state, f"Heroic Brew: the {label(hid)} may attack again.", True)
+    else:
+        finish_action(state)
 
 
 def defend(state: dict[str, Any], pid: str | None, fx: dict[str, Any]) -> None:
@@ -91,10 +149,16 @@ def defend(state: dict[str, Any], pid: str | None, fx: dict[str, Any]) -> None:
         raise Illegal("Defend against the attacks in order: the first one is waiting.")
     hero = p["hero"]
     h = state["heroes"][hero]
-    roll = dice.roll_combat(h["defend"])
+    extra_fx = fx_.get(h, "defendDice") + fx_.get(h, "rockSkin")   # Potion of Defense (once), Rock Skin (until hurt)
+    n_dice = h["defend"] + sum(e.get("n", 0) for e in extra_fx)
+    if fx_.cannot_defend(h):
+        n_dice = 0                                                   # asleep or paralyzed
+    roll = dice.roll_combat(n_dice)
+    fx_.remove(h, "defendDice")
     blocks = _count(roll, "white")
     dmg = max(0, p["hits"] - blocks)
     h["body"] = max(0, h["body"] - dmg)
+    fx_.hero_damaged(state, hero, dmg)
     pm = (state.get("monsters") or {}).get(p.get("mid"))
     state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [{
         "type": "defend", "pid": p["id"], "a": _mref(pm) if pm else None,

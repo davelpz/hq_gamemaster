@@ -40,7 +40,10 @@ Prefer the checked tools (the server enforces the rules and rolls the dice):
   open_door (Genie spell; reveals what is behind it).
 - Dice: roll_dice. Treasure: draw_treasure. Card text: lookup_card.
 
-Documents, for anything the tools above do not cover (searches and spells until milestone M6):
+Searches: get_situation, then resolve_request. Spells and items: cast_spell, use_item (players also
+cast and use items from the board). Anything that returns needs_ruling: decide, then gm_adjust.
+
+Documents, for the rare case none of the tools above covers:
 - game/state (live game; browsers cannot write it), zargon/questN (private map and quest notes),
   zargon/deck (private treasure deck). get_doc first, then write_doc op="merge" with if_version.
   Arrays replace wholesale, objects deep-merge, {"__delete__": true} removes a key. The server stamps
@@ -204,6 +207,8 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         """Play Zargon's whole turn in one call. ``actions`` in the order the monsters move, for example
         [{"monster": "or2", "to": [8, 9], "attack": "elf"}, {"monster": "go1", "to": [3, 4]}].
         "to" is optional (stay put), "attack" is optional (a hero id next to the monster after its move).
+        A spellcaster may "cast" instead of attacking: {"monster": "dw1", "to": [5, 5], "cast": {"spell":
+        "Fear", "target": "elf"}} (move, then cast).
         Monsters you leave out do nothing. Later monsters move around the new positions of earlier ones.
 
         The server checks every move (Move value, walls, closed doors, furniture, figures) and attack
@@ -241,10 +246,49 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         """Put a monster on the board (wandering monster, summons) with its card stats. ``type`` is one of
         goblin, skeleton, zombie, orc, abomination, mummy, dread_warrior, gargoyle. ``at`` = [x, y], a free
         square. The id is wm1, wm2, ... unless you give one. It attacks on Zargon's turn like any other
-        monster. A wandering monster that attacks at once during a hero's turn: until resolve_request
-        arrives (M6), roll with roll_dice and add the pending defense and fx with write_doc.
+        monster. Wandering monsters from a treasure search come from resolve_request, which also makes
+        them attack at once.
         """
         return await zg.place_monster(store, type, at, name, monster_id)
+
+    # ----- M6: searches, spells, items -----
+
+    @mcp.tool()
+    async def resolve_request(index: int | None = None, ruling: str | None = None) -> dict[str, Any]:
+        """Resolve an open request from get_situation (the first one, or ``index``). Treasure: applies the
+        quest note in that room, or draws from the Treasure deck and applies the card (gold, potion to items,
+        Hazard! costs 1 Body and ends the turn, Wandering Monster appears next to the searcher and attacks at
+        once). Secret doors and traps: checks the quest data and shows the result. A question ("other"): clears
+        it and logs ``ruling``. ``ruling`` also replaces the scroll text, in your own words. Returns what
+        happened so you can narrate.
+        """
+        return await zg.resolve_request(store, index, ruling)
+
+    @mcp.tool()
+    async def cast_spell(caster: str, spell: str, target: str | None = None, door: str | None = None,
+                         at_death: bool = False, direction: str | None = None,
+                         adjacent_casters: int = 0, item: str | None = None) -> dict[str, Any]:
+        """Cast a spell with its card's effect, checked and rolled by the server.
+        Hero spell: caster = "wizard" or "elf" on their turn; target = a hero or monster id; Genie opens a
+        door with ``door`` = its key instead. ``at_death``: a healing spell at the moment a hero falls
+        (their own, or the Wizard's Water of Healing for 1 Mind), even on Zargon's turn.
+        Dread spell: caster = a monster id, on Zargon's turn before zargon_turn (that monster may still move
+        but not attack). ``direction`` for Lightning Bolt (N, S, E, W, NE, NW, SE, SW); ``adjacent_casters``
+        for Channel Dread; ``item`` = "sword" or "helmet" for Rust. To move first and then cast, put
+        "cast": {"spell", "target", ...} in that monster's zargon_turn action instead of "attack".
+        Escape needs the quest's escapeTo square; Summon Specters needs a ruling (no stat card yet).
+        Players usually cast hero spells themselves from the board's spell picker.
+        """
+        return await zg.cast_spell(store, caster, spell, target, door, at_death, direction, adjacent_casters, item)
+
+    @mcp.tool()
+    async def use_item(hero: str, item: str, target: str | None = None) -> dict[str, Any]:
+        """Use a potion or artifact a hero carries (the board has Use buttons too). target: a monster for Holy
+        Water or the Rod of Telekinesis, a fallen hero for Elixir of Life. A Potion of Healing works at the
+        moment of death. Potion of Battle: only right after the hero's attack roll (the board offers it).
+        Venom Antidote heals poison damage only: record it in the hero's poisonDamage with gm_adjust.
+        """
+        return await zg.use_item(store, hero, item, target)
 
     @mcp.tool()
     def lookup_card(name: str) -> dict[str, Any]:

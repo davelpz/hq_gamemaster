@@ -116,6 +116,8 @@ Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer nee
   "C": {"kind": "monster",  "text": "Tomb Guardian rolls 4 Attack dice.", "monster": "mu1"}
 },
 "secretDoors": [], "traps": []
+// secretDoors entries use the door format {x, y, d, key}; traps are {x, y, kind}. An optional
+// "escapeTo": [x, y] is the safe place the quest map marks for the Dread spell Escape (Quest 1 has none).
 ```
 
 `kind` is `treasure`, `search` (flavor on any search), `monster` (changes a monster, not a treasure note)
@@ -125,8 +127,12 @@ or `trap`/`secret` (later quests). The server never sends `notes` to a browser.
 
 Introduce typed models in `hqgm/models.py` (pydantic) for `GameState`, `Hero`, `Monster`, `Quest`,
 `Deck`, keeping the same JSON field names so saves and the board stay compatible. Add:
-- `effects` per figure: `[{"kind": "sleep"|"fear"|"courage"|"rockSkin"|"tempest"|..., "until": ..., "src": ...}]`
-  replacing ad hoc fields (`bonusAttack`, `rockSkin`, `skipRound`). Keep reading the old fields during migration.
+- `effects` per figure (done in M6, `hqgm/rules/effects.py`): `[{"kind", "src", ...}]` with kinds attackDice,
+  defendDice, rockSkin, extraAttack, moveDice, moveBonus, passThroughRock, veilOfMist, fear, sleep, paralyzed,
+  commanded, missTurn, dreadlights, restrained (monsters: sleep). Combat, movement and turn order read them;
+  break rolls happen when the spell lands (where the card allows) and at the start of the hero's turn (a
+  sleeping monster: at the start of Zargon's turn). `bonusAttack` and the monster field `skipRound` are still
+  read (Tempest and the Rod of Telekinesis keep using `skipRound`). The pydantic models are not done yet.
 - `campaign` document: hero gold, items, armory purchases and completed quests across quests.
 
 ## 5. Browser protocol (`/ws`)
@@ -203,9 +209,9 @@ all-or-nothing (rules run on a copy) and stamped `by = "zargon"`; results carry 
 | `get_situation()` | Compact text + JSON for Claude: round, phase, each hero (pos, Body/Mind, effects), each revealed monster (pos, stats, effects), open requests, pending defenses. Plus, per monster, the heroes it can reach and attack this turn with the path length. Replaces reading the whole state blob. |
 | `monster_options(monster)` | Reachable squares (BFS within Move), attackable heroes from each, choke points nearby. |
 | `zargon_turn(actions, narration)` | One call per ZT. `actions = [{"monster":"or2","to":[8,9],"attack":"elf"}, {"monster":"go1","to":[3,4]}]`. Server validates every path in order, moves, rolls attacks, writes `pending` + `fx` + `dice` + log, sets `zargonDone`. Rejects the whole batch with a clear reason if any step is illegal (nothing applied). |
-| `resolve_request(index?, ruling?)` | Applies the open request: treasure (quest note or deck draw incl. hazards and wandering monster placement), secret doors, traps. Returns what happened so Claude can narrate. |
-| `cast_spell(caster, spell, target)` | Hero or Dread spell: checks once-per-quest and line of sight, rolls, applies the effect, writes `reveal`. Unknown or judgment spells return `needs_ruling` and Claude uses `gm_adjust`. |
-| `use_item(hero, item, target?)` | Potions and artifacts. |
+| `resolve_request(index?, ruling?)` (M6, done) | Applies the open request: treasure (quest note or deck draw incl. hazards and wandering monster placement), secret doors, traps. Returns what happened so Claude can narrate. |
+| `cast_spell(caster, spell, target)` (M6, done) | Hero or Dread spell: checks once-per-quest and line of sight, rolls, applies the effect, writes `reveal`. Unknown or judgment spells return `needs_ruling` and Claude uses `gm_adjust`. |
+| `use_item(hero, item, target?)` (M6, done) | Potions and artifacts; giving is a board intent (`give_item`). |
 | `narrate(text, note?, card?)` | Log line, optional parchment `note` or card `reveal`. |
 | `gm_adjust(patch, reason)` | Escape hatch: validated partial update of heroes/monsters/flags with a logged reason. |
 | `place_monster(type, at, name?)` | Wandering monsters, summons. |
@@ -244,8 +250,10 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `rules/intents.py` (M3-M4, done) | `new_game`, `roll_move`, `step`, `undo_move`, `open_door`, `request`, `hero_end_turn`, `adjust_body` |
 | `rules/combat.py` (M4, done) | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
 | `rules/turns.py` (M4, done) | turn order, `fresh_turn`, `end_turn`, `start_round`, `settle` (auto-advance after Zargon's turn and the last defense) |
-| `rules/search.py` | treasure/secret/traps against quest notes and the deck |
-| `rules/spells.py` | per-spell effect functions keyed by card name |
+| `rules/search.py` (M6, done) | treasure/secret/traps against quest notes and the deck, wandering monster attack |
+| `rules/effects.py` (M6, done) | the effects list, break rolls, start-of-turn effects, damage and healing helpers |
+| `rules/items.py` (M6, done) | potions, usable artifacts, giving an item |
+| `rules/spells.py` (M6, done) | all 12 hero spells and 16 Dread spells (Summon Specters, and Escape without `escapeTo`, return needs_ruling) |
 
 Migration of the browser (done in M4): board.js keeps rendering, but its mutating functions (`moveHero`,
 `openDoor`, `attack`, `defend`, `request`, `endTurn`, `rollMove`, `undoMove`, `adjustBody`) are now `act`
@@ -314,7 +322,8 @@ functions over the store.
 
 ## 13. Known gaps carried over from the artifact
 
-From the reference doc section 10: no spell picker, potion button or give-item action on the board yet;
-quest number hard-coded to 1 in board.js (`zargon/quest1`); no campaign carry-over or armory screen;
+From the reference doc section 10 (spell picker, potion and give buttons done in M6; quest number from
+game/state since M3): no campaign carry-over or armory screen; traps found are listed (`trapsFound`) but not
+drawn; equipment bonuses (armor, artifacts like the Talisman) are applied by hand when gained;
 no sound; no animation for spells that kill without combat dice; Rogue not supported (needs token, color,
 card, turn order and a choice of which four heroes play).

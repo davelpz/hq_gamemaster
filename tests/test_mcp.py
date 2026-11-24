@@ -19,7 +19,8 @@ from hqgm.relay import DOWN_MESSAGE
 pytestmark = pytest.mark.anyio
 
 TOOLS = {"get_doc", "write_doc", "list_docs", "roll_dice", "draw_treasure", "reset_deck", "lookup_card", "open_door",
-         "get_situation", "monster_options", "zargon_turn", "narrate", "gm_adjust", "place_monster"}
+         "get_situation", "monster_options", "zargon_turn", "narrate", "gm_adjust", "place_monster",
+         "resolve_request", "cast_spell", "use_item"}
 
 
 def payload(result):
@@ -121,3 +122,37 @@ async def test_a_zt_takes_two_tool_calls(live_server):
             after = payload(await s.call_tool("get_doc", {"path": "game/state"}))["data"]
             assert after["zargonDone"] or after["round"] == 2
             assert any(e["m"] == "An orc lunges out of the shadows." for e in after["log"])
+
+
+async def test_resolve_a_search_cast_a_dread_spell_and_get_a_ruling(live_server):
+    """M6 tools over MCP: a quest-note treasure search, a Dread spell, and needs_ruling leaving the game alone."""
+    async with streamable_http_client(live_server.mcp_url) as streams:
+        async with ClientSession(streams[0], streams[1]) as s:
+            await s.initialize()
+            # The Elf stands in room E (quest note D: 84 gold) and asks for a treasure search.
+            st = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+            await s.call_tool("write_doc", {"path": "game/state", "if_version": st["version"], "data": {
+                "heroes": {"elf": {"x": 10, "y": 3}},
+                "requests": [{"hero": "elf", "kind": "treasure", "round": 1, "x": 10, "y": 3}]}})
+            sit = payload(await s.call_tool("get_situation", {}))
+            assert sit["requests"][0]["questNote"]["letter"] == "D"
+            res = payload(await s.call_tool("resolve_request", {}))
+            assert res["ok"] and res["gold"] == 84, res
+
+            # Zargon's turn: an orc in the stairway room casts Fear on the Wizard (in plain sight).
+            await s.call_tool("place_monster", {"type": "orc", "at": [4, 17], "monster_id": "or9"})
+            st = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+            await s.call_tool("write_doc", {"path": "game/state", "if_version": st["version"],
+                                            "data": {"phase": "zargon", "active": None, "turn": None}})
+            res = payload(await s.call_tool("cast_spell", {"caster": "or9", "spell": "Fear", "target": "wizard"}))
+            assert res["ok"], res
+            before = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+            assert before["data"]["heroes"]["wizard"]["effects"][0]["kind"] == "fear"
+
+            # A second caster (or9 already cast this turn): Summon Specters needs a ruling, so nothing changes.
+            await s.call_tool("place_monster", {"type": "orc", "at": [3, 17], "monster_id": "or8"})
+            before = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+            ruling = payload(await s.call_tool("cast_spell", {"caster": "or8", "spell": "Summon Specters"}))
+            assert ruling["ok"] is False and ruling["error"] == "needs_ruling"
+            after = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+            assert after["version"] == before["version"]

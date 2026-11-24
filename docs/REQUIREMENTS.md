@@ -70,9 +70,9 @@ proven game flow. Quest 1 (The Trial) was played to the end twice on the artifac
 - FR-30 Card text for treasure, spells, Dread spells, armory and artifacts from `data/cards.json`.
 - FR-31 Treasure deck: 24 cards; gold, jewels, gems and potions leave the deck, hazards and wandering
   monsters return.
-- FR-32 Hero spells and Dread spells: once per quest each, with line-of-sight checks; effects applied by
+- FR-32 (done in M6) Hero spells and Dread spells: once per quest each, with line-of-sight checks; effects applied by
   the server where they are mechanical (Courage, Tempest, Rock Skin, Heal Body, Ball of Flame, ...).
-- FR-33 Potions and items usable from the board (drink, give on the giver's turn).
+- FR-33 (done in M6) Potions and items usable from the board (drink, give on the giver's turn).
 
 ## 5. Non-functional requirements
 

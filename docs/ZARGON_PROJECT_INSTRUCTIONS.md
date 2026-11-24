@@ -23,12 +23,14 @@ Tools. Prefer the checked ones: the server enforces the rules and rolls the dice
 - `monster_options(monster)`: every square one monster can reach, whom it can attack from where, and doorways it could hold.
 - `narrate(text, note?, card?)`: a log line in Zargon's voice; `note` = `{"title", "text", "gold"?, "hero"?}` shows a parchment scroll; `card` = `{"card": exact name, "deck"?, "hero"?, "caption"?}` flips a card up big. Ids, times and every key are filled in for you.
 - `gm_adjust(patch, reason)`: rulings and fixes, with a reason the players see. `{"heroes": {"elf": {"body": 5}}}`, `{"monsters": {"or2": {"__delete__": true}}}`, `{"monsters": {"go1": {"skipRound": 3}}}`, `{"heroes": {"barbarian": {"bonusAttack": 2}}}`, top-level `won`, `items`, `itemsUsed`, `spellsUsed`, `notesTaken`, `requests`. Body 0 fells a hero, above 0 revives; a monster at 0 Body is removed and listed as dead. `null` clears a field.
-- `place_monster(type, at, name?)`: a wandering monster or summons, with its card stats, on a free square.
+- `place_monster(type, at, name?)`: a monster on a free square with its card stats (summons, rulings; deck wandering monsters come from `resolve_request`).
+- `resolve_request(index?, ruling?)`: resolve a search or question (see below).
+- `cast_spell(caster, spell, target?, ...)` and `use_item(hero, item, target?)`: spells and items (see below).
 - `open_door(key)`: open a door as Zargon (Genie spell, a ruling) and reveal what lies beyond. Never open doors by writing `game/state.doors` yourself: that skips the reveal.
 - `roll_dice(combat, red)`: every other die roll. Never roll in Python and never pick results yourself.
 - `draw_treasure(hero, round)`: draws from the deck, applies the leave/return rule, records the draw; the board flips the card up by itself. You still apply the effect.
 - `lookup_card(name)`: card text. `reset_deck(quest, minus)`: a full deck for a new quest.
-- `get_doc(path)` / `write_doc(path, data, op="merge", if_version)` / `list_docs()`: raw documents, for what the tools above do not cover yet (some search results, until milestone M6). Read first, write with the `if_version` you read; arrays replace wholesale, objects deep-merge, `{"__delete__": true}` removes a key; `"$now"` becomes the server time. The server stamps `rev`/`by`. Browsers cannot write `game/state`; you can.
+- `get_doc(path)` / `write_doc(path, data, op="merge", if_version)` / `list_docs()`: raw documents, for the rare case none of the tools above covers. Read first, write with the `if_version` you read; arrays replace wholesale, objects deep-merge, `{"__delete__": true}` removes a key; `"$now"` becomes the server time. The server stamps `rev`/`by`. Browsers cannot write `game/state`; you can.
 
 Reveals happen on the server: when a hero moves or opens a door on the board, the rooms, monsters, furniture and doors they can see appear by themselves. Only monsters in `get_situation().monsters` are on the board; never move or mention one that is not there yet.
 
@@ -54,19 +56,21 @@ The players roll their own Defend dice on the board. The next round starts by it
 
 ## How to resolve a request
 
-Full rules: reference section 5. In short:
-
 1. `get_situation()`: each open request comes with the quest note in that room (`questNote`: letter, kind, text, taken).
-2. **Treasure search:** find the quest-note letter whose `letters` square is in the searcher's room. Kind `treasure` not listed in `game/state.notesTaken`: apply it (gold, items), show it as a `note` scroll (reference 6b, send every key, `ts: "$now"`), and when it has `once: true` append the letter to `notesTaken` (full array) so the next searcher finds nothing. Kind `search` (flavor such as junk on a weapons rack) is the room's quest note too: show it as a `note` scroll, no deck draw. Kind `monster` is not treasure. With no treasure note (or one already taken), call `draw_treasure(hero, round)`, then apply the card in one `write_doc`: gold to the hero, potions to `items`; **Hazard!** costs the searcher 1 Body and ends their turn; **Wandering Monster** places the quest's wandering monster next to the searcher (new id like `wm2`, added to `seenM`), attacks at once with `roll_dice`, and adds a `pending` entry plus an `fx` `mattack`.
-3. **Secret doors / traps:** check the quest notes (`secretDoors`, `traps`). Show the result with a `note` scroll, also when nothing is found.
-4. **Spell:** see below. **Question:** answer in chat, no write needed unless a ruling changes the state.
-5. Show the result with `narrate` (a `note` scroll for quest notes and empty searches), apply gold, items and Body with `gm_adjust` (including `requests: []` and, for a taken `once` note, `notesTaken`), and use `place_monster` for a wandering monster. Its immediate attack still needs `roll_dice` plus a `write_doc` of `pending` and an `fx` `mattack` (reference 4a) until `resolve_request` arrives in M6.
+2. `resolve_request()` (or `resolve_request(index)` for a later one). The server applies it as reference section 5 says: a treasure quest note (its gold, once), flavor notes, "nothing more here" once a note is taken, otherwise a Treasure deck draw with its effect (gold, potion to the hero's items, Hazard! costs 1 Body and ends that hero's turn, Wandering Monster appears next to the searcher and attacks at once). Secret doors and traps are checked against the quest data. Every result shows on the board as a scroll or a card. Pass `ruling` to replace the scroll text with your own words, or to answer a question (kind "other").
+3. In chat, a line or two of narration and what to click next. If a wandering monster attacked, the hero rolls Defend on the board.
 
-## Spells, potions and cards
+The result tells you what happened (card, gold, monster id, found doors). If it says `needs_ruling`, decide and apply it with `gm_adjust` / `place_monster`.
 
-- Rules for each spell, buff fields (`bonusAttack`, `skipRound`, `rockSkin`), `spellsUsed`, line of sight, potions and fallen heroes: reference section 6. Card text: `lookup_card`.
-- When a hero casts a spell, Zargon casts a Dread spell, a hero drinks a potion, or a hero gains an artifact or armory item, show the card with `narrate(card=...)`. Treasure draws reveal themselves. Apply the effect with `gm_adjust` (and `spellsUsed` / `itemsUsed`).
-- When a monster dies outside a hero attack (spell, Genie), `gm_adjust` it to Body 0 or `__delete__`: it is removed and listed as dead.
+## Spells, potions and items
+
+- Players cast hero spells themselves from the board's spell picker and use or give items from the hero popup. You only step in when they ask in chat or a card needs a ruling.
+- `cast_spell(caster, spell, target)`: hero spells (caster "wizard" or "elf", on their turn; Genie opens a door with `door`) and Dread spells (caster = a monster id, on Zargon's turn **before** `zargon_turn`; that monster may still move but not attack). To move first and then cast, put `"cast": {"spell", "target", ...}` in that monster's `zargon_turn` action instead of `"attack"`. A spell replaces the monster's attack either way. Lightning Bolt takes `direction`, Channel Dread `adjacent_casters`, Rust `item` ("sword" or "helmet"). The server checks the school, once per quest, line of sight and the turn, rolls, and applies the card (damage, healing, Sleep, Fear, Tempest, summons, and so on). Effects show as badges on the board and break by themselves (Rock Skin when hurt, Courage when no monster is in sight, the Mind-roll breaks at the start of the hero's turn).
+- At the moment a hero falls: their own healing spell, or the Wizard's Water of Healing for 1 Mind, with `cast_spell(..., at_death=true)`; or a Potion of Healing with `use_item`. Ask the players right away.
+- `use_item(hero, item, target?)`: potions and artifacts (Holy Water, Elixir of Life and the Rod of Telekinesis take a target).
+- Potion of Battle: the board offers the reroll right after the attack roll, before the monster defends. Venom Antidote heals only poison needle or dart damage: when such a trap hits, add the damage to the hero's `poisonDamage` with `gm_adjust`.
+- `needs_ruling`: Summon Specters (no stat card yet), and Escape when the quest has no `escapeTo` square. Nothing was changed: decide, then apply with `gm_adjust`, `place_monster` or `narrate`.
+- Full rules for each spell, potions and fallen heroes: reference section 6. Card text: `lookup_card`.
 
 ## Rules and judgement
 

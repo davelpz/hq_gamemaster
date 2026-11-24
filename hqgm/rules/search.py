@@ -1,0 +1,194 @@
+"""Resolving a hero's request: treasure, secret doors, traps, questions (reference doc section 5).
+
+:func:`resolve_request` takes the open request (the first, or ``index``) and applies it:
+* treasure: the quest note in the searcher's room wins (kind "treasure": its gold, once if ``once``, then the
+  room is empty; kind "search": flavor text only). With no note, or once it is taken, a room note of kind
+  "treasure" means nothing more is found; otherwise a card is drawn from the Treasure deck: gold, jewels and
+  gems add gold, potions go to ``items``, Hazard! costs 1 Body and ends the searcher's turn, Wandering Monster
+  puts the quest's wandering monster next to the searcher and it attacks at once (a defense is queued).
+* secret doors: doors in the quest's ``secretDoors`` on the searcher's room, or in sight down their corridor,
+  appear (as "closed" in ``doors``).
+* traps: traps in the quest's ``traps`` in the room or in sight are listed in ``trapsFound`` (the board does
+  not draw traps yet; Claude rules on them).
+* spell: answered with a pointer to cast_spell. other (a question): cleared; ``ruling`` is logged.
+Every result also shows as a parchment ``note`` on the board (deck draws flip their card instead).
+
+The deck draw itself is :func:`hqgm.deck.draw`; this module returns the deck patch for the caller to store.
+Pure apart from dice.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .. import cards, dice
+from .. import deck as deckmod
+from ..board import HERO_LABELS, MONSTER_STATS, cell_key, door_cells, monster_name, reg
+from . import Illegal
+from . import effects as fx_
+from .reveal import log, visible_corridor
+from .spells import _free_squares_around
+from .turns import end_turn
+
+LABELS = HERO_LABELS
+
+
+def _note(state: dict[str, Any], rev: int, now: int, title: str, text: str, gold: int, hero: str) -> None:
+    state["note"] = {"id": f"n{rev}", "title": title, "text": text, "gold": gold, "hero": hero, "ts": now}
+
+
+def _room_note(quest: dict[str, Any], x: int, y: int) -> tuple[str, dict[str, Any]] | tuple[None, None]:
+    room = reg(x, y)
+    if not room:
+        return None, None
+    for letter, (lx, ly) in (quest.get("letters") or {}).items():
+        if reg(lx, ly) == room and letter in (quest.get("notes") or {}):
+            return letter, quest["notes"][letter]
+    return None, None
+
+
+def _in_view(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> set[str]:
+    """The searcher's room, or the corridor squares in their sight."""
+    room = reg(x, y)
+    if room:
+        return {f"{cx},{cy}" for cy in range(19) for cx in range(26) if reg(cx, cy) == room}
+    return visible_corridor(state, quest, x, y)
+
+
+def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str, Any] | None,
+                    index: int | None, ruling: str | None, rev: int, now: int,
+                    fx: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Apply one open request. Returns (result for Claude, patch for zargon/deck or None)."""
+    reqs = state.get("requests") or []
+    if not reqs:
+        raise Illegal("There is no open request.")
+    i = 0 if index is None else int(index)
+    if not 0 <= i < len(reqs):
+        raise Illegal(f"Request index {i} is out of range (there are {len(reqs)}).")
+    req = reqs[i]
+    hid, kind = req["hero"], req["kind"]
+    h = state["heroes"][hid]
+    who = LABELS.get(hid, hid)
+    result: dict[str, Any] = {"hero": hid, "kind": kind}
+    deck_patch = None
+
+    if kind == "spell":
+        raise Illegal("Spell requests are cast with cast_spell (players can also use the board's spell picker).")
+    if kind == "other":
+        if ruling:
+            log(state, ruling, True)
+        result["answered"] = bool(ruling)
+    elif kind == "treasure":
+        letter, note = _room_note(quest, req["x"], req["y"])
+        taken = letter in (state.get("notesTaken") or [])
+        if note and note.get("kind") == "search":
+            _note(state, rev, now, "Search", ruling or note["text"], 0, hid)
+            log(state, f"The {who} searches: {ruling or note['text']}", True)
+            result.update(questNote=letter, text=note["text"])
+        elif note and note.get("kind") == "treasure" and not taken:
+            gold = int(note.get("gold") or 0)
+            h["gold"] = (h.get("gold") or 0) + gold
+            for item in note.get("items") or []:
+                state.setdefault("items", {}).setdefault(hid, []).append(item)
+            if note.get("once"):
+                state["notesTaken"] = (state.get("notesTaken") or []) + [letter]
+            _note(state, rev, now, "Treasure", ruling or note["text"], gold, hid)
+            log(state, f"The {who} finds treasure" + (f": {gold} gold." if gold else "."), True)
+            result.update(questNote=letter, gold=gold, items=note.get("items") or [])
+        elif note and note.get("kind") == "treasure" and taken:
+            _note(state, rev, now, "Nothing", ruling or "Someone has already searched here. You find nothing.", 0, hid)
+            log(state, f"The {who} searches but finds nothing more.", True)
+            result.update(questNote=letter, alreadyTaken=True)
+        else:
+            if not deck:
+                raise Illegal("zargon/deck does not exist; call reset_deck first.")
+            try:
+                card, deck_patch = deckmod.draw(deck, hid, state.get("round") or 1)
+            except ValueError as e:
+                raise Illegal(f"{e}. Reset it with reset_deck.") from None
+            ctype = cards.treasure_type(card)
+            result["card"] = card
+            if ctype == "gold":
+                gold = cards.treasure_gold(card)
+                h["gold"] = (h.get("gold") or 0) + gold
+                log(state, f"The {who} draws {card}: {gold} gold.", True)
+                result["gold"] = gold
+            elif ctype == "potion":
+                state.setdefault("items", {}).setdefault(hid, []).append(card)
+                log(state, f"The {who} draws {card} and keeps it.", True)
+            elif ctype == "hazard":
+                fx_.damage_hero(state, hid, 1, f"{card}")
+                if state.get("phase") == "heroes" and state.get("active") == hid:
+                    end_turn(state)
+                    result["turnEnded"] = True
+            elif ctype == "wandering_monster":
+                result.update(_wandering(state, quest, hid, fx))
+            else:
+                log(state, f"The {who} draws {card}.", True)
+    elif kind in ("secret", "traps"):
+        view = _in_view(state, quest, h["x"], h["y"])
+        if kind == "secret":
+            found = []
+            for d in quest.get("secretDoors") or []:
+                ax, ay, bx, by = door_cells(d["d"], d["x"], d["y"])
+                if (cell_key(ax, ay) in view or cell_key(bx, by) in view) and d["key"] not in (state.get("doors") or {}):
+                    state.setdefault("doors", {})[d["key"]] = "closed"
+                    found.append(d["key"])
+            text = ruling or ("You find a secret door!" if found else "You search the walls carefully but find no secret doors.")
+            result["found"] = found
+        else:
+            found = [t for t in quest.get("traps") or [] if cell_key(t["x"], t["y"]) in view]
+            known = state.setdefault("trapsFound", [])
+            for t in found:
+                if t not in known:
+                    known.append(t)
+            text = ruling or ("You find a trap!" if found else "You search carefully but find no traps.")
+            result["found"] = found
+        _note(state, rev, now, "Secret doors" if kind == "secret" else "Traps", text, 0, hid)
+        log(state, f"The {who} searches for {'secret doors' if kind == 'secret' else 'traps'}: {text}", True)
+    else:
+        raise Illegal(f"Unknown request kind {kind!r}.")
+
+    state["requests"] = [r for j, r in enumerate(reqs) if j != i]
+    return result, deck_patch
+
+
+def _wandering(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[str, Any]) -> dict[str, Any]:
+    """The quest's wandering monster appears next to the searcher and attacks at once."""
+    kind = quest.get("wandering")
+    if kind not in MONSTER_STATS:
+        return {"needs_ruling": f"The quest's wandering monster ({kind!r}) has no stat card here; place it with place_monster."}
+    h = state["heroes"][hid]
+    squares = _free_squares_around(state, quest, h["x"], h["y"], 1)
+    if not squares:
+        return {"needs_ruling": "No free square near the searcher for the wandering monster."}
+    x, y = squares[0]
+    used = set(state.get("monsters") or {}) | set(state.get("dead") or []) | {m["id"] for m in quest.get("monsters", [])}
+    n = 1
+    while f"wm{n}" in used:
+        n += 1
+    mid = f"wm{n}"
+    st = MONSTER_STATS[kind]
+    m = {"id": mid, "t": kind, "x": x, "y": y, "name": None, "body": st["body"], "maxBody": st["body"],
+         "attack": st["attack"], "defend": st["defend"], "move": st["move"], "mind": st["mind"]}
+    state.setdefault("monsters", {})[mid] = m
+    state.setdefault("seenM", []).append(mid)
+    adjacent = abs(x - h["x"]) + abs(y - h["y"]) == 1
+    out: dict[str, Any] = {"monster": mid, "at": [x, y]}
+    log(state, f"A wandering {monster_name(m)} stalks the {LABELS.get(hid, hid)}!", True)
+    if adjacent:
+        roll = dice.roll_combat(m["attack"] + (1 if fx_.has(h, "dreadlights") else 0))
+        hits = roll.count("skull")
+        ev = {"type": "mattack", "a": {"k": "m", "id": mid, "t": kind, "name": None, "x": x, "y": y},
+              "d": {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}, "atk": roll, "hits": hits}
+        if hits:
+            pid = f"{fx['id']}_w"
+            state["pending"] = (state.get("pending") or []) + [{"id": pid, "mid": mid, "hero": hid, "hits": hits}]
+            ev["pid"] = pid
+        state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}
+        state["dice"] = {"label": f"{monster_name(m)} attacks", "combat": roll, "mark": "skull"}
+        log(state, f"{monster_name(m)} attacks the {LABELS.get(hid, hid)}: {hits} skull{'' if hits == 1 else 's'}.", True)
+        out.update(roll=roll, skulls=hits)
+    else:
+        out["note"] = "No square right next to the searcher was free, so it could not attack at once."
+    return out

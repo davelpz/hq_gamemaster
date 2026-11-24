@@ -86,11 +86,31 @@ most 2 tool calls, under 3 seconds of server time.
   Open question for Dave: monsters are blocked by other monsters (the reference doc's rule). If the 2021
   rulebook lets monsters pass through each other, change `figure_squares` in rules/movement.py.
 
-## M6. Searches, spells, items
+## M6. Searches, spells, items  (DONE, 23 Nov 2026)
 
 `resolve_request` (quest notes, deck, hazards, wandering monster placement and attack), `cast_spell`
 for all hero and Dread spells in `data/cards.json`, `use_item` for potions and artifacts, board UI for
 spell picker, potion button and give-item action. Effects list on figures (DESIGN.md 4.3).
+
+- Status: 398 pytest tests pass. New: `rules/effects.py`, `spells.py`, `items.py`, `search.py`; MCP tools
+  `resolve_request`, `cast_spell`, `use_item` (17 in all); board intents `cast_spell`, `use_item`,
+  `give_item`, `free_hero`; spell picker, Use / Give buttons and effect badges on the board. Every card
+  effect has a test with fixed dice; the golden game still replays exactly (effects change nothing when
+  absent). Browser test: the Wizard casts Tempest from the picker, drinks a potion and gives one away.
+- Dave's rulings (23 Nov 2026), all implemented and tested:
+  1. Rust destroys a Broadsword, Shortsword or Longsword (attack 1 die until a new weapon; listed in
+     `lostItems` for campaign carry-over) or a Helmet (defend -1). Artifacts are immune.
+  2. Summon Specters stays `needs_ruling` until the Specter card is in the data (not needed for Quest 1).
+  3. Escape uses the quest file's optional `"escapeTo": [x, y]`: the caster goes back into the private
+     quest map there and is revealed again when seen. Without it, `needs_ruling`.
+  4. Potion of Battle: an attack by a hero holding it pauses after the roll (`turn.attackRoll`); the board
+     offers "Reroll (Potion of Battle)" or "Keep the roll", then the monster defends.
+  5. Venom Antidote heals min(2, `poisonDamage`) and lowers the counter. Until the server springs traps,
+     Claude adds poison needle or dart damage to `poisonDamage` with gm_adjust.
+  Confirmed: spell schools (Wizard Fire, Water, Air; Elf Earth); automatic break rolls at turn start plus
+  one at once for Sleep, Command, Cloud of Dread, Dreadlights and the hero Sleep spell (Fear: later turns
+  only; Rod of Telekinesis: one immediate resist); casting replaces the monster's attack, before or after
+  its move (zargon_turn takes "cast" in place of "attack"); Lightning Bolt corner rule; Holy Water adjacent.
 
 ## M7. Campaign and new quests
 

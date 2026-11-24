@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .rules import Illegal, combat, intents, turns
+from .rules import Illegal, combat, intents, items, spells, turns
 from .store import Doc, DocStore
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -42,6 +42,11 @@ ACTIONS = {
     "request": '"kind": treasure, secret, traps, spell or other',
     "end_turn": "",
     "adjust_body": '"hero" and "delta": +1 or -1',
+    "cast_spell": '"spell", "target" (hero or monster id), or "door" for Genie opening a door',
+    "use_item": '"item", optional "target" (Holy Water, Elixir of Life, Rod of Telekinesis)',
+    "give_item": '"item" and "to" (another hero), on the giver\'s turn',
+    "free_hero": '"target": the hero held by vines (yourself or a hero next to you)',
+    "finish_attack": '"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
 }
 
 
@@ -110,6 +115,25 @@ def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args
         except (TypeError, ValueError):
             raise Illegal('adjust_body needs "delta": +1 or -1.') from None
         intents.adjust_body(state, str(hero), delta)
+    elif action == "cast_spell":
+        hid, _ = intents.active_hero(state, hero)
+        res = spells.cast_hero_spell(state, quest, hid, str(args.get("spell")), args.get("target"), fx,
+                                     door=args.get("door"))
+        if res.get("needs_ruling"):
+            raise Illegal(res["needs_ruling"])
+    elif action == "use_item":
+        res = items.use_item(state, quest, str(hero or state.get("active")), str(args.get("item")), args.get("target"),
+                             int(fx["id"].lstrip("sz") or 0), fx["ts"])
+        if res.get("needs_ruling"):
+            raise Illegal("Ask Zargon: " + res["needs_ruling"])
+    elif action == "give_item":
+        hid, _ = intents.active_hero(state, hero)
+        items.give_item(state, hid, str(args.get("to")), str(args.get("item")))
+    elif action == "finish_attack":
+        hid, _ = intents.active_hero(state, hero)
+        combat.finish_attack(state, hid, bool(args.get("reroll")), fx)
+    elif action == "free_hero":
+        intents.free_hero(state, str(args.get("target")), hero)
     else:
         raise Illegal(f"Unknown action {action!r}.")
     turns.settle(state)

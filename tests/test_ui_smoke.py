@@ -173,3 +173,59 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
             break
         time.sleep(0.05)
     assert labels == ["r1.json", "r2.json"]
+
+
+def dismiss_card(page, card: str) -> None:
+    """Spells and potions flip their card up big for everyone; at the table a player clicks it away."""
+    view = page.locator("#cardView")
+    sync_api.expect(view).to_be_visible()
+    sync_api.expect(page.locator("#cvFront img")).to_have_attribute("alt", card)
+    view.click()
+    sync_api.expect(view).to_be_hidden()
+
+
+def test_spells_and_items_from_the_board(page, live_server):
+    """M6: the spell picker, the Use and Give buttons in the hero popup, and effect badges."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]      # wm1
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 14]})["ok"]      # wm2
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {
+        "patch": {"items": {"wizard": ["Potion of Strength", "Potion of Defense"], "barbarian": ["Potion of Battle"]},
+                  "heroes": {"barbarian": {"x": 4, "y": 16}}},
+        "reason": "Test kit."})["ok"]
+
+    # Potion of Battle: the attack waits after the roll; the hero rerolls before the orc defends.
+    page.locator("#actions button", has_text="Attack").first.click()
+    page.locator("#actions button", has_text="Reroll (Potion of Battle)").click()
+    dismiss_card(page, "Potion of Battle")
+    page.wait_for_function("S.itemsUsed && S.itemsUsed.barbarian && S.itemsUsed.barbarian.includes('Potion of Battle')")
+    assert page.evaluate("S.turn.actionDone") is True and page.evaluate("!S.turn.attackRoll")
+    end_turn_and_expect(page, "Dwarf's turn")
+    end_turn_and_expect(page, "Elf's turn")
+    end_turn_and_expect(page, "Wizard's turn")
+
+    # Spell picker: Tempest on the orc.
+    page.locator("#actions button", has_text="Cast spell").click()
+    expect(page.locator("#spellModal")).to_be_visible()
+    page.locator('#spellModal [data-spell="Tempest"]').click()
+    page.locator("#spellModal button.tgt", has_text="wm2").click()
+    expect(page.locator("#spellModal")).to_be_hidden()
+    dismiss_card(page, "Tempest")
+    assert page.evaluate("S.monsters.wm2.skipRound") == 1
+    assert page.evaluate("S.spellsUsed.wizard") == ["Tempest"]
+    # Cast once per quest: the card is now stamped and cannot be picked again.
+    page.evaluate("openSpells()")
+    expect(page.locator('#spellModal [data-spell="Tempest"]')).to_be_disabled()
+    page.evaluate("closeSpells()")
+
+    # Hero popup: drink the Potion of Strength, give the Potion of Defense to the Elf.
+    page.locator('#heroes [data-hero="wizard"]').click()
+    page.locator('#heroModal button[data-use="0"]').click()
+    dismiss_card(page, "Potion of Strength")
+    expect(page.locator("#heroModal .fxchip")).to_contain_text("+2 attack")
+    page.locator('#heroModal button[data-give="0"]').click()
+    page.locator("#heroModal button.tgt", has_text="Elf").click()
+    page.wait_for_function("S.items.elf && S.items.elf.includes('Potion of Defense')")
+    assert page.evaluate("S.items.wizard") == []
+    expect(page.locator('#heroes [data-hero="wizard"] .fxchip')).to_contain_text("+2 attack")

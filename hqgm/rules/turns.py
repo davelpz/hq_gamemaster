@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..board import HERO_LABELS
+from . import effects
 from .reveal import log
 
 
@@ -56,6 +57,16 @@ def start_round(state: dict[str, Any]) -> None:
     # The round divider goes in without the log cap, exactly like board.js; the next log() trims.
     state.setdefault("log", []).append({"r": state["round"], "m": f"Zargon's turn is over. Round {state['round']} begins.", "h": True})
     log(state, f"{label(order[0])}'s turn.")
+    _turn_begins(state, order[0])
+
+
+def _turn_begins(state: dict[str, Any], hero: str) -> None:
+    """Start-of-turn effects (M6): break attempts, and a hero who is asleep, paralyzed, commanded or hit by
+    Tempest skips the turn. Without effects this does nothing (no dice are rolled)."""
+    why = effects.hero_turn_starts(state, hero)
+    if why:
+        log(state, f"The {label(hero)} {why}.")
+        end_turn(state)
 
 
 def end_turn(state: dict[str, Any]) -> None:
@@ -67,6 +78,7 @@ def end_turn(state: dict[str, Any]) -> None:
         state["active"] = order[i + 1]
         fresh_turn(state, state["active"])
         log(state, f"{label(state['active'])}'s turn.")
+        _turn_begins(state, state["active"])
     elif not state.get("monsters") and not state.get("requests") and not state.get("pending"):
         # Nothing on the board for Zargon to move: skip his turn without a round trip to Claude.
         state["turn"] = None
