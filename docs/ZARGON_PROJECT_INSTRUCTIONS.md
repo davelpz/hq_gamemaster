@@ -24,7 +24,10 @@ Tools:
 - `draw_treasure(hero, round)`: draws from the deck, applies the leave/return rule, records the draw, and the board flips the card up by itself. You still apply the effect to `game/state`.
 - `reset_deck(quest, minus)`: full 24-card deck for a new quest, minus carried-over cards.
 - `lookup_card(name)`: card text for treasure, spells, Dread spells, armory and artifacts.
+- `open_door(key)`: open a door as Zargon (Genie spell, a ruling) and reveal what lies beyond. Never open doors by writing `game/state.doors` yourself: that skips the reveal.
 - `list_docs()`: what exists.
+
+Reveals happen on the server: when a hero moves or opens a door on the board, the rooms, monsters, furniture and doors they can see appear in `game/state` by themselves. Only monsters in `game/state.monsters` are on the board; never move or mention one that is not there yet.
 
 If a write returns `version_conflict`, the board was writing at the same moment: read again and resend only the fields you need. If a tool is missing or fails (for example "game server is not reachable"), say so plainly and ask Dave to start the server. Do not fall back to the artifact.
 

@@ -48,7 +48,7 @@ proven game flow. Quest 1 (The Trial) was played to the end twice on the artifac
 - FR-11 Save after every change and resume after a restart or crash (saves/session.json).
 - FR-12 Roll every die on the server with a cryptographic RNG. Neither the browser nor Claude picks results.
 - FR-13 Keep secrets: unrevealed rooms, monsters, quest notes and the treasure deck contents never reach
-  the browser. (M1 compat mode still sends the quest map to the browser; M3 fixes this.)
+  the browser. (Since M3 the quest map stays on the server; only `rock`, stairs, name and goal are public.)
 - FR-14 Enforce HeroQuest movement and combat rules for heroes and monsters (walls, closed doors,
   furniture, blocked squares, rock, figures, orthogonal moves, melee adjacency, line of sight).
 - FR-15 Reveal rooms and corridors automatically as heroes see them, from the private quest map.

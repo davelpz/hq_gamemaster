@@ -12,11 +12,12 @@ store's own asyncio.Lock.
 Store listeners registered here: the WebSocket hub (live board updates) and, after the save is
 loaded, hqgm.backups.RoundBackups (one backup in saves/history/ per round).
 
-Access rules for browsers (milestone M1, "compat mode"):
-* Browsers may write only ``game/state``.
-* Browsers may read ``game/state``, the quest map ``zargon/questN`` (the ported board still runs
-  room reveals itself, exactly like the artifact did) and ``zargon/deck`` with ``remaining`` hidden.
-  Quest notes are always stripped. Milestone M3 moves reveals to the server and closes this gap.
+Access rules for browsers (from milestone M3):
+* Browsers may write only ``game/state`` (``set``/``merge``; M4 replaces these with intents).
+* Browsers may read ``game/state`` and ``zargon/deck`` with ``remaining`` hidden. They can no longer
+  read the quest map ``zargon/questN``: reveals happen on the server (``act`` op, hqgm.actions), and
+  the public part of the map (name, goal, stairs, rock) is in ``game/state.board``.
+* ``act`` runs a rules intent: ``new_game``, ``step`` (one hero square), ``open_door``.
 """
 
 from __future__ import annotations
@@ -31,9 +32,11 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import actions
 from . import deck as deckmod
 from .backups import RoundBackups
 from .mcp_tools import build_mcp
+from .rules import Illegal
 from .store import Doc, DocStore, VersionConflict
 
 log = logging.getLogger("hqgm")
@@ -44,22 +47,21 @@ DATA = ROOT / "data"
 SAVES = ROOT / "saves"
 
 BROWSER_WRITABLE = {"game/state"}
-SECRET_QUEST_KEYS = {"notes", "_comment"}
+BROWSER_READABLE = {"game/state", "zargon/deck"}
 
 
 def browser_view(path: str, doc: Doc | None) -> dict[str, Any] | None:
     """What a browser may see of a document, or None when it may not read it at all."""
     if path == "game/state":
         return doc.data if doc else None
-    if path.startswith("zargon/quest"):
-        return {k: v for k, v in doc.data.items() if k not in SECRET_QUEST_KEYS} if doc else None
     if path == "zargon/deck":
+        # The board flips up new draws itself; what is left in the deck stays secret.
         return {"quest": doc.data.get("quest"), "drawn": doc.data.get("drawn", [])} if doc else None
     return None
 
 
 def browser_may_read(path: str) -> bool:
-    return path == "game/state" or path == "zargon/deck" or path.startswith("zargon/quest")
+    return path in BROWSER_READABLE
 
 
 def wire(path: str, doc: Doc | None) -> dict[str, Any]:
@@ -84,11 +86,10 @@ class Hub:
 
 
 async def seed(store: DocStore) -> None:
-    """First run (no save file): load Quest 1 and a full Treasure deck. The board creates game/state."""
-    quest = json.loads((DATA / "quests" / "quest1.json").read_text(encoding="utf-8"))
-    await store.set("zargon/quest1", quest)
+    """First run (no save file): Quest 1, a full Treasure deck and the starting game/state."""
     await store.set("zargon/deck", deckmod.new_deck(1))
-    log.info("seeded zargon/quest1 and zargon/deck")
+    await actions.act(store, "new_game", {"quest": 1})
+    log.info("seeded zargon/quest1, zargon/deck and game/state")
 
 
 def create_app(save_file: Path | None = None) -> FastAPI:
@@ -102,10 +103,14 @@ def create_app(save_file: Path | None = None) -> FastAPI:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        if not store.load():
-            await seed(store)
-        # Added after load so the round already in progress does not get a duplicate backup.
+        loaded = store.load()
+        # Registered after load (so the round in progress gets no duplicate backup) but before seeding
+        # (so a brand new game gets its round 1 backup).
         store.add_listener(RoundBackups(store))
+        if not loaded:
+            await seed(store)
+        elif await actions.migrate(store):
+            log.info("migrated game/state to the M3 layout (board info added, furniture notes removed)")
         async with mcp.session_manager.run():   # the MCP transport needs its task group running
             yield
 
@@ -167,6 +172,18 @@ def create_app(save_file: Path | None = None) -> FastAPI:
                 await reply(ws, {"op": "err", "id": rid, "code": "conflict", "message": str(e), "version": e.actual})
                 return
             await reply(ws, {"op": "ok", "id": rid, "version": doc.version})
+        elif op == "act":
+            try:
+                doc = await actions.act(store, str(msg.get("action")), msg)
+            except Illegal as e:
+                await reply(ws, {"op": "err", "id": rid, "code": "illegal", "message": str(e)})
+                return
+            except VersionConflict as e:
+                await reply(ws, {"op": "err", "id": rid, "code": "conflict", "message": str(e), "version": e.actual})
+                return
+            # The new public state comes back in the reply, so the board can carry on without waiting
+            # for the pushed copy (which it ignores while it animates a move).
+            await reply(ws, {"op": "ok", "id": rid, "version": doc.version, "data": browser_view("game/state", doc)})
         elif rid is not None:
             await reply(ws, {"op": "err", "id": rid, "code": "bad-op", "message": f"unknown op {op!r}"})
 

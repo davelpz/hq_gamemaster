@@ -34,7 +34,7 @@ Working reference for running the HeroQuest Table board. Read this before the fi
 ### `zargon/questN` (private quest map, owner-only)
 `id, name, goal, stairs{x,y}, rock["x,y"...], doors[{x,y,d,key}], blocked[{id,x,y}], furniture[{id,t,x,y,w,h,note?}], monsters[{id,t,x,y,move,attack,defend,body,mind,name?}], letters{A:[x,y]...}, heroStats{...}, wandering`.
 Quest notes (the text for letters A-E) are NOT stored here. They live in the quest files in this project.
-(Local server: notes now live in `notes` inside `data/quests/questN.json`.)
+(Local server: notes now live in `notes` inside `data/quests/questN.json`. Since M3 the browser cannot read `zargon/questN` at all: the server reveals rooms, corridors and doors into `game/state` as heroes move, and `game/state.board` holds the public part: name, goal, stairs, rock.)
 
 ### `zargon/deck` (private treasure deck, owner-only)
 `quest, note, remaining{cardName: count}, drawn[{round, hero, card}]`. Kept out of `game/state` so the players can't see what is left. Card names: `Gold!`, `Jewels!`, `Gem!`, `Potion of Healing`, `Potion of Strength`, `Potion of Defense`, `Heroic Brew`, `Hazard! (pit)`, `Hazard! (arrow)`, `Wandering Monster` (24 cards in a full deck; text in `cards.json`). Reset to the full deck at the start of each quest.

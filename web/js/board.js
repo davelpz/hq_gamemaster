@@ -31,7 +31,7 @@ const FURN_LABEL = { tomb:"Tomb", chest:"Chest", table:"Table", sorcerers_table:
 const COMBAT = ["skull","skull","skull","white","white","black"];
 
 // ---------- State ----------
-let db = null, S = null, Q = null;
+let db = null, S = null;   // S = game/state. The private quest map never reaches the browser (M3).
 let selected = null;        // selected monster id
 let busy = false;           // animating a move
 let resetArmed = false;
@@ -57,8 +57,8 @@ function edgeBlocks(d,x,y) {           // wall that is not an open door
   if (!isWallEdge(d,x,y)) return false;
   return doorState(edgeKey(d,x,y)) !== "open";
 }
-const rockSet = () => new Set((Q && Q.rock) || []);
-function secretBlockedSet() { return new Set(((Q && Q.blocked) || []).map(b => K(b.x,b.y))); }
+// The public part of the quest map lives in S.board (name, goal, stairs, rock); the server puts it there.
+const rockSet = () => new Set((S && S.board && S.board.rock) || []);
 function revealedBlockedSet() { return new Set(Object.values(S.blocked || {}).map(b => K(b.x,b.y))); }
 function furnitureCells() {
   const s = new Set();
@@ -73,93 +73,20 @@ function canMelee(ax,ay,bx,by) {
 }
 function monsterAt(x,y) { return Object.values(S.monsters || {}).find(m => m.x===x && m.y===y); }
 function heroAt(x,y, except) { return Object.entries(S.heroes).find(([id,h]) => h.alive && h.x===x && h.y===y && id!==except); }
-function isStairs(x,y) { return Q && Q.stairs && x>=Q.stairs.x && x<Q.stairs.x+2 && y>=Q.stairs.y && y<Q.stairs.y+2; }
+function isStairs(x,y) { const st = S && S.board && S.board.stairs; return !!st && x>=st.x && x<st.x+2 && y>=st.y && y<st.y+2; }
 
-// Line of sight: centre to centre, blocked by walls and closed doors; a line that only touches a corner is clear.
-function los(ax,ay,bx,by, withFigures) {
-  const x0=ax+.5, y0=ay+.5, x1=bx+.5, y1=by+.5, dx=x1-x0, dy=y1-y0;
-  const near = v => Math.abs(v - Math.round(v)) < 1e-9;
-  const sx = Math.sign(dx), sy = Math.sign(dy);
-  // Passing exactly through a grid corner: clear if at least one of the two ways around the corner is open.
-  const cornerBlocked = (k, j) => {
-    const cx = sx > 0 ? k-1 : k, cy = sy > 0 ? j-1 : j, nx = cx+sx, ny = cy+sy;
-    const vA = edgeBlocks("V", Math.max(cx,nx), cy), hA = edgeBlocks("H", nx, Math.max(cy,ny));
-    const hB = edgeBlocks("H", cx, Math.max(cy,ny)), vB = edgeBlocks("V", Math.max(cx,nx), ny);
-    return (vA || hA) && (hB || vB);
-  };
-  for (let k=Math.min(ax,bx)+1; k<=Math.max(ax,bx); k++) {
-    const y = y0 + (k-x0)/dx*dy;
-    if (near(y)) { if (cornerBlocked(k, Math.round(y))) return false; continue; }
-    if (edgeBlocks("V", k, Math.floor(y))) return false;
-  }
-  for (let k=Math.min(ay,by)+1; k<=Math.max(ay,by); k++) {
-    const x = x0 + (k-y0)/dy*dx; if (near(x)) continue;
-    if (edgeBlocks("H", Math.floor(x), k)) return false;
-  }
-  const blk = revealedBlockedSet(), sb = secretBlockedSet();
-  const n = Math.ceil(Math.hypot(dx,dy) * 10);
-  for (let i=1; i<n; i++) {
-    const px = x0 + dx*i/n, py = y0 + dy*i/n;
-    if (near(px) || near(py)) continue;
-    const cx = Math.floor(px), cy = Math.floor(py);
-    if ((cx===ax && cy===ay) || (cx===bx && cy===by)) continue;
-    if (blk.has(K(cx,cy)) || sb.has(K(cx,cy))) return false;
-    if (withFigures && (monsterAt(cx,cy) || heroAt(cx,cy))) return false;
-  }
-  return true;
-}
-
-// ---------- Reveal (Zargon's job, automated from the private quest map) ----------
-function revealRoom(room) {
-  if (!room || !Q) return;
-  S.rooms = S.rooms || {};
-  if (S.rooms[room]) return;
-  S.rooms[room] = true;
-  const inRoom = (x,y) => inB(x,y) && reg(x,y) === room;
-  let found = [];
-  for (const f of Q.furniture) if (inRoom(f.x,f.y) && !S.furniture[f.id]) S.furniture[f.id] = f;
-  for (const b of Q.blocked) if (inRoom(b.x,b.y) && !S.blocked[b.id]) S.blocked[b.id] = b;
-  for (const m of Q.monsters) if (inRoom(m.x,m.y) && !(S.seenM||[]).includes(m.id)) { addMonster(m); found.push(m); }
-  for (const d of Q.doors) {
-    const [ax,ay,bx,by] = doorCells(d);
-    if ((inRoom(ax,ay) || inRoom(bx,by)) && !S.doors[d.key]) S.doors[d.key] = "closed";
-  }
-  if (found.length) log(`Revealed in the room: ${summarize(found)}.`, true);
-}
+// Line of sight and reveals run on the server since M3 (hqgm/rules/geometry.py, hqgm/rules/reveal.py):
+// they need the private quest map. The board asks with db.act("step" | "open_door" | "new_game").
+// A door key "V:x:y" / "H:x:y" is all the board needs to draw a door and find its two squares.
+function parseDoor(key) { const [d, x, y] = key.split(":"); return { key, d, x: +x, y: +y }; }
 function doorCells(d) { return d.d === "V" ? [d.x-1,d.y,d.x,d.y] : [d.x,d.y-1,d.x,d.y]; }
-function addMonster(m) {
-  S.seenM = S.seenM || []; S.seenM.push(m.id);
-  S.monsters[m.id] = { id:m.id, t:m.t, x:m.x, y:m.y, name:m.name||null, body:m.body, maxBody:m.body, attack:m.attack, defend:m.defend, move:m.move, mind:m.mind };
-}
-function summarize(list) {
-  const c = {}; for (const m of list) { const n = m.name || MON_META[m.t][0]; c[n] = (c[n]||0)+1; }
-  return Object.entries(c).map(([n,k]) => k>1 ? `${k} ${n}s` : n).join(", ");
-}
-function revealFrom(x,y) {
-  if (!Q) return;
-  const room = reg(x,y);
-  if (room) revealRoom(room);
-  const rock = rockSet();
-  const visible = new Set([K(x,y)]);
-  for (let cy=0; cy<H; cy++) for (let cx=0; cx<W; cx++) {
-    if (reg(cx,cy) || rock.has(K(cx,cy))) continue;      // corridor cells only
-    if (los(x,y,cx,cy,false)) visible.add(K(cx,cy));
-  }
-  let found = [];
-  for (const b of Q.blocked) if (visible.has(K(b.x,b.y)) && !S.blocked[b.id]) S.blocked[b.id] = b;
-  for (const m of Q.monsters) if (!reg(m.x,m.y) && visible.has(K(m.x,m.y)) && !(S.seenM||[]).includes(m.id)) { addMonster(m); found.push(m); }
-  for (const d of Q.doors) {
-    if (S.doors[d.key]) continue;
-    const [ax,ay,bx,by] = doorCells(d);
-    if ((!reg(ax,ay) && visible.has(K(ax,ay))) || (!reg(bx,by) && visible.has(K(bx,by)))) S.doors[d.key] = "closed";
-  }
-  if (found.length) log(`Spotted down the corridor: ${summarize(found)}.`, true);
-}
 
 // ---------- Movement ----------
 function reachable(hid) {
   const h = S.heroes[hid], left = S.turn.moveLeft || 0;
-  const rock = rockSet(), sb = secretBlockedSet(), fc = furnitureCells();
+  // Only what the heroes know: revealed blocked squares and furniture. Anything still hidden is caught
+  // by the server when the step is sent, and the move stops there.
+  const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells();
   const dist = new Map([[K(h.x,h.y), 0]]), prev = new Map();
   const qq = [[h.x,h.y]];
   while (qq.length) {
@@ -240,6 +167,19 @@ function rollMove() {
   log(`${HERO_META[S.active].label} rolls ${a+b} for movement.`);
   save(); render();
 }
+// Ask the server for a rules action. Runs after any save still in flight (same queue), so the server
+// sees the board's latest state first. Resolves to true when the server applied it; S then holds the
+// new state from the reply.
+function act(action, args) {
+  const p = saving.then(() => db.act(action, args)).then(res => {
+    S = JSON.parse(JSON.stringify(res.data)); setStatus(`Synced · rev ${S.rev||0}`); return true;
+  }, e => {
+    if (e && e.code === "illegal") { setStatus(e.message); return false; }
+    setStatus("Server error: " + (e && (e.message || e.code) || e)); return false;
+  });
+  saving = p.then(() => {}, () => {});
+  return p;
+}
 async function moveHero(target) {
   if (busy) return;
   const hid = S.active, h = S.heroes[hid];
@@ -247,16 +187,17 @@ async function moveHero(target) {
   if (!ends.has(target)) return;
   const steps = pathTo(prev, K(h.x,h.y), target);
   busy = true;
+  // One server step per square: the server moves the hero and reveals what they now see, so rooms and
+  // corridors still open up square by square. A step into something hidden is refused and the move stops.
   for (const k of steps) {
     const [x,y] = k.split(",").map(Number);
-    h.x = x; h.y = y; S.turn.moveLeft -= 1; S.turn.moved = true;
-    revealFrom(x,y);
+    if (!(await act("step", { hero: hid, to: [x, y] }))) break;
     render();
     await new Promise(r => setTimeout(r, T(110)));
   }
   busy = false;
-  if (S.turn.actionDone) S.turn.moveLeft = 0;
-  save(); render();
+  if (S.turn && S.turn.actionDone && S.turn.moveLeft) { S.turn.moveLeft = 0; save(); }
+  render();
 }
 function undoMove() {
   const h = S.heroes[S.active];
@@ -265,14 +206,13 @@ function undoMove() {
   log(`${HERO_META[S.active].label} takes the move back.`);
   save(); render();
 }
-function openDoor(key) {
-  const d = Q.doors.find(x => x.key === key); if (!d) return;
-  S.doors[key] = "open";
-  log(`${HERO_META[S.active].label} opens a door.`);
-  const [ax,ay,bx,by] = doorCells(d);
-  revealRoom(reg(ax,ay)); revealRoom(reg(bx,by));
-  const h = S.heroes[S.active]; revealFrom(h.x,h.y);
-  save(); render();
+async function openDoor(key) {
+  // The server opens it and reveals both sides (it knows what is behind the door; the board does not).
+  if (busy) return;
+  busy = true;
+  await act("open_door", { hero: S.active, key });
+  busy = false;
+  render();
 }
 function finishAction() { S.turn.actionDone = true; if (S.turn.moved) S.turn.moveLeft = 0; }
 function attack(mid) {
@@ -391,8 +331,9 @@ function renderBoard() {
     el("rect", { x:x*CS, y:y*CS, width:CS, height:CS, fill, stroke:"#00000022", "stroke-width":1 }, g);
   }
   // stairs
-  if (Q && Q.stairs) {
-    const sx = Q.stairs.x*CS, sy = Q.stairs.y*CS;
+  const stairs = S.board && S.board.stairs;
+  if (stairs) {
+    const sx = stairs.x*CS, sy = stairs.y*CS;
     el("rect", { x:sx+2, y:sy+2, width:CS*2-4, height:CS*2-4, fill:"#8a7f70", stroke:"#3a2f28", "stroke-width":2 }, g);
     for (let i=1; i<6; i++) el("line", { x1:sx+4, y1:sy+i*CS*2/6, x2:sx+CS*2-4, y2:sy+i*CS*2/6, stroke:"#3a2f28", "stroke-width":2 }, g);
   }
@@ -408,7 +349,7 @@ function renderBoard() {
   }
   // furniture
   const furn = Object.values(S.furniture||{});
-  const hidF = peek() && Q ? Q.furniture.filter(f => !S.furniture[f.id]) : [];
+  const hidF = [];   // the #zargon peek view no longer gets hidden furniture (the quest map stays on the server)
   for (const [list, ghost] of [[furn,false],[hidF,true]]) for (const f of list) {
     const gg = el("g", { opacity: ghost ? .35 : 1 }, g);
     el("rect", { x:f.x*CS+4, y:f.y*CS+4, width:f.w*CS-8, height:f.h*CS-8, rx:4, fill: f.t==="chest" ? "#8b5a2b" : "#6e5a4b", stroke:"#2b211b", "stroke-width":2, "stroke-dasharray": ghost ? "5 4" : "" }, gg);
@@ -420,7 +361,7 @@ function renderBoard() {
   }
   // blocked squares
   const blk = Object.values(S.blocked||{});
-  const hidB = peek() && Q ? Q.blocked.filter(b => !S.blocked[b.id]) : [];
+  const hidB = [];
   for (const [list, ghost] of [[blk,false],[hidB,true]]) for (const b of list) {
     const gg = el("g", { opacity: ghost ? .35 : 1 }, g);
     el("rect", { x:b.x*CS+1, y:b.y*CS+1, width:CS-2, height:CS-2, fill:"#4a4040", stroke:"#1e1818", "stroke-width":2 }, gg);
@@ -432,10 +373,9 @@ function renderBoard() {
   for (let y=0; y<=H; y++) for (let x=0; x<W; x++) if (isWallEdge("H",x,y)) wallPath.push(`M${x*CS} ${y*CS}H${(x+1)*CS}`);
   el("path", { d: wallPath.join(""), stroke:"#7e1d2a", "stroke-width":5, "stroke-linecap":"square", fill:"none" }, g);
   // doors
-  const doorList = Q ? Q.doors : [];
-  for (const d of doorList) {
+  // Only doors the heroes know about are in S.doors; the key says where each one is.
+  for (const d of Object.keys(S.doors || {}).map(parseDoor)) {
     const st = S.doors[d.key];
-    if (!st && !peek()) continue;
     const vert = d.d === "V";
     const cx = vert ? d.x*CS : (d.x+.5)*CS, cy = vert ? (d.y+.5)*CS : d.y*CS;
     const w = vert ? 12 : 26, hgt = vert ? 26 : 12;
@@ -449,9 +389,6 @@ function renderBoard() {
       if (canOpen) { r.addEventListener("click", () => openDoor(d.key)); el("title", {}, r, "Open this door"); }
     }
   }
-  // letters (Zargon peek only)
-  if (peek() && Q && Q.letters) for (const [L,[x,y]] of Object.entries(Q.letters))
-    el("text", { x:(x+.5)*CS, y:(y+.5)*CS+8, "text-anchor":"middle", "font-size":22, "font-family":"Cinzel", fill:"#7e1d2a", opacity:.7, "font-weight":800 }, g, L);
   // fallen heroes: tipped-over token with a skull badge (cosmetic only, does not block movement)
   for (const id of S.order) {
     const hh = S.heroes[id]; if (!hh || hh.alive) continue;
@@ -469,7 +406,7 @@ function renderBoard() {
   }
   // monsters
   const mons = Object.values(S.monsters||{});
-  const hidM = peek() && Q ? Q.monsters.filter(m => !(S.seenM||[]).includes(m.id)) : [];
+  const hidM = [];
   const h = myTurn ? S.heroes[S.active] : null;
   for (const [list, ghost] of [[mons,false],[hidM,true]]) for (const m of list) {
     const adj = h && !ghost && canMelee(h.x,h.y,m.x,m.y);
@@ -509,7 +446,7 @@ function adjacentToDoor(d) {
 }
 
 function renderSide() {
-  $("qname").textContent = Q ? `Quest ${Q.id}: ${Q.name}` : "HeroQuest";
+  $("qname").textContent = S && S.board ? `Quest ${S.board.quest}: ${S.board.name}` : "HeroQuest";
   $("round").textContent = S ? `Round ${S.round||1}` : "";
   // banner
   const b = $("banner");
@@ -1075,25 +1012,19 @@ function render() {
 }
 
 // ---------- Restart ----------
-function initialState() {
-  const heroes = {}, order = ["barbarian","dwarf","elf","wizard"];
-  const start = [[0,0],[1,0],[0,1],[1,1]];
-  order.forEach((id,i) => {
-    const s = Q.heroStats[id];
-    heroes[id] = { x: Q.stairs.x+start[i][0], y: Q.stairs.y+start[i][1], body:s.body, maxBody:s.body, mind:s.mind, maxMind:s.mind, attack:s.attack, defend:s.defend, gold:0, alive:true, weapon:s.weapon };
-  });
-  S = { quest: Q.id, round: 1, phase: "heroes", order, heroes, active: "barbarian", monsters:{}, furniture:{}, blocked:{}, doors:{}, rooms:{}, seenM:[], dead:[], pending:[], requests:[], log:[], dice:null, zargonDone:false, rev:0 };
-  freshTurn("barbarian");
-  const h = heroes.barbarian; revealFrom(h.x, h.y);
-  log(`Quest ${Q.id}: ${Q.name}. ${Q.goal}`);
-  log("Barbarian's turn.");
-  return S;
+// The server builds the starting state (hqgm/rules/intents.py: new_game): it holds the hero stats and
+// the quest map, and reveals the stairway room.
+async function newGame() {
+  busy = true;
+  const ok = await act("new_game", {});
+  busy = false;
+  if (ok) { selected = null; render(); }
 }
 $("resetBtn").addEventListener("click", () => {
-  if (!Q || !db) return;
+  if (!db) return;
   if (!resetArmed) { resetArmed = true; $("resetBtn").textContent = "Click again to restart"; setTimeout(() => { resetArmed = false; $("resetBtn").textContent = "Restart quest"; }, 4000); return; }
   resetArmed = false; $("resetBtn").textContent = "Restart quest";
-  initialState(); save(); render();
+  newGame();
 });
 window.addEventListener("hashchange", render);
 
@@ -1105,16 +1036,13 @@ window.addEventListener("hashchange", render);
   if (!window.HQDB) { $("banner").innerHTML = `<div class="who">Store client missing</div><div class="what">js/hqdb.js did not load. Start the board with "python -m hqgm".</div>`; return; }
   db = HQDB.connect({ onStatus: t => setStatus(t) });
   const timer = setTimeout(() => showMsg("The game server isn't answering yet. Is \"python -m hqgm\" running?"), 10000);
-  try {
-    const qs = await db.doc("zargon/quest1").get();
-    if (qs.exists) Q = qs.data(); else showMsg("No quest loaded yet. Ask Claude to load Quest 1.");
-  } catch (e) { showMsg("Could not read the quest: " + (e && e.code || e)); }
   try { db.doc("zargon/deck").onSnapshot(s => onDeck(s.exists ? s.data() : null), () => {}); } catch (e) {}
   db.doc("game/state").onSnapshot(snap => {
-    clearTimeout(timer); showMsg(Q ? "" : "No quest loaded yet. Ask Claude to load Quest 1.");
+    clearTimeout(timer); showMsg("");
     if (!snap.exists) {
-      if (Q && !S) { initialState(); save(); }
-      render(); return;
+      // The server seeds a game on first run, so this only happens if game/state was deleted.
+      if (!S && !busy) newGame();
+      return;
     }
     if (snap.metadata.hasPendingWrites || busy) return;
     const incoming = snap.data();

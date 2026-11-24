@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,19 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     page.locator("#actions button", has_text="Roll to move").click()
     expect(page.locator("#dice .die.red")).to_have_count(2)
 
+    # M3: the quest map is off limits to the page, and moves and doors go through the server.
+    denied = page.evaluate("db.doc('zargon/quest1').get().then(() => 'read', e => e.code)")
+    assert denied == "permission-denied"
+    expect(page.locator("#qname")).to_have_text("Quest 1: The Trial")
+    page.evaluate("S.turn.moveRoll = 8; S.turn.moveLeft = 8; save(); render();")   # a known roll
+    page.evaluate("async () => { await moveHero('3,17'); }")                      # 5 server steps
+    assert page.evaluate("[S.heroes.barbarian.x, S.heroes.barbarian.y, S.turn.moveLeft]") == [3, 17, 3]
+    page.evaluate("async () => { await openDoor('H:3:18'); }")
+    assert page.evaluate("S.doors['H:3:18']") == "open"
+    page.evaluate("async () => { await moveHero('3,18'); }")
+    assert page.evaluate("S.doors['H:7:18']") == "closed"           # the corridor came into view
+    assert page.evaluate("Object.values(S.blocked).map(b => b.id)") == ["b4"]
+
     # A search request waits for Claude, then disappears when Claude clears it.
     page.locator("#actions button", has_text="Search doors").click()
     expect(page.locator("#requests")).to_contain_text("Type resolve in Claude")
@@ -109,5 +123,11 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     expect(page.locator("#round")).to_have_text("Round 2")
 
-    labels = [p.name.rsplit("-", 1)[-1] for p in backups.list_backups(live_server.save)]
+    # The board shows round 2 before its save reaches the server, so give the backup a moment.
+    deadline = time.time() + 5
+    while True:
+        labels = [p.name.rsplit("-", 1)[-1] for p in backups.list_backups(live_server.save)]
+        if labels == ["r1.json", "r2.json"] or time.time() > deadline:
+            break
+        time.sleep(0.05)
     assert labels == ["r1.json", "r2.json"]

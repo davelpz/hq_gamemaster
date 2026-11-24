@@ -15,7 +15,7 @@ Version 0.1, 23 Nov 2026. Read REQUIREMENTS.md first. MILESTONES.md says what to
  | Claude Desktop    | ----------> | mcp-remote | ->|    /api/health                             |
  | (Dave types "ZT") |             |  (relay)   |   |                                           |
  +-------------------+             +------------+   |   DocStore  (game/state, zargon/*)        |
- +-------------------+   http transport             |   rules/    (M3+: movement, LOS, combat)  |
+ +-------------------+   http transport             |   rules/    (geometry, reveals, intents)  |
  | Claude Code (dev) | -----------------------------|   saves/session.json                      |
  +-------------------+                              +-------------------------------------------+
 ```
@@ -28,7 +28,8 @@ Principles:
    Monster tactics, narration, quest-note wording and odd rule calls are Claude.
 3. **Incremental port.** M1 keeps the artifact's data model and lets the ported board keep its own
    rules, so the table is playable on day one. Later milestones move logic into Python one area at a time.
-4. **Secrets stay on the server** (complete from M3).
+4. **Secrets stay on the server.** Since M3 the browser never receives the quest map; reveals are
+   computed on the server and only what the heroes see is written to `game/state`.
 
 ## 2. Repository layout
 
@@ -55,12 +56,14 @@ hq_gamemaster/
     deck.py                 treasure deck
     backups.py              round backups in saves/history/, --restore
     relay.py                stdio MCP relay to /mcp for Claude Desktop without Node
-    (M3+) board.py rules/ views.py quests.py
+    actions.py              runs a rules intent against the store (used by /ws act and MCP tools)
+    board.py                the fixed 26 x 19 board: rooms, regions, edge keys, walls
+    rules/                  pure rules: geometry.py (walls, LOS), reveal.py, intents.py (new_game, step, open_door)
   web/
     index.html  favicon.svg
     css/board.css
     js/hqdb.js              WebSocket client with the artifact db API shape
-    js/board.js             the ported artifact board (rules still client-side in M1)
+    js/board.js             the ported artifact board (reveals on the server since M3; other rules until M4)
     cards/<deck>/*.svg      83 card images
   scripts/  run.ps1  smoke_mcp.py
   tests/    conftest.py (live_server fixture)  test_store.py  test_deck.py  test_server.py
@@ -92,7 +95,7 @@ sections 1 to 3. Summary:
 
 | Path | Owner | Contents |
 |---|---|---|
-| `game/state` | shared | Live game: `quest, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken` |
+| `game/state` | shared | Live game: `quest, board{quest, name, goal, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken` |
 | `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, heroStats, wandering, secretDoors, traps, notes` |
 | `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
 
@@ -132,24 +135,30 @@ JSON text frames.
 ```
 client -> server   {"op":"sub",   "path":"game/state"}
                    {"op":"unsub", "path":"game/state"}
-                   {"op":"get",   "id":7, "path":"zargon/quest1"}
+                   {"op":"get",   "id":7, "path":"zargon/deck"}
                    {"op":"set",   "id":8, "path":"game/state", "data":{...}, "ifVersion":12}
                    {"op":"merge", "id":9, "path":"game/state", "data":{...}, "ifVersion":12}
-                   (M4+) {"op":"act", "id":10, "action":"move", "hero":"elf", "to":[4,15]}
+                   {"op":"act",   "id":10, "action":"step", "hero":"elf", "to":[4,15]}      M3: new_game | step | open_door
 
 server -> client   {"op":"doc", "path":"game/state", "exists":true, "version":13, "data":{...}}   pushed
-                   {"op":"ok",  "id":8, "version":13}
+                   {"op":"ok",  "id":8, "version":13}                       act replies also carry "data": the new public game/state
                    {"op":"err", "id":8, "code":"conflict"|"permission-denied"|"illegal"|"bad-op", "message":"...", "version":13}
 ```
 
 Access rules (`server.py: browser_view`, `browser_may_read`, `BROWSER_WRITABLE`):
 
-| Path | M1 compat | M3+ |
-|---|---|---|
-| `game/state` | read + write | read only (public view); changes go through `act` intents |
-| `zargon/questN` | read without `notes` | no access |
-| `zargon/deck` | read `quest` + `drawn` only | no access (server pushes reveals in `game/state`) |
-| anything else | denied | denied |
+| Path | M1-M2 | M3 (now) | M4+ |
+|---|---|---|---|
+| `game/state` | read + write | read + write, plus `act` for new game, hero steps and doors | read only; all changes through `act` |
+| `zargon/questN` | read without `notes` | no access | no access |
+| `zargon/deck` | read `quest` + `drawn` | read `quest` + `drawn` (the board flips new draws) | to decide: reveals could come only from `game/state` |
+| anything else | denied | denied | denied |
+
+`act` (M3): `new_game` builds the starting state from the quest (hero stats stay on the server);
+`step` moves the active hero one square, checked against the full quest map (a hidden monster or blocked
+square refuses the step), then reveals; `open_door` opens a known door next to the active hero and
+reveals both sides. Every `act` write sets `rev = old + 1` and `by = "server"`. On startup, saves from
+before M3 get `game/state.board` added and furniture `note` letters removed (`actions.migrate`).
 
 `js/hqdb.js` wraps this in the artifact-shaped API (`db.doc(path).get/set/merge/onSnapshot`), queues
 requests while disconnected, reconnects with backoff and re-subscribes.
@@ -170,6 +179,7 @@ tells Claude the write rules.
 | `draw_treasure(hero, round)` | random draw from `zargon/deck`, applies leave/return rule, returns card text; the board flips the card up |
 | `reset_deck(quest, minus)` | full 24-card deck minus carried cards |
 | `lookup_card(name)` | card text from `data/cards.json` |
+| `open_door(key)` (M3) | open any door as Zargon (Genie spell, a ruling) with the same reveal as a hero opening it |
 
 With these, the procedures in heroquest-gm-reference.md work unchanged: `db_get` becomes `get_doc`,
 `db_write merge` becomes `write_doc`, Python dice become `roll_dice`.
@@ -210,14 +220,17 @@ Compat tools stay for debugging and odd cases.
 ## 7. Rules engine (M3 to M6)
 
 Port from `web/js/board.js` (the artifact logic is proven in play), then extend. Pure functions over
-the state, no I/O, fully unit tested.
+the state, no I/O, fully unit tested. The M3 port of geometry and reveals is checked against golden output
+recorded by running the original board.js code in Node on every square of Quest 1
+(`tests/golden/`, regenerate with `tests/golden/gen_quest1_reveal.js`).
 
 | Module | Contents (board.js source) |
 |---|---|
-| `hqgm/board.py` | `W=26, H=19`, `ROOMS`, region map, `edge_between`, `is_wall_edge`, door keys `V:x:y`/`H:x:y` (board.js: "Fixed gameboard" and "Geometry helpers" sections) |
-| `rules/geometry.py` | `edge_blocks`, `can_melee`, `los` (centre-to-centre, corners allowed, figures block) |
+| `hqgm/board.py` (M3, done) | `W=26, H=19`, `ROOMS`, region map, `edge_between`, `is_wall_edge`, door keys `V:x:y`/`H:x:y` (board.js: "Fixed gameboard" and "Geometry helpers" sections) |
+| `rules/geometry.py` (M3, done) | `edge_blocks`, `can_melee`, `los` (centre-to-centre, corners allowed, figures block) |
 | `rules/movement.py` | hero `reachable` BFS (pass over heroes, not monsters), monster BFS (blocked by heroes and monsters), path reconstruction |
-| `rules/reveal.py` | `reveal_room`, `reveal_from` (corridor line-of-sight reveal), door reveal (board.js: "Reveal" section) |
+| `rules/reveal.py` (M3, done) | `reveal_room`, `reveal_from` (corridor line-of-sight reveal), door reveal (board.js: "Reveal" section) |
+| `rules/intents.py` (M3, started) | `new_game`, `step`, `open_door`; M4 adds the rest of the hero actions |
 | `rules/combat.py` | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
 | `rules/turns.py` | turn order, `freshTurn`, `endTurn`, `startRound`, auto-advance after the last defense |
 | `rules/search.py` | treasure/secret/traps against quest notes and the deck |
@@ -265,7 +278,7 @@ functions over the store.
 ## 11. Security
 
 - Bind 127.0.0.1. The MCP SDK's DNS-rebinding protection stays on (host defaults to 127.0.0.1).
-- Browsers cannot write `zargon/*` and never see notes or deck contents (compat) or the quest map (M3+).
+- Browsers cannot write `zargon/*` and never see notes, deck contents or (since M3) the quest map.
 - LAN play (later) needs `--host 0.0.0.0` plus a shared token on `/ws` and `/mcp`.
 
 ## 12. Testing

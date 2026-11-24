@@ -9,11 +9,13 @@
 //   await db.doc("game/state").set(obj);                  // full replace
 //   await db.doc("game/state").merge(patch, {ifVersion})  // deep merge (extra, not used by board.js yet)
 //   const off = db.doc("game/state").onSnapshot(cb, errCb);
+//   const res = await db.act("step", {hero, to: [x, y]});   // rules action on the server (M3+), res.data = new game/state
 //
 // Wire protocol (JSON text frames, see docs/DESIGN.md section 5):
 //   client -> server  {op:"get"|"set"|"merge"|"sub"|"unsub", id, path, data?, ifVersion?}
+//                     {op:"act", id, action, ...args}          new_game | step | open_door
 //   server -> client  {op:"ok", id, exists?, version?, data?}
-//                     {op:"err", id, code, message}
+//                     {op:"err", id, code, message}           code "illegal" = the rules said no
 //                     {op:"doc", path, exists, version, data}     pushed for every change to a subscribed path
 //
 // The socket reconnects by itself with backoff. Requests made while it is down wait in a queue.
@@ -104,7 +106,10 @@
         }
       };
     }
-    return { doc, close: () => { closedByUser = true; if (ws) ws.close(); } };
+    // Rules actions run on the server, which holds the private quest map. Rejects with err.code
+    // "illegal" (and a readable err.message) when the rules do not allow it.
+    function act(action, args) { return request(Object.assign({}, args || {}, { op: "act", action })); }
+    return { doc, act, close: () => { closedByUser = true; if (ws) ws.close(); } };
   }
 
   window.HQDB = { connect };

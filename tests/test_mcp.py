@@ -1,7 +1,7 @@
 """MCP tools over real Streamable HTTP with the SDK client, and the same tools through the stdio relay.
 
-These are the pytest version of scripts/smoke_mcp.py: they need no browser, so they create
-game/state themselves the way the board would.
+These are the pytest version of scripts/smoke_mcp.py. They need no browser: the server seeds
+game/state on first run.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from hqgm.relay import DOWN_MESSAGE
 
 pytestmark = pytest.mark.anyio
 
-M1_TOOLS = {"get_doc", "write_doc", "list_docs", "roll_dice", "draw_treasure", "reset_deck", "lookup_card"}
+TOOLS = {"get_doc", "write_doc", "list_docs", "roll_dice", "draw_treasure", "reset_deck", "lookup_card", "open_door"}
 
 
 def payload(result):
@@ -29,18 +29,20 @@ def payload(result):
 
 async def exercise(s: ClientSession) -> None:
     """The checks shared by the direct and the relayed client."""
-    assert M1_TOOLS <= {t.name for t in (await s.list_tools()).tools}
+    assert TOOLS <= {t.name for t in (await s.list_tools()).tools}
 
+    seeded = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+    assert seeded["exists"] and seeded["data"]["board"]["name"] == "The Trial"   # the server seeds a game (M3)
     created = payload(await s.call_tool("write_doc", {"path": "game/state", "op": "set",
                                                       "data": {"round": 1, "phase": "heroes", "log": []}}))
-    assert created["ok"] and created["rev"] == 1
+    assert created["ok"] and created["rev"] == seeded["data"]["rev"] + 1
 
     state = payload(await s.call_tool("get_doc", {"path": "game/state"}))
     assert state["data"]["by"] == "zargon"
 
     ok = payload(await s.call_tool("write_doc", {"path": "game/state", "data": {"note": {"ts": "$now"}},
                                                  "if_version": state["version"]}))
-    assert ok["ok"] and ok["rev"] == 2
+    assert ok["ok"] and ok["rev"] == created["rev"] + 1
 
     stale = payload(await s.call_tool("write_doc", {"path": "game/state", "data": {"round": 9},
                                                     "if_version": state["version"]}))

@@ -35,7 +35,7 @@ the board, browser cannot read notes or deck contents or write `zargon/*`. 10 py
   hero rolled Defend on the board and combat completed.
   The MCP `undo_to(round)` from DESIGN.md section 9 is deferred; restore is CLI only.
 
-## M3. Server-side board geometry and reveals (secrets stay on the server)
+## M3. Server-side board geometry and reveals (secrets stay on the server)  (DONE, 23 Nov 2026)
 
 1. `hqgm/board.py` and `rules/geometry.py`, `rules/reveal.py`: port from board.js with unit tests that
    reproduce Quest 1 situations (stairway room reveal, opening door H:3:18, corridor sightlines).
@@ -44,6 +44,16 @@ the board, browser cannot read notes or deck contents or write `zargon/*`. 10 py
 3. Remove browser access to `zargon/questN`. board.js stops loading `Q`; anything it used from `Q`
    (stairs, rock, heroStats) moves into public state (`game/state.board` or similar).
 4. Quest number read from `game/state.quest` (no more hard-coded quest1).
+
+- Status: 331 pytest tests pass, including 297 golden cases that hold the Python geometry and reveals to
+  the original board.js output on every Quest 1 square and door (recorded in Node, `tests/golden/`).
+  `act` ops `new_game`, `step` (one square, checked against the full quest map), `open_door`; MCP tool
+  `open_door` for Genie and rulings. The browser cannot read `zargon/questN`; `game/state.board` holds
+  name, goal, stairs and rock. The server seeds a game on first run, and old saves are migrated on startup
+  (board added, furniture `note` letters removed; tried on a copy of Dave's real save). The UI smoke test
+  walks the Barbarian out of the stairway and opens H:3:18 through the server.
+  Trade-offs: `rock` is public because board.js still computes reachable squares (until M4); the `#zargon`
+  peek view lost its hidden layers; `zargon/deck` stays readable (`quest` + `drawn`) for card flips.
 
 ## M4. Hero actions as intents
 

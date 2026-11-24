@@ -3,9 +3,11 @@
 A local HeroQuest table for Dave's group. One Python process serves the board to a browser tab, keeps
 the game state, and exposes MCP tools so Claude can be Zargon from the Claude desktop app.
 
-- Board: http://127.0.0.1:8765/ (owner peek view: `#zargon`)
+- Board: http://127.0.0.1:8765/ (`#zargon` only shades rock now: since M3 hidden rooms and monsters
+  never reach the browser, so ask Claude when you need to know what is where)
 - MCP endpoint: http://127.0.0.1:8765/mcp
-- Status: milestones M1 and M2 done (playable with compat tools, Claude Desktop hookup, round backups).
+- Status: milestones M1 to M3 done (compat tools, Claude Desktop hookup, round backups, reveals on the
+  server so the quest map never reaches the browser).
   See `docs/MILESTONES.md`.
 
 ## Quick start (Windows, PowerShell)
@@ -66,7 +68,7 @@ The save you replaced is kept in `saves/history/` as `...-prerestore.json`, so a
 
 | Path | What |
 |---|---|
-| `hqgm/` | server, store, MCP tools, dice, deck, round backups, stdio relay |
+| `hqgm/` | server, store, MCP tools, dice, deck, round backups, stdio relay, `board.py` + `rules/` |
 | `web/` | the board (ported from the claude.ai artifact) and 83 card SVGs |
 | `data/` | `cards.json`, `quests/quest1.json` (private map + notes) |
 | `docs/` | requirements, design, milestones, Zargon instructions, artifact-era reference |

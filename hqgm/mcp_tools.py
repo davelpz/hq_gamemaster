@@ -21,8 +21,10 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
+from . import actions
 from . import deck as deckmod
 from . import dice
+from .rules import Illegal
 from .store import DocStore, VersionConflict
 
 INSTRUCTIONS = """\
@@ -40,6 +42,8 @@ How to write:
 - On game/state the server sets rev = current rev + 1 and by = "zargon" for you.
 - Any string value "$now" is replaced with the server time in epoch ms (use it for reveal.ts, note.ts, fx.ts).
 - Roll every die with roll_dice and draw treasure with draw_treasure. Never choose results yourself.
+- Reveals (rooms, corridor sightlines) happen on the server when heroes move or open doors on the board.
+  To open a door yourself (Genie spell), call open_door so the reveal happens too.
 
 Follow heroquest-gm-reference.md in the claude.ai Project for the state schema and procedures.
 """
@@ -154,6 +158,24 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         """
         doc = await store.set("zargon/deck", deckmod.new_deck(quest, minus))
         return {"ok": True, "version": doc.version, "remaining": doc.data["remaining"]}
+
+    @mcp.tool()
+    async def open_door(key: str) -> dict[str, Any]:
+        """Open a door as Zargon (Genie spell, a ruling) and reveal what lies beyond, exactly like a hero
+        opening it on the board: both rooms show their furniture and monsters, and the active hero looks
+        through. ``key`` is the door's edge key from zargon/questN.doors, for example "H:3:18".
+
+        Do not open doors by writing game/state.doors yourself: that skips the reveal.
+        Returns the new game/state version and the monsters revealed.
+        """
+        before = set((store.get("game/state").data.get("seenM") or []) if store.get("game/state") else [])
+        try:
+            doc = await actions.act(store, "open_door", {"key": key}, from_board=False)
+        except Illegal as e:
+            return {"ok": False, "error": "illegal", "message": str(e)}
+        revealed = [m for m in doc.data.get("monsters", {}).values() if m["id"] not in before]
+        return {"ok": True, "version": doc.version, "rev": doc.data.get("rev"),
+                "revealed": [{"id": m["id"], "t": m["t"], "x": m["x"], "y": m["y"]} for m in revealed]}
 
     @mcp.tool()
     def lookup_card(name: str) -> dict[str, Any]:

@@ -16,7 +16,7 @@ py -3.12 -m venv .venv          # Windows (any 3.11+, e.g. py -3.11); python3 -m
 .venv\Scripts\pip install -e ".[dev]"
 .venv\Scripts\python -m hqgm --open        # board at http://127.0.0.1:8765/  MCP at /mcp
 .venv\Scripts\python -m pytest
-.venv\Scripts\python scripts\smoke_mcp.py  # with the server running and the board open once
+.venv\Scripts\python scripts\smoke_mcp.py  # with the server running (it seeds game/state itself since M3)
 ```
 
 For live MCP testing from Claude Code: `claude mcp add --transport http heroquest http://127.0.0.1:8765/mcp`.
