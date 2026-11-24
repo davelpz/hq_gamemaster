@@ -131,7 +131,7 @@ def create_app(save_file: Path | None = None) -> FastAPI:
         from . import cards as cardmod
         seen: dict[str, dict[str, Any]] = {}
         for c in cardmod.all_cards().get("armory", []):
-            if c["name"] not in seen:
+            if c["name"] not in seen and cardmod.in_play(c):     # 2021 base game only for now
                 seen[c["name"]] = {k: c.get(k) for k in ("name", "cost", "slot", "attack", "defendBonus", "notFor",
                                                          "notWith", "diagonal", "ranged", "thrown", "text", "year")}
         return JSONResponse(sorted(seen.values(), key=lambda c: (c["slot"] != "weapon", c["slot"], c["cost"] or 0)))

@@ -38,7 +38,7 @@ ACTIONS = {
     "step": '"to": [x, y], optional "last": true on the final square of a move',
     "undo_move": "",
     "open_door": '"key", for example "H:3:18"',
-    "attack": '"monster": a monster id from game/state.monsters',
+    "attack": '"monster": a monster id; optional "weapon": any weapon the hero carries, or "fists"',
     "defend": 'optional "pid": the first entry of game/state.pending',
     "request": '"kind": treasure, secret, traps, spell or other',
     "end_turn": "",
@@ -105,7 +105,7 @@ def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args
     elif action == "attack":
         hid, _ = intents.active_hero(state, hero)
         intents._no_open_defense(state)
-        combat.attack(state, hid, str(args.get("monster")), fx)
+        combat.attack(state, hid, str(args.get("monster")), fx, args.get("weapon"), quest)
     elif action == "defend":
         combat.defend(state, args.get("pid"), fx)
     elif action == "request":

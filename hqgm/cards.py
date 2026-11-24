@@ -13,6 +13,14 @@ from typing import Any
 
 CARDS_FILE = Path(__file__).resolve().parent.parent / "data" / "cards.json"
 DECKS = ("treasure", "spells", "dreadSpells", "armory", "artifacts")
+# The game in play: the 2021 base game until it is complete (Dave, 24 Nov 2026). Expansion cards (2022 and
+# later) stay in cards.json for M9 but are not sold in the armory. Add years here when an expansion joins.
+EDITIONS = {2021}
+
+
+def in_play(card: dict[str, Any]) -> bool:
+    """Is this printing part of the editions being played?"""
+    return int(card.get("year") or 2021) in EDITIONS
 
 
 @lru_cache(maxsize=1)

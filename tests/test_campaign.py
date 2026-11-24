@@ -143,3 +143,21 @@ def test_end_quest_armory_and_next_quest_over_the_server(tmp_path):
         assert state["heroes"]["barbarian"]["defend"] == 3 and state["heroes"]["barbarian"]["armor"] == "Helmet"
         res = c.portal.call(zg.load_quest, store, 1, False)
         assert res["ok"] is False and "in progress" in res["message"]
+
+
+def test_armory_sells_only_the_2021_base_game():
+    """Expansion cards (2022 and later) wait for M9."""
+    c = camp.new_campaign(QUEST)
+    c["heroes"]["barbarian"]["gold"] = 1000
+    for later in ("Caltrops", "Smoke Bomb", "Reagent Kit", "Bandolier"):
+        with pytest.raises(Illegal, match="no"):
+            camp.buy(c, "barbarian", later)
+    camp.buy(c, "barbarian", "Potion of Battle")         # 2021 printing exists
+
+
+def test_armory_screen_lists_only_2021_cards(tmp_path):
+    with TestClient(create_app(tmp_path / "session.json")) as c:
+        cards_listed = c.get("/api/armory").json()
+    names = {x["name"] for x in cards_listed}
+    assert "Caltrops" not in names and "Bandolier" not in names and {"Helmet", "Crossbow", "Dagger"} <= names
+    assert all(x["year"] == 2021 for x in cards_listed)

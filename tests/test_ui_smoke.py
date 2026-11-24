@@ -247,3 +247,19 @@ def test_armory_between_quests(page, live_server):
     expect(page.locator('#armoryModal button[data-buy="Plate Mail"]')).to_be_disabled()
     campaign = mcp_call(live_server.mcp_url, "get_campaign", {})
     assert campaign["heroes"]["barbarian"]["armor"] == ["Helmet"] and campaign["completed"] == [1]
+
+
+def test_throwing_a_dagger_from_the_board(page, live_server):
+    """M7: a hero picks the weapon for each attack; the Wizard throws his dagger and is left bare-handed."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]
+    end_turn_and_expect(page, "Dwarf's turn")
+    end_turn_and_expect(page, "Elf's turn")
+    end_turn_and_expect(page, "Wizard's turn")
+    page.evaluate("selected = 'wm1'; render();")                  # the same as clicking the orc on the board
+    page.locator("#actions button", has_text="Throw Dagger at Orc").click()
+    page.wait_for_function("S.turn.actionDone === true")
+    assert page.evaluate("S.heroes.wizard.weapon") is None
+    assert page.evaluate("S.lostItems.wizard") == ["Dagger"]
+    assert page.evaluate("S.fx.ev[0].a.ranged") is True

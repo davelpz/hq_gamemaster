@@ -115,7 +115,7 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
 ## M7. Campaign and new quests
 
 `load_quest`, campaign document (gold, items, armory), armory shop screen, quest transcription workflow
-(PDF page -> JSON -> overlay check image -> load). Rogue support (token, card, choose four heroes).
+(PDF page -> JSON -> overlay check image -> load). Scope: the 2021 base game only (Quests 1 to 14).
 
 - Status (in progress, 24 Nov 2026): campaign, armory and Quest 2 done. 423 pytest tests pass.
   Rulebook read from docs/F3649_en-us_heroquest-game-instructions-rulebook.pdf (p.13 armory, p.21 dead heroes,
@@ -131,8 +131,20 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   potion follows the Potion of Healing card (1 red die); the permissive reading of the rulebook conflicts:
   a fallen hero can still be saved by another hero's Water of Healing, monsters may pass through other
   monsters (not stop on them), and treasure searches stay unrestricted.
-  Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 3 to 14, Rogue
-  (needs Dave's card), ranged/thrown weapons and artifact weapon powers.
+  Ranged and thrown weapons (24 Nov 2026, Dave's rulings): heroes carry all their weapons and switch per
+  attack; the crossbow shoots monsters in sight but not in the 8 squares around the hero; daggers and
+  handaxes can be thrown and are lost for good (campaign too); with no usable weapon a hero fights with 1 die.
+  Board shows one button per usable weapon. 428 pytest tests pass.
+  Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 3 to 14,
+  artifact weapon powers. The Rogue moved to M9 (2022 expansion).
+
+## M9. Expansions (after the 2021 base game is complete)
+
+Dave's plan (24 Nov 2026): play and finish the 2021 base game first, then add expansions one at a time.
+First up, The Rogue Heir of Elethorn (2022): the Rogue hero (token, color, character card, turn order, choosing
+which four heroes play) and its quests, with rules taken from Dave's own cards and booklet. Cards from 2022
+and later that are already in data/cards.json (Bandolier, Caltrops, Smoke Bomb, Reagent Kit, Channel Dread,
+Creeping Grasp, Dreadlights, Summon Specters) belong to those expansions.
 
 ## M8. Polish (pick and choose)
 

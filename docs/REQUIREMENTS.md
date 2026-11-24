@@ -94,6 +94,7 @@ proven game flow. Quest 1 (The Trial) was played to the end twice on the artifac
 
 - Q1 (Answered 23 Nov 2026) Claude Desktop uses the Python relay (`python -m hqgm.relay`). Dave has npx
   (Nodist), but its shim exits immediately when the Microsoft Store build of Desktop launches it.
-- Q2 Rogue (2022 add-on) rules: take them from Dave's own cards when the Rogue joins.
+- Q2 (Answered 24 Nov 2026) Scope is the 2021 base game until it is complete. The Rogue (The Rogue Heir of
+  Elethorn, 2022) and other expansions come after that (MILESTONES M9), with rules from Dave's own cards.
 - Q3 (Partly answered 24 Nov 2026) Gold carries over from the Quest 1 games played. Which quest next: Quest 2
   once the Quest Book is available to transcribe.

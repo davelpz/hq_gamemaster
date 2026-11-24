@@ -329,5 +329,5 @@ functions over the store.
 From the reference doc section 10 (spell picker, potion and give buttons done in M6; quest number from
 game/state since M3): no campaign carry-over or armory screen; traps found are listed (`trapsFound`) but not
 drawn; equipment bonuses (armor, artifacts like the Talisman) are applied by hand when gained;
-no sound; no animation for spells that kill without combat dice; Rogue not supported (needs token, color,
-card, turn order and a choice of which four heroes play).
+no sound; no animation for spells that kill without combat dice. The Rogue (2022 expansion) waits for
+M9: the project covers the 2021 base game first.

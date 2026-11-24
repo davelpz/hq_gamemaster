@@ -34,10 +34,91 @@ def _mref(m: dict[str, Any]) -> dict[str, Any]:
     return {"k": "m", "id": m["id"], "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"]}
 
 
-def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any]) -> None:
+FISTS = "fists"        # no usable weapon: 1 die, next to the monster only (Dave's ruling)
+
+
+def hero_weapons(h: dict[str, Any]) -> list[str]:
+    """The weapons a hero carries in this quest (the campaign's list; at least the one in hand)."""
+    if h.get("weapons") is not None:
+        return list(h["weapons"])
+    return [h["weapon"]] if h.get("weapon") else []
+
+
+def _weapon_card(name: str) -> dict[str, Any]:
+    from .. import cards
+    return cards.find(name, "armory") or cards.find(name, "artifacts") or {}
+
+
+def _take_up(state: dict[str, Any], hid: str, m: dict[str, Any], weapon: str,
+             quest: dict[str, Any]) -> tuple[int, bool]:
+    """Ready ``weapon`` against monster ``m``: check it can reach, put it in the hero's hand, and return
+    (attack dice, ranged?). A thrown weapon is gone for good once thrown.
+
+    Dave's rulings (24 Nov 2026): a hero may switch weapons mid-quest, one weapon per attack; the crossbow
+    cannot shoot at any of the 8 squares around the hero (diagonals count as adjacent), and a hero with no
+    other weapon then fights with 1 die; a thrown dagger or handaxe is lost (rulebook p.13-14, cards).
+    """
+    h = state["heroes"][hid]
+    doors = state.get("doors") or {}
+    dx, dy = abs(m["x"] - h["x"]), abs(m["y"] - h["y"])
+    beside = can_melee(doors, h["x"], h["y"], m["x"], m["y"])
+    if weapon == FISTS:
+        if not beside:
+            raise Illegal("Bare-handed you must stand right next to the monster.")
+        h["attack"] = 1
+        h.pop("diagonal", None)
+        return 1, False
+    if weapon not in hero_weapons(h):
+        raise Illegal(f"The {label(hid)} does not carry a {weapon}. Weapons: {', '.join(hero_weapons(h)) or 'none'}.")
+    card = _weapon_card(weapon)
+    dice_n = int(card.get("attack") or 1)
+    diagonal = bool(card.get("diagonal") or "diagonally" in card.get("text", ""))
+    from .spells import can_see
+    if card.get("ranged"):
+        if max(dx, dy) <= 1:
+            raise Illegal(f"Too close for the {weapon}: it cannot shoot at a monster next to you, diagonals "
+                          "included. Use another weapon, or fight with 1 die.")
+        if not can_see(state, quest,
+                       (h["x"], h["y"]), (m["x"], m["y"])):
+            raise Illegal(f"The {label(hid)} cannot see the {monster_name(m)}.")
+        ranged = True
+    elif beside or (diagonal and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"])):
+        ranged = False
+    elif card.get("thrown"):
+        if not can_see(state, quest,
+                       (h["x"], h["y"]), (m["x"], m["y"])):
+            raise Illegal(f"The {label(hid)} cannot see the {monster_name(m)}.")
+        # Thrown: gone for good. The hero's hand falls back to another weapon, or to bare hands.
+        left = hero_weapons(h)
+        left.remove(weapon)
+        h["weapons"] = left
+        state.setdefault("lostItems", {}).setdefault(hid, []).append(weapon)
+        nxt = left[0] if left else None
+        h["weapon"] = nxt
+        h["attack"] = int(_weapon_card(nxt).get("attack") or 1) if nxt else 1
+        h.pop("diagonal", None)
+        log(state, f"The {label(hid)} throws the {weapon}.", True)
+        return dice_n, True
+    else:
+        raise Illegal(f"The {weapon} cannot reach the {monster_name(m)} from here: move next to it"
+                      + (" (or throw a dagger or handaxe, or use a crossbow)." if not card.get("thrown") else "."))
+    h["weapon"] = weapon
+    h["attack"] = dice_n
+    if diagonal:
+        h["diagonal"] = True
+    else:
+        h.pop("diagonal", None)
+    return dice_n, ranged
+
+
+def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any], weapon: str | None = None,
+           quest: dict[str, Any] | None = None) -> None:
     """``hid`` (the active hero, already checked by the caller) attacks monster ``mid``.
 
     ``fx`` carries the new fx ``id`` and ``ts``; the caller makes them (rules stay free of clocks).
+    ``weapon`` names the weapon to use (any the hero carries, or "fists"); without it the weapon in hand is
+    used next to the monster, exactly as before. Crossbows shoot and daggers or handaxes can be thrown at a
+    monster the hero can see.
 
     A hero carrying a Potion of Battle may reroll the attack dice before the monster defends (rulebook: a
     hit monster "immediately defends", so the reroll comes in between). For that hero the attack stops after
@@ -52,13 +133,19 @@ def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any]) -> Non
     if not m:
         raise Illegal("There is no such monster on the board.")
     doors = state.get("doors") or {}
-    if not (can_melee(doors, h["x"], h["y"], m["x"], m["y"])
-            or (h.get("diagonal") and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"]))):
+    ranged = False
+    base = h["attack"]
+    if weapon is not None:
+        base, ranged = _take_up(state, hid, m, weapon, quest or {})
+    elif not (can_melee(doors, h["x"], h["y"], m["x"], m["y"])
+              or (h.get("diagonal") and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"]))):
         raise Illegal("Move next to the monster first (no wall or closed door between you).")
+    if weapon is None and h.get("weapon") and _weapon_card(h["weapon"]).get("ranged"):
+        raise Illegal(f"The {h['weapon']} cannot shoot at a monster next to you. Pick another weapon, or fight with 1 die.")
     bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
     extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)
     extra = sum(e.get("n", 0) for e in extra_fx)
-    n_dice = h["attack"] + bonus + extra
+    n_dice = base + bonus + extra
     if fx_.has(h, "fear"):
         n_dice = 1                                           # Fear: only 1 Attack die
     atk = dice.roll_combat(n_dice)
@@ -72,12 +159,12 @@ def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any]) -> Non
     if fx_.has(h, "fear"):
         log(state, f"{label(hid)} is afraid and rolls only 1 die.", True)
     if "Potion of Battle" in (state.get("items") or {}).get(hid, []):
-        turn["attackRoll"] = {"monster": mid, "atk": atk, "n": n_dice}
+        turn["attackRoll"] = {"monster": mid, "atk": atk, "n": n_dice, "ranged": ranged}
         state["dice"] = {"label": f"{label(hid)} attacks", "combat": atk, "mark": "skull"}
         log(state, f"{label(hid)} rolls {_count(atk, 'skull')} skull{'' if _count(atk, 'skull') == 1 else 's'} "
                    f"against the {monster_name(m)}. Keep the roll, or drink the Potion of Battle to reroll?", True)
         return
-    _resolve_attack(state, hid, mid, atk, fx)
+    _resolve_attack(state, hid, mid, atk, fx, ranged)
 
 
 def finish_attack(state: dict[str, Any], hid: str, reroll: bool, fx: dict[str, Any], rev: int | None = None) -> None:
@@ -101,10 +188,11 @@ def finish_attack(state: dict[str, Any], hid: str, reroll: bool, fx: dict[str, A
     del turn["attackRoll"]
     if pend["monster"] not in (state.get("monsters") or {}):
         raise Illegal("The monster is gone.")
-    _resolve_attack(state, hid, pend["monster"], atk, fx)
+    _resolve_attack(state, hid, pend["monster"], atk, fx, bool(pend.get("ranged")))
 
 
-def _resolve_attack(state: dict[str, Any], hid: str, mid: str, atk: list[str], fx: dict[str, Any]) -> None:
+def _resolve_attack(state: dict[str, Any], hid: str, mid: str, atk: list[str], fx: dict[str, Any],
+                    ranged: bool = False) -> None:
     """The monster defends against ``atk``; damage, fx, dice tray, log and the action are applied."""
     h = state["heroes"][hid]
     m = state["monsters"][mid]
@@ -116,7 +204,10 @@ def _resolve_attack(state: dict[str, Any], hid: str, mid: str, atk: list[str], f
         blocks = _count(defence, "black")
     dmg = max(0, hits - blocks)
     name = monster_name(m)
-    ev = {"type": "attack", "a": {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}, "d": _mref(m),
+    a_ref = {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}
+    if ranged:
+        a_ref["ranged"] = True          # the board skips the lunge: nobody steps forward to shoot or throw
+    ev = {"type": "attack", "a": a_ref, "d": _mref(m),
           "atk": atk, "def": defence, "am": "skull", "dm": "black", "hits": hits, "dmg": dmg,
           "kill": dmg > 0 and m["body"] - dmg <= 0, "left": max(0, m["body"] - dmg)}
     state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}

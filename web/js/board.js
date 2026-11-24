@@ -450,7 +450,14 @@ function renderSide() {
     }
     btn(t.moveRoll ? `Rolled ${t.moveRoll}` : "Roll to move", rollMove, t.moveRoll || (t.actionDone && t.moved) || busy, "brass");
     btn("Take back move", undoMove, !t.moved || t.actionDone || busy);
-    btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), t.actionDone || !adj || busy, "primary");
+    // One button per way this hero can attack the chosen monster (M7): any weapon they carry next to it,
+    // a crossbow or a thrown dagger or handaxe from a distance, or bare hands (1 die) when nothing else
+    // reaches. The server checks line of sight and range (hqgm/rules/combat.py).
+    const target = (selected && S.monsters[selected]) || sel;
+    const opts = target ? attackOptions(hh, target) : [];
+    if (!opts.length) btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), true, "primary");
+    opts.forEach((o, i) => btn(o.label, () => send("attack", { hero: S.active, monster: target.id, weapon: o.weapon }),
+      t.actionDone || busy, i === 0 ? "primary" : ""));
     btn("Cast spell", () => openSpells(), t.actionDone || busy || !["elf","wizard"].includes(S.active));
     btn("Search treasure", () => request("treasure"), t.actionDone || busy || !inRoom);
     btn("Search doors", () => request("secret"), t.actionDone || busy);
@@ -464,7 +471,8 @@ function renderSide() {
     }
     btn("End turn", endTurn, busy, "wide primary");
     if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are next to you. Click the one to attack.";
-    else if (sel && !adj) hint = "Move next to a monster to attack it.";
+    else if (selected && S.monsters[selected] && !opts.length) hint = "Move next to a monster to attack it.";
+    else if (!target && (hh.weapons || []).some(w => weaponCard(w).ranged || weaponCard(w).thrown)) hint = "Click a monster to shoot or throw at it.";
   }
   $("hint").textContent = hint;
   renderHeroCards();
@@ -757,6 +765,25 @@ $("armoryModalBody").addEventListener("click", async e => {
 });
 $("armoryModal").addEventListener("click", e => { if (e.target.id === "armoryModal") closeArmory(); });
 
+// ---------- Weapons (M7) ----------
+// Weapon facts come from the armory deck (/api/armory); artifact weapons are not in it and count as melee.
+const weaponCard = name => (armoryCards || []).find(c => c.name === name) || {};
+function attackOptions(h, m) {
+  const weapons = (h.weapons || [h.weapon]).filter(Boolean);
+  const dx = Math.abs(m.x - h.x), dy = Math.abs(m.y - h.y), name = m.name || MON_META[m.t][0];
+  const beside = canMelee(h.x, h.y, m.x, m.y), out = [];
+  for (const w of weapons) {
+    const c = weaponCard(w), diag = !!c.diagonal || /diagonally/.test(c.text || "") || /Staff|Longsword/.test(w);
+    if (c.ranged) { if (Math.max(dx, dy) > 1) out.push({ weapon: w, label: `Shoot ${name} (${w})` }); continue; }
+    if (beside || (diag && canMelee(h.x, h.y, m.x, m.y, true))) out.push({ weapon: w, label: weapons.length > 1 ? `Attack ${name} (${w})` : `Attack ${name}` });
+    else if (c.thrown) out.push({ weapon: w, label: `Throw ${w} at ${name}` });
+  }
+  if (beside && !out.some(o => !weaponCard(o.weapon).ranged)) out.push({ weapon: "fists", label: `Attack ${name} (1 die)` });
+  // The weapon in hand first, so the usual attack stays the big button.
+  out.sort((a, b) => (b.weapon === h.weapon) - (a.weapon === h.weapon));
+  return out;
+}
+
 // ---------- Spell picker (M6) ----------
 // "Cast spell" opens this: the caster's spell cards (cast ones are stamped), then the targets for the chosen
 // spell. The server checks school, once per quest, line of sight and the turn, rolls and applies the card
@@ -1007,7 +1034,7 @@ function fxBurst(w) {
   setTimeout(() => g.remove(), T(1200));
 }
 function fxLunge(a, d) {
-  if (!a || !d) return;
+  if (!a || !d || a.ranged) return;      // shooting or throwing: nobody steps forward
   const dx = Math.sign(d.x - a.x) * CS * .38, dy = Math.sign(d.y - a.y) * CS * .38;
   lunges[(a.k === "h" ? "h:" : "m:") + a.id] = { dx, dy, t: performance.now() };
   renderBoard(); setTimeout(() => { if (S) renderBoard(); }, T(560));
@@ -1157,6 +1184,7 @@ window.addEventListener("hashchange", render);
   // After a reconnect the server re-sends the latest game/state. Its version may be lower than ours (the
   // server was restarted from a backup or a fresh save), so forget the old version and take what comes.
   db = HQDB.connect({ onStatus: t => { if (t === "Connected") Sver = 0; setStatus(t); } });
+  loadArmoryCards().then(() => { if (S) render(); }).catch(() => {});   // weapon facts for the attack buttons
   const timer = setTimeout(() => showMsg("The game server isn't answering yet. Is \"python -m hqgm\" running?"), 10000);
   try { db.doc("zargon/deck").onSnapshot(s => onDeck(s.exists ? s.data() : null), () => {}); } catch (e) {}
   // The campaign (gold and kit between quests) feeds the armory screen.

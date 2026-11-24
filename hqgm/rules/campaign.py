@@ -24,8 +24,10 @@ Dave's Rust ruling), defend = the character card's dice plus armor bonuses (no s
 Staff), Body and Mind plus artifact bonuses, plate mail limits movement to 1 red die, and long weapons
 attack diagonally.
 
-Not modelled yet (Claude rules on them): ranged and thrown attacks (crossbow, dagger, handaxe), and the
-artifact weapons' special powers (Spirit Blade against undead, Orc's Bane, Phantom Blade, Fortune's Longsword).
+Heroes carry every weapon they own into a quest (game/state heroes[id].weapons) and pick one per attack
+(hqgm.rules.combat: crossbow shots, thrown daggers and handaxes, bare hands). Not modelled yet (Claude rules
+on them): the artifact weapons' special powers (Spirit Blade against undead, Orc's Bane, Phantom Blade,
+Fortune's Longsword).
 """
 
 from __future__ import annotations
@@ -105,6 +107,7 @@ def apply_to_state(state: dict[str, Any], quest: dict[str, Any], campaign: dict[
         for k in ("moveDice", "diagonal"):
             h.pop(k, None)
         h.update(hero_stats(quest, hid, ch))
+        h["weapons"] = list(ch.get("weapons", []))        # every weapon carried; any can be used mid-quest
         h["gold"] = ch.get("gold", 0)
         h["alive"] = True
         if ch.get("name"):
@@ -188,9 +191,9 @@ def to_armory(state: dict[str, Any], quest: dict[str, Any], campaign: dict[str, 
 
 def buy(campaign: dict[str, Any], hid: str, item: str) -> str:
     """Buy one armory item. Returns a log line. Raises Illegal (not enough gold, not for this hero, ...)."""
-    c = cards.find(item, "armory")
+    c = next((x for x in cards.all_cards().get("armory", []) if x["name"] == item and cards.in_play(x)), None)
     if not c:
-        raise Illegal(f"The armory has no {item!r}.")
+        raise Illegal(f"The armory has no {item!r} (only the 2021 base game's armory is in play).")
     ch = campaign["heroes"][hid]
     cost = int(c.get("cost") or 0)
     if hid in (c.get("notFor") or []):
