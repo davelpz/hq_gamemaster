@@ -301,7 +301,7 @@ function request(kind) {
   const label = { treasure: "searches for treasure", secret: "searches for secret doors", traps: "searches for traps", spell: "wants to cast a spell", other: "asks Zargon something" }[kind];
   S.requests = S.requests || [];
   S.requests.push({ hero: S.active, kind, round: S.round, x: S.heroes[S.active].x, y: S.heroes[S.active].y });
-  log(`${HERO_META[S.active].label} ${label}. Ask Claude to resolve it.`);
+  log(`${HERO_META[S.active].label} ${label}. Type resolve in Claude.`);
   if (kind !== "other") finishAction();
   save(); render();
 }
@@ -526,7 +526,7 @@ function renderSide() {
     const n = (S.pending||[]).length;
     b.innerHTML = S.zargonDone
       ? `<div class="eyebrow">Monsters have moved</div><div class="who">Zargon's turn: defend!</div><div class="what">Roll defense for the ${n === 1 ? "attack" : n + " attacks"} below. Zargon's turn ends after the last defense.</div>`
-      : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Type “ZT” in the chat. The board updates when the monsters move.</div>`;
+      : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Zargon's turn. Type ZT in Claude. The board updates when the monsters move.</div>`;
   } else {
     b.className = "banner zargon";
     b.innerHTML = `<div class="who">Quest over</div><div class="what">Restart the quest to play again.</div>`;
@@ -542,6 +542,13 @@ function renderSide() {
       : `<div class="pending"><div class="t">${esc(mn)} is attacking the ${hm.label}…</div>${more}</div>`;
   }).join("");
   $("pending").querySelectorAll("[data-show]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); showAttack(a.dataset.show); }));
+  // open requests (searches, spells, questions) wait for Claude; Claude clears S.requests when it resolves them
+  const reqs = S.requests || [];
+  const REQ_LABEL = { treasure: "searches for treasure", secret: "searches for secret doors", traps: "searches for traps", spell: "wants to cast a spell", other: "asks Zargon something" };
+  $("requests").innerHTML = reqs.length ? `<div class="requests">
+      <div class="eyebrow">Waiting for Zargon</div>
+      ${reqs.map(r => `<div class="t">${esc((HERO_META[r.hero] || { label: r.hero }).label)} ${esc(REQ_LABEL[r.kind] || r.kind)}.</div>`).join("")}
+      <div class="pnote">Type resolve in Claude.</div></div>` : "";
   // actions
   const a = $("actions"); a.innerHTML = ""; let hint = "";
   if (S.phase === "heroes" && !pend.length) {
@@ -1063,7 +1070,7 @@ function render() {
   if (lastRound !== null && S.phase === "heroes" && (S.round||1) > lastRound)
     toast("Zargon's turn is over", `Round ${S.round} · ${HERO_META[S.active].label}'s turn`);
   else if (lastPhase === "heroes" && S.phase === "zargon")
-    toast("Zargon's turn", "Type “ZT” in the chat");
+    toast("Zargon's turn", "Type ZT in Claude");
   lastRound = S.round || 1; lastPhase = S.phase;
 }
 

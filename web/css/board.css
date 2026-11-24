@@ -217,6 +217,11 @@ svg text { font-family: var(--f-body); }
 .cbx .sub.on { opacity: 1; }
 .pending .pnote { font-size: 13px; color: #e6c9c9; margin-top: 4px; }
 .pending .pnote a { color: var(--brass); margin-left: 4px; }
+/* open requests waiting for Claude: brass, not blood, because nothing is attacking anyone */
+.requests { border: 2px solid var(--brass); background: var(--stone-3); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
+.requests .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--brass); }
+.requests .t { font-weight: 700; }
+.requests .pnote { font-size: 13px; color: var(--ink-dim); }
 .cbx .skip { position: absolute; right: 12px; top: 7px; font-size: 11px; color: #7f7888; }
 .cbx .cbbtn { font-size: 16px; padding: 11px 18px; border-radius: 10px; white-space: nowrap; animation: hq-pulse calc(1.4s * var(--slow)) ease-in-out infinite; }
 .cbx .cbbtn:disabled { animation: none; }

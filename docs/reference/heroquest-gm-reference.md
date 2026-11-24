@@ -54,6 +54,7 @@ Quest notes (the text for letters A-E) are NOT stored here. They live in the que
 - `dice{label, red?[n...], combat?[faces], vs?[faces], mark, vsMark}`: shown in the dice tray.
 - `log[{r, m, z?, h?}]`: z = Zargon line (red), h = round divider (gold).
 - `rev`, `by`, `zargonDone`, `won`
+- `notesTaken[]` (local server): quest-note letters whose `once` treasure has been taken, so a second search finds nothing.
 
 ## 3. Write rules (important)
 
@@ -86,17 +87,17 @@ If a hero falls during Zargon's turn and still holds a Potion of Healing (or has
 Every open board plays a new `fx.id` once: a VS panel where the dice tumble and land, then a result banner, while on the board the attacker lunges at the target, the target flashes, a floating "-2", "BLOCKED" or "MISS" rises, and a killed monster cracks and bursts. Monster attacks are sequential: each `mattack` with hits keeps the panel open with the hero's Defend button on it, the defense rolls in the same panel, and only then does the next attack play. The sidebar only shows the queue and a "Show attack" link that reopens the panel. After a reload the panel reopens for the first open defense by itself. Attacks cancelled because their target fell are skipped. Animations wait while a card reveal or quest-note scroll is on screen, and start when it closes.
 
 - The board writes `fx` itself for hero melee attacks (`attack`) and defense rolls (`defend`). Zargon writes `mattack` events on Zargon's turn, and an `attack` event (with `a` = the casting hero) when a hero spell rolls combat dice at a monster or kills it, for example Genie, so the kill burst plays after the spell card closes.
-- Shape: `{"id": "z<new rev>", "ts": <int(time.time()*1000)>, "ev": [event, ...]}`. Use a new id every time. A board that sees it more than 60 s late skips it.
+- Shape: `{"id": "z<new rev>", "ts": <int(time.time()*1000)>, "ev": [event, ...]}` (local server: `"ts": "$now"`). Use a new id every time. A board that sees it more than 60 s late skips it.
 - `mattack` event: `{"type": "mattack", "pid": "<pending id>", "a": {"k": "m", "id": "<monster id>", "t": "<monster type>", "name": <name or null>, "x": <x>, "y": <y>}, "d": {"k": "h", "id": "<hero id>", "x": <x>, "y": <y>}, "atk": [<faces>], "hits": <skull count>}`. Positions are after the move. Order the events the same as the `pending` entries. `pid` ties the event to its pending defense (leave it out for misses); the board falls back to matching by monster and hero.
 - `attack` event: `{"type": "attack", "a": {"k": "h", "id": "<hero>", "x", "y"}, "d": {"k": "m", "id", "t", "name", "x", "y"}, "atk": [faces], "def": [faces], "am": "skull", "dm": "black", "hits": n, "dmg": n, "kill": bool, "left": <monster Body after>}`.
 - `defend` events are written by the board only: {pid, a, d, hits, def, dmg, fell, left}.
 
 ## 5. Resolving requests
 
-- **Treasure:** if the room has a quest note, apply it and write a `note` (section 6b). The first searcher gets it, then the room is empty. Otherwise the hero draws from the Treasure deck: read `zargon/deck`, expand `remaining` into a list and pick one card with Python `random`. Gold, jewels, gems and potions leave the deck (decrement the count, add potions to `items`, gold to the hero). Wandering monster and hazard cards stay in the deck (count unchanged). Append every draw to `drawn`. Write `zargon/deck` and `game/state` in one `db_write` call. Every deck draw also sets `reveal` (section 6a). (Local server: `draw_treasure` does the deck part.)
+- **Treasure:** if the room has a quest note, apply it and write a `note` (section 6b). The first searcher gets it, then the room is empty. (Local server: notes are in `zargon/questN.notes`, keyed by letter, with squares in `letters`; record a taken `once` note in `game/state.notesTaken`.) Otherwise the hero draws from the Treasure deck: read `zargon/deck`, expand `remaining` into a list and pick one card with Python `random`. Gold, jewels, gems and potions leave the deck (decrement the count, add potions to `items`, gold to the hero). Wandering monster and hazard cards stay in the deck (count unchanged). Append every draw to `drawn`. Write `zargon/deck` and `game/state` in one `db_write` call. Every deck draw also sets `reveal` (section 6a). (Local server: `draw_treasure` does the deck part.)
 - **Hazard:** the searcher loses 1 Body and their turn ends.
 - **Wandering monster:** use the quest's wandering monster type. Place it adjacent to the searcher (or as close as possible in the room), attack the searcher immediately, and add a pending entry plus an `fx` `mattack` event. Give it an id like `wm2` and add it to `seenM`.
-- **Secret doors and traps:** check the quest notes. Quest 1 has none. Show the result with a `note` scroll too.
+- **Secret doors and traps:** check the quest notes (local server: `secretDoors` and `traps` in `zargon/questN`). Quest 1 has none. Show the result with a `note` scroll too.
 - A monster-only quest note (for example the Tomb Guardian) does not count as a treasure note, so draw a card.
 - Clear `requests` when resolved and log the result.
 
@@ -133,7 +134,7 @@ The board shows card art from its own files: `cards/<deck>/<slug>-<year>.svg`, w
 
 Writing `note` makes every open board unroll a parchment scroll with the text and hold it about 10 s (or until someone clicks). The "Last note" button in the sidebar shows it again.
 
-- Shape (send every key, see section 3): `{"id": "n<new rev>", "title": "<short heading>", "text": "<one or two in-world sentences>", "gold": <number, 0 when none>, "hero": "<hero id or null>", "ts": <int(time.time()*1000)>}`. New id every time; a board that loads more than 45 s later won't replay it. The "+N gold" line shows only when `gold` is above 0.
+- Shape (send every key, see section 3): `{"id": "n<new rev>", "title": "<short heading>", "text": "<one or two in-world sentences>", "gold": <number, 0 when none>, "hero": "<hero id or null>", "ts": <int(time.time()*1000)>}` (local server: `"ts": "$now"`). New id every time; a board that loads more than 45 s later won't replay it. The "+N gold" line shows only when `gold` is above 0.
 - Use it for every quest-note search result: gold finds, empty chests, junk, searches for secret doors or traps that find nothing, and other read-aloud flavor. Paraphrase the quest book in your own words. Only reveal what the searcher actually finds.
 - Put it in the same merge as the gold change, `requests: []` and the log line.
 
@@ -167,8 +168,8 @@ The Rogue comes from a 2022 add-on (the card is marked © 2022 Hasbro), not the 
 1. Render the quest map page from the Quest Book PDF at 200 dpi. Find the 26 x 19 grid lines and cell size.
 2. Transcribe doors, blocked squares, furniture (with footprint), monsters and letters into the questN JSON format above. Rock = corridor squares and rooms that are shaded on the map.
 3. Draw the transcription over the original map and send it to Dave as a check image before loading.
-4. `db_write` set `zargon/questN`. The board currently loads `zargon/quest1`, so the page needs a small change to pick the quest from `state.quest` before a second quest can run.
-5. Write the starting `game/state`, or have Dave click "Restart quest". Carry gold and potions over from the previous quest. Reset `zargon/deck` to the full 24-card deck, minus any potions the heroes are carrying over.
+4. `db_write` set `zargon/questN`. The board currently loads `zargon/quest1`, so the page needs a small change to pick the quest from `state.quest` before a second quest can run. (Local server: quests are files in `data/quests/questN.json`; loading a new quest is milestone M7, `load_quest`. Until then ask Dave.)
+5. Write the starting `game/state`, or have Dave click "Restart quest". Carry gold and potions over from the previous quest. Reset `zargon/deck` to the full 24-card deck, minus any potions the heroes are carrying over (local server: `reset_deck(quest, minus)`).
 
 ## 9. Quest 1 notes (The Trial), for reference
 
@@ -190,4 +191,4 @@ The Rogue comes from a 2022 add-on (the card is marked © 2022 Hasbro), not the 
 - No sound effects yet (planned as an optional second pass with a mute button).
 - Spells that kill without combat dice (Ball of Flame, Fire of Wrath) have no animation event type yet; only the card shows.
 - Animation speed: one `SLOW` constant in the script plus `--slow` in the CSS (both 1.1 as of 22 Nov 2026). Change both together.
-- Updating the board page: it is published from files (index.html plus `cards/`). Republish with `publish_files` in patch mode, sending only the files that changed, so the 83 card files stay in place.
+- Updating the board page: (artifact era) it was published with `publish_files`. Local server: the board is `web/` in the hq_gamemaster repo; changes are made there with Claude Code, not from the chat.

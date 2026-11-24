@@ -4,3 +4,4 @@ __pycache__/
 saves/
 *.egg-info/
 .pytest_cache/
+.idea/

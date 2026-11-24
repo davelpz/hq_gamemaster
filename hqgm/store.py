@@ -73,6 +73,15 @@ def deep_merge(dst: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return dst
 
 
+def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON to ``path`` through a temp file and an atomic rename, so a crash mid-write
+    never leaves a half-written save behind."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)   # atomic on Windows and POSIX
+
+
 def _strip_deletes(value: Any) -> Any:
     """Remove ``__delete__`` markers from data that is written with ``set`` (nothing to delete there)."""
     if isinstance(value, dict):
@@ -101,18 +110,23 @@ class DocStore:
         self._docs = {p: Doc(d["data"], d["version"], d.get("updatedAt", time.time())) for p, d in raw["docs"].items()}
         return True
 
-    def _save(self) -> None:
-        if not self._save_path:
-            return
-        self._save_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
+    @property
+    def save_path(self) -> Path | None:
+        return self._save_path
+
+    def snapshot(self) -> dict[str, Any]:
+        """The whole store in save-file format. Used by the save file itself and by round backups
+        (hqgm.backups), so a backup can be restored simply by copying it over the save file."""
+        return {
             "format": 1,
             "savedAt": time.time(),
             "docs": {p: {"data": d.data, "version": d.version, "updatedAt": d.updated_at} for p, d in self._docs.items()},
         }
-        tmp = self._save_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self._save_path)   # atomic on Windows and POSIX
+
+    def _save(self) -> None:
+        if not self._save_path:
+            return
+        write_json_atomic(self._save_path, self.snapshot())
 
     # ----- listeners -----
 

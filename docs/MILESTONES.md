@@ -14,17 +14,26 @@ the board, browser cannot read notes or deck contents or write `zargon/*`. 10 py
 - `data/cards.json`, `data/quests/quest1.json` (map + notes), 83 card SVGs
 - Status: playable with Claude using the compat tools and the existing reference doc.
 
-## M2. Developer comfort and Claude Desktop hookup
+## M2. Developer comfort and Claude Desktop hookup  (DONE, 23 Nov 2026)
 
 1. Verify on Windows: venv, `pip install -e ".[dev]"`, `.\scripts\run.ps1`, board in Chrome/Edge.
 2. Claude Desktop: add the config from `config/`, confirm the 7 tools appear, run one ZT with the compat tools.
-3. `hqgm/relay.py`: stdio MCP server that proxies to `http://127.0.0.1:8765/mcp` (for no-Node setups).
+3. (Turned out to be required: Nodist's npx fails under the Store build of Claude Desktop.) `hqgm/relay.py`: stdio MCP server that proxies to `http://127.0.0.1:8765/mcp` (for no-Node setups).
    Uses the SDK client + low-level server; forwards list_tools and call_tool. Config example for it.
 4. Rolling backups per round in `saves/history/`, CLI `python -m hqgm --restore <file>`.
 5. Board: banner during phase "zargon" says "Zargon's turn. Type ZT in Claude." and pending requests say
    "Type resolve in Claude".
 6. pytest MCP test using the SDK client against the app (start uvicorn on a free port in a fixture).
 7. Playwright UI smoke test (`tests/test_ui_smoke.py`, skipped when Playwright is not installed).
+
+- Status: 19 pytest tests pass. Verified on Windows 11 with Python 3.11 (3.12 is not installed; the docs
+  now allow any 3.11+): `run.ps1` starts the server, the board loads in Edge and Chrome, `smoke_mcp.py`
+  passes. Both Claude Desktop configs (`npx mcp-remote` and `python -m hqgm.relay`) were driven from an
+  MCP stdio client: 7 tools listed, tools callable. In Claude Desktop itself (Microsoft Store build)
+  `npx mcp-remote` exits at once (Nodist shim), while the Python relay works: 7 tools show in Desktop.
+  Dave played a ZT in Desktop with the new Project instructions: the monster moved and attacked, the
+  hero rolled Defend on the board and combat completed.
+  The MCP `undo_to(round)` from DESIGN.md section 9 is deferred; restore is CLI only.
 
 ## M3. Server-side board geometry and reveals (secrets stay on the server)
 

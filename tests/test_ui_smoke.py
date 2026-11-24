@@ -1,0 +1,113 @@
+"""Headless browser smoke test of the board against a live server.
+
+Plays one full round the way the table does: the Barbarian rolls to move and asks for a search,
+Claude (here an MCP client) resolves it, every hero ends their turn, the banner tells Dave to type ZT,
+Claude ends Zargon's turn, and round 2 starts with a round backup on disk.
+
+Skipped when Playwright or a usable browser is missing. Playwright's own Chromium is used when
+installed (``playwright install chromium``), otherwise the installed Edge or Chrome.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from pathlib import Path
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+from mcp import ClientSession  # noqa: E402
+from mcp.client.streamable_http import streamable_http_client  # noqa: E402
+
+from hqgm import backups  # noqa: E402
+
+QUEST1 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+
+
+def mcp_merge(url: str, patch: dict) -> dict:
+    """Read game/state and merge ``patch`` into it over MCP, like Claude does.
+
+    Runs in its own thread with its own event loop, because Playwright's sync API owns this one.
+    """
+    out: dict = {}
+
+    async def go() -> None:
+        async with streamable_http_client(url) as streams:
+            async with ClientSession(streams[0], streams[1]) as s:
+                await s.initialize()
+                state = (await s.call_tool("get_doc", {"path": "game/state"})).structured_content
+                res = await s.call_tool("write_doc", {"path": "game/state", "data": patch, "if_version": state["version"]})
+                out.update(res.structured_content)
+
+    t = threading.Thread(target=lambda: asyncio.run(go()))
+    t.start()
+    t.join(timeout=20)
+    assert out.get("ok"), out
+    return out
+
+
+@pytest.fixture
+def page(live_server):
+    with sync_api.sync_playwright() as p:
+        browser = None
+        for kw in ({}, {"channel": "msedge"}, {"channel": "chrome"}):
+            try:
+                browser = p.chromium.launch(**kw)
+                break
+            except Exception:
+                continue
+        if browser is None:
+            pytest.skip("no Chromium, Edge or Chrome available to Playwright")
+        ctx = browser.new_context(reduced_motion="reduce", viewport={"width": 1400, "height": 900})
+        pg = ctx.new_page()
+        errors: list[str] = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(live_server.url)
+        yield pg
+        browser.close()
+        assert not errors, errors
+
+
+def end_turn_and_expect(page, banner_text: str) -> None:
+    button = page.locator("#actions button", has_text="End turn")
+    sync_api.expect(button).to_be_enabled()
+    button.click()
+    sync_api.expect(page.locator("#banner")).to_contain_text(banner_text)
+
+
+def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+
+    # Hero turn: roll to move fills the dice tray with two red dice.
+    page.locator("#actions button", has_text="Roll to move").click()
+    expect(page.locator("#dice .die.red")).to_have_count(2)
+
+    # A search request waits for Claude, then disappears when Claude clears it.
+    page.locator("#actions button", has_text="Search doors").click()
+    expect(page.locator("#requests")).to_contain_text("Type resolve in Claude")
+    sk = next(m for m in QUEST1["monsters"] if m["id"] == "sk1")
+    mcp_merge(live_server.mcp_url, {
+        "requests": [],
+        # A monster on the board, so the round does not skip Zargon's turn.
+        "monsters": {"sk1": {**sk, "maxBody": sk["body"]}},
+        "log": [{"r": 1, "m": "Zargon: you find no secret doors.", "z": True}],
+    })
+    expect(page.locator("#requests")).to_be_empty()
+    expect(page.locator("#log")).to_contain_text("you find no secret doors")
+
+    end_turn_and_expect(page, "Dwarf's turn")
+    end_turn_and_expect(page, "Elf's turn")
+    end_turn_and_expect(page, "Wizard's turn")
+    end_turn_and_expect(page, "Type ZT in Claude")
+
+    # Zargon's turn: Claude moves nothing and marks the turn done; the board starts round 2.
+    mcp_merge(live_server.mcp_url, {"zargonDone": True, "pending": []})
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    expect(page.locator("#round")).to_have_text("Round 2")
+
+    labels = [p.name.rsplit("-", 1)[-1] for p in backups.list_backups(live_server.save)]
+    assert labels == ["r1.json", "r2.json"]

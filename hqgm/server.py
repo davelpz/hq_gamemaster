@@ -9,6 +9,9 @@
 Everything runs on one asyncio event loop, so there is no threading and no locking beyond the
 store's own asyncio.Lock.
 
+Store listeners registered here: the WebSocket hub (live board updates) and, after the save is
+loaded, hqgm.backups.RoundBackups (one backup in saves/history/ per round).
+
 Access rules for browsers (milestone M1, "compat mode"):
 * Browsers may write only ``game/state``.
 * Browsers may read ``game/state``, the quest map ``zargon/questN`` (the ported board still runs
@@ -29,6 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import deck as deckmod
+from .backups import RoundBackups
 from .mcp_tools import build_mcp
 from .store import Doc, DocStore, VersionConflict
 
@@ -100,6 +104,8 @@ def create_app(save_file: Path | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         if not store.load():
             await seed(store)
+        # Added after load so the round already in progress does not get a duplicate backup.
+        store.add_listener(RoundBackups(store))
         async with mcp.session_manager.run():   # the MCP transport needs its task group running
             yield
 

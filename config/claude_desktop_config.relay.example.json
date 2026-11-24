@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "heroquest": {
+      "command": "C:\\Users\\davel\\Dev\\hq_gamemaster\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "hqgm.relay", "http://127.0.0.1:8765/mcp"]
+    }
+  }
+}

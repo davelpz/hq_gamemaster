@@ -37,7 +37,8 @@ hq_gamemaster/
   README.md                 quick start
   CLAUDE.md                 rules for Claude Code working in this repo
   pyproject.toml
-  config/claude_desktop_config.example.json
+  config/claude_desktop_config.example.json         Claude Desktop via npx mcp-remote
+  config/claude_desktop_config.relay.example.json   Claude Desktop via python -m hqgm.relay (no Node)
   data/
     cards.json              all card text (treasure, spells, dreadSpells, armory, artifacts)
     quests/quest1.json      PRIVATE quest map + quest notes (The Trial)
@@ -52,6 +53,8 @@ hq_gamemaster/
     mcp_tools.py            MCP server and tools
     dice.py                 combat and red dice (SystemRandom)
     deck.py                 treasure deck
+    backups.py              round backups in saves/history/, --restore
+    relay.py                stdio MCP relay to /mcp for Claude Desktop without Node
     (M3+) board.py rules/ views.py quests.py
   web/
     index.html  favicon.svg
@@ -60,8 +63,9 @@ hq_gamemaster/
     js/board.js             the ported artifact board (rules still client-side in M1)
     cards/<deck>/*.svg      83 card images
   scripts/  run.ps1  smoke_mcp.py
-  tests/    test_store.py  test_deck.py  test_server.py
-  saves/    session.json (git-ignored)
+  tests/    conftest.py (live_server fixture)  test_store.py  test_deck.py  test_server.py
+            test_backups.py  test_mcp.py  test_ui_smoke.py
+  saves/    session.json, history/ (git-ignored)
 ```
 
 ## 3. Technology choices
@@ -88,7 +92,7 @@ sections 1 to 3. Summary:
 
 | Path | Owner | Contents |
 |---|---|---|
-| `game/state` | shared | Live game: `quest, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won` |
+| `game/state` | shared | Live game: `quest, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken` |
 | `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, heroStats, wandering, secretDoors, traps, notes` |
 | `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
 
@@ -193,8 +197,12 @@ Compat tools stay for debugging and odd cases.
 ### 6.3 Connecting Claude
 
 - **Claude Desktop:** `config/claude_desktop_config.example.json` uses `npx -y mcp-remote http://127.0.0.1:8765/mcp`
-  (needs Node.js). If Node is unwanted, M2 adds `python -m hqgm.relay`, a stdio MCP server that forwards
-  `tools/list` and `tools/call` to the HTTP endpoint. Start the game server before opening a chat.
+  (needs Node.js). Without Node, `config/claude_desktop_config.relay.example.json` runs `python -m hqgm.relay`,
+  a stdio MCP server (low-level SDK `Server`) that forwards `tools/list` and `tools/call` to the HTTP endpoint.
+  It opens a fresh HTTP session per request, so it survives a game server restart, and returns an error
+  result that says "start the game server" when nothing answers. Start the game server before opening a chat.
+  Open the config file from Claude Desktop (Settings > Developer > Edit Config): the Microsoft Store build
+  keeps it under `%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\`.
 - **Claude Code (development):** `claude mcp add --transport http heroquest http://127.0.0.1:8765/mcp`.
 - The claude.ai Project keeps the rulebook PDFs and gets new instructions from
   `docs/ZARGON_PROJECT_INSTRUCTIONS.md`.
@@ -238,8 +246,13 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
 ## 9. Persistence and recovery
 
 - `saves/session.json` rewritten atomically after every write (fine at this size).
-- M2 adds rolling backups: `saves/history/<timestamp>-r<round>.json` at each round start, keep the last 50,
-  and an MCP/CLI `undo_to(round)`.
+- Rolling backups (M2, `hqgm/backups.py`): a store listener writes the whole store to
+  `saves/history/<save stem>-<YYYYmmdd-HHMMSS-micro>-r<round>.json` whenever `game/state.round` changes
+  (new round, quest restart, new game), keeping the newest 50 per save. Same format as the save file.
+- Restore is CLI only, with the server stopped: `python -m hqgm --restore <file or name>` (then starts as
+  usual), `--list-backups` to see them. The replaced save is kept as `...-prerestore.json`. The restored
+  `game/state` gets `rev` past both saves and `by = "restore"` so a board tab left open accepts it.
+  A live MCP `undo_to(round)` is deferred: restoring under a running board needs the M4 intent model.
 - `python -m hqgm --save saves/other.json` runs a separate campaign.
 
 ## 10. Later: paid API trigger (not now)
@@ -260,8 +273,11 @@ functions over the store.
 - Unit: store semantics, deck rules, every rules module (table-driven, e.g. "orc at (14,8) with Move 8
   can reach (9,9) through open door V:16:9").
 - Server: TestClient WebSocket tests for access control and push updates.
-- MCP: `scripts/smoke_mcp.py` against a running server; pytest version using the SDK client in M2.
-- UI smoke: Playwright headless loads `/`, waits for "Barbarian's turn", clicks "Roll to move", checks the dice tray.
+- MCP: `scripts/smoke_mcp.py` against a running server; `tests/test_mcp.py` runs the same checks with the SDK
+  client against uvicorn on a free port (`live_server` fixture), directly and through the stdio relay.
+- UI smoke (`tests/test_ui_smoke.py`): Playwright headless (own Chromium, else installed Edge or Chrome) plays
+  round 1: roll to move, a search request resolved over MCP, four End turns, the ZT banner, Zargon's turn
+  ended over MCP, round 2 starts and two round backups exist. Skipped without Playwright or a browser.
 - Golden games: record a list of intents and dice, replay, compare final state (M4+). Make dice injectable
   for this (`dice.py` gets a `set_rng()` used only by tests).
 
