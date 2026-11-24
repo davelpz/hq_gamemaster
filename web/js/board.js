@@ -28,7 +28,6 @@ const MON_META = {
 };
 const FURN_LABEL = { tomb:"Tomb", chest:"Chest", table:"Table", sorcerers_table:"Sorcerer's table", fireplace:"Fireplace",
   throne:"Throne", rack:"Rack", bookcase:"Bookcase", alchemists_bench:"Alchemist's bench", weapons_rack:"Weapons rack", cupboard:"Cupboard" };
-const COMBAT = ["skull","skull","skull","white","white","black"];
 
 // ---------- State ----------
 let db = null, S = null;   // S = game/state. The private quest map never reaches the browser (M3).
@@ -115,71 +114,36 @@ function pathTo(prev, from, to) {
   return out;
 }
 
-// ---------- Dice ----------
-const rnd = n => Math.floor(Math.random()*n);
-const rollCombat = n => Array.from({length: Math.max(0,n)}, () => COMBAT[rnd(6)]);
-const count = (faces, f) => faces.filter(x => x===f).length;
-
-// ---------- Persistence ----------
-let saving = Promise.resolve();
-function save() {
-  S.rev = (S.rev||0) + 1; S.by = "board";
-  const snap = JSON.parse(JSON.stringify(S));
-  saving = saving.then(() => db.doc("game/state").set(snap)).then(() => setStatus(`Saved · rev ${snap.rev}`)).catch(e => { setStatus("Save failed: " + (e && e.code || e)); });
-  return saving;
+// ---------- Talking to the server ----------
+// Since M4 the board never changes game/state itself: every button sends an intent (db.act) and the
+// server applies the rules (hqgm/rules/), rolls the dice (hqgm/dice.py) and answers with the new state.
+// The same state is pushed to every other open tab. Sver is the store version of S, so an older copy
+// (a push that arrives after a newer reply) never replaces a newer one.
+let Sver = 0;
+let acting = Promise.resolve();       // intents go one at a time, in click order
+function adopt(data, version) {
+  if (!data || version < Sver) return false;
+  S = JSON.parse(JSON.stringify(data)); Sver = version;
+  if (selected && !(S.monsters||{})[selected]) selected = null;
+  setStatus(`Synced · rev ${S.rev||0}`);
+  return true;
 }
-function log(msg, quiet) {
-  S.log = S.log || [];
-  S.log.push({ r: S.round || 1, m: msg, z: !!quiet });
-  if (S.log.length > 80) S.log = S.log.slice(-80);
+// Resolves to true when the server applied the intent (S is then the new state), false when the rules
+// said no (the reason shows in the footer).
+function act(action, args) {
+  const p = acting.then(() => db.act(action, args)).then(res => { adopt(res.data, res.version); return true; }, e => {
+    setStatus(e && e.code === "illegal" ? e.message : "Server error: " + (e && (e.message || e.code) || e));
+    return false;
+  });
+  acting = p.then(() => {}, () => {});
+  return p;
 }
+async function send(action, args) { const ok = await act(action, args); render(); return ok; }
 
 // ---------- Turn flow ----------
 const aliveOrder = () => S.order.filter(id => S.heroes[id].alive);
-function freshTurn(hid) {
-  const h = S.heroes[hid];
-  S.turn = { hero: hid, moveRoll: null, moveLeft: 0, moved: false, actionDone: false, sx: h.x, sy: h.y };
-}
-function endTurn() {
-  const order = aliveOrder(); const i = order.indexOf(S.active);
-  selected = null; S.dice = null;
-  if (i >= 0 && i < order.length-1) { S.active = order[i+1]; freshTurn(S.active); log(`${HERO_META[S.active].label}'s turn.`); }
-  else if (!Object.keys(S.monsters||{}).length && !(S.requests||[]).length && !(S.pending||[]).length) {
-    // Nothing on the board for Zargon to move: skip his turn without a round trip to Claude.
-    S.turn = null; log("No monsters on the board. Zargon's turn passes."); S.dice = null; startRound();
-  }
-  else { S.phase = "zargon"; S.active = null; S.zargonDone = false; S.turn = null; log("The heroes have moved. Zargon's turn."); }
-  save(); render();
-}
-function startRound() {
-  S.round = (S.round||1) + 1; S.phase = "heroes"; S.zargonDone = false;
-  const order = aliveOrder();
-  if (!order.length) { S.phase = "over"; log("All heroes have fallen."); return; }
-  S.active = order[0]; freshTurn(S.active);
-  S.log.push({ r: S.round, m: `Zargon's turn is over. Round ${S.round} begins.`, h: true });
-  log(`${HERO_META[S.active].label}'s turn.`);
-}
-
-function rollMove() {
-  const a = 1+rnd(6), b = 1+rnd(6);
-  S.turn.moveRoll = a+b; S.turn.moveLeft = a+b;
-  S.dice = { label: `${HERO_META[S.active].label} moves`, red: [a,b] };
-  log(`${HERO_META[S.active].label} rolls ${a+b} for movement.`);
-  save(); render();
-}
-// Ask the server for a rules action. Runs after any save still in flight (same queue), so the server
-// sees the board's latest state first. Resolves to true when the server applied it; S then holds the
-// new state from the reply.
-function act(action, args) {
-  const p = saving.then(() => db.act(action, args)).then(res => {
-    S = JSON.parse(JSON.stringify(res.data)); setStatus(`Synced · rev ${S.rev||0}`); return true;
-  }, e => {
-    if (e && e.code === "illegal") { setStatus(e.message); return false; }
-    setStatus("Server error: " + (e && (e.message || e.code) || e)); return false;
-  });
-  saving = p.then(() => {}, () => {});
-  return p;
-}
+function endTurn() { selected = null; return send("end_turn", { hero: S.active }); }
+function rollMove() { return send("roll_move", { hero: S.active }); }
 async function moveHero(target) {
   if (busy) return;
   const hid = S.active, h = S.heroes[hid];
@@ -188,24 +152,18 @@ async function moveHero(target) {
   const steps = pathTo(prev, K(h.x,h.y), target);
   busy = true;
   // One server step per square: the server moves the hero and reveals what they now see, so rooms and
-  // corridors still open up square by square. A step into something hidden is refused and the move stops.
-  for (const k of steps) {
-    const [x,y] = k.split(",").map(Number);
-    if (!(await act("step", { hero: hid, to: [x, y] }))) break;
+  // corridors open up square by square. A step into something hidden is refused and the move stops.
+  // "last" lets the server apply the end-of-move rules (not on another hero; no more moving after acting).
+  for (let i = 0; i < steps.length; i++) {
+    const [x,y] = steps[i].split(",").map(Number);
+    if (!(await act("step", { hero: hid, to: [x, y], last: i === steps.length - 1 }))) break;
     render();
     await new Promise(r => setTimeout(r, T(110)));
   }
   busy = false;
-  if (S.turn && S.turn.actionDone && S.turn.moveLeft) { S.turn.moveLeft = 0; save(); }
   render();
 }
-function undoMove() {
-  const h = S.heroes[S.active];
-  if (S.turn.actionDone || !S.turn.moved) return;
-  h.x = S.turn.sx; h.y = S.turn.sy; S.turn.moveLeft = S.turn.moveRoll; S.turn.moved = false;
-  log(`${HERO_META[S.active].label} takes the move back.`);
-  save(); render();
-}
+function undoMove() { return send("undo_move", { hero: S.active }); }
 async function openDoor(key) {
   // The server opens it and reveals both sides (it knows what is behind the door; the board does not).
   if (busy) return;
@@ -214,64 +172,12 @@ async function openDoor(key) {
   busy = false;
   render();
 }
-function finishAction() { S.turn.actionDone = true; if (S.turn.moved) S.turn.moveLeft = 0; }
-function attack(mid) {
-  const h = S.heroes[S.active], m = S.monsters[mid];
-  if (!m || !canMelee(h.x,h.y,m.x,m.y)) return;
-  const bonus = h.bonusAttack || 0; const atk = rollCombat(h.attack + bonus), hits = count(atk,"skull");
-  if (bonus) { delete h.bonusAttack; log(`${HERO_META[S.active].label} rolls ${bonus} extra dice from Courage.`, true); }
-  let def = [], blocks = 0;
-  if (hits > 0) { def = rollCombat(m.defend); blocks = count(def,"black"); }
-  const dmg = Math.max(0, hits - blocks);
-  const mName = m.name || MON_META[m.t][0];
-  const fxEv = { type: "attack", a: { k: "h", id: S.active, x: h.x, y: h.y }, d: { k: "m", id: mid, t: m.t, name: m.name || null, x: m.x, y: m.y },
-    atk, def, am: "skull", dm: "black", hits, dmg, kill: dmg > 0 && m.body - dmg <= 0, left: Math.max(0, m.body - dmg) };
-  S.fx = { id: fxId(), ts: Date.now(), ev: [fxEv] };
-  m.body -= dmg;
-  S.dice = { label: `${HERO_META[S.active].label} attacks`, combat: atk, vs: def, mark: "skull", vsMark: "black" };
-  let msg = `${HERO_META[S.active].label} attacks ${mName}: ${hits} skull${hits===1?"":"s"}`;
-  if (hits) msg += `, ${mName} blocks ${blocks}`;
-  if (dmg && m.body <= 0) { msg += `. ${mName} is destroyed!`; delete S.monsters[mid]; S.dead = S.dead||[]; S.dead.push(mid); selected = null; }
-  else if (dmg) msg += `. ${mName} takes ${dmg} damage (${m.body} Body left).`;
-  else msg += ". No damage.";
-  log(msg);
-  finishAction(); save(); render();
-}
-function request(kind) {
-  const label = { treasure: "searches for treasure", secret: "searches for secret doors", traps: "searches for traps", spell: "wants to cast a spell", other: "asks Zargon something" }[kind];
-  S.requests = S.requests || [];
-  S.requests.push({ hero: S.active, kind, round: S.round, x: S.heroes[S.active].x, y: S.heroes[S.active].y });
-  log(`${HERO_META[S.active].label} ${label}. Type resolve in Claude.`);
-  if (kind !== "other") finishAction();
-  save(); render();
-}
+function attack(mid) { return send("attack", { hero: S.active, monster: mid }); }
+function request(kind) { return send("request", { hero: S.active, kind }); }
 function defend(pid) {
-  const p = (S.pending||[]).find(x => x.id === pid); if (!p) return;
-  if (S.pending[0].id !== pid || !pendingReady(pid)) return;
-  const h = S.heroes[p.hero];
-  const dice = rollCombat(h.defend), blocks = count(dice,"white");
-  const dmg = Math.max(0, p.hits - blocks);
-  h.body = Math.max(0, h.body - dmg);
-  const pm = (S.monsters||{})[p.mid];
-  S.fx = { id: fxId(), ts: Date.now(), ev: [{ type: "defend", pid: p.id, a: pm ? { k: "m", id: pm.id, t: pm.t, name: pm.name || null, x: pm.x, y: pm.y } : null,
-    d: { k: "h", id: p.hero, x: h.x, y: h.y }, hits: p.hits, def: dice, dm: "white", dmg, fell: h.body <= 0, left: h.body }] };
-  S.dice = { label: `${HERO_META[p.hero].label} defends`, combat: dice, mark: "white" };
-  let msg = `${HERO_META[p.hero].label} blocks ${Math.min(blocks, p.hits)} of ${p.hits}`;
-  msg += dmg ? ` and loses ${dmg} Body (${h.body} left).` : " and takes no damage.";
-  if (h.body <= 0) { h.alive = false; msg += ` ${HERO_META[p.hero].label} has fallen!`; }
-  log(msg);
-  S.pending = S.pending.filter(x => x.id !== pid);
-  if (h.body <= 0) {
-    // Later attacks already queued against this hero are wasted: drop them so the turn finishes on its own.
-    for (const v of S.pending.filter(x => x.hero === p.hero)) {
-      const vm = (S.monsters||{})[v.mid];
-      log(`${vm ? (vm.name || MON_META[vm.t][0]) : "A monster"}'s blow lands on a fallen foe.`, true);
-    }
-    S.pending = S.pending.filter(x => x.hero !== p.hero);
-  }
-  if (!S.pending.length && S.phase === "zargon" && S.zargonDone) startRound();
-  if (S.phase === "heroes" && S.active && !S.heroes[S.active].alive) { endTurn(); return; }
-  save(); render();
+  // The Defend button stays locked until this attack's animation has played (pendingReady).
+  if (!(S.pending||[]).length || S.pending[0].id !== pid || !pendingReady(pid)) return;
+  return send("defend", { pid });
 }
 
 // ---------- Rendering ----------
@@ -721,16 +627,7 @@ $("heroModalBody").addEventListener("click", e => {
   else if (act === "body-") adjustBody(id, -1);
   else if (act === "body+") adjustBody(id, 1);
 });
-function adjustBody(id, d) {
-  const h = S.heroes[id], label = HERO_META[id].label;
-  const nb = Math.max(0, Math.min(h.maxBody, h.body + d)); if (nb === h.body) return;
-  h.body = nb;
-  if (nb === 0 && h.alive) { h.alive = false; log(`${label}'s Body set to 0 by hand. ${label} has fallen.`); }
-  else if (nb > 0 && !h.alive) { h.alive = true; log(`${label} restored to ${nb} Body by hand.`); }
-  else log(`${label}'s Body adjusted by hand to ${nb}.`);
-  if (S.phase === "heroes" && S.active === id && !h.alive) { endTurn(); return; }
-  save(); render();
-}
+function adjustBody(id, d) { return send("adjust_body", { hero: id, delta: d }); }   // a hand fix, any time
 function closeHero() { openHeroId = null; openSchool = null; lastHeroHtml = ""; $("heroModal").hidden = true; }
 $("heroModal").addEventListener("click", e => { if (e.target.id === "heroModal") closeHero(); });
 document.addEventListener("keydown", e => {
@@ -743,7 +640,6 @@ document.addEventListener("keydown", e => {
 //  mattack (monster hits hero, written by Zargon): a, d, atk[], hits
 //  defend  (hero defends): a (monster or null), d, hits, def[], dmg, fell, left
 // a / d = { k: "h"|"m", id, t?, name?, x, y }
-const fxId = () => "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 let lastFxId, fxQ = [], fxBusy = false, fxSkip = null; const lunges = {};
 function lungeOf(key) {
   const l = lunges[key]; if (!l) return null;
@@ -1034,7 +930,9 @@ window.addEventListener("hashchange", render);
   // HQDB mimics the small slice of the claude.ai artifact db API that this board used:
   // db.doc(path).get() / .set(data) / .onSnapshot(cb, errCb).
   if (!window.HQDB) { $("banner").innerHTML = `<div class="who">Store client missing</div><div class="what">js/hqdb.js did not load. Start the board with "python -m hqgm".</div>`; return; }
-  db = HQDB.connect({ onStatus: t => setStatus(t) });
+  // After a reconnect the server re-sends the latest game/state. Its version may be lower than ours (the
+  // server was restarted from a backup or a fresh save), so forget the old version and take what comes.
+  db = HQDB.connect({ onStatus: t => { if (t === "Connected") Sver = 0; setStatus(t); } });
   const timer = setTimeout(() => showMsg("The game server isn't answering yet. Is \"python -m hqgm\" running?"), 10000);
   try { db.doc("zargon/deck").onSnapshot(s => onDeck(s.exists ? s.data() : null), () => {}); } catch (e) {}
   db.doc("game/state").onSnapshot(snap => {
@@ -1044,13 +942,10 @@ window.addEventListener("hashchange", render);
       if (!S && !busy) newGame();
       return;
     }
-    if (snap.metadata.hasPendingWrites || busy) return;
-    const incoming = snap.data();
-    if (S && incoming.by === "board" && (incoming.rev||0) <= (S.rev||0)) return;
-    S = JSON.parse(JSON.stringify(incoming));
-    if (selected && !(S.monsters||{})[selected]) selected = null;
-    if (S.phase === "zargon" && S.zargonDone && !(S.pending||[]).length) { S.dice = null; startRound(); save(); }
-    setStatus(`Synced · rev ${S.rev||0}`);
+    // S is always the server's state, so a push is adopted even while a move animates (it is either the
+    // same as a step reply or newer, such as a write from Claude). The server starts the next round by
+    // itself after Zargon's turn (hqgm.rules.turns.settle).
+    if (!adopt(snap.data(), snap.version)) return;
     render();
   }, err => { clearTimeout(timer); showMsg("Lost connection to the game server (" + err.code + "). Reconnecting…"); });
 })();

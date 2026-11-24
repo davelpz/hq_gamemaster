@@ -1,13 +1,19 @@
 """Server-side actions ("intents") the board and Claude can ask for. Pure functions, no I/O.
 
-M3 moves only the actions that need the private quest map to the server:
-* :func:`new_game`: the starting ``game/state`` for a quest (was ``initialState`` in board.js).
-* :func:`step`: the active hero moves one square. The board sends one step per square so reveals still
-  appear square by square, as before. The step is checked against the FULL quest map, so something the
-  heroes cannot see yet (a hidden monster, a blocked square) still stops them.
+Since M4 every change a player makes on the board is one of these (the browser cannot write game/state):
+* :func:`new_game`: the starting ``game/state`` for a quest.
+* :func:`roll_move`: 2 red dice for movement.
+* :func:`step`: the active hero moves one square. The board sends one step per square so reveals appear
+  square by square. Each step is checked against the FULL quest map, so something the heroes cannot see
+  yet (a hidden monster, a blocked square) still stops them. ``last`` marks the final square of a move.
+* :func:`undo_move`: take the move back (before acting).
 * :func:`open_door`: the active hero opens an adjacent door, which reveals what lies beyond.
+* attack / defend: :mod:`hqgm.rules.combat`.
+* :func:`request`: ask Zargon (searches, spells, questions); Claude resolves it.
+* :func:`hero_end_turn`; the round logic itself is in :mod:`hqgm.rules.turns`.
+* :func:`adjust_body`: the +1 / -1 Body buttons in the hero popup (a hand fix, allowed any time).
 
-Rolling for movement, attacks, defense, requests and turn order stay in board.js until M4.
+The checks mirror the buttons board.js disabled, so the server refuses what the board never offered.
 
 Every function takes ``state`` (a deep copy of game/state, mutated in place) and ``quest`` (the private
 zargon/questN map) and raises :class:`hqgm.rules.Illegal` with a message a player can read.
@@ -17,10 +23,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..board import HERO_LABELS, HERO_ORDER, cell_key, door_cells, in_bounds
+from .. import dice
+from ..board import HERO_LABELS, HERO_ORDER, cell_key, door_cells, in_bounds, reg
 from . import Illegal
 from .geometry import step_edge_blocks
 from .reveal import log, open_door_reveal, reveal_from, rock_set
+from .turns import end_turn, finish_action, fresh_turn, label
 
 # Where the four heroes start on the 2 x 2 stairway, in turn order (same as board.js).
 STAIR_OFFSETS = [(0, 0), (1, 0), (0, 1), (1, 1)]
@@ -35,12 +43,6 @@ def public_board(quest: dict[str, Any]) -> dict[str, Any]:
     """
     return {"quest": quest["id"], "name": quest["name"], "goal": quest.get("goal", ""),
             "stairs": quest["stairs"], "rock": list(quest.get("rock", []))}
-
-
-def fresh_turn(state: dict[str, Any], hero: str) -> None:
-    h = state["heroes"][hero]
-    state["turn"] = {"hero": hero, "moveRoll": None, "moveLeft": 0, "moved": False, "actionDone": False,
-                     "sx": h["x"], "sy": h["y"]}
 
 
 def new_game(quest: dict[str, Any], prev_rev: int = 0) -> dict[str, Any]:
@@ -104,10 +106,47 @@ def hidden_blocker(state: dict[str, Any], quest: dict[str, Any], x: int, y: int)
     return None
 
 
+def active_hero(state: dict[str, Any], hero: str | None = None) -> tuple[str, dict[str, Any]]:
+    """Public name for the turn check, used by the combat intents too."""
+    return _active_hero(state, hero)
+
+
+def _no_open_defense(state: dict[str, Any]) -> None:
+    # The board hides the hero buttons while a defense is waiting (a wandering monster on a hero turn).
+    if state.get("pending"):
+        raise Illegal("Roll defense for the attack first.")
+
+
+def roll_move(state: dict[str, Any], hero: str | None = None) -> list[int]:
+    hid, _ = _active_hero(state, hero)
+    _no_open_defense(state)
+    turn = state["turn"]
+    if turn.get("moveRoll"):
+        raise Illegal("You already rolled to move this turn.")
+    if turn.get("actionDone") and turn.get("moved"):
+        raise Illegal("You have moved and acted; end your turn.")
+    a, b = dice.roll_red(2)
+    turn["moveRoll"] = turn["moveLeft"] = a + b
+    state["dice"] = {"label": f"{label(hid)} moves", "red": [a, b]}
+    log(state, f"{label(hid)} rolls {a + b} for movement.")
+    return [a, b]
+
+
+def _stairs(state: dict[str, Any], x: int, y: int) -> bool:
+    st = (state.get("board") or {}).get("stairs")
+    return bool(st) and st["x"] <= x < st["x"] + 2 and st["y"] <= y < st["y"] + 2
+
+
 def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int, int],
-         hero: str | None = None) -> list[dict[str, Any]]:
-    """Move the active hero one square to ``to`` and look around. Returns monsters revealed."""
+         hero: str | None = None, last: bool = False) -> list[dict[str, Any]]:
+    """Move the active hero one square to ``to`` and look around. Returns monsters revealed.
+
+    Heroes may pass over other heroes but not end a move on one (except on the stairway), so the
+    ``last`` step of a move is checked for that. After the last step a hero who already acted loses the
+    rest of the move.
+    """
     hid, h = _active_hero(state, hero)
+    _no_open_defense(state)
     turn = state["turn"]
     if (turn.get("moveLeft") or 0) <= 0:
         raise Illegal("No movement left. Roll to move first.")
@@ -119,10 +158,80 @@ def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int
     blocker = hidden_blocker(state, quest, x, y)
     if blocker:
         raise Illegal(f"The way is blocked by {blocker}.")
+    if last and not _stairs(state, x, y) and any(
+            o != hid and oh.get("alive") and (oh["x"], oh["y"]) == (x, y) for o, oh in state["heroes"].items()):
+        raise Illegal("A move cannot end on another hero.")
     h["x"], h["y"] = x, y
     turn["moveLeft"] = turn["moveLeft"] - 1
     turn["moved"] = True
-    return reveal_from(state, quest, x, y)
+    found = reveal_from(state, quest, x, y)
+    if last and turn.get("actionDone"):
+        turn["moveLeft"] = 0
+    return found
+
+
+def undo_move(state: dict[str, Any], hero: str | None = None) -> None:
+    hid, h = _active_hero(state, hero)
+    turn = state["turn"]
+    if turn.get("actionDone") or not turn.get("moved"):
+        raise Illegal("Nothing to take back (or you have already acted).")
+    h["x"], h["y"] = turn["sx"], turn["sy"]
+    turn["moveLeft"] = turn["moveRoll"]
+    turn["moved"] = False
+    log(state, f"{label(hid)} takes the move back.")
+
+
+REQUEST_LABELS = {"treasure": "searches for treasure", "secret": "searches for secret doors",
+                  "traps": "searches for traps", "spell": "wants to cast a spell", "other": "asks Zargon something"}
+SPELLCASTERS = {"elf", "wizard"}
+
+
+def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
+    """Ask Zargon for something only Claude can resolve. Everything but a question uses the action."""
+    hid, h = _active_hero(state, hero)
+    _no_open_defense(state)
+    if kind not in REQUEST_LABELS:
+        raise Illegal(f"Unknown request {kind!r}. Use one of: {', '.join(REQUEST_LABELS)}.")
+    if kind != "other" and state["turn"].get("actionDone"):
+        raise Illegal("You have already taken your action this turn.")
+    if kind == "spell" and hid not in SPELLCASTERS:
+        raise Illegal("Only the Elf and the Wizard cast spells.")
+    if kind == "treasure" and not reg(h["x"], h["y"]):
+        raise Illegal("Search for treasure inside a room.")
+    state.setdefault("requests", []).append({"hero": hid, "kind": kind, "round": state.get("round"), "x": h["x"], "y": h["y"]})
+    log(state, f"{label(hid)} {REQUEST_LABELS[kind]}. Type resolve in Claude.")
+    if kind != "other":
+        finish_action(state)
+
+
+def hero_end_turn(state: dict[str, Any], hero: str | None = None) -> None:
+    _active_hero(state, hero)
+    _no_open_defense(state)
+    end_turn(state)
+
+
+def adjust_body(state: dict[str, Any], hero: str, delta: int) -> None:
+    """A hand fix from the hero popup: +1 or -1 Body, any time. 0 Body fells the hero, more revives them."""
+    h = (state.get("heroes") or {}).get(hero)
+    if h is None:
+        raise Illegal(f"No hero {hero!r}.")
+    if delta not in (-1, 1):
+        raise Illegal("Adjust Body by +1 or -1.")
+    nb = max(0, min(h["maxBody"], h["body"] + delta))
+    if nb == h["body"]:
+        raise Illegal("Body is already at its limit.")
+    h["body"] = nb
+    who = label(hero)
+    if nb == 0 and h.get("alive"):
+        h["alive"] = False
+        log(state, f"{who}'s Body set to 0 by hand. {who} has fallen.")
+    elif nb > 0 and not h.get("alive"):
+        h["alive"] = True
+        log(state, f"{who} restored to {nb} Body by hand.")
+    else:
+        log(state, f"{who}'s Body adjusted by hand to {nb}.")
+    if state.get("phase") == "heroes" and state.get("active") == hero and not h.get("alive"):
+        end_turn(state)
 
 
 def open_door(state: dict[str, Any], quest: dict[str, Any], key: str, hero: str | None = None,

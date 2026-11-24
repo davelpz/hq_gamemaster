@@ -1,0 +1,111 @@
+"""Golden-game replay: the server rules must play a whole game exactly like the old browser board did.
+
+tests/golden/game1.json was recorded by running board.js from M2 (every rule still in the browser) in Node,
+with a bot playing the heroes and Zargon on a fixed stream of dice (tests/golden/gen_game1.js). It holds
+the dice, the starting state, every action with the state after it, and the final state.
+
+The replay feeds the same dice (through hqgm.dice.set_rng) and the same actions to
+hqgm.rules.intents.new_game and hqgm.actions.apply_action, and Zargon's turns as the same state patches
+Claude would write (deep merge, then the round rule hqgm.rules.turns.settle). After every action the
+state must match the recording, apart from fields that are new on the server or made differently:
+``rev``/``by`` (who wrote it), ``board``/``notesTaken`` (added in M3), fx ``id``/``ts`` (random and clock
+in the browser, ``s<rev>`` and server time now) and furniture ``note`` (no longer public since M3).
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from hqgm import dice
+from hqgm.actions import apply_action
+from hqgm.rules import intents, turns
+from hqgm.store import deep_merge
+
+ROOT = Path(__file__).resolve().parent.parent
+QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+GAME = json.loads((ROOT / "tests" / "golden" / "game1.json").read_text(encoding="utf-8"))
+
+
+class DiceStream:
+    """Replays the recorded dice: each entry is a face index 0..5, as board.js's rnd(6) produced it."""
+
+    def __init__(self, values: list[int]):
+        self.values, self.i = values, 0
+
+    def _next(self) -> int:
+        v = self.values[self.i]
+        self.i += 1
+        return v
+
+    def choice(self, seq):           # combat die: COMBAT_FACES[index], same table as board.js
+        return seq[self._next() % len(seq)]
+
+    def randint(self, a: int, b: int) -> int:   # red die: 1 + index
+        assert (a, b) == (1, 6)
+        return a + self._next()
+
+
+def normalize(state: dict, keep_log: int | None = None) -> dict:
+    s = copy.deepcopy(state)
+    for k in ("rev", "by", "board", "notesTaken"):
+        s.pop(k, None)
+    if s.get("fx"):
+        s["fx"].pop("id", None)
+        s["fx"].pop("ts", None)
+    for f in (s.get("furniture") or {}).values():
+        f.pop("note", None)
+    if keep_log is not None:
+        s["log"] = s.get("log", [])[-keep_log:]
+    return s
+
+
+def zargon_patch(state: dict, patch: dict) -> dict:
+    """Expand the recorded log marker back into the full array Claude would send."""
+    p = copy.deepcopy(patch)
+    if isinstance(p.get("log"), dict) and "__append__" in p["log"]:
+        p["log"] = state.get("log", []) + p["log"]["__append__"]
+    return p
+
+
+@pytest.fixture
+def stream():
+    s = DiceStream(GAME["dice"])
+    previous = dice.set_rng(s)
+    yield s
+    dice.set_rng(previous)
+
+
+def test_golden_game_replays_exactly(stream):
+    state = intents.new_game(QUEST)
+    assert normalize(state) == normalize(GAME["initial"]), "starting state differs"
+
+    for n, rec in enumerate(GAME["records"]):
+        intent = dict(rec["intent"])
+        kind = intent.pop("do")
+        fx = {"id": f"s{n}", "ts": 0}
+        if kind == "zargon":
+            deep_merge(state, zargon_patch(state, intent["patch"]))
+            turns.settle(state)
+        elif kind == "move":
+            path = intent["path"]
+            for i, sq in enumerate(path):
+                apply_action(state, QUEST, "step", {"to": sq, "last": i == len(path) - 1}, fx)
+        else:
+            apply_action(state, QUEST, kind, intent, fx)
+        expected = normalize(rec["state"])
+        got = normalize(state, keep_log=len(expected["log"]))
+        assert got == expected, f"record {n} ({kind} {intent}) differs"
+
+    assert stream.i == len(GAME["dice"]), "every recorded die was used, no more and no fewer"
+    assert normalize(state) == normalize(GAME["final"])
+    assert state["phase"] == "over"
+
+
+def test_golden_game_covers_every_hero_action():
+    kinds = {r["intent"]["do"] for r in GAME["records"]}
+    assert kinds >= {"roll_move", "move", "undo_move", "open_door", "attack", "defend", "request",
+                     "end_turn", "adjust_body", "zargon"}

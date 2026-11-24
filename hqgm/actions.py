@@ -1,14 +1,19 @@
 """Run a rules intent against the store: load the documents, apply it, write the result.
 
-This is the I/O shell around :mod:`hqgm.rules.intents`. The WebSocket ``act`` op (server.py) and the
-MCP tools (mcp_tools.py) both call :func:`act`, so the board and Claude go through the same code.
+This is the I/O shell around :mod:`hqgm.rules`. The WebSocket ``act`` op (server.py) and the MCP tools
+(mcp_tools.py) both call :func:`act`, so the board and Claude go through the same code. Since M4 it is
+the only way a browser changes the game.
 
 What it owns:
 * finding the quest: ``game/state.quest`` names it (default 1); ``zargon/quest<N>`` is loaded from
   ``data/quests/quest<N>.json`` into the store the first time it is needed;
-* stamping every server write to game/state with ``rev = old rev + 1`` and ``by = "server"``, so open
-  boards accept it (board.js ignores only its own ``by == "board"`` echoes);
-* :func:`migrate`: adding ``game/state.board`` to saves made before M3.
+* :func:`apply_action`: the pure dispatch from an action name to the rules function (golden-game replays
+  call it directly, without a store);
+* stamping every server write to game/state with ``rev = old rev + 1`` and ``by = "server"``, and giving
+  new ``fx`` events a deterministic id ``s<rev>`` plus the server time;
+* running :func:`hqgm.rules.turns.settle` after every write (here and in :func:`zargon_merge`), so the
+  next round starts as soon as Zargon is done and the last defense is rolled;
+* :func:`migrate`: bringing saves from before M3 up to date.
 
 What it does not own: the rules themselves (hqgm.rules) and who may call what (server.py, mcp_tools.py).
 """
@@ -17,14 +22,27 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 from pathlib import Path
 from typing import Any
 
-from .rules import Illegal, intents
+from .rules import Illegal, combat, intents, turns
 from .store import Doc, DocStore
 
 DATA = Path(__file__).resolve().parent.parent / "data"
-ACTIONS = ("new_game", "step", "open_door")
+# Every action a browser may send with {"op": "act", "action": ...}, and what each needs.
+ACTIONS = {
+    "new_game": "",
+    "roll_move": "",
+    "step": '"to": [x, y], optional "last": true on the final square of a move',
+    "undo_move": "",
+    "open_door": '"key", for example "H:3:18"',
+    "attack": '"monster": a monster id from game/state.monsters',
+    "defend": 'optional "pid": the first entry of game/state.pending',
+    "request": '"kind": treasure, secret, traps, spell or other',
+    "end_turn": "",
+    "adjust_body": '"hero" and "delta": +1 or -1',
+}
 
 
 def quest_path(n: int) -> str:
@@ -50,11 +68,60 @@ def _quest_number(state: dict[str, Any] | None, requested: Any = None) -> int:
     return int((state or {}).get("quest") or 1)
 
 
-async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board: bool = True) -> Doc:
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args: dict[str, Any],
+                 fx: dict[str, Any], from_board: bool = True) -> None:
+    """Run one action on ``state`` (mutated in place). Pure apart from dice. ``new_game`` is not here
+    because it builds a new state instead of changing one.
+
+    ``fx`` = {"id", "ts"} for any combat animation the action writes.
+    """
+    hero = args.get("hero")
+    if action == "roll_move":
+        intents.roll_move(state, hero)
+    elif action == "step":
+        to = args.get("to")
+        if not (isinstance(to, (list, tuple)) and len(to) == 2):
+            raise Illegal('step needs "to": [x, y].')
+        intents.step(state, quest, to, hero, last=bool(args.get("last")))
+    elif action == "undo_move":
+        intents.undo_move(state, hero)
+    elif action == "open_door":
+        key = args.get("key")
+        if not isinstance(key, str):
+            raise Illegal('open_door needs "key", for example "H:3:18".')
+        intents.open_door(state, quest, key, hero, check_turn=from_board)
+    elif action == "attack":
+        hid, _ = intents.active_hero(state, hero)
+        intents._no_open_defense(state)
+        combat.attack(state, hid, str(args.get("monster")), fx)
+    elif action == "defend":
+        combat.defend(state, args.get("pid"), fx)
+    elif action == "request":
+        intents.request(state, str(args.get("kind")), hero)
+    elif action == "end_turn":
+        intents.hero_end_turn(state, hero)
+    elif action == "adjust_body":
+        try:
+            delta = int(args.get("delta"))
+        except (TypeError, ValueError):
+            raise Illegal('adjust_body needs "delta": +1 or -1.') from None
+        intents.adjust_body(state, str(hero), delta)
+    else:
+        raise Illegal(f"Unknown action {action!r}.")
+    turns.settle(state)
+
+
+async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board: bool = True,
+              clock: int | None = None) -> Doc:
     """Apply one action and store the new game/state. Raises Illegal when the rules say no.
 
     ``from_board`` keeps the player-turn checks on. Claude's tools pass False where the action is a GM
-    power rather than a player move (opening a door with a Genie spell).
+    power rather than a player move (opening a door with a Genie spell). ``clock`` fixes the fx time
+    (tests); by default it is the server time.
     """
     if action not in ACTIONS:
         raise Illegal(f"Unknown action {action!r}. Known: {', '.join(ACTIONS)}.")
@@ -65,21 +132,13 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     # Re-read after the await above: another write may have landed while the quest loaded.
     current = store.get("game/state")
     prev_rev = int((current.data.get("rev") if current else 0) or 0)
+    fx = {"id": f"s{prev_rev + 1}", "ts": clock if clock is not None else now_ms()}
 
     if action == "new_game":
         state = intents.new_game(quest, prev_rev)
     else:
         state = copy.deepcopy(current.data)
-        if action == "step":
-            to = args.get("to")
-            if not (isinstance(to, (list, tuple)) and len(to) == 2):
-                raise Illegal('step needs "to": [x, y].')
-            intents.step(state, quest, to, args.get("hero"))
-        elif action == "open_door":
-            key = args.get("key")
-            if not isinstance(key, str):
-                raise Illegal('open_door needs "key", for example "H:3:18".')
-            intents.open_door(state, quest, key, args.get("hero"), check_turn=from_board)
+        apply_action(state, quest, action, args, fx, from_board)
     state["rev"] = prev_rev + 1
     state["by"] = "server"
     return await store.set("game/state", state, current.version if current else None)

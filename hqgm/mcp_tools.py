@@ -24,7 +24,7 @@ from mcp.server.mcpserver import MCPServer
 from . import actions
 from . import deck as deckmod
 from . import dice
-from .rules import Illegal
+from .rules import Illegal, turns
 from .store import DocStore, VersionConflict
 
 INSTRUCTIONS = """\
@@ -65,9 +65,12 @@ def _fill_now(value: Any, now: int) -> Any:
 
 
 def _stamp_state(old: dict[str, Any], merged: dict[str, Any]) -> None:
-    """Every Zargon write to game/state gets a fresh rev, so the board never mistakes it for its own echo."""
+    """Every Zargon write to game/state gets a fresh rev and ``by = "zargon"``, and then the round rule
+    runs: when Zargon marks his turn done and no defense is waiting, the next round starts right away
+    (the board used to do this when it saw the write; since M4 browsers cannot write)."""
     merged["rev"] = int(old.get("rev") or 0) + 1
     merged["by"] = "zargon"
+    turns.settle(merged)
 
 
 def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
@@ -101,8 +104,7 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
             if op == "set":
                 if path == "game/state":
                     current = store.get(path)
-                    data["rev"] = int((current.data.get("rev") if current else 0) or 0) + 1
-                    data["by"] = "zargon"
+                    _stamp_state(current.data if current else {}, data)
                 doc = await store.set(path, data, if_version)
             else:
                 doc = await store.merge(path, data, if_version,

@@ -101,3 +101,97 @@ def test_zargon_can_open_any_door_without_turn_checks():
     d = QUEST["doors"][0]
     open_door(s, QUEST, d["key"], check_turn=False)
     assert s["doors"][d["key"]] == "open"
+
+
+# ----- M4: the rest of the hero actions. The golden game (test_golden_game.py) checks what they do;
+# these check what they refuse, which a bot that only makes legal moves never tries. -----
+
+from hqgm.rules import combat, turns  # noqa: E402
+from hqgm.rules.intents import adjust_body, hero_end_turn, request, roll_move, undo_move  # noqa: E402
+
+FX = {"id": "s1", "ts": 0}
+
+
+def with_monster(s: dict, x: int, y: int) -> dict:
+    s["monsters"]["sk1"] = {"id": "sk1", "t": "skeleton", "x": x, "y": y, "name": None, "body": 1, "maxBody": 1,
+                            "attack": 2, "defend": 2, "move": 6, "mind": 0}
+    return s
+
+
+def test_attack_needs_an_adjacent_monster_without_a_wall_between():
+    s = with_monster(game(at=(3, 17)), 3, 18)            # just outside the closed door H:3:18
+    with pytest.raises(Illegal, match="Move next to"):
+        combat.attack(s, "barbarian", "sk1", FX)
+    with pytest.raises(Illegal, match="no such monster"):
+        combat.attack(s, "barbarian", "go9", FX)
+
+
+def test_request_rules():
+    s = game(at=(0, 18))                                 # corridor, not a room
+    with pytest.raises(Illegal, match="inside a room"):
+        request(s, "treasure")
+    with pytest.raises(Illegal, match="Elf and the Wizard"):
+        request(s, "spell")
+    with pytest.raises(Illegal, match="Unknown request"):
+        request(s, "dance")
+    request(s, "other")                                  # a question does not use the action
+    assert not s["turn"]["actionDone"]
+    request(s, "secret")
+    assert s["turn"]["actionDone"]
+    with pytest.raises(Illegal, match="already taken"):
+        request(s, "traps")
+
+
+def test_a_move_cannot_end_on_another_hero_but_may_pass_over_one():
+    s = game(moves=4, at=(3, 15))
+    s["heroes"]["dwarf"].update(x=3, y=16)
+    with pytest.raises(Illegal, match="end on another hero"):
+        step(s, QUEST, (3, 16), last=True)
+    step(s, QUEST, (3, 16))                              # passing over is fine
+    step(s, QUEST, (3, 17), last=True)
+
+
+def test_after_acting_the_last_step_ends_the_move():
+    s = game(moves=6, at=(3, 15))
+    s["turn"]["actionDone"] = True
+    step(s, QUEST, (3, 16), last=True)
+    assert s["turn"]["moveLeft"] == 0
+
+
+def test_undo_and_roll_limits():
+    s = game()
+    roll_move(s)
+    with pytest.raises(Illegal, match="already rolled"):
+        roll_move(s)
+    with pytest.raises(Illegal, match="Nothing to take back"):
+        undo_move(s)
+
+
+def test_no_hero_actions_while_a_defense_is_waiting():
+    s = game(moves=3)
+    s["pending"] = [{"id": "p1", "mid": "sk1", "hero": "barbarian", "hits": 1}]
+    for fn in (lambda: roll_move(s), lambda: hero_end_turn(s), lambda: request(s, "other"),
+               lambda: step(s, QUEST, (2, 14))):
+        with pytest.raises(Illegal, match="Roll defense"):
+            fn()
+
+
+def test_adjust_body_by_hand_can_fell_the_active_hero_and_pass_the_turn():
+    s = game()
+    s["heroes"]["barbarian"]["body"] = 1
+    adjust_body(s, "barbarian", -1)
+    assert not s["heroes"]["barbarian"]["alive"] and s["active"] == "dwarf"
+    adjust_body(s, "barbarian", +1)
+    assert s["heroes"]["barbarian"]["alive"] and s["heroes"]["barbarian"]["body"] == 1
+    with pytest.raises(Illegal):
+        adjust_body(s, "barbarian", 5)
+
+
+def test_settle_starts_the_round_only_when_zargon_is_done_and_no_defense_waits():
+    s = game()
+    s.update(phase="zargon", active=None, turn=None, zargonDone=True,
+             pending=[{"id": "p1", "mid": "sk1", "hero": "elf", "hits": 1}])
+    assert not turns.settle(s)
+    s["pending"] = []
+    assert turns.settle(s) and s["round"] == 2 and s["active"] == "barbarian" and s["dice"] is None
+    assert not turns.settle(s)                           # heroes' phase: nothing to do

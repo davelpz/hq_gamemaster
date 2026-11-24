@@ -80,3 +80,19 @@ async def test_relay_explains_when_game_server_is_down():
             assert (await s.list_tools()).tools == []
             result = await s.call_tool("get_doc", {"path": "game/state"})
             assert result.is_error and DOWN_MESSAGE.split(" at ")[0] in result.content[0].text
+
+
+async def test_zargon_finishing_without_attacks_starts_the_next_round(live_server):
+    """M4: the server, not the board, starts the round after Claude writes zargonDone with nothing to defend."""
+    async with streamable_http_client(live_server.mcp_url) as streams:
+        async with ClientSession(streams[0], streams[1]) as s:
+            await s.initialize()
+            state = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+            await s.call_tool("write_doc", {"path": "game/state", "if_version": state["version"],
+                                            "data": {"phase": "zargon", "active": None, "turn": None}})
+            state = payload(await s.call_tool("get_doc", {"path": "game/state"}))
+            res = payload(await s.call_tool("write_doc", {"path": "game/state", "if_version": state["version"],
+                                                          "data": {"zargonDone": True, "pending": []}}))
+            assert res["ok"]
+            after = payload(await s.call_tool("get_doc", {"path": "game/state"}))["data"]
+            assert after["round"] == 2 and after["phase"] == "heroes" and after["active"] == "barbarian"

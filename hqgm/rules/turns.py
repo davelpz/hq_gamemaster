@@ -1,0 +1,90 @@
+"""Turn order: whose turn it is, ending a turn, starting a round. Ported from web/js/board.js ("Turn flow").
+
+* :func:`fresh_turn`: reset the per-turn record (``state.turn``) for a hero.
+* :func:`end_turn`: pass to the next living hero; after the last one it is Zargon's turn, or, with no
+  monsters, requests or pending attacks on the board, the next round starts at once.
+* :func:`start_round`: round + 1, first living hero; with every hero fallen the quest is over.
+* :func:`settle`: the rule the board used to apply when it received Zargon's write: once Zargon marked his
+  turn done (``zargonDone``) and no defense is left to roll, the next round starts. The server now runs it
+  after every write to game/state (an intent or Claude's write_doc), so no browser has to.
+
+Pure functions over the ``state`` dict (mutated in place).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..board import HERO_LABELS
+from .reveal import log
+
+
+def label(hero: str) -> str:
+    return HERO_LABELS.get(hero, hero)
+
+
+def alive_order(state: dict[str, Any]) -> list[str]:
+    return [h for h in state.get("order", []) if state["heroes"][h].get("alive")]
+
+
+def fresh_turn(state: dict[str, Any], hero: str) -> None:
+    h = state["heroes"][hero]
+    state["turn"] = {"hero": hero, "moveRoll": None, "moveLeft": 0, "moved": False, "actionDone": False,
+                     "sx": h["x"], "sy": h["y"]}
+
+
+def finish_action(state: dict[str, Any]) -> None:
+    """The hero used their action. A hero who already moved loses the rest of the move (HeroQuest: move
+    then act, or act then move, but one move)."""
+    turn = state["turn"]
+    turn["actionDone"] = True
+    if turn.get("moved"):
+        turn["moveLeft"] = 0
+
+
+def start_round(state: dict[str, Any]) -> None:
+    state["round"] = (state.get("round") or 1) + 1
+    state["phase"] = "heroes"
+    state["zargonDone"] = False
+    order = alive_order(state)
+    if not order:
+        state["phase"] = "over"
+        log(state, "All heroes have fallen.")
+        return
+    state["active"] = order[0]
+    fresh_turn(state, order[0])
+    # The round divider goes in without the log cap, exactly like board.js; the next log() trims.
+    state.setdefault("log", []).append({"r": state["round"], "m": f"Zargon's turn is over. Round {state['round']} begins.", "h": True})
+    log(state, f"{label(order[0])}'s turn.")
+
+
+def end_turn(state: dict[str, Any]) -> None:
+    order = alive_order(state)
+    active = state.get("active")
+    i = order.index(active) if active in order else -1
+    state["dice"] = None
+    if 0 <= i < len(order) - 1:
+        state["active"] = order[i + 1]
+        fresh_turn(state, state["active"])
+        log(state, f"{label(state['active'])}'s turn.")
+    elif not state.get("monsters") and not state.get("requests") and not state.get("pending"):
+        # Nothing on the board for Zargon to move: skip his turn without a round trip to Claude.
+        state["turn"] = None
+        log(state, "No monsters on the board. Zargon's turn passes.")
+        state["dice"] = None
+        start_round(state)
+    else:
+        state["phase"] = "zargon"
+        state["active"] = None
+        state["zargonDone"] = False
+        state["turn"] = None
+        log(state, "The heroes have moved. Zargon's turn.")
+
+
+def settle(state: dict[str, Any]) -> bool:
+    """Start the next round when Zargon is done and every defense is rolled. Returns True if it did."""
+    if state.get("phase") == "zargon" and state.get("zargonDone") and not state.get("pending"):
+        state["dice"] = None
+        start_round(state)
+        return True
+    return False

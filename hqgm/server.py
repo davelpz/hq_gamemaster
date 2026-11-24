@@ -12,12 +12,13 @@ store's own asyncio.Lock.
 Store listeners registered here: the WebSocket hub (live board updates) and, after the save is
 loaded, hqgm.backups.RoundBackups (one backup in saves/history/ per round).
 
-Access rules for browsers (from milestone M3):
-* Browsers may write only ``game/state`` (``set``/``merge``; M4 replaces these with intents).
-* Browsers may read ``game/state`` and ``zargon/deck`` with ``remaining`` hidden. They can no longer
-  read the quest map ``zargon/questN``: reveals happen on the server (``act`` op, hqgm.actions), and
-  the public part of the map (name, goal, stairs, rock) is in ``game/state.board``.
-* ``act`` runs a rules intent: ``new_game``, ``step`` (one hero square), ``open_door``.
+Access rules for browsers (from milestone M4):
+* Browsers cannot write any document. Every change is an ``act`` intent (hqgm.actions.ACTIONS: roll,
+  step, undo, door, attack, defend, request, end turn, Body fix, new game) that the server checks
+  against the rules and applies.
+* Browsers may read ``game/state`` and ``zargon/deck`` with ``remaining`` hidden. They cannot read the
+  quest map ``zargon/questN`` (since M3): reveals happen on the server, and the public part of the map
+  (name, goal, stairs, rock) is in ``game/state.board``.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ WEB = ROOT / "web"
 DATA = ROOT / "data"
 SAVES = ROOT / "saves"
 
-BROWSER_WRITABLE = {"game/state"}
+BROWSER_WRITABLE: set[str] = set()   # M4: nothing; browsers send intents (op "act") instead
 BROWSER_READABLE = {"game/state", "zargon/deck"}
 
 
@@ -160,7 +161,7 @@ def create_app(save_file: Path | None = None) -> FastAPI:
             await reply(ws, {"op": "ok", "id": rid, "exists": w["exists"], "version": w["version"], "data": w["data"]})
         elif op in ("set", "merge"):
             if path not in BROWSER_WRITABLE:
-                await reply(ws, {"op": "err", "id": rid, "code": "permission-denied", "message": f"cannot write {path}"})
+                await reply(ws, {"op": "err", "id": rid, "code": "permission-denied", "message": f"cannot write {path}: browsers send intents (op \"act\") since M4"})
                 return
             data = msg.get("data") or {}
             try:

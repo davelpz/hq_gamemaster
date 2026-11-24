@@ -6,8 +6,8 @@ the game state, and exposes MCP tools so Claude can be Zargon from the Claude de
 - Board: http://127.0.0.1:8765/ (`#zargon` only shades rock now: since M3 hidden rooms and monsters
   never reach the browser, so ask Claude when you need to know what is where)
 - MCP endpoint: http://127.0.0.1:8765/mcp
-- Status: milestones M1 to M3 done (compat tools, Claude Desktop hookup, round backups, reveals on the
-  server so the quest map never reaches the browser).
+- Status: milestones M1 to M4 done (compat tools, Claude Desktop hookup, round backups, reveals on the
+  server, every hero action checked and rolled by the server; the browser only renders and sends intents).
   See `docs/MILESTONES.md`.
 
 ## Quick start (Windows, PowerShell)

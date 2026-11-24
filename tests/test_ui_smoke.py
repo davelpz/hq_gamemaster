@@ -91,7 +91,10 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     denied = page.evaluate("db.doc('zargon/quest1').get().then(() => 'read', e => e.code)")
     assert denied == "permission-denied"
     expect(page.locator("#qname")).to_have_text("Quest 1: The Trial")
-    page.evaluate("S.turn.moveRoll = 8; S.turn.moveLeft = 8; save(); render();")   # a known roll
+    # M4: the page cannot write game/state at all; a known roll is set the way Claude would set it.
+    assert page.evaluate("db.doc('game/state').merge({round: 9}).then(() => 'wrote', e => e.code)") == "permission-denied"
+    mcp_merge(live_server.mcp_url, {"turn": {"moveRoll": 8, "moveLeft": 8}})
+    page.wait_for_function("S.turn.moveLeft === 8")
     page.evaluate("async () => { await moveHero('3,17'); }")                      # 5 server steps
     assert page.evaluate("[S.heroes.barbarian.x, S.heroes.barbarian.y, S.turn.moveLeft]") == [3, 17, 3]
     page.evaluate("async () => { await openDoor('H:3:18'); }")
@@ -118,12 +121,25 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     end_turn_and_expect(page, "Wizard's turn")
     end_turn_and_expect(page, "Type ZT in Claude")
 
-    # Zargon's turn: Claude moves nothing and marks the turn done; the board starts round 2.
-    mcp_merge(live_server.mcp_url, {"zargonDone": True, "pending": []})
+    # Zargon's turn: the skeleton attacks the Barbarian (a write like Claude's, with its animation).
+    hero = page.evaluate("S.heroes.barbarian")
+    mcp_merge(live_server.mcp_url, {
+        "monsters": {"sk1": {"x": hero["x"] + 1, "y": hero["y"]}},
+        "pending": [{"id": "p1", "mid": "sk1", "hero": "barbarian", "hits": 1}],
+        "fx": {"id": "z1", "ts": "$now", "ev": [{"type": "mattack", "pid": "p1",
+               "a": {"k": "m", "id": "sk1", "t": "skeleton", "name": None, "x": hero["x"] + 1, "y": hero["y"]},
+               "d": {"k": "h", "id": "barbarian", "x": hero["x"], "y": hero["y"]},
+               "atk": ["skull", "white"], "hits": 1}]},
+        "zargonDone": True,
+    })
+    # The battle panel holds the Defend button; the defense is an intent, and the server then starts round 2.
+    page.locator("#cbx button.cbbtn").click(timeout=15000)
+    expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
-    expect(page.locator("#round")).to_have_text("Round 2")
+    assert page.evaluate("S.pending.length") == 0
+    expect(page.locator("#log")).to_contain_text("Barbarian blocks")
 
-    # The board shows round 2 before its save reaches the server, so give the backup a moment.
+    # The round-2 backup is written by the server as the round starts; give the file a moment.
     deadline = time.time() + 5
     while True:
         labels = [p.name.rsplit("-", 1)[-1] for p in backups.list_backups(live_server.save)]

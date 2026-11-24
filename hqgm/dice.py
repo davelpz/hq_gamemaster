@@ -15,6 +15,15 @@ COMBAT_FACES = ("skull", "skull", "skull", "white", "white", "black")
 _rng = random.SystemRandom()
 
 
+def set_rng(rng):
+    """Swap the random source and return the previous one. FOR TESTS ONLY (golden-game replays feed a
+    fixed stream of dice). Anything with ``choice(seq)`` and ``randint(a, b)`` works. The game server
+    never calls this."""
+    global _rng
+    previous, _rng = _rng, rng
+    return previous
+
+
 def roll_combat(n: int) -> list[str]:
     """Roll ``n`` combat dice and return the faces in roll order."""
     return [_rng.choice(COMBAT_FACES) for _ in range(max(0, n))]

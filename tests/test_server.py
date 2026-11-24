@@ -1,4 +1,4 @@
-"""Browser access rules and the ``act`` op over the WebSocket (from milestone M3)."""
+"""Browser access rules and the ``act`` intents over the WebSocket (M3: no quest map; M4: no writes)."""
 
 import json
 from pathlib import Path
@@ -13,6 +13,11 @@ SECRET_KEYS = {"notes", "letters", "heroStats", "secretDoors", "traps", "wanderi
 
 def client(tmp_path):
     return TestClient(create_app(tmp_path / "session.json"))
+
+
+def gm_merge(c, patch):
+    """Set up a position the way Claude would (a write on the server side), since browsers cannot write."""
+    c.portal.call(c.app.state.store.merge, "game/state", patch)
 
 
 def test_board_page_and_cards_are_served(tmp_path):
@@ -51,12 +56,7 @@ def test_browser_cannot_read_the_quest_map_or_write_zargon_docs(tmp_path):
 def test_no_quest_secrets_in_game_state_after_reveals(tmp_path):
     """Walk out of the stairway and open doors: nothing private may land in what the browser gets."""
     with client(tmp_path) as c, c.websocket_connect("/ws") as ws:
-        ws.send_json({"op": "get", "id": 1, "path": "game/state"})
-        state = ws.receive_json()["data"]
-        state["heroes"]["barbarian"].update(x=3, y=17)
-        state["turn"]["moveLeft"] = 5
-        ws.send_json({"op": "set", "id": 2, "path": "game/state", "data": state})
-        ws.receive_json()
+        gm_merge(c, {"heroes": {"barbarian": {"x": 3, "y": 17}}, "turn": {"moveLeft": 5}})
         ws.send_json({"op": "act", "id": 3, "action": "open_door", "key": "H:3:18"})
         after = ws.receive_json()
         assert after["op"] == "ok", after
@@ -74,11 +74,9 @@ def test_act_step_moves_reveals_and_refuses_illegal_moves(tmp_path):
         err = ws.receive_json()
         assert err["code"] == "illegal" and "Roll to move" in err["message"]
 
+        gm_merge(c, {"turn": {"moveRoll": 4, "moveLeft": 4}})
         ws.send_json({"op": "get", "id": 2, "path": "game/state"})
         state = ws.receive_json()["data"]
-        state["turn"].update(moveRoll=4, moveLeft=4)
-        ws.send_json({"op": "set", "id": 3, "path": "game/state", "data": state})
-        ws.receive_json()
 
         ws.send_json({"op": "act", "id": 4, "action": "step", "to": [3, 15]})   # diagonal
         assert ws.receive_json()["code"] == "illegal"
@@ -90,7 +88,52 @@ def test_act_step_moves_reveals_and_refuses_illegal_moves(tmp_path):
         assert ok["op"] == "ok"
         hero, turn = ok["data"]["heroes"]["barbarian"], ok["data"]["turn"]
         assert (hero["x"], hero["y"]) == (2, 14) and turn["moveLeft"] == 3 and turn["moved"] is True
-        assert ok["data"]["rev"] == state["rev"] + 1 and ok["data"]["by"] == "server"   # the raw set kept rev
+        assert ok["data"]["rev"] == state["rev"] + 1 and ok["data"]["by"] == "server"
+
+
+def test_browser_cannot_write_game_state_any_more(tmp_path):
+    """M4: no set or merge from a browser, on any document. Changes are intents."""
+    with client(tmp_path) as c, c.websocket_connect("/ws") as ws:
+        for i, op in enumerate(("set", "merge")):
+            ws.send_json({"op": op, "id": i, "path": "game/state", "data": {"round": 99}})
+            err = ws.receive_json()
+            assert err["code"] == "permission-denied" and '"act"' in err["message"]
+        ws.send_json({"op": "get", "id": 5, "path": "game/state"})
+        assert ws.receive_json()["data"]["round"] == 1
+
+
+def test_a_hero_turn_through_intents(tmp_path):
+    """Roll, take the turn's action, end the turn: every step is an intent and the dice come from the server."""
+    with client(tmp_path) as c, c.websocket_connect("/ws") as ws:
+        ws.send_json({"op": "act", "id": 1, "action": "roll_move"})
+        rolled = ws.receive_json()["data"]
+        a, b = rolled["dice"]["red"]
+        assert rolled["turn"]["moveRoll"] == a + b == rolled["turn"]["moveLeft"]
+        ws.send_json({"op": "act", "id": 2, "action": "roll_move"})
+        assert "already rolled" in ws.receive_json()["message"]
+        ws.send_json({"op": "act", "id": 3, "action": "request", "kind": "secret"})
+        req = ws.receive_json()["data"]
+        assert req["requests"][-1]["kind"] == "secret" and req["turn"]["actionDone"]
+        ws.send_json({"op": "act", "id": 4, "action": "attack", "monster": "sk1"})
+        assert "already taken your action" in ws.receive_json()["message"]
+        ws.send_json({"op": "act", "id": 5, "action": "end_turn"})
+        ended = ws.receive_json()["data"]
+        assert ended["active"] == "dwarf" and ended["turn"]["moveRoll"] is None
+
+
+def test_defend_and_the_next_round_start_on_the_server(tmp_path):
+    """Zargon attacks (a write like Claude's), the hero defends by intent, and the round advances by itself."""
+    with client(tmp_path) as c, c.websocket_connect("/ws") as ws:
+        gm_merge(c, {"phase": "zargon", "active": None, "turn": None, "zargonDone": True,
+                     "monsters": {"sk1": {"id": "sk1", "t": "skeleton", "x": 3, "y": 14, "body": 1, "maxBody": 1,
+                                          "attack": 2, "defend": 2, "move": 6, "mind": 0, "name": None}},
+                     "pending": [{"id": "p1", "mid": "sk1", "hero": "dwarf", "hits": 1}]})
+        ws.send_json({"op": "act", "id": 1, "action": "defend", "pid": "nope"})
+        assert "in order" in ws.receive_json()["message"]
+        ws.send_json({"op": "act", "id": 2, "action": "defend", "pid": "p1"})
+        data = ws.receive_json()["data"]
+        assert data["pending"] == [] and data["round"] == 2 and data["phase"] == "heroes"
+        assert data["fx"]["ev"][0]["type"] == "defend" and data["fx"]["id"] == f"s{data['rev']}"
 
 
 def test_act_pushes_to_other_tabs(tmp_path):

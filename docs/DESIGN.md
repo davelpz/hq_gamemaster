@@ -23,7 +23,8 @@ Version 0.1, 23 Nov 2026. Read REQUIREMENTS.md first. MILESTONES.md says what to
 Principles:
 
 1. **The server is the single source of truth.** Browsers and Claude both change the game through it.
-   From M4 on, both go through the same rules code, so they can never disagree.
+   Since M4 both go through the same rules code (`hqgm/actions.py` -> `hqgm/rules/`), so they can never
+   disagree. The browser only renders and sends intents.
 2. **Claude does judgment, code does mechanics.** Legal moves, dice, reveals and bookkeeping are code.
    Monster tactics, narration, quest-note wording and odd rule calls are Claude.
 3. **Incremental port.** M1 keeps the artifact's data model and lets the ported board keep its own
@@ -63,7 +64,7 @@ hq_gamemaster/
     index.html  favicon.svg
     css/board.css
     js/hqdb.js              WebSocket client with the artifact db API shape
-    js/board.js             the ported artifact board (reveals on the server since M3; other rules until M4)
+    js/board.js             the ported artifact board: renders, animates, sends intents (no rules that change state)
     cards/<deck>/*.svg      83 card images
   scripts/  run.ps1  smoke_mcp.py
   tests/    conftest.py (live_server fixture)  test_store.py  test_deck.py  test_server.py
@@ -147,18 +148,24 @@ server -> client   {"op":"doc", "path":"game/state", "exists":true, "version":13
 
 Access rules (`server.py: browser_view`, `browser_may_read`, `BROWSER_WRITABLE`):
 
-| Path | M1-M2 | M3 (now) | M4+ |
+| Path | M1-M2 | M3 | M4 (now) |
 |---|---|---|---|
-| `game/state` | read + write | read + write, plus `act` for new game, hero steps and doors | read only; all changes through `act` |
+| `game/state` | read + write | read + write, plus `act` for new game, hero steps and doors | read only; every change is an `act` intent |
 | `zargon/questN` | read without `notes` | no access | no access |
-| `zargon/deck` | read `quest` + `drawn` | read `quest` + `drawn` (the board flips new draws) | to decide: reveals could come only from `game/state` |
+| `zargon/deck` | read `quest` + `drawn` | read `quest` + `drawn` (the board flips new draws) | same (open question: reveals could come only from `game/state`) |
 | anything else | denied | denied | denied |
 
-`act` (M3): `new_game` builds the starting state from the quest (hero stats stay on the server);
-`step` moves the active hero one square, checked against the full quest map (a hidden monster or blocked
-square refuses the step), then reveals; `open_door` opens a known door next to the active hero and
-reveals both sides. Every `act` write sets `rev = old + 1` and `by = "server"`. On startup, saves from
-before M3 get `game/state.board` added and furniture `note` letters removed (`actions.migrate`).
+`act` intents (`hqgm/actions.py: ACTIONS`): `new_game`, `roll_move`, `step` (one square; `last: true` on the
+final square of a move), `undo_move`, `open_door`, `attack`, `defend`, `request`, `end_turn`, `adjust_body`.
+The server checks each one (the same limits the board's disabled buttons used to enforce), rolls with
+`hqgm/dice.py`, writes the result with `rev = old + 1`, `by = "server"` and fx id `s<rev>`, then runs
+`rules.turns.settle` (next round once Zargon is done and no defense waits). The reply carries the new
+public state; every other tab gets it pushed. board.js keeps `Sver` (the store version of its copy) so
+an older push never replaces a newer reply, and resets it on reconnect.
+
+`step` is checked against the full quest map (a hidden monster or blocked square refuses the step), then
+reveals. On startup, saves from before M3 get `game/state.board` added and furniture `note` letters
+removed (`actions.migrate`).
 
 `js/hqdb.js` wraps this in the artifact-shaped API (`db.doc(path).get/set/merge/onSnapshot`), queues
 requests while disconnected, reconnects with backoff and re-subscribes.
@@ -228,17 +235,18 @@ recorded by running the original board.js code in Node on every square of Quest 
 |---|---|
 | `hqgm/board.py` (M3, done) | `W=26, H=19`, `ROOMS`, region map, `edge_between`, `is_wall_edge`, door keys `V:x:y`/`H:x:y` (board.js: "Fixed gameboard" and "Geometry helpers" sections) |
 | `rules/geometry.py` (M3, done) | `edge_blocks`, `can_melee`, `los` (centre-to-centre, corners allowed, figures block) |
-| `rules/movement.py` | hero `reachable` BFS (pass over heroes, not monsters), monster BFS (blocked by heroes and monsters), path reconstruction |
+| `rules/movement.py` (M5) | hero `reachable` BFS (pass over heroes, not monsters), monster BFS (blocked by heroes and monsters), path reconstruction |
 | `rules/reveal.py` (M3, done) | `reveal_room`, `reveal_from` (corridor line-of-sight reveal), door reveal (board.js: "Reveal" section) |
-| `rules/intents.py` (M3, started) | `new_game`, `step`, `open_door`; M4 adds the rest of the hero actions |
-| `rules/combat.py` | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
-| `rules/turns.py` | turn order, `freshTurn`, `endTurn`, `startRound`, auto-advance after the last defense |
+| `rules/intents.py` (M3-M4, done) | `new_game`, `roll_move`, `step`, `undo_move`, `open_door`, `request`, `hero_end_turn`, `adjust_body` |
+| `rules/combat.py` (M4, done) | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
+| `rules/turns.py` (M4, done) | turn order, `fresh_turn`, `end_turn`, `start_round`, `settle` (auto-advance after Zargon's turn and the last defense) |
 | `rules/search.py` | treasure/secret/traps against quest notes and the deck |
 | `rules/spells.py` | per-spell effect functions keyed by card name |
 
-Migration of the browser: board.js keeps rendering, but its mutating functions (`moveHero`, `openDoor`,
-`attack`, `defend`, `request`, `endTurn`, `rollMove`) become `act` intents. The server answers with the new
-public state; animations still play from `fx`. Keep `save()` working until the last intent is moved, then delete it.
+Migration of the browser (done in M4): board.js keeps rendering, but its mutating functions (`moveHero`,
+`openDoor`, `attack`, `defend`, `request`, `endTurn`, `rollMove`, `undoMove`, `adjustBody`) are now `act`
+intents and `save()` is gone. The server answers with the new public state; animations still play from `fx`.
+board.js still computes the reachable squares it highlights (display only; the server checks every step).
 
 Monster AI stays with Claude. `monster_options` gives Claude the facts; Claude picks targets
 (default: weakest reachable hero, hold doorways) and explains its choice in one line.
@@ -250,7 +258,7 @@ heroes' turns (board) --> last hero ends turn --> phase = "zargon"
    board banner: "Zargon's turn. Type ZT in Claude."
 Dave types ZT --> Claude: get_situation -> decides -> zargon_turn(...)
    server: moves, rolls, writes pending + fx --> board animates, players click Defend
-last defense --> server/board starts next round --> heroes again
+last defense (or Claude writes zargonDone with nothing to defend) --> server starts next round --> heroes again
 ```
 
 If no monsters are on the board, the round skips Zargon automatically (already true in M1).
@@ -289,10 +297,16 @@ functions over the store.
 - MCP: `scripts/smoke_mcp.py` against a running server; `tests/test_mcp.py` runs the same checks with the SDK
   client against uvicorn on a free port (`live_server` fixture), directly and through the stdio relay.
 - UI smoke (`tests/test_ui_smoke.py`): Playwright headless (own Chromium, else installed Edge or Chrome) plays
-  round 1: roll to move, a search request resolved over MCP, four End turns, the ZT banner, Zargon's turn
-  ended over MCP, round 2 starts and two round backups exist. Skipped without Playwright or a browser.
-- Golden games: record a list of intents and dice, replay, compare final state (M4+). Make dice injectable
-  for this (`dice.py` gets a `set_rng()` used only by tests).
+  round 1: the page cannot read the quest map or write game/state; roll to move, a walk out of the stairway
+  and door H:3:18 through server steps, a search request resolved over MCP, four End turns, the ZT banner,
+  a Zargon attack written over MCP and defended from the battle panel, round 2 started by the server, and
+  two round backups. Skipped without Playwright or a browser.
+- Golden games (M4, `tests/test_golden_game.py`): `tests/golden/gen_game1.js` runs the M2 board.js (every rule
+  still in the browser) in Node; a bot plays a whole Quest 1 game for heroes and Zargon on a fixed dice stream
+  and records every action with the state after it. The Python rules replay the same actions and dice
+  (`dice.set_rng`, tests only) and must match after every action. A deliberate bug in a rule makes the test
+  name the exact action where the states split.
+- Golden reveals (M3, `tests/test_rules_reveal.py`): the same idea for line of sight and reveals.
 
 ## 13. Known gaps carried over from the artifact
 

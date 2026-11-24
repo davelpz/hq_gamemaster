@@ -55,11 +55,19 @@ the board, browser cannot read notes or deck contents or write `zargon/*`. 10 py
   Trade-offs: `rock` is public because board.js still computes reachable squares (until M4); the `#zargon`
   peek view lost its hidden layers; `zargon/deck` stays readable (`quest` + `drawn`) for card flips.
 
-## M4. Hero actions as intents
+## M4. Hero actions as intents  (DONE, 23 Nov 2026)
 
 Move `rollMove`, `moveHero`, `undoMove`, `openDoor`, `attack`, `defend`, `request`, `endTurn`, `startRound`
 to `rules/` and expose them as `act` actions. board.js sends intents and renders what comes back.
 Browser write access to `game/state` is removed at the end of this milestone. Golden-game replay tests.
+
+- Status: 345 pytest tests pass. `hqgm/rules/turns.py`, `combat.py` and the rest of `intents.py` hold every
+  hero action; `act` intents: new_game, roll_move, step, undo_move, open_door, attack, defend, request,
+  end_turn, adjust_body. Browsers can no longer set or merge any document. The next round starts on the
+  server (`turns.settle`, also after Claude's write_doc). Golden game: a bot game of 175 actions over 16
+  rounds recorded from the M2 board.js replays identically in Python, state checked after every action;
+  three deliberate rule bugs were each caught at the exact action. The UI smoke test now defends through the
+  battle panel and checks that the page cannot write.
 
 ## M5. Zargon tools v2
 
