@@ -73,6 +73,12 @@ def end_turn(state: dict[str, Any]) -> None:
     order = alive_order(state)
     active = state.get("active")
     i = order.index(active) if active in order else -1
+    if i < 0 and active in (state.get("order") or []):
+        # The active hero fell on their own turn (a trap, a Hazard! card): play passes to the next living
+        # hero after them in turn order, not straight to Zargon.
+        full = state["order"]
+        later = [h for h in full[full.index(active) + 1:] if h in order]
+        i = order.index(later[0]) - 1 if later else len(order) - 1
     state["dice"] = None
     if 0 <= i < len(order) - 1:
         state["active"] = order[i + 1]

@@ -260,7 +260,9 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         """Resolve an open request from get_situation (the first one, or ``index``). Treasure: applies the
         quest note in that room, or draws from the Treasure deck and applies the card (gold, potion to items,
         Hazard! costs 1 Body and ends the turn, Wandering Monster appears next to the searcher and attacks at
-        once). Secret doors and traps: checks the quest data and shows the result. A question ("other"): clears
+        once). Secret doors: checks the quest data and shows the result. Traps: every trap in the room or in
+        sight is shown on the board (found, not sprung); the players then jump or disarm it on the board. A
+        question ("other"): clears
         it and logs ``ruling``. ``ruling`` also replaces the scroll text, in your own words. Returns what
         happened so you can narrate.
         """

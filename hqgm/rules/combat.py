@@ -145,7 +145,8 @@ def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any], weapon
     bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
     extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)
     extra = sum(e.get("n", 0) for e in extra_fx)
-    n_dice = base + bonus + extra
+    from .traps import hero_dice
+    n_dice = hero_dice(state, h, base + bonus + extra)       # one fewer in a pit, never below 1
     if fx_.has(h, "fear"):
         n_dice = 1                                           # Fear: only 1 Attack die
     atk = dice.roll_combat(n_dice)
@@ -200,7 +201,8 @@ def _resolve_attack(state: dict[str, Any], hid: str, mid: str, atk: list[str], f
     defence: list[str] = []
     blocks = 0
     if hits > 0:
-        defence = dice.roll_combat(0 if fx_.has(m, "sleep") else m["defend"])   # a sleeping monster cannot defend
+        from .traps import monster_dice
+        defence = dice.roll_combat(0 if fx_.has(m, "sleep") else monster_dice(state, m, m["defend"]))   # asleep: none
         blocks = _count(defence, "black")
     dmg = max(0, hits - blocks)
     name = monster_name(m)
@@ -243,7 +245,8 @@ def defend(state: dict[str, Any], pid: str | None, fx: dict[str, Any]) -> None:
     hero = p["hero"]
     h = state["heroes"][hero]
     extra_fx = fx_.get(h, "defendDice") + fx_.get(h, "rockSkin")   # Potion of Defense (once), Rock Skin (until hurt)
-    n_dice = h["defend"] + sum(e.get("n", 0) for e in extra_fx)
+    from .traps import hero_dice
+    n_dice = hero_dice(state, h, h["defend"] + sum(e.get("n", 0) for e in extra_fx))   # in a pit: one fewer
     if fx_.cannot_defend(h):
         n_dice = 0                                                   # asleep or paralyzed
     roll = dice.roll_combat(n_dice)

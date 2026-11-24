@@ -130,6 +130,15 @@ def validate(q: dict[str, Any]) -> list[str]:
             out.append(f"note {letter}: monster {n.get('monster')!r} is not in the monster list")
     for t in q.get("traps", []):
         square(f"trap {t}", t.get("x"), t.get("y"))
+        # A square trap is a pit, spear or falling block; a trap with a note is a chest/furniture trap, which
+        # sits on that note's furniture (hqgm/rules/traps.py).
+        if t.get("note"):
+            on = [f for f in q.get("furniture", []) if f.get("note") == t["note"]
+                  and f["x"] <= t["x"] < f["x"] + f["w"] and f["y"] <= t["y"] < f["y"] + f["h"]]
+            if not on:
+                out.append(f"trap {t}: a chest trap must sit on the furniture carrying note {t['note']}")
+        elif t.get("kind") not in ("pit", "spear", "block"):
+            out.append(f"trap {t}: kind must be pit, spear or block (or give a note for a chest trap)")
     if q.get("escapeTo") is not None:
         e = q["escapeTo"]
         square("escapeTo", e[0], e[1])

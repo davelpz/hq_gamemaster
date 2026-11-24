@@ -117,7 +117,8 @@ Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer nee
   "C": {"kind": "monster",  "text": "Tomb Guardian rolls 4 Attack dice.", "monster": "mu1"}
 },
 "secretDoors": [], "traps": []
-// secretDoors entries use the door format {x, y, d, key}; traps are {x, y, kind}. An optional
+// secretDoors entries use the door format {x, y, d, key}; traps are {x, y, kind} with kind pit, spear or
+// block (falling block), or {x, y, kind, note} for a chest trap on that note's furniture. An optional
 // "escapeTo": [x, y] is the safe place the quest map marks for the Dread spell Escape (Quest 1 has none).
 ```
 
@@ -257,6 +258,7 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `rules/combat.py` (M4, done) | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
 | `rules/turns.py` (M4, done) | turn order, `fresh_turn`, `end_turn`, `start_round`, `settle` (auto-advance after Zargon's turn and the last defense) |
 | `rules/search.py` (M6, done) | treasure/secret/traps against quest notes and the deck, wandering monster attack |
+| `rules/traps.py` (M7) | traps on the map: springing on a step, jump and disarm intents, one fewer die in a pit, rubble. `game/state.traps` holds only the traps the heroes know (found or sprung), `trapsGone` the spent squares; hidden traps stay in the quest |
 | `rules/effects.py` (M6, done) | the effects list, break rolls, start-of-turn effects, damage and healing helpers |
 | `rules/items.py` (M6, done) | potions, usable artifacts, giving an item |
 | `rules/spells.py` (M6, done) | all 12 hero spells and 16 Dread spells (Summon Specters, and Escape without `escapeTo`, return needs_ruling) |
@@ -329,7 +331,6 @@ functions over the store.
 ## 13. Known gaps carried over from the artifact
 
 From the reference doc section 10 (spell picker, potion and give buttons done in M6; quest number from
-game/state since M3): no campaign carry-over or armory screen; traps found are listed (`trapsFound`) but not
-drawn; equipment bonuses (armor, artifacts like the Talisman) are applied by hand when gained;
+game/state since M3): no campaign carry-over or armory screen (done in M7); equipment bonuses (armor, artifacts like the Talisman) are applied by hand when gained;
 no sound; no animation for spells that kill without combat dice. The Rogue (2022 expansion) waits for
 M9: the project covers the 2021 base game first.

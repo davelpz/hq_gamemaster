@@ -139,8 +139,14 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   quest join the hero's weapons and the campaign. 432 pytest tests pass.
   Quest 4 (Prince Magnus' Gold, PDF page 19) transcribed and checked; carried chests added (pick up, one per
   hero, 1 red die to move, hand over, not kept after the quest). 435 pytest tests pass.
+  Traps on the server (rulebook p.16-20): `hqgm/rules/traps.py`. Stepping on a hidden pit, spear or falling
+  block springs it; a search for traps puts the found traps on the board; `jump` and `disarm` intents with
+  board buttons (blue landing squares, Disarm for the Dwarf or a Tool Kit); one fewer combat die in a pit
+  (heroes never below 1); rubble blocks everyone; monsters never spring traps. Chest traps found by a search
+  no longer spring on the treasure search (p.16) and can be disarmed. Fixed on the way: a hero who fell on
+  their own turn sent play straight to Zargon, skipping the heroes after them. 451 pytest tests pass.
   Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 5 to 14,
-  artifact weapon powers, springing map traps (pit, spear) on the server. The Rogue moved to M9 (2022 expansion).
+  artifact weapon powers. The Rogue moved to M9 (2022 expansion).
 
 ## M9. Expansions (after the 2021 base game is complete)
 

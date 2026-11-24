@@ -48,6 +48,8 @@ ACTIONS = {
     "give_item": '"item" and "to" (another hero), on the giver\'s turn',
     "free_hero": '"target": the hero held by vines (yourself or a hero next to you)',
     "pick_up": '"furniture": the id of a piece the quest lets heroes carry (Quest 4\'s chests)',
+    "jump": '"trap": [x, y] of a known trap next to the hero, "to": [x, y] the landing square beyond it',
+    "disarm": '"trap": [x, y] of a found, unsprung trap next to the hero (the Dwarf, or a Tool Kit)',
     "finish_attack": '"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
     "buy": '"hero" and "item" (an armory card), between quests',
     "equip": '"hero" and "item" (a weapon they own, or armor they carry), between quests',
@@ -95,7 +97,7 @@ def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args
         to = args.get("to")
         if not (isinstance(to, (list, tuple)) and len(to) == 2):
             raise Illegal('step needs "to": [x, y].')
-        intents.step(state, quest, to, hero, last=bool(args.get("last")))
+        intents.step(state, quest, to, hero, last=bool(args.get("last")), fx=fx)
     elif action == "undo_move":
         intents.undo_move(state, hero)
     elif action == "open_door":
@@ -136,6 +138,20 @@ def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args
     elif action == "finish_attack":
         hid, _ = intents.active_hero(state, hero)
         combat.finish_attack(state, hid, bool(args.get("reroll")), fx)
+    elif action in ("jump", "disarm"):
+        from .rules import traps
+        hid, _ = intents.active_hero(state, hero)
+        intents._no_open_defense(state)
+        trap = args.get("trap")
+        if not (isinstance(trap, (list, tuple)) and len(trap) == 2):
+            raise Illegal(f'{action} needs "trap": [x, y].')
+        if action == "jump":
+            to = args.get("to")
+            if not (isinstance(to, (list, tuple)) and len(to) == 2):
+                raise Illegal('jump needs "to": [x, y], the landing square.')
+            traps.jump(state, quest, trap, to, hid, fx)
+        else:
+            traps.disarm(state, quest, trap, hid, fx)
     elif action == "pick_up":
         intents.pick_up(state, quest, str(args.get("furniture")), hero)
     elif action == "free_hero":

@@ -263,3 +263,25 @@ def test_throwing_a_dagger_from_the_board(page, live_server):
     assert page.evaluate("S.heroes.wizard.weapon") is None
     assert page.evaluate("S.lostItems.wizard") == ["Dagger"]
     assert page.evaluate("S.fx.ev[0].a.ranged") is True
+
+
+def test_a_found_trap_on_the_board_jump_squares_and_disarm(page, live_server):
+    """M7 traps: a found trap is drawn, jump landings are offered, and the Dwarf disarms it with a button."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    # A found, unsprung pit east of the Dwarf (2,14), as a search for traps would leave it.
+    mcp_merge(live_server.mcp_url, {"traps": {"3,14": {"x": 3, "y": 14, "kind": "pit", "sprung": False}}})
+    end_turn_and_expect(page, "Dwarf's turn")
+    page.wait_for_function("[...document.querySelectorAll('#board title')].some(t => t.textContent === 'Found: pit trap')")
+    previous = dice.set_rng(AllSkulls())             # red dice 1 + 1 = 2 moves; the disarm die a skull
+    try:
+        page.locator("#actions button", has_text="Roll to move").click()
+        page.wait_for_function("S.turn.moveRoll === 2")
+        assert sorted(j["to"] for j in page.evaluate("jumpLandings('dwarf')")) == [[3, 15], [4, 14]]
+        assert page.evaluate("reachable('dwarf').ends.has('3,14') && !reachable('dwarf').ends.has('4,14')")
+        page.locator("#actions button", has_text="Disarm the pit trap").click()   # a skull is fine for the Dwarf
+        page.wait_for_function("S.turn.actionDone === true")
+    finally:
+        dice.set_rng(previous)
+    assert page.evaluate("[S.heroes.dwarf.x, S.heroes.dwarf.y]") == [3, 14]
+    assert page.evaluate("Object.keys(S.traps || {}).length") == 0 and page.evaluate("S.trapsGone") == ["3,14"]

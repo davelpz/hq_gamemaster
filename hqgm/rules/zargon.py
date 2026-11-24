@@ -80,9 +80,12 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
         h = state["heroes"][hid]
         e = {"id": hid, "at": [h["x"], h["y"]], "body": h["body"], "maxBody": h["maxBody"], "mind": h["mind"],
              "attack": h["attack"], "defend": h["defend"], "alive": h.get("alive", True), "gold": h.get("gold", 0)}
-        for k in ("bonusAttack", "rockSkin", "armor", "effects", "spellRing"):
+        for k in ("bonusAttack", "rockSkin", "armor", "effects", "spellRing", "carrying"):
             if h.get(k):
                 e[k] = h[k]
+        from .traps import in_pit
+        if h.get("alive", True) and in_pit(state, h["x"], h["y"]):
+            e["inPit"] = True                   # one fewer combat die to attack and defend
         used = (state.get("spellsUsed") or {}).get(hid)
         if used:
             e["spellsUsed"] = used
@@ -102,6 +105,9 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
             e["effects"] = m["effects"]
         if (state.get("dreadUsed") or {}).get(mid):
             e["dreadUsed"] = state["dreadUsed"][mid]
+        from .traps import in_pit
+        if in_pit(state, m["x"], m["y"]):
+            e["inPit"] = True
         monsters.append(e)
     requests = []
     for r in state.get("requests") or []:
@@ -115,13 +121,17 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
              + (", Zargon's turn already done" if state.get("phase") == "zargon" and state.get("zargonDone") else "")]
     for h in heroes:
         lines.append(f"{_label(h['id'])} at {h['at'][0]},{h['at'][1]}: Body {h['body']}/{h['maxBody']}"
-                     + ("" if h["alive"] else " (fallen)")
+                     + ("" if h["alive"] else " (fallen)") + (" IN A PIT" if h.get("inPit") else "")
                      + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in h['effects'])}]" if h.get("effects") else ""))
     for m in monsters:
         opts = "; ".join(f"can attack {_label(o['hero'])} from {o['from'][0]},{o['from'][1]} ({o['steps']} steps)" for o in m["canAttack"])
         lines.append(f"{m['name']} ({m['id']}) at {m['at'][0]},{m['at'][1]}: Body {m['body']}, Move {m['move']}, "
                      f"Attack {m['attack']}" + (" SKIPS THIS TURN" if m.get("skipsThisTurn") else "")
                      + (f". {opts}" if opts else ". No hero in reach."))
+    known_traps = list((state.get("traps") or {}).values())
+    if known_traps:
+        lines.append("Traps the heroes know: " + "; ".join(
+            f"{t['kind']} at {t['x']},{t['y']}" + (" (sprung)" if t.get("sprung") else "") for t in known_traps))
     if state.get("pending"):
         lines.append(f"{len(state['pending'])} defense(s) waiting on the board.")
     for r in requests:
@@ -133,6 +143,7 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
         "round": state.get("round"), "phase": state.get("phase"), "active": state.get("active"),
         "zargonDone": state.get("zargonDone"), "heroes": heroes, "monsters": monsters,
         "pending": state.get("pending") or [], "requests": requests, "dead": state.get("dead") or [],
+        "traps": known_traps,
     }
 
 
@@ -212,7 +223,8 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
             if not can_melee(doors, m["x"], m["y"], h["x"], h["y"]):
                 raise Illegal(f"{where}: the {_label(target)} at {h['x']},{h['y']} is not next to {m['x']},{m['y']} "
                               "(or a wall or closed door is between them).")
-            roll = dice.roll_combat(m["attack"] + (1 if fx_.has(h, "dreadlights") else 0))   # Dreadlights: +1 die
+            from .traps import monster_dice
+            roll = dice.roll_combat(monster_dice(state, m, m["attack"]) + (1 if fx_.has(h, "dreadlights") else 0))   # Dreadlights: +1 die
             hits = sum(1 for f in roll if f == "skull")
             last_roll = roll
             ev = {"type": "mattack", "a": _mref(m), "d": {"k": "h", "id": target, "x": h["x"], "y": h["y"]},
@@ -283,7 +295,8 @@ HERO_FIELDS = {"x": int, "y": int, "body": int, "maxBody": int, "mind": int, "ma
                "poisonDamage": int, "spellRing": str}
 MONSTER_FIELDS = {"x": int, "y": int, "body": int, "maxBody": int, "attack": int, "defend": int, "move": int,
                   "mind": int, "name": str, "skipRound": int}
-TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests", "doors", "trapsDisarmed"}
+TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests", "doors", "trapsDisarmed",
+              "traps", "trapsGone"}
 
 
 def _check_square(state: dict[str, Any], quest: dict[str, Any], x: Any, y: Any, what: str) -> None:

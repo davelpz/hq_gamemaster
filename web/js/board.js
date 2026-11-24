@@ -76,6 +76,49 @@ function canMelee(ax,ay,bx,by, diagonal) {
   const e = edgeBetween(ax,ay,bx,by).split(":");
   return !edgeBlocks(e[0], +e[1], +e[2]);
 }
+// Traps the heroes know about (M7): S.traps = {"x,y": {x, y, kind: pit|spear|block|chest, sprung}}. Hidden
+// traps stay on the server and spring when a hero steps on them (hqgm/rules/traps.py).
+const knownTraps = () => Object.values((S && S.traps) || {});
+const rubbleSet = () => new Set(knownTraps().filter(t => t.kind === "block" && t.sprung).map(t => K(t.x,t.y)));
+// Squares a planned path must not cross: a found trap, or an open pit. The hero may still end a move there
+// (stepping in on purpose); to get past, jump it or disarm it.
+const trapStopSet = () => new Set(knownTraps().filter(t => t.kind !== "chest" && !(t.kind === "block" && t.sprung)).map(t => K(t.x,t.y)));
+const hasToolKit = (hid) => hid === "dwarf" || ((S.items || {})[hid] || []).includes("Tool Kit");
+// Where the active hero can land by jumping a trap next to them: [{trap:[x,y], to:[x,y]}].
+function jumpLandings(hid) {
+  const h = S.heroes[hid], out = [];
+  if (!S.turn || (S.turn.moveLeft || 0) < 2 || hasFx(h, "restrained")) return out;
+  const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells(), rub = rubbleSet();
+  const steps = [[1,0],[-1,0],[0,1],[0,-1]];
+  for (const t of knownTraps()) {
+    if (t.kind === "chest" || (t.kind === "block" && t.sprung)) continue;
+    if (Math.abs(t.x - h.x) + Math.abs(t.y - h.y) !== 1) continue;
+    const e = edgeBetween(h.x,h.y,t.x,t.y).split(":");
+    if (edgeBlocks(e[0], +e[1], +e[2])) continue;
+    for (const [dx,dy] of steps) {
+      const lx = t.x+dx, ly = t.y+dy, k = K(lx,ly);
+      if (!inB(lx,ly) || (lx === h.x && ly === h.y)) continue;
+      const e2 = edgeBetween(t.x,t.y,lx,ly).split(":");
+      if (edgeBlocks(e2[0], +e2[1], +e2[2])) continue;
+      if (rock.has(k) || sb.has(k) || fc.has(k) || rub.has(k) || monsterAt(lx,ly) || heroAt(lx,ly)) continue;
+      out.push({ trap: [t.x,t.y], to: [lx,ly] });
+    }
+  }
+  return out;
+}
+// Found, unsprung traps the active hero could disarm now (the Dwarf, or a Tool Kit; an action).
+function disarmable(hid) {
+  const h = S.heroes[hid];
+  if (!S.turn || S.turn.actionDone || !hasToolKit(hid)) return [];
+  return knownTraps().filter(t => {
+    if (t.sprung) return false;
+    if (t.kind === "chest") return canMelee(h.x,h.y,t.x,t.y);
+    if (Math.abs(t.x - h.x) + Math.abs(t.y - h.y) !== 1) return false;
+    const e = edgeBetween(h.x,h.y,t.x,t.y).split(":");
+    return !edgeBlocks(e[0], +e[1], +e[2]) && !monsterAt(t.x,t.y) && !heroAt(t.x,t.y);
+  });
+}
+const TRAP_NAME = { pit: "pit trap", spear: "spear trap", block: "falling block trap", chest: "trapped chest" };
 function monsterAt(x,y) { return Object.values(S.monsters || {}).find(m => m.x===x && m.y===y); }
 function heroAt(x,y, except) { return Object.entries(S.heroes).find(([id,h]) => h.alive && h.x===x && h.y===y && id!==except); }
 function isStairs(x,y) { const st = S && S.board && S.board.stairs; return !!st && x>=st.x && x<st.x+2 && y>=st.y && y<st.y+2; }
@@ -95,17 +138,18 @@ function reachable(hid) {
   const left = held ? 0 : (S.turn.moveLeft || 0);
   // Only what the heroes know: revealed blocked squares and furniture. Anything still hidden is caught
   // by the server when the step is sent, and the move stops there.
-  const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells();
+  const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells(), rub = rubbleSet(), stop = trapStopSet();
   const dist = new Map([[K(h.x,h.y), 0]]), prev = new Map();
   const qq = [[h.x,h.y]];
   while (qq.length) {
     const [x,y] = qq.shift(); const d = dist.get(K(x,y));
     if (d >= left) continue;
+    if (d > 0 && stop.has(K(x,y))) continue;          // a known trap: step onto it, but never through it
     for (const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]) {
       if (!inB(nx,ny) || dist.has(K(nx,ny))) continue;
       const e = edgeBetween(x,y,nx,ny).split(":");
       if (!throughWalls && edgeBlocks(e[0], +e[1], +e[2])) continue;
-      if ((!throughWalls && rock.has(K(nx,ny))) || sb.has(K(nx,ny)) || fc.has(K(nx,ny)) || (!veil && monsterAt(nx,ny))) continue;
+      if ((!throughWalls && rock.has(K(nx,ny))) || sb.has(K(nx,ny)) || fc.has(K(nx,ny)) || rub.has(K(nx,ny)) || (!veil && monsterAt(nx,ny))) continue;
       dist.set(K(nx,ny), d+1); prev.set(K(nx,ny), K(x,y)); qq.push([nx,ny]);
     }
   }
@@ -187,6 +231,8 @@ async function moveHero(target) {
     const [x,y] = steps[i].split(",").map(Number);
     if (!(await act("step", { hero: hid, to: [x, y], last: i === steps.length - 1 }))) break;
     render();
+    // A trap sprang: the turn ended, the move ended (a pit), or the hero must now pick a square off the rubble.
+    if (S.active !== hid || !S.turn || !(S.turn.moveLeft > 0) || S.turn.leaveBlock) break;
     await new Promise(r => setTimeout(r, T(110)));
   }
   busy = false;
@@ -301,6 +347,33 @@ function renderBoard() {
     const gg = el("g", { opacity: ghost ? .35 : 1 }, g);
     el("rect", { x:b.x*CS+1, y:b.y*CS+1, width:CS-2, height:CS-2, fill:"#4a4040", stroke:"#1e1818", "stroke-width":2 }, gg);
     el("path", { d:`M${b.x*CS+6} ${b.y*CS+6} L${b.x*CS+CS-6} ${b.y*CS+CS-6} M${b.x*CS+CS-6} ${b.y*CS+6} L${b.x*CS+6} ${b.y*CS+CS-6}`, stroke:"#9b8f8f", "stroke-width":3 }, gg);
+  }
+  // traps the heroes know about (S.traps). Found: dashed outline; sprung pit: the hole; rubble: fallen stone.
+  for (const t of knownTraps()) {
+    const x = t.x*CS, y = t.y*CS;
+    const gg = el("g", { "pointer-events": "none" }, g);
+    if (t.kind === "chest") {
+      el("circle", { cx:x+CS-9, cy:y+9, r:8, fill:"#c2410c", stroke:"#2b1a0e", "stroke-width":1.5 }, gg);
+      el("text", { x:x+CS-9, y:y+13, "text-anchor":"middle", "font-size":12, "font-weight":800, fill:"#fff" }, gg, "!");
+    } else if (t.kind === "pit" && t.sprung) {
+      el("rect", { x:x+3, y:y+3, width:CS-6, height:CS-6, rx:4, fill:"#1c1512", stroke:"#5b3a26", "stroke-width":3 }, gg);
+      el("rect", { x:x+9, y:y+9, width:CS-18, height:CS-18, rx:3, fill:"#000", opacity:.55 }, gg);
+    } else if (t.kind === "block" && t.sprung) {
+      el("rect", { x:x+1, y:y+1, width:CS-2, height:CS-2, fill:"#6b625a", stroke:"#2a2420", "stroke-width":2 }, gg);
+      for (const [cx,cy,r] of [[.3,.32,.17],[.68,.3,.14],[.45,.66,.2],[.75,.72,.12]])
+        el("circle", { cx:x+cx*CS, cy:y+cy*CS, r:r*CS, fill:"#8d8378", stroke:"#3a322c", "stroke-width":1.5 }, gg);
+    } else {
+      el("rect", { x:x+4, y:y+4, width:CS-8, height:CS-8, rx:4, fill:"#c2410c22", stroke:"#c2410c", "stroke-width":2, "stroke-dasharray":"5 3" }, gg);
+      el("text", { x:x+CS/2, y:y+CS/2+5, "text-anchor":"middle", "font-size":14, "font-weight":800, fill:"#c2410c" }, gg,
+        t.kind === "pit" ? "PIT" : t.kind === "spear" ? "\u2191" : "\u25bc");
+    }
+    el("title", {}, gg, (t.sprung ? "Sprung " : "Found: ") + TRAP_NAME[t.kind]);
+  }
+  if (myTurn) for (const j of jumpLandings(S.active)) {
+    const [lx,ly] = j.to;
+    const r = el("rect", { x:lx*CS+5, y:ly*CS+5, width:CS-10, height:CS-10, rx:5, fill:"#4f7fd955", stroke:"#4f7fd9", "stroke-width":2, "stroke-dasharray":"4 3", class:"cell-hot" }, g);
+    el("title", {}, r, `Jump the ${TRAP_NAME[(S.traps[K(j.trap[0], j.trap[1])] || {}).kind] || "trap"} to here (2 moves, fails on a skull)`);
+    r.addEventListener("click", () => { if (!busy) send("jump", { hero: S.active, trap: j.trap, to: j.to }); });
   }
   // walls
   const wallPath = [];
@@ -449,7 +522,7 @@ function renderSide() {
       return renderHeroCards();
     }
     btn(t.moveRoll ? `Rolled ${t.moveRoll}` : "Roll to move", rollMove, t.moveRoll || (t.actionDone && t.moved) || busy, "brass");
-    btn("Take back move", undoMove, !t.moved || t.actionDone || busy);
+    btn("Take back move", undoMove, !t.moved || t.actionDone || t.noUndo || busy);
     // One button per way this hero can attack the chosen monster (M7): any weapon they carry next to it,
     // a crossbow or a thrown dagger or handaxe from a distance, or bare hands (1 die) when nothing else
     // reaches. The server checks line of sight and range (hqgm/rules/combat.py).
@@ -473,8 +546,14 @@ function renderSide() {
     for (const f of Object.values(S.furniture || {}))
       if (f.carry && !hh.carrying && canMelee(hh.x, hh.y, f.x, f.y))
         btn("Pick up the chest", () => send("pick_up", { hero: S.active, furniture: f.id }), busy, "wide");
-    btn("End turn", endTurn, busy, "wide primary");
-    if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are next to you. Click the one to attack.";
+    // Traps (M7): the Dwarf, or a hero with a Tool Kit, disarms a found trap next to them (an action).
+    for (const tr of disarmable(S.active))
+      btn(`Disarm the ${TRAP_NAME[tr.kind]}`, () => send("disarm", { hero: S.active, trap: [tr.x, tr.y] }), busy, "wide");
+    btn("End turn", endTurn, busy || !!t.leaveBlock, "wide primary");
+    if (t.leaveBlock) hint = "The ceiling is coming down! Click a square next to you to scramble clear: that ends your turn.";
+    else if (jumpLandings(S.active).length && !hint) hint = "Blue squares: jump the trap (2 moves, a skull means you fall in).";
+    if (hint) { /* a trap hint (above) wins */ }
+    else if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are next to you. Click the one to attack.";
     else if (selected && S.monsters[selected] && !opts.length) hint = "Move next to a monster to attack it.";
     else if (!target && (hh.weapons || []).some(w => weaponCard(w).ranged || weaponCard(w).thrown)) hint = "Click a monster to shoot or throw at it.";
   }
@@ -498,6 +577,7 @@ function renderHeroCards() {
         <span class="more">Details ›</span>
       </div>
       ${h.carrying ? `<div class="fxchips"><span class="fxchip" title="1 red die for movement">Carrying ${esc(h.carrying)}</span></div>` : ""}
+      ${h.alive && knownTraps().some(t => t.kind === "pit" && t.sprung && t.x === h.x && t.y === h.y) ? `<div class="fxchips"><span class="fxchip bad" title="One fewer die to attack and defend (never below 1). Step out next turn.">In a pit</span></div>` : ""}
       ${fxChips(h)}
     </button>`;
   }).join("");

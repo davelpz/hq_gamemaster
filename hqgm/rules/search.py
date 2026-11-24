@@ -8,8 +8,10 @@
   puts the quest's wandering monster next to the searcher and it attacks at once (a defense is queued).
 * secret doors: doors in the quest's ``secretDoors`` on the searcher's room, or in sight down their corridor,
   appear (as "closed" in ``doors``).
-* traps: traps in the quest's ``traps`` in the room or in sight are listed in ``trapsFound`` (the board does
-  not draw traps yet; Claude rules on them).
+* traps: live traps in the quest's ``traps`` in the room or in sight become known (``game/state.traps``, see
+  :mod:`hqgm.rules.traps`): the board draws them and offers Jump and Disarm. A chest trap found this way no
+  longer springs on a treasure search (p.16: chest traps spring when a room is searched for treasure
+  "before searching the room for traps").
 * spell: answered with a pointer to cast_spell. other (a question): cleared; ``ruling`` is logged.
 Every result also shows as a parchment ``note`` on the board (deck draws flip their card instead).
 
@@ -87,7 +89,10 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
             result.update(questNote=letter, text=note["text"])
         elif note and note.get("kind") == "treasure" and not taken:
             trap = note.get("trap")
-            if trap and letter not in (state.get("trapsDisarmed") or []):
+            found_first = any(t.get("kind") == "chest" and t.get("furniture") in
+                              {f["id"] for f in quest.get("furniture") or [] if f.get("note") == letter}
+                              for t in (state.get("traps") or {}).values())
+            if trap and letter not in (state.get("trapsDisarmed") or []) and not found_first:
                 # A trapped chest (Quest 2, note A): searching before the trap is disarmed springs it.
                 dmg = fx_.damage_hero(state, hid, int(trap.get("damage") or 1), trap.get("text") or "A trap springs")
                 if trap.get("poison"):
@@ -152,12 +157,12 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
             text = ruling or ("You find a secret door!" if found else "You search the walls carefully but find no secret doors.")
             result["found"] = found
         else:
-            found = [t for t in quest.get("traps") or [] if cell_key(t["x"], t["y"]) in view]
-            known = state.setdefault("trapsFound", [])
-            for t in found:
-                if t not in known:
-                    known.append(t)
-            text = ruling or ("You find a trap!" if found else "You search carefully but find no traps.")
+            from .traps import KIND_NAMES, found_by_search
+            found = found_by_search(state, quest, view)
+            names = [KIND_NAMES.get(t["kind"], t["kind"]) for t in found]
+            text = ruling or (f"You find {'a ' + names[0] if len(names) == 1 else str(len(names)) + ' traps'}! "
+                              "Jump it, or the Dwarf (or a hero with a Tool Kit) can disarm it."
+                              if found else "You search carefully but find no traps.")
             result["found"] = found
         _note(state, rev, now, "Secret doors" if kind == "secret" else "Traps", text, 0, hid)
         log(state, f"The {who} searches for {'secret doors' if kind == 'secret' else 'traps'}: {text}", True)

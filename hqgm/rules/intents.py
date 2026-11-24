@@ -29,6 +29,7 @@ from . import Illegal
 from .geometry import step_edge_blocks
 from .reveal import log, open_door_reveal, reveal_from, rock_set
 from . import effects
+from . import traps
 from .geometry import los
 from .turns import end_turn, finish_action, fresh_turn, label
 
@@ -99,6 +100,8 @@ def hidden_blocker(state: dict[str, Any], quest: dict[str, Any], x: int, y: int,
         return "solid rock"
     if any((b["x"], b["y"]) == (x, y) for b in quest.get("blocked", [])):
         return "a blocked square"
+    if key in traps.rubble(state):
+        return "fallen rubble"
     gone = set(state.get("furnitureGone") or [])
     for f in quest.get("furniture", []):
         if f["id"] in gone:
@@ -171,12 +174,13 @@ def _stairs(state: dict[str, Any], x: int, y: int) -> bool:
 
 
 def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int, int],
-         hero: str | None = None, last: bool = False) -> list[dict[str, Any]]:
+         hero: str | None = None, last: bool = False, fx: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Move the active hero one square to ``to`` and look around. Returns monsters revealed.
 
     Heroes may pass over other heroes but not end a move on one (except on the stairway), so the
     ``last`` step of a move is checked for that. After the last step a hero who already acted loses the
-    rest of the move.
+    rest of the move. A trap on the square springs (:func:`hqgm.rules.traps.on_step`), which can end the
+    move or the turn; the board stops sending steps when it does.
     """
     hid, h = _active_hero(state, hero)
     _no_open_defense(state)
@@ -198,6 +202,10 @@ def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int
     if last and not _stairs(state, x, y) and any(
             o != hid and oh.get("alive") and (oh["x"], oh["y"]) == (x, y) for o, oh in state["heroes"].items()):
         raise Illegal("A move cannot end on another hero.")
+    if traps.in_pit(state, x, y) and any(
+            o != hid and oh.get("alive") and (oh["x"], oh["y"]) == (x, y) for o, oh in state["heroes"].items()):
+        raise Illegal("Another hero is down in that pit.")
+    leaving_rubble = turn.get("leaveBlock")
     h["x"], h["y"] = x, y
     turn["moveLeft"] = turn["moveLeft"] - 1
     turn["moved"] = True
@@ -218,6 +226,9 @@ def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int
             return found
         if turn.get("actionDone"):
             turn["moveLeft"] = 0
+    traps.on_step(state, quest, hid, fx)
+    if leaving_rubble and state.get("turn") is turn:
+        traps.left_block(state, hid)          # stepping off a fallen block ends the turn
     return found
 
 
@@ -266,6 +277,8 @@ def undo_move(state: dict[str, Any], hero: str | None = None) -> None:
     turn = state["turn"]
     if turn.get("actionDone") or not turn.get("moved"):
         raise Illegal("Nothing to take back (or you have already acted).")
+    if turn.get("noUndo"):
+        raise Illegal("A trap was sprung or dice were rolled on this move: it cannot be taken back.")
     h["x"], h["y"] = turn["sx"], turn["sy"]
     turn["moveLeft"] = turn["moveRoll"]
     turn["moved"] = False
@@ -296,8 +309,10 @@ def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
 
 
 def hero_end_turn(state: dict[str, Any], hero: str | None = None) -> None:
-    _active_hero(state, hero)
+    hid, _ = _active_hero(state, hero)
     _no_open_defense(state)
+    if traps.must_leave_block(state, hid):
+        raise Illegal("The ceiling has come down on you: step off the rubble first, ahead or back.")
     end_turn(state)
 
 

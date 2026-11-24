@@ -35,6 +35,9 @@ def static_blockers(quest: dict[str, Any], state: dict[str, Any] | None = None) 
     """Squares no figure may enter: rock, blocked squares and furniture still in place (whole footprint)."""
     out = set(rock_set(quest))
     out |= {cell_key(b["x"], b["y"]) for b in quest.get("blocked", [])}
+    if state:
+        from .traps import rubble
+        out |= rubble(state)                 # a sprung falling block blocks everyone for good
     for f in furniture_in_place(quest, state):
         for y in range(f["y"], f["y"] + f["h"]):
             for x in range(f["x"], f["x"] + f["w"]):
