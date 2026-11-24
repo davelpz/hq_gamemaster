@@ -469,6 +469,10 @@ function renderSide() {
       if (vid === S.active || Math.abs(vh.x - hh.x) + Math.abs(vh.y - hh.y) === 1)
         btn(vid === S.active ? "Break free of the vines" : `Free the ${HERO_META[vid].label}`, () => send("free_hero", { hero: S.active, target: vid }), t.actionDone || busy, "wide");
     }
+    // Quest 4: a chest the heroes may carry, right next to the active hero (picking up is not an action).
+    for (const f of Object.values(S.furniture || {}))
+      if (f.carry && !hh.carrying && canMelee(hh.x, hh.y, f.x, f.y))
+        btn("Pick up the chest", () => send("pick_up", { hero: S.active, furniture: f.id }), busy, "wide");
     btn("End turn", endTurn, busy, "wide primary");
     if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are next to you. Click the one to attack.";
     else if (selected && S.monsters[selected] && !opts.length) hint = "Move next to a monster to attack it.";
@@ -493,6 +497,7 @@ function renderHeroCards() {
         <span><span class="lbl">Atk</span> <strong>${h.attack}${h.bonusAttack ? `<span style="color:var(--brass)">+${h.bonusAttack}</span>` : ""}</strong><span class="sep">•</span><span class="lbl">Def</span> <strong>${h.defend}</strong></span>
         <span class="more">Details ›</span>
       </div>
+      ${h.carrying ? `<div class="fxchips"><span class="fxchip" title="1 red die for movement">Carrying ${esc(h.carrying)}</span></div>` : ""}
       ${fxChips(h)}
     </button>`;
   }).join("");

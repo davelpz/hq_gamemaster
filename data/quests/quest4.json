@@ -1,0 +1,793 @@
+{
+ "id": 4,
+ "name": "Prince Magnus' Gold",
+ "goal": "Recover the three treasure chests and bring them, and all of the gold, back to the stairway.",
+ "parchment": "Three treasure chests have been stolen while being taken to the King. A reward of 240 gold coins has been offered to any group of heroes who return the chests and all of the gold. The thieves are a well-known band of orcs whose lair is in the Dark Mountains. They are led by Gulthor, a Dread warrior.",
+ "reward": {
+  "gold": 240,
+  "split": true,
+  "condition": "all three chests and their gold are back at the stairway"
+ },
+ "stairs": {
+  "x": 19,
+  "y": 14
+ },
+ "rock": [
+  "0,0",
+  "0,1",
+  "0,10",
+  "0,11",
+  "0,12",
+  "0,13",
+  "0,14",
+  "0,15",
+  "0,16",
+  "0,17",
+  "0,2",
+  "0,3",
+  "0,4",
+  "0,5",
+  "0,6",
+  "0,7",
+  "0,8",
+  "0,9",
+  "1,0",
+  "1,1",
+  "1,2",
+  "1,3",
+  "1,4",
+  "1,5",
+  "1,6",
+  "1,7",
+  "1,8",
+  "10,0",
+  "10,12",
+  "10,13",
+  "10,14",
+  "10,15",
+  "10,16",
+  "10,17",
+  "11,12",
+  "11,13",
+  "11,14",
+  "11,15",
+  "11,16",
+  "11,17",
+  "12,12",
+  "12,13",
+  "12,14",
+  "12,15",
+  "12,16",
+  "12,4",
+  "12,5",
+  "12,6",
+  "13,12",
+  "13,13",
+  "13,14",
+  "13,15",
+  "13,16",
+  "13,4",
+  "13,5",
+  "13,6",
+  "14,1",
+  "14,12",
+  "14,13",
+  "14,14",
+  "14,15",
+  "14,16",
+  "14,17",
+  "14,2",
+  "14,3",
+  "14,4",
+  "14,5",
+  "15,1",
+  "15,12",
+  "15,13",
+  "15,14",
+  "15,15",
+  "15,16",
+  "15,17",
+  "15,2",
+  "15,3",
+  "15,4",
+  "15,5",
+  "16,1",
+  "16,11",
+  "16,12",
+  "16,13",
+  "16,14",
+  "16,15",
+  "16,16",
+  "16,17",
+  "16,2",
+  "16,3",
+  "16,4",
+  "16,5",
+  "17,1",
+  "17,10",
+  "17,11",
+  "17,12",
+  "17,13",
+  "17,14",
+  "17,15",
+  "17,16",
+  "17,17",
+  "17,2",
+  "17,3",
+  "17,4",
+  "17,5",
+  "17,6",
+  "17,7",
+  "17,8",
+  "18,1",
+  "18,10",
+  "18,11",
+  "18,12",
+  "18,13",
+  "18,2",
+  "18,3",
+  "18,4",
+  "18,5",
+  "18,6",
+  "18,7",
+  "18,8",
+  "19,1",
+  "19,10",
+  "19,11",
+  "19,12",
+  "19,13",
+  "19,2",
+  "19,3",
+  "19,4",
+  "19,5",
+  "19,6",
+  "19,7",
+  "19,8",
+  "2,0",
+  "2,1",
+  "2,2",
+  "2,3",
+  "2,4",
+  "2,5",
+  "2,6",
+  "2,7",
+  "2,8",
+  "20,1",
+  "20,10",
+  "20,11",
+  "20,12",
+  "20,13",
+  "20,2",
+  "20,3",
+  "20,4",
+  "20,5",
+  "20,6",
+  "20,7",
+  "20,8",
+  "21,1",
+  "21,10",
+  "21,11",
+  "21,12",
+  "21,13",
+  "21,2",
+  "21,3",
+  "21,4",
+  "22,1",
+  "22,10",
+  "22,11",
+  "22,12",
+  "22,13",
+  "22,2",
+  "22,3",
+  "22,4",
+  "23,1",
+  "23,10",
+  "23,11",
+  "23,12",
+  "23,13",
+  "23,2",
+  "23,3",
+  "23,4",
+  "24,1",
+  "24,10",
+  "24,11",
+  "24,12",
+  "24,13",
+  "24,2",
+  "24,3",
+  "24,4",
+  "25,10",
+  "25,11",
+  "25,12",
+  "25,13",
+  "25,14",
+  "25,15",
+  "25,16",
+  "25,17",
+  "25,18",
+  "3,0",
+  "3,1",
+  "3,2",
+  "3,3",
+  "3,4",
+  "3,5",
+  "3,6",
+  "3,7",
+  "3,8",
+  "4,0",
+  "4,1",
+  "4,2",
+  "4,3",
+  "4,4",
+  "4,5",
+  "4,6",
+  "4,7",
+  "4,8",
+  "5,0",
+  "5,10",
+  "5,11",
+  "5,12",
+  "5,13",
+  "5,14",
+  "5,15",
+  "5,16",
+  "5,17",
+  "6,0",
+  "6,10",
+  "6,11",
+  "6,12",
+  "6,13",
+  "6,14",
+  "6,15",
+  "6,16",
+  "6,17",
+  "7,0",
+  "7,13",
+  "7,14",
+  "7,15",
+  "7,16",
+  "7,17",
+  "8,0",
+  "8,13",
+  "8,14",
+  "8,15",
+  "8,16",
+  "8,17",
+  "9,0",
+  "9,10",
+  "9,11",
+  "9,12",
+  "9,13",
+  "9,14",
+  "9,15",
+  "9,16",
+  "9,17"
+ ],
+ "doors": [
+  {
+   "x": 9,
+   "y": 2,
+   "d": "V",
+   "key": "V:9:2"
+  },
+  {
+   "x": 5,
+   "y": 4,
+   "d": "H",
+   "key": "H:5:4"
+  },
+  {
+   "x": 9,
+   "y": 7,
+   "d": "V",
+   "key": "V:9:7"
+  },
+  {
+   "x": 5,
+   "y": 9,
+   "d": "H",
+   "key": "H:5:9"
+  },
+  {
+   "x": 9,
+   "y": 6,
+   "d": "H",
+   "key": "H:9:6"
+  },
+  {
+   "x": 7,
+   "y": 10,
+   "d": "H",
+   "key": "H:7:10"
+  },
+  {
+   "x": 2,
+   "y": 10,
+   "d": "H",
+   "key": "H:2:10"
+  },
+  {
+   "x": 3,
+   "y": 14,
+   "d": "H",
+   "key": "H:3:14"
+  },
+  {
+   "x": 1,
+   "y": 18,
+   "d": "H",
+   "key": "H:1:18"
+  },
+  {
+   "x": 16,
+   "y": 9,
+   "d": "V",
+   "key": "V:16:9"
+  },
+  {
+   "x": 21,
+   "y": 17,
+   "d": "V",
+   "key": "V:21:17"
+  },
+  {
+   "x": 23,
+   "y": 18,
+   "d": "H",
+   "key": "H:23:18"
+  },
+  {
+   "x": 25,
+   "y": 7,
+   "d": "V",
+   "key": "V:25:7"
+  },
+  {
+   "x": 21,
+   "y": 9,
+   "d": "H",
+   "key": "H:21:9"
+  }
+ ],
+ "secretDoors": [
+  {
+   "x": 12,
+   "y": 2,
+   "d": "V",
+   "key": "V:12:2"
+  }
+ ],
+ "blocked": [
+  {
+   "id": "b0",
+   "x": 11,
+   "y": 0
+  },
+  {
+   "id": "b1",
+   "x": 12,
+   "y": 3
+  },
+  {
+   "id": "b2",
+   "x": 13,
+   "y": 3
+  },
+  {
+   "id": "b3",
+   "x": 11,
+   "y": 6
+  },
+  {
+   "id": "b4",
+   "x": 14,
+   "y": 6
+  },
+  {
+   "id": "b5",
+   "x": 1,
+   "y": 9
+  },
+  {
+   "id": "b6",
+   "x": 9,
+   "y": 9
+  },
+  {
+   "id": "b7",
+   "x": 16,
+   "y": 10
+  },
+  {
+   "id": "b8",
+   "x": 25,
+   "y": 9
+  },
+  {
+   "id": "b9",
+   "x": 0,
+   "y": 18
+  },
+  {
+   "id": "b10",
+   "x": 12,
+   "y": 17
+  },
+  {
+   "id": "b11",
+   "x": 13,
+   "y": 17
+  },
+  {
+   "id": "b12",
+   "x": 24,
+   "y": 18
+  }
+ ],
+ "furniture": [
+  {
+   "id": "f0",
+   "t": "cupboard",
+   "x": 9,
+   "y": 1,
+   "w": 3,
+   "h": 1
+  },
+  {
+   "id": "f1",
+   "t": "rack",
+   "x": 6,
+   "y": 4,
+   "w": 3,
+   "h": 2
+  },
+  {
+   "id": "f2",
+   "t": "chest",
+   "x": 10,
+   "y": 8,
+   "w": 1,
+   "h": 1,
+   "note": "A"
+  },
+  {
+   "id": "f3",
+   "t": "chest",
+   "x": 10,
+   "y": 9,
+   "w": 1,
+   "h": 1,
+   "note": "A"
+  },
+  {
+   "id": "f4",
+   "t": "chest",
+   "x": 10,
+   "y": 10,
+   "w": 1,
+   "h": 1,
+   "note": "A"
+  },
+  {
+   "id": "f5",
+   "t": "fireplace",
+   "x": 22,
+   "y": 5,
+   "w": 3,
+   "h": 1
+  },
+  {
+   "id": "f6",
+   "t": "table",
+   "x": 1,
+   "y": 14,
+   "w": 2,
+   "h": 3
+  }
+ ],
+ "monsters": [
+  {
+   "id": "gulthor",
+   "t": "dread_warrior",
+   "x": 11,
+   "y": 9,
+   "move": 7,
+   "attack": 4,
+   "defend": 4,
+   "body": 3,
+   "mind": 3,
+   "name": "Gulthor"
+  },
+  {
+   "id": "or1",
+   "t": "orc",
+   "x": 7,
+   "y": 2,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or2",
+   "t": "orc",
+   "x": 12,
+   "y": 8,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or3",
+   "t": "orc",
+   "x": 12,
+   "y": 10,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or4",
+   "t": "orc",
+   "x": 16,
+   "y": 9,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or5",
+   "t": "orc",
+   "x": 22,
+   "y": 7,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or6",
+   "t": "orc",
+   "x": 21,
+   "y": 8,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or7",
+   "t": "orc",
+   "x": 23,
+   "y": 8,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or8",
+   "t": "orc",
+   "x": 2,
+   "y": 10,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or9",
+   "t": "orc",
+   "x": 3,
+   "y": 10,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or10",
+   "t": "orc",
+   "x": 3,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or11",
+   "t": "orc",
+   "x": 4,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or12",
+   "t": "orc",
+   "x": 2,
+   "y": 18,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "go1",
+   "t": "goblin",
+   "x": 5,
+   "y": 5,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go2",
+   "t": "goblin",
+   "x": 8,
+   "y": 7,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go3",
+   "t": "goblin",
+   "x": 13,
+   "y": 7,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go4",
+   "t": "goblin",
+   "x": 13,
+   "y": 11,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go5",
+   "t": "goblin",
+   "x": 22,
+   "y": 15,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go6",
+   "t": "goblin",
+   "x": 23,
+   "y": 16,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "ab1",
+   "t": "abomination",
+   "x": 12,
+   "y": 9,
+   "move": 6,
+   "attack": 3,
+   "defend": 3,
+   "body": 2,
+   "mind": 3
+  }
+ ],
+ "letters": {
+  "A": [
+   10,
+   11
+  ]
+ },
+ "heroStats": {
+  "barbarian": {
+   "attack": 3,
+   "defend": 2,
+   "body": 8,
+   "mind": 2,
+   "weapon": "Broadsword"
+  },
+  "dwarf": {
+   "attack": 2,
+   "defend": 2,
+   "body": 7,
+   "mind": 3,
+   "weapon": "Shortsword"
+  },
+  "elf": {
+   "attack": 2,
+   "defend": 2,
+   "body": 6,
+   "mind": 4,
+   "weapon": "Shortsword"
+  },
+  "wizard": {
+   "attack": 1,
+   "defend": 2,
+   "body": 4,
+   "mind": 6,
+   "weapon": "Dagger"
+  }
+ },
+ "wandering": "abomination",
+ "traps": [
+  {
+   "x": 25,
+   "y": 1,
+   "kind": "spear"
+  },
+  {
+   "x": 9,
+   "y": 6,
+   "kind": "spear"
+  },
+  {
+   "x": 9,
+   "y": 7,
+   "kind": "pit"
+  },
+  {
+   "x": 15,
+   "y": 6,
+   "kind": "spear"
+  },
+  {
+   "x": 16,
+   "y": 7,
+   "kind": "pit"
+  },
+  {
+   "x": 6,
+   "y": 9,
+   "kind": "pit"
+  },
+  {
+   "x": 4,
+   "y": 17,
+   "kind": "spear"
+  }
+ ],
+ "notes": {
+  "A": {
+   "kind": "carry",
+   "item": "Royal Chest",
+   "text": "These are the three chests, marked with the prince's royal seal. Each is locked and holds 250 gold coins and other items of value to Prince Magnus and the King. A hero can carry only one chest at a time, and rolls only 1 red die for movement while carrying it. The heroes cannot keep the gold inside the chests."
+  }
+ },
+ "_comment": "Transcribed 24 Nov 2026 from the 2021 Quest Book page 11 (docs/F3649...rulebook.pdf, PDF page 19), checked with scripts/quest_check.py and the overlay. Gulthor uses the standard Dread warrior stats (the quest gives none). Traps are on the map without notes; the server does not spring traps yet."
+}

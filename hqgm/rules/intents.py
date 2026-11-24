@@ -99,7 +99,10 @@ def hidden_blocker(state: dict[str, Any], quest: dict[str, Any], x: int, y: int,
         return "solid rock"
     if any((b["x"], b["y"]) == (x, y) for b in quest.get("blocked", [])):
         return "a blocked square"
+    gone = set(state.get("furnitureGone") or [])
     for f in quest.get("furniture", []):
+        if f["id"] in gone:
+            continue
         if f["x"] <= x < f["x"] + f["w"] and f["y"] <= y < f["y"] + f["h"]:
             return "furniture"
     if through_monsters:
@@ -147,7 +150,10 @@ def roll_move(state: dict[str, Any], hero: str | None = None) -> list[int]:
     mult = max([e.get("mult", 1) for e in effects.get(h, "moveDice")] or [1])     # Swift Wind, Potion of Speed
     bonus = sum(e.get("n", 0) for e in effects.get(h, "moveBonus"))              # Potion of Dexterity
     srcs = [e["src"] for e in effects.get(h, "moveDice") + effects.get(h, "moveBonus")]
-    reds = dice.roll_red(int(h.get("moveDice", 2)) * mult)                      # plate mail: 1 red die (M7)
+    if h.get("carrying"):
+        reds = dice.roll_red(1)               # carrying a chest (Quest 4): only 1 red die, whatever else applies
+    else:
+        reds = dice.roll_red(int(h.get("moveDice", 2)) * mult)                  # plate mail: 1 red die (M7)
     total = sum(reds) + bonus
     effects.remove(h, "moveDice")
     effects.remove(h, "moveBonus")
@@ -213,6 +219,30 @@ def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int
         if turn.get("actionDone"):
             turn["moveLeft"] = 0
     return found
+
+
+def pick_up(state: dict[str, Any], quest: dict[str, Any], furniture: str, hero: str | None = None) -> None:
+    """Lift a piece the quest lets heroes carry (Quest 4's royal chests): the active hero stands next to it
+    (side, front or rear, no wall between). Picking things up is not an action (rulebook p.12). A hero carries
+    one at a time and rolls only 1 red die for movement while carrying it."""
+    from .geometry import can_melee
+    hid, h = _active_hero(state, hero)
+    _no_open_defense(state)
+    f = (state.get("furniture") or {}).get(furniture)
+    qf = next((x for x in quest.get("furniture", []) if x["id"] == furniture), None)
+    note = ((quest.get("notes") or {}).get((qf or {}).get("note") or "") or {})
+    if not f or not qf or note.get("kind") != "carry":
+        raise Illegal("There is nothing here the heroes can carry.")
+    if h.get("carrying"):
+        raise Illegal(f"The {label(hid)} already carries a {h['carrying']}: one at a time.")
+    if not can_melee(state.get("doors") or {}, h["x"], h["y"], qf["x"], qf["y"]):
+        raise Illegal("Stand right next to it to pick it up.")
+    item = note.get("item") or "Chest"
+    del state["furniture"][furniture]
+    state["furnitureGone"] = (state.get("furnitureGone") or []) + [furniture]
+    state.setdefault("items", {}).setdefault(hid, []).append(item)
+    h["carrying"] = item
+    log(state, f"The {label(hid)} picks up a {item}. Carrying it, they roll only 1 red die to move.")
 
 
 def free_hero(state: dict[str, Any], target: str, hero: str | None = None) -> None:

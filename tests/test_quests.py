@@ -110,3 +110,62 @@ def test_quest_3_staff_from_the_armory_is_a_weapon_the_finder_can_use_and_keep()
     c = camp.new_campaign(Q3)
     camp.end_quest(c, s, Q3, "won")
     assert c["heroes"]["elf"]["weapons"] == ["Shortsword", "Staff"]
+
+
+# ----- Quest 4: Prince Magnus' Gold (Quest Book page 11) -----
+
+from hqgm import dice as dicemod  # noqa: E402
+from hqgm.rules.intents import pick_up, roll_move, step  # noqa: E402
+from hqgm.rules.items import give_item  # noqa: E402
+from hqgm.rules.reveal import reveal_room  # noqa: E402
+
+Q4 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest4.json").read_text(encoding="utf-8"))
+
+
+def q4_at_the_chests(hero="barbarian", at=(11, 8)):
+    s = new_game(Q4)
+    reveal_room(s, Q4, "K")
+    s["monsters"] = {}                                        # the guards are dealt with
+    s["heroes"][hero].update(x=at[0], y=at[1])
+    return s
+
+
+def test_quest_4_is_valid_and_starts_in_room_u():
+    assert validate(Q4) == []
+    s = new_game(Q4)
+    assert s["rooms"] == {"U": True} and next(m for m in Q4["monsters"] if m["id"] == "gulthor")["name"] == "Gulthor"
+    assert all(f.get("carry") for f in q4_at_the_chests()["furniture"].values() if f["t"] == "chest")
+
+
+def test_carrying_a_chest_one_at_a_time_with_one_red_die():
+    s = q4_at_the_chests()
+    pick_up(s, Q4, "f2")                                      # the chest at 10,8, right beside the Barbarian
+    h = s["heroes"]["barbarian"]
+    assert h["carrying"] == "Royal Chest" and s["items"]["barbarian"] == ["Royal Chest"]
+    assert "f2" not in s["furniture"] and s["furnitureGone"] == ["f2"]
+    h.update(x=11, y=9)
+    with pytest.raises(Illegal, match="one at a time"):
+        pick_up(s, Q4, "f3")
+    prev = dicemod.set_rng(type("R", (), {"choice": lambda self, q: q[0], "randint": lambda self, a, b: 4})())
+    try:
+        assert roll_move(s) == [4]                            # 1 red die while carrying
+    finally:
+        dicemod.set_rng(prev)
+    s["turn"]["moveLeft"] = 2
+    h.update(x=11, y=8)
+    step(s, Q4, (10, 8), last=True)                           # the square the chest stood on is free now
+
+
+def test_a_chest_can_change_hands_and_is_not_kept_after_the_quest():
+    from hqgm.rules import campaign as camp
+    s = q4_at_the_chests()
+    pick_up(s, Q4, "f2")
+    s["heroes"]["dwarf"]["carrying"] = "Royal Chest"
+    with pytest.raises(Illegal, match="already carries"):
+        give_item(s, "barbarian", "dwarf", "Royal Chest")
+    del s["heroes"]["dwarf"]["carrying"]
+    give_item(s, "barbarian", "dwarf", "Royal Chest")
+    assert s["heroes"]["dwarf"]["carrying"] == "Royal Chest" and "carrying" not in s["heroes"]["barbarian"]
+    c = camp.new_campaign(Q4)
+    camp.end_quest(c, s, Q4, "won", reward_each=60)
+    assert "Royal Chest" not in c["heroes"]["dwarf"]["items"] and c["heroes"]["dwarf"]["gold"] == 60

@@ -252,7 +252,7 @@ def _free_squares_around(state: dict[str, Any], quest: dict[str, Any], x: int, y
     """The ``n`` free squares closest to (x, y), walking out through open edges (for summoned monsters)."""
     from .movement import static_blockers
     from .geometry import step_edge_blocks
-    blocked = static_blockers(quest) | _figures(state)
+    blocked = static_blockers(quest, state) | _figures(state)
     doors = state.get("doors") or {}
     seen, frontier, out = {(x, y)}, [(x, y)], []
     while frontier and len(out) < n:

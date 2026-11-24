@@ -137,8 +137,10 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   Board shows one button per usable weapon. 428 pytest tests pass.
   Quest 3 (Lair of the Orc Warlord, PDF page 18) transcribed and checked against the map; weapons found in a
   quest join the hero's weapons and the campaign. 432 pytest tests pass.
-  Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 4 to 14,
-  artifact weapon powers. The Rogue moved to M9 (2022 expansion).
+  Quest 4 (Prince Magnus' Gold, PDF page 19) transcribed and checked; carried chests added (pick up, one per
+  hero, 1 red die to move, hand over, not kept after the quest). 435 pytest tests pass.
+  Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 5 to 14,
+  artifact weapon powers, springing map traps (pit, spear) on the server. The Rogue moved to M9 (2022 expansion).
 
 ## M9. Expansions (after the 2021 base game is complete)
 

@@ -74,7 +74,7 @@ def monster_options(state: dict[str, Any], quest: dict[str, Any], mid: str) -> d
 
 def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
     """Everything Claude needs for a ZT or a resolve, without the full state blob."""
-    blockers = static_blockers(quest)
+    blockers = static_blockers(quest, state)
     heroes = []
     for hid in state.get("order", []):
         h = state["heroes"][hid]
@@ -152,7 +152,7 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
         raise Illegal("Zargon's turn is already done this round.")
     if not isinstance(actions, list):
         raise Illegal('actions must be a list like [{"monster": "or2", "to": [8, 9], "attack": "elf"}].')
-    blockers = static_blockers(quest)
+    blockers = static_blockers(quest, state)
     doors = state.get("doors") or {}
     seen: set[str] = set()
     events, pending, results = [], [], []
@@ -289,7 +289,7 @@ TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests
 def _check_square(state: dict[str, Any], quest: dict[str, Any], x: Any, y: Any, what: str) -> None:
     if not (isinstance(x, int) and isinstance(y, int) and in_bounds(x, y)):
         raise Illegal(f"{what}: {x},{y} is not on the board.")
-    if cell_key(x, y) in static_blockers(quest):
+    if cell_key(x, y) in static_blockers(quest, state):
         raise Illegal(f"{what}: {x},{y} is rock, a blocked square or furniture.")
 
 

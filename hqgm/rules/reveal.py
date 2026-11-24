@@ -85,7 +85,10 @@ def reveal_room(state: dict[str, Any], quest: dict[str, Any], room: str | None) 
     found: list[dict[str, Any]] = []
     for f in quest.get("furniture", []):
         if in_room(f["x"], f["y"]) and f["id"] not in furniture:
-            furniture[f["id"]] = {k: f[k] for k in PUBLIC_FURNITURE_KEYS if k in f}
+            pub = {k: f[k] for k in PUBLIC_FURNITURE_KEYS if k in f}
+            if ((quest.get("notes") or {}).get(f.get("note") or "") or {}).get("kind") == "carry":
+                pub["carry"] = True        # a chest the heroes can pick up (Quest 4); not a secret once seen
+            furniture[f["id"]] = pub
     for b in quest.get("blocked", []):
         if in_room(b["x"], b["y"]) and b["id"] not in blocked:
             blocked[b["id"]] = dict(b)

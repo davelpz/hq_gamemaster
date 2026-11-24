@@ -47,6 +47,7 @@ ACTIONS = {
     "use_item": '"item", optional "target" (Holy Water, Elixir of Life, Rod of Telekinesis)',
     "give_item": '"item" and "to" (another hero), on the giver\'s turn',
     "free_hero": '"target": the hero held by vines (yourself or a hero next to you)',
+    "pick_up": '"furniture": the id of a piece the quest lets heroes carry (Quest 4\'s chests)',
     "finish_attack": '"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
     "buy": '"hero" and "item" (an armory card), between quests',
     "equip": '"hero" and "item" (a weapon they own, or armor they carry), between quests',
@@ -135,6 +136,8 @@ def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args
     elif action == "finish_attack":
         hid, _ = intents.active_hero(state, hero)
         combat.finish_attack(state, hid, bool(args.get("reroll")), fx)
+    elif action == "pick_up":
+        intents.pick_up(state, quest, str(args.get("furniture")), hero)
     elif action == "free_hero":
         intents.free_hero(state, str(args.get("target")), hero)
     else:

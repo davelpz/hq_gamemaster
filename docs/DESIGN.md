@@ -124,7 +124,9 @@ Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer nee
 `kind` is `treasure` (optional `gold`, `items`, `once`, and `trap` {damage, poison, text}: a trapped chest that
 springs on the first search unless the trap was disarmed, listed in `game/state.trapsDisarmed`), `event` (a
 scripted moment played with the MCP tool `trigger_event`: `revealAll`, `openAllDoors`, `ally`, `title`,
-`scroll` for the players' text; Quest 2's alarm), `search` (flavor on any search), `monster` (changes a monster, not a treasure note)
+`scroll` for the players' text; Quest 2's alarm), `carry` (furniture the heroes can pick up and carry, with
+`item`: Quest 4's royal chests; the board shows a Pick up button, the bearer moves with 1 red die, the piece
+leaves the board via `game/state.furnitureGone`), `search` (flavor on any search), `monster` (changes a monster, not a treasure note)
 or `trap`/`secret` (later quests). The server never sends `notes` to a browser.
 
 ### 4.3 Target model (M3+)

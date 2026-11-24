@@ -181,6 +181,13 @@ def give_item(state: dict[str, Any], giver: str, to: str, item: str) -> None:
     items = (state.get("items") or {}).get(giver, [])
     if item not in items:
         raise Illegal(f"The {_label(giver)} does not carry {item}.")
+    g, r = state["heroes"][giver], state["heroes"][to]
+    if g.get("carrying") == item:
+        # A carried chest (Quest 4) changes hands; the new bearer may carry only one.
+        if r.get("carrying"):
+            raise Illegal(f"The {_label(to)} already carries a {r['carrying']}.")
+        del g["carrying"]
+        r["carrying"] = item
     items.remove(item)
     state.setdefault("items", {}).setdefault(to, []).append(item)
     log(state, f"The {_label(giver)} gives {item} to the {_label(to)}.")

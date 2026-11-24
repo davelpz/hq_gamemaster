@@ -22,7 +22,7 @@ from .board import H, MONSTER_STATS, ROOMS, W, cell_key, door_cells, in_bounds, 
 
 REQUIRED = ("id", "name", "goal", "stairs", "rock", "doors", "blocked", "furniture", "monsters", "letters",
             "heroStats", "wandering", "notes")
-NOTE_KINDS = {"treasure", "search", "monster", "trap", "secret", "event"}   # event: a scripted moment (Sir Ragnar found)
+NOTE_KINDS = {"treasure", "search", "monster", "trap", "secret", "event", "carry"}   # event: a scripted moment (Sir Ragnar found)
 FURNITURE = {"tomb", "chest", "table", "sorcerers_table", "fireplace", "throne", "rack", "bookcase",
              "alchemists_bench", "weapons_rack", "cupboard"}
 

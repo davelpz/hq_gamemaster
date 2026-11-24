@@ -25,11 +25,17 @@ from .geometry import can_melee, step_edge_blocks
 from .reveal import rock_set
 
 
-def static_blockers(quest: dict[str, Any]) -> set[str]:
-    """Squares no figure may enter: rock, blocked squares and furniture (whole footprint)."""
+def furniture_in_place(quest: dict[str, Any], state: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """The quest's furniture minus pieces carried off (Quest 4's chests: game/state.furnitureGone)."""
+    gone = set((state or {}).get("furnitureGone") or [])
+    return [f for f in quest.get("furniture", []) if f["id"] not in gone]
+
+
+def static_blockers(quest: dict[str, Any], state: dict[str, Any] | None = None) -> set[str]:
+    """Squares no figure may enter: rock, blocked squares and furniture still in place (whole footprint)."""
     out = set(rock_set(quest))
     out |= {cell_key(b["x"], b["y"]) for b in quest.get("blocked", [])}
-    for f in quest.get("furniture", []):
+    for f in furniture_in_place(quest, state):
         for y in range(f["y"], f["y"] + f["h"]):
             for x in range(f["x"], f["x"] + f["w"]):
                 out.add(cell_key(x, y))
@@ -50,7 +56,7 @@ def monster_reach(state: dict[str, Any], quest: dict[str, Any], mid: str,
     doors = state.get("doors") or {}
     heroes = {cell_key(h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive")}
     others = figure_squares(state, mid) - heroes          # other monsters: pass through, never stop on
-    blocked = (blockers if blockers is not None else static_blockers(quest)) | heroes
+    blocked = (blockers if blockers is not None else static_blockers(quest, state)) | heroes
     start = (m["x"], m["y"])
     dist = {cell_key(*start): 0}
     queue = deque([start])
