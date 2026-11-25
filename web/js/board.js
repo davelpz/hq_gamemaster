@@ -119,6 +119,17 @@ function disarmable(hid) {
   });
 }
 const TRAP_NAME = { pit: "pit trap", spear: "spear trap", block: "falling block trap", chest: "trapped chest" };
+// Fog of war: what the heroes have explored. A revealed room (S.rooms) or a corridor square a hero has seen
+// (S.seenCells, kept by the server for the rest of the quest). Games saved before the fog have no seenCells:
+// they show no fog. The #zargon peek view shows everything.
+function exploredSet() {
+  if (!S || !Array.isArray(S.seenCells) || peek()) return null;
+  const out = new Set(S.seenCells), rooms = S.rooms || {};
+  for (let y=0; y<H; y++) for (let x=0; x<W; x++) { const r = reg(x,y); if (r && rooms[r]) out.add(K(x,y)); }
+  const st = S.board && S.board.stairs;
+  if (st) for (const [dx,dy] of [[0,0],[1,0],[0,1],[1,1]]) out.add(K(st.x+dx, st.y+dy));
+  return out;
+}
 function monsterAt(x,y) { return Object.values(S.monsters || {}).find(m => m.x===x && m.y===y); }
 function heroAt(x,y, except) { return Object.entries(S.heroes).find(([id,h]) => h.alive && h.x===x && h.y===y && id!==except); }
 function isStairs(x,y) { const st = S && S.board && S.board.stairs; return !!st && x>=st.x && x<st.x+2 && y>=st.y && y<st.y+2; }
@@ -139,6 +150,7 @@ function reachable(hid) {
   // Only what the heroes know: revealed blocked squares and furniture. Anything still hidden is caught
   // by the server when the step is sent, and the move stops there.
   const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells(), rub = rubbleSet(), stop = trapStopSet();
+  const known = exploredSet();          // fog: only squares the heroes have explored (Pass Through Rock excepted)
   const dist = new Map([[K(h.x,h.y), 0]]), prev = new Map();
   const qq = [[h.x,h.y]];
   while (qq.length) {
@@ -150,6 +162,7 @@ function reachable(hid) {
       const e = edgeBetween(x,y,nx,ny).split(":");
       if (!throughWalls && edgeBlocks(e[0], +e[1], +e[2])) continue;
       if ((!throughWalls && rock.has(K(nx,ny))) || sb.has(K(nx,ny)) || fc.has(K(nx,ny)) || rub.has(K(nx,ny)) || (!veil && monsterAt(nx,ny))) continue;
+      if (known && !throughWalls && !known.has(K(nx,ny))) continue;
       dist.set(K(nx,ny), d+1); prev.set(K(nx,ny), K(x,y)); qq.push([nx,ny]);
     }
   }
@@ -380,6 +393,19 @@ function renderBoard() {
   for (let y=0; y<H; y++) for (let x=0; x<=W; x++) if (isWallEdge("V",x,y)) wallPath.push(`M${x*CS} ${y*CS}V${(y+1)*CS}`);
   for (let y=0; y<=H; y++) for (let x=0; x<W; x++) if (isWallEdge("H",x,y)) wallPath.push(`M${x*CS} ${y*CS}H${(x+1)*CS}`);
   el("path", { d: wallPath.join(""), stroke:"#7e1d2a", "stroke-width":5, "stroke-linecap":"square", fill:"none" }, g);
+  // fog of war over everything unexplored (walls included); known doors, figures and reach highlights on top
+  const known = exploredSet();
+  if (known) {
+    const fog = [];
+    // Each square overlaps its neighbours by 1px (no seams); on the board's outer edge it reaches 4px further
+    // to hide the outer wall's stroke, without eating into the walls of explored rooms inside.
+    for (let y=0; y<H; y++) for (let x=0; x<W; x++) if (!known.has(K(x,y))) {
+      const x0 = x*CS - (x === 0 ? 4 : 1), y0 = y*CS - (y === 0 ? 4 : 1);
+      const x1 = (x+1)*CS + (x === W-1 ? 4 : 1), y1 = (y+1)*CS + (y === H-1 ? 4 : 1);
+      fog.push(`M${x0} ${y0}H${x1}V${y1}H${x0}z`);
+    }
+    if (fog.length) el("path", { d: fog.join(""), fill: "#15110f", class: "fog", "pointer-events": "none" }, g);
+  }
   // doors
   // Only doors the heroes know about are in S.doors; the key says where each one is.
   for (const d of Object.keys(S.doors || {}).map(parseDoor)) {

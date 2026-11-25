@@ -51,7 +51,7 @@ class DiceStream:
 
 def normalize(state: dict, keep_log: int | None = None) -> dict:
     s = copy.deepcopy(state)
-    for k in ("rev", "by", "board", "notesTaken"):
+    for k in ("rev", "by", "board", "notesTaken", "seenCells"):     # seenCells: fog of war, added after M2
         s.pop(k, None)
     if s.get("fx"):
         s["fx"].pop("id", None)

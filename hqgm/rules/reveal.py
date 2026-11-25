@@ -8,6 +8,10 @@ Three ways things get revealed, all writing into ``game/state``:
 * :func:`open_door_reveal`: a door opens. The rooms on both sides are revealed, then the active hero
   looks around again.
 
+Fog of war (Dave, 24 Nov 2026): the board covers every square the heroes have not explored. Explored means a
+room in ``rooms``, or a corridor square in ``seenCells`` (every corridor square a hero has had in line of
+sight, kept for the rest of the quest). Only squares the heroes saw are listed, so the map stays private.
+
 Inputs are plain dicts: ``state`` (game/state, mutated in place) and ``quest`` (the private zargon/questN
 map). Only what the heroes may know is copied into ``state``. Furniture ``note`` letters (which room
 holds a quest note) stay in the quest map.
@@ -120,10 +124,21 @@ def visible_corridor(state: dict[str, Any], quest: dict[str, Any], x: int, y: in
     return visible
 
 
+def _remember(state: dict[str, Any], keys: Any) -> None:
+    """Add corridor squares to ``seenCells`` (the fog lifts there for good), in the order first seen."""
+    seen = state.setdefault("seenCells", [])
+    have = set(seen)
+    for k in keys:
+        if k not in have:
+            seen.append(k)
+            have.add(k)
+
+
 def reveal_from(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> list[dict[str, Any]]:
     """A hero looks around from (x, y). Returns every monster found (room and corridor)."""
     found = reveal_room(state, quest, reg(x, y))
     visible = visible_corridor(state, quest, x, y)
+    _remember(state, (k for k in visible if not reg(*(int(v) for v in k.split(",")))))
     blocked = state.setdefault("blocked", {})
     doors = state.setdefault("doors", {})
     spotted: list[dict[str, Any]] = []
@@ -155,6 +170,9 @@ def reveal_all(state: dict[str, Any], quest: dict[str, Any], open_doors: bool = 
     blocked = state.setdefault("blocked", {})
     for b in quest.get("blocked", []):
         blocked.setdefault(b["id"], dict(b))
+    rock = rock_set(quest)
+    _remember(state, (cell_key(x, y) for y in range(H) for x in range(W)
+                      if not reg(x, y) and cell_key(x, y) not in rock))      # the whole dungeon, no fog left
     corridor = [m for m in quest.get("monsters", []) if not reg(m["x"], m["y"]) and not _seen(state, m["id"])]
     for m in corridor:
         add_monster(state, m)

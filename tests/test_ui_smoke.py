@@ -285,3 +285,18 @@ def test_a_found_trap_on_the_board_jump_squares_and_disarm(page, live_server):
         dice.set_rng(previous)
     assert page.evaluate("[S.heroes.dwarf.x, S.heroes.dwarf.y]") == [3, 14]
     assert page.evaluate("Object.keys(S.traps || {}).length") == 0 and page.evaluate("S.trapsGone") == ["3,14"]
+
+
+def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
+    """Fog of war: only room O (the stairway) is explored at the start; the move highlights stay out of the fog."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    assert page.evaluate("exploredSet().size") == 16                 # room O, 4 x 4
+    assert page.locator("#board path.fog").count() == 1
+    previous = dice.set_rng(AllSkulls())
+    try:
+        page.locator("#actions button", has_text="Roll to move").click()
+        page.wait_for_function("S.turn.moveRoll === 2")
+    finally:
+        dice.set_rng(previous)
+    assert page.evaluate("[...reachable('barbarian').ends.keys()].every(k => exploredSet().has(k))")

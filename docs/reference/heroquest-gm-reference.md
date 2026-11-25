@@ -44,6 +44,8 @@ Quest notes (the text for letters A-E) are NOT stored here. They live in the que
 - `heroes{id:{x,y,body,maxBody,mind,maxMind,attack,defend,gold,alive,weapon,armor?,bonusAttack?,rockSkin?}}`
 - `monsters{id:{id,t,x,y,body,maxBody,attack,defend,move,mind,name,skipRound?}}`: revealed and alive monsters only.
 - `doors{key:"closed"|"open"}`, `furniture{}`, `blocked{}`, `rooms{A:true}`: what has been revealed.
+- `seenCells["x,y"]` (local server): corridor squares a hero has had in line of sight. With `rooms` it is the
+  explored area; the board covers everything else in fog of war.
 - `seenM[]`: monster ids ever revealed. `dead[]`: killed monster ids.
 - `pending[{id, mid, hero, hits}]`: attacks waiting for the hero to roll defense on the board.
 - `requests[{hero, kind, round, x, y}]`: kind is treasure, secret, traps, spell or other.
