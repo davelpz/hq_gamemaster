@@ -147,8 +147,8 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   their own turn sent play straight to Zargon, skipping the heroes after them. 451 pytest tests pass.
   Playtest fixes (24 Nov 2026, Dave playing Quests 1 to 4): Restart quest reshuffles the Treasure deck; fog
   of war (the board covers every square not yet explored, walls included, until a hero enters the room or
-  sees the corridor square; `game/state.seenCells`; move highlights never reach into the fog). 456 pytest
-  tests pass.
+  sees the corridor square; `game/state.seenCells`; move highlights never reach into the fog); the hero panel shows every weapon
+  a hero owns, not only the one in use. 457 pytest tests pass.
   Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 5 to 14,
   artifact weapon powers. The Rogue moved to M9 (2022 expansion).
 

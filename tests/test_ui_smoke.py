@@ -249,6 +249,20 @@ def test_armory_between_quests(page, live_server):
     assert campaign["heroes"]["barbarian"]["armor"] == ["Helmet"] and campaign["completed"] == [1]
 
 
+def test_the_hero_panel_shows_every_weapon_the_hero_owns(page, live_server):
+    """Playtest (Dave, 24 Nov 2026): the Wizard bought a Staff; the panel showed it but not his Dagger."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    mcp_merge(live_server.mcp_url, {"heroes": {"wizard": {"weapons": ["Dagger", "Staff"], "weapon": "Staff"}}})
+    page.wait_for_function("S.heroes.wizard.weapon === 'Staff'")
+    page.locator('#heroes [data-hero="wizard"]').click()
+    cells = page.locator("#heroModal .cardgrid").first.locator(".cardcell")
+    expect(cells).to_have_count(2)
+    expect(cells.nth(0).locator("button.card")).to_have_attribute("data-card", "Staff")
+    expect(cells.nth(0).locator(".cap")).to_have_text("Weapon (in use)")
+    expect(cells.nth(1).locator("button.card")).to_have_attribute("data-card", "Dagger")
+
+
 def test_throwing_a_dagger_from_the_board(page, live_server):
     """M7: a hero picks the weapon for each attack; the Wizard throws his dagger and is left bare-handed."""
     expect = sync_api.expect

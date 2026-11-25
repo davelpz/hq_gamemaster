@@ -771,7 +771,12 @@ function openHero(id) {
   const totalLeft = schools.reduce((a, sc) => a + left(sc), 0);
   if (schools.length && !schools.includes(openSchool)) openSchool = schools.find(sc => left(sc) > 0) || schools[0];
   const tile = (k, v, color) => `<div class="tile"><div class="k" style="${color ? `color:${color}` : ""}">${k}</div><div class="v">${v}</div></div>`;
-  const equip = [cardThumb(h.weapon || "None", "armory", "", "Weapon")];
+  // Every weapon the hero owns (they pick one per attack); the one in use first.
+  const owned = (h.weapons || [h.weapon]).filter(Boolean);
+  const weapons = h.weapon && owned.includes(h.weapon) ? [h.weapon, ...owned.filter(w => w !== h.weapon)] : owned;
+  const equip = weapons.length
+    ? weapons.map(w => cardThumb(w, "armory", "", w === h.weapon && weapons.length > 1 ? "Weapon (in use)" : "Weapon"))
+    : [cardThumb("None", "armory", "", "Weapon")];
   if (h.armor) equip.push(cardThumb(h.armor, "armory", "", "Armor"));
   const bag = itemCells(id, items).concat(usedItems.map(it => cardThumb(it, null, "Used")));
   const html = `
