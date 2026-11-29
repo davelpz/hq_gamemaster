@@ -100,6 +100,9 @@ h1 { font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-sp
 .chip.school .car { font-size: 10px; color: #9ca3af; transition: transform .15s; }
 .chip.school.on { border-color: var(--brass); background: rgba(231,197,115,.12); }
 .chip.school.on .car { transform: rotate(180deg); }
+.afilters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 12px; }
+/* Its own row for every hero: "Only what the Barbarian can buy" is too long to share the chips row. */
+.afilters .abuy { flex-basis: 100%; font-size: 13px; color: #d1d5db; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .spells { margin-top: 10px; background: #15131b; border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; }
 .spells .sp-h { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #9ca3af; }
 .spells .sp { display: grid; gap: 3px; }

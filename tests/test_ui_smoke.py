@@ -256,6 +256,37 @@ def test_armory_between_quests(page, live_server):
     assert campaign["heroes"]["barbarian"]["armor"] == ["Helmet"] and campaign["completed"] == [1]
 
 
+def test_the_armory_filters_by_use_and_what_the_hero_can_buy(page, live_server):
+    """Playtest (Dave, 29 Nov 2026): filter the shop by Attack, Defend, Potions, Tools, and hide what the
+    hero cannot buy (too dear, owned, or not for them)."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"wizard": {"gold": 200}}},
+                                                       "reason": "The heroes found a chest."})["ok"]
+    assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
+    page.locator("#actions button", has_text="Open the armory").click()
+    shop = page.locator("#armoryModal button[data-buy]")
+    page.locator('#armoryModal [data-ahero="wizard"]').click()
+    page.locator('#armoryModal [data-akind="potion"]').click()
+    expect(page.locator('#armoryModal button[data-buy="Potion of Speed"]')).to_be_visible()
+    expect(page.locator('#armoryModal button[data-buy="Helmet"]')).to_have_count(0)
+    names = shop.evaluate_all("bs => bs.map(b => b.dataset.buy)")
+    assert set(names) == {"Potion of Battle", "Potion of Dexterity", "Potion of Restoration", "Potion of Speed",
+                          "Venom Antidote"}
+    page.locator('#armoryModal [data-akind="attack"]').click()
+    assert "Holy Water" in shop.evaluate_all("bs => bs.map(b => b.dataset.buy)")
+    page.locator("#armoryModal [data-abuyable]").check()
+    # 200 gold: no Crossbow (not for the Wizard), no Holy Water (400g), no Dagger (he owns one); the Staff fits.
+    names = shop.evaluate_all("bs => bs.map(b => b.dataset.buy)")
+    assert names and "Crossbow" not in names and "Holy Water" not in names and "Staff" in names and "Dagger" not in names
+    assert shop.evaluate_all("bs => bs.every(b => !b.disabled)")
+    expect(page.locator("#armoryModal .sec", has_text="For sale")).to_contain_text("showing")
+    # The filters stay set for the next hero.
+    page.locator('#armoryModal [data-ahero="barbarian"]').click()
+    expect(page.locator('#armoryModal [data-akind="attack"]')).to_have_class("chip school on")
+    expect(page.locator("#armoryModal [data-abuyable]")).to_be_checked()
+
+
 def test_the_hero_panel_shows_every_weapon_the_hero_owns(page, live_server):
     """Playtest (Dave, 24 Nov 2026): the Wizard bought a Staff; the panel showed it but not his Dagger."""
     expect = sync_api.expect

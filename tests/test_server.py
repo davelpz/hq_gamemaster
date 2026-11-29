@@ -27,6 +27,14 @@ def test_board_page_and_cards_are_served(tmp_path):
         assert c.get("/api/health").json()["docs"]["zargon/quest1"] == 1
 
 
+def test_board_files_are_revalidated_so_updates_show_on_reload(tmp_path):
+    """Playtest (29 Nov 2026): a cached board.css hid a style fix until the cache was cleared."""
+    c = TestClient(create_app(tmp_path / "session.json"))
+    for path in ("/", "/css/board.css", "/js/board.js"):
+        r = c.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+
+
 def test_first_run_seeds_a_game_with_public_board_info(tmp_path):
     with client(tmp_path) as c, c.websocket_connect("/ws") as ws:
         ws.send_json({"op": "sub", "path": "game/state"})

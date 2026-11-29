@@ -154,7 +154,9 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   squares; monsters cannot pass him and may attack him, and he rolls his own 2 Defend dice; a save from
   before gets him on load); the quest's parchment text opens every new quest as a scroll (the Quest Book:
   read aloud to all players), and a Quest button shows it again (29 Nov 2026; Quest 1's parchment
-  transcribed). 485 pytest tests pass.
+  transcribed); the armory shop filters by use (Attack, Defend, Potions, Tools) and can hide what the hero
+  cannot buy; the board files are sent with no-cache so a reload picks up updates (29 Nov 2026). 487
+  pytest tests pass.
   Dave's rulings (28 Nov 2026): if the escort falls, Claude picks a new one (gm_adjust; players can ask);
   hidden traps spring under Sir Ragnar as under a hero (his move ends; a falling block makes him step off).
   Still to do: Quests 5 to 14, artifact weapon powers. The Rogue moved to M9 (2022 expansion).

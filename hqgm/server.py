@@ -38,6 +38,20 @@ from . import deck as deckmod
 from .backups import RoundBackups
 from .mcp_tools import build_mcp
 from .rules import Illegal
+
+
+class BoardFiles(StaticFiles):
+    """The board's own files (css/, js/, cards/) with ``Cache-Control: no-cache``.
+
+    Without it a browser may keep using an old board.css or board.js after an update, even on reload
+    (playtest, 29 Nov 2026: the armory filters looked unchanged). ``no-cache`` still lets the browser keep
+    a copy; it only asks the server first, and an unchanged file comes back as a cheap 304.
+    """
+
+    def file_response(self, *args: Any, **kwargs: Any):  # type: ignore[override]
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
 from .store import Doc, DocStore, VersionConflict
 
 log = logging.getLogger("hqgm")
@@ -122,7 +136,7 @@ def create_app(save_file: Path | None = None) -> FastAPI:
 
     @app.get("/")
     async def index() -> FileResponse:
-        return FileResponse(WEB / "index.html")
+        return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/armory")
     async def armory() -> JSONResponse:
@@ -203,5 +217,5 @@ def create_app(save_file: Path | None = None) -> FastAPI:
             await reply(ws, {"op": "err", "id": rid, "code": "bad-op", "message": f"unknown op {op!r}"})
 
     app.router.routes.extend(mcp_app.routes)
-    app.mount("/", StaticFiles(directory=WEB), name="web")   # css/, js/, cards/
+    app.mount("/", BoardFiles(directory=WEB), name="web")   # css/, js/, cards/
     return app
