@@ -27,9 +27,10 @@ from .. import dice
 from ..board import HERO_LABELS, HERO_ORDER, cell_key, door_cells, in_bounds, reg
 from . import Illegal
 from .geometry import step_edge_blocks
-from .reveal import log, open_door_reveal, reveal_from, rock_set
+from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
 from . import effects
 from . import traps
+from . import allies
 from .geometry import los
 from .turns import end_turn, finish_action, fresh_turn, label
 
@@ -73,10 +74,16 @@ def new_game(quest: dict[str, Any], prev_rev: int = 0) -> dict[str, Any]:
     return state
 
 
-def _active_hero(state: dict[str, Any], hero: str | None) -> tuple[str, dict[str, Any]]:
-    """The hero whose turn it is. ``hero``, when given, must be that hero."""
+def _active_hero(state: dict[str, Any], hero: str | None, own_turn: bool = True) -> tuple[str, dict[str, Any]]:
+    """The hero whose turn it is. ``hero``, when given, must be that hero.
+
+    ``own_turn``: the hero is doing something of their own (move, act). Refused once they have rolled to move
+    an ally (Quest 2: the escort takes their own turn first, then moves Sir Ragnar; hqgm.rules.allies).
+    """
     if state.get("phase") != "heroes" or not state.get("active") or not state.get("turn"):
         raise Illegal("It is not a hero's turn.")
+    if own_turn and state["turn"].get("allyRoll") is not None:
+        raise Illegal("Your own turn is over: you are moving your ally now. End the turn when he has moved.")
     active = state["active"]
     if hero and hero != active:
         raise Illegal(f"It is the {HERO_LABELS.get(active, active)}'s turn, not the {HERO_LABELS.get(hero, hero)}'s.")
@@ -202,6 +209,8 @@ def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int
     if last and not _stairs(state, x, y) and any(
             o != hid and oh.get("alive") and (oh["x"], oh["y"]) == (x, y) for o, oh in state["heroes"].items()):
         raise Illegal("A move cannot end on another hero.")
+    if last and allies.at(state, x, y):
+        raise Illegal(f"A move cannot end on {allies.at(state, x, y)['name']}.")
     if traps.in_pit(state, x, y) and any(
             o != hid and oh.get("alive") and (oh["x"], oh["y"]) == (x, y) for o, oh in state["heroes"].items()):
         raise Illegal("Another hero is down in that pit.")
@@ -309,10 +318,12 @@ def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
 
 
 def hero_end_turn(state: dict[str, Any], hero: str | None = None) -> None:
-    hid, _ = _active_hero(state, hero)
+    hid, _ = _active_hero(state, hero, own_turn=False)
     _no_open_defense(state)
     if traps.must_leave_block(state, hid):
         raise Illegal("The ceiling has come down on you: step off the rubble first, ahead or back.")
+    if allies.must_leave_block(state):
+        raise Illegal("The ceiling has come down on your ally: move him off the rubble first, ahead or back.")
     end_turn(state)
 
 
@@ -348,7 +359,7 @@ def open_door(state: dict[str, Any], quest: dict[str, Any], key: str, hero: str 
     about. From Claude (Genie spell, a ruling) the turn checks are skipped, and the door need not be
     revealed yet; the active hero, if any, still looks through it.
     """
-    door = next((d for d in quest.get("doors", []) if d["key"] == key), None)
+    door = quest_door(quest, key)          # a found secret door opens like any other (playtest, 28 Nov 2026)
     if door is None:
         raise Illegal(f"There is no door {key} in this quest.")
     doors = state.setdefault("doors", {})

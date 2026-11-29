@@ -47,7 +47,10 @@ Quest notes (the text for letters A-E) are NOT stored here. They live in the que
 - `seenCells["x,y"]` (local server): corridor squares a hero has had in line of sight. With `rooms` it is the
   explored area; the board covers everything else in fog of war.
 - `seenM[]`: monster ids ever revealed. `dead[]`: killed monster ids.
-- `pending[{id, mid, hero, hits}]`: attacks waiting for the hero to roll defense on the board.
+- `pending[{id, mid, hero, hits}]`: attacks waiting for the hero to roll defense on the board. Local server: an
+  attack on an ally has `ally: true` and the ally's id in `hero`.
+- `allies{id:{id,name,x,y,body,maxBody,defend,moveDice,escort,alive,safe?}}` (local server): Quest 2's Sir Ragnar.
+  `escort` is the hero who moves him; `safe` once he stands on the stairway.
 - `requests[{hero, kind, round, x, y}]`: kind is treasure, secret, traps, spell or other.
 - `items{hero:[...]}`, `itemsUsed{hero:[...]}`, `spellsUsed{hero:[...]}`
 - `reveal{id, card, deck, hero, caption, ts}`: the card shown big on the shared screen (see section 6a).

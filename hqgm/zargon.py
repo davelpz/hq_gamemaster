@@ -215,8 +215,8 @@ async def load_quest(store: DocStore, quest_no: int, force: bool = False) -> dic
             "deckWithout": minus, "lostArtifacts": campaign.get("lostArtifacts", [])}
 
 
-async def trigger_event(store: DocStore, letter: str) -> dict[str, Any]:
-    out = await _mutate(store, lambda s, q, rev, fx: rz.trigger_event(s, q, letter, rev, fx["ts"]))
+async def trigger_event(store: DocStore, letter: str, escort: str | None = None) -> dict[str, Any]:
+    out = await _mutate(store, lambda s, q, rev, fx: rz.trigger_event(s, q, letter, rev, fx["ts"], escort))
     if out["ok"]:
         out.update(out.pop("result"))
     return out

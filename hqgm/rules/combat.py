@@ -243,6 +243,8 @@ def defend(state: dict[str, Any], pid: str | None, fx: dict[str, Any]) -> None:
     if pid is not None and pid != p["id"]:
         raise Illegal("Defend against the attacks in order: the first one is waiting.")
     hero = p["hero"]
+    if p.get("ally"):
+        return _ally_defends(state, p, fx)
     h = state["heroes"][hero]
     extra_fx = fx_.get(h, "defendDice") + fx_.get(h, "rockSkin")   # Potion of Defense (once), Rock Skin (until hurt)
     from .traps import hero_dice
@@ -278,3 +280,31 @@ def defend(state: dict[str, Any], pid: str | None, fx: dict[str, Any]) -> None:
         start_round(state)
     if state.get("phase") == "heroes" and state.get("active") and not state["heroes"][state["active"]].get("alive"):
         end_turn(state)
+
+
+def _ally_defends(state: dict[str, Any], p: dict[str, Any], fx: dict[str, Any]) -> None:
+    """An ally (Sir Ragnar) rolls defense: his Defend dice, white shields block, as a hero would."""
+    from .allies import fall
+    from .traps import hero_dice
+    a = state["allies"][p["hero"]]
+    roll = dice.roll_combat(hero_dice(state, a, a["defend"]))
+    blocks = _count(roll, "white")
+    dmg = max(0, p["hits"] - blocks)
+    a["body"] = max(0, a["body"] - dmg)
+    pm = (state.get("monsters") or {}).get(p.get("mid"))
+    state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [{
+        "type": "defend", "pid": p["id"], "a": _mref(pm) if pm else None,
+        "d": {"k": "a", "id": a["id"], "name": a["name"], "x": a["x"], "y": a["y"]}, "hits": p["hits"], "def": roll,
+        "dm": "white", "dmg": dmg, "fell": a["body"] <= 0, "left": a["body"]}]}
+    state["dice"] = {"label": f"{a['name']} defends", "combat": roll, "mark": "white"}
+    msg = f"{a['name']} blocks {min(blocks, p['hits'])} of {p['hits']}"
+    log(state, msg + (f" and loses {dmg} Body ({a['body']} left)." if dmg else " and takes no damage."))
+    state["pending"] = [x for x in state["pending"] if x["id"] != p["id"]]
+    if a["body"] <= 0:
+        fall(state, a)
+        for v in [x for x in state["pending"] if x["hero"] == a["id"]]:
+            vm = (state.get("monsters") or {}).get(v.get("mid"))
+            log(state, f"{monster_name(vm) if vm else 'A monster'}'s blow lands on a fallen foe.", True)
+        state["pending"] = [x for x in state["pending"] if x["hero"] != a["id"]]
+    if not state["pending"] and state.get("phase") == "zargon" and state.get("zargonDone"):
+        start_round(state)

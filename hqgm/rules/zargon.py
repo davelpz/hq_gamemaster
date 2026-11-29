@@ -124,10 +124,12 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
                      + ("" if h["alive"] else " (fallen)") + (" IN A PIT" if h.get("inPit") else "")
                      + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in h['effects'])}]" if h.get("effects") else ""))
     for m in monsters:
-        opts = "; ".join(f"can attack {_label(o['hero'])} from {o['from'][0]},{o['from'][1]} ({o['steps']} steps)" for o in m["canAttack"])
+        opts = "; ".join(f"can attack {o['hero'] if o.get('ally') else _label(o['hero'])} from {o['from'][0]},{o['from'][1]} ({o['steps']} steps)" for o in m["canAttack"])
         lines.append(f"{m['name']} ({m['id']}) at {m['at'][0]},{m['at'][1]}: Body {m['body']}, Move {m['move']}, "
                      f"Attack {m['attack']}" + (" SKIPS THIS TURN" if m.get("skipsThisTurn") else "")
                      + (f". {opts}" if opts else ". No hero in reach."))
+    from .allies import summary_lines
+    lines += summary_lines(state)
     known_traps = list((state.get("traps") or {}).values())
     if known_traps:
         lines.append("Traps the heroes know: " + "; ".join(
@@ -143,7 +145,7 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
         "round": state.get("round"), "phase": state.get("phase"), "active": state.get("active"),
         "zargonDone": state.get("zargonDone"), "heroes": heroes, "monsters": monsters,
         "pending": state.get("pending") or [], "requests": requests, "dead": state.get("dead") or [],
-        "traps": known_traps,
+        "traps": known_traps, "allies": list((state.get("allies") or {}).values()),
     }
 
 
@@ -215,23 +217,26 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
                 raise Illegal(f"{where}: cast Escape with cast_spell, not inside zargon_turn.")
             res["cast"] = out
         if target:
-            h = state["heroes"].get(target)
+            from .allies import target as ally_target
+            ally = ally_target(state, target)
+            h = state["heroes"].get(target) or ally
             if not h:
-                raise Illegal(f"{where}: no hero {target!r}.")
-            if not h.get("alive"):
-                raise Illegal(f"{where}: the {_label(target)} has already fallen.")
+                raise Illegal(f"{where}: no hero or ally {target!r}.")
+            if not h.get("alive", True):
+                raise Illegal(f"{where}: {h['name'] if ally else 'the ' + _label(target)} has already fallen.")
             if not can_melee(doors, m["x"], m["y"], h["x"], h["y"]):
-                raise Illegal(f"{where}: the {_label(target)} at {h['x']},{h['y']} is not next to {m['x']},{m['y']} "
+                raise Illegal(f"{where}: {h['name'] if ally else 'the ' + _label(target)} at {h['x']},{h['y']} is not next to {m['x']},{m['y']} "
                               "(or a wall or closed door is between them).")
             from .traps import monster_dice
             roll = dice.roll_combat(monster_dice(state, m, m["attack"]) + (1 if fx_.has(h, "dreadlights") else 0))   # Dreadlights: +1 die
             hits = sum(1 for f in roll if f == "skull")
             last_roll = roll
-            ev = {"type": "mattack", "a": _mref(m), "d": {"k": "h", "id": target, "x": h["x"], "y": h["y"]},
-                  "atk": roll, "hits": hits}
+            d = {"k": "a", "id": target, "name": ally["name"], "x": h["x"], "y": h["y"]} if ally \
+                else {"k": "h", "id": target, "x": h["x"], "y": h["y"]}
+            ev = {"type": "mattack", "a": _mref(m), "d": d, "atk": roll, "hits": hits}
             if hits:
                 pid = f"{fx['id']}_{len(pending) + 1}"
-                pending.append({"id": pid, "mid": mid, "hero": target, "hits": hits})
+                pending.append({"id": pid, "mid": mid, "hero": target, "hits": hits} | ({"ally": True} if ally else {}))
                 ev["pid"] = pid
             events.append(ev)
             res.update(attack=target, roll=roll, skulls=hits)
@@ -245,7 +250,8 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
     for r in results:
         if "attack" in r:
             n = r["skulls"]
-            log(state, f"{monster_name(state['monsters'][r['monster']])} attacks the {_label(r['attack'])}: "
+            who = (state.get("allies") or {}).get(r["attack"], {}).get("name") or "the " + _label(r["attack"])
+            log(state, f"{monster_name(state['monsters'][r['monster']])} attacks {who}: "
                        + (f"{n} skull{'' if n == 1 else 's'}." if n else "no skulls."), True)
     state["pending"] = (state.get("pending") or []) + pending
     if events:
@@ -297,6 +303,7 @@ MONSTER_FIELDS = {"x": int, "y": int, "body": int, "maxBody": int, "attack": int
                   "mind": int, "name": str, "skipRound": int}
 TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests", "doors", "trapsDisarmed",
               "traps", "trapsGone"}
+ALLY_FIELDS = {"x": int, "y": int, "body": int, "alive": bool, "escort": str, "safe": bool}
 
 
 def _check_square(state: dict[str, Any], quest: dict[str, Any], x: Any, y: Any, what: str) -> None:
@@ -313,6 +320,7 @@ def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any
       alive (0 fells the hero, above 0 revives). Body is kept between 0 and maxBody.
     * ``monsters``: {id: {field: value}} for monsters on the board, or {id: {"__delete__": true}} to remove
       one (it is listed in ``dead``). Body 0 or less also removes it.
+    * ``allies``: {id: {field: value}} with fields from ALLY_FIELDS, e.g. a new ``escort`` when the old one fell.
     * top level: won, items, itemsUsed, spellsUsed, notesTaken, requests, doors (doors only as "open" or
       "closed" for doors that exist in the quest; to open a door with its reveal use open_door instead).
     """
@@ -320,10 +328,29 @@ def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any
         raise Illegal("Give a reason; it goes in the log so the players see why.")
     if not isinstance(patch, dict) or not patch:
         raise Illegal('patch must be an object, e.g. {"heroes": {"elf": {"body": 5}}}.')
-    unknown = set(patch) - {"heroes", "monsters"} - TOP_FIELDS
+    unknown = set(patch) - {"heroes", "monsters", "allies"} - TOP_FIELDS
     if unknown:
-        raise Illegal(f"Cannot adjust {', '.join(sorted(unknown))}. Allowed: heroes, monsters, {', '.join(sorted(TOP_FIELDS))}.")
+        raise Illegal(f"Cannot adjust {', '.join(sorted(unknown))}. Allowed: heroes, monsters, allies, {', '.join(sorted(TOP_FIELDS))}.")
     changed: list[str] = []
+    for aid, fields in (patch.get("allies") or {}).items():
+        a = (state.get("allies") or {}).get(aid)
+        if a is None:
+            raise Illegal(f"No ally {aid!r}. Allies appear with trigger_event (Quest 2's X).")
+        for k, v in fields.items():
+            if k not in ALLY_FIELDS:
+                raise Illegal(f"Ally field {k!r} cannot be adjusted. Allowed: {', '.join(ALLY_FIELDS)}.")
+            if v is not None and not isinstance(v, ALLY_FIELDS[k]):
+                raise Illegal(f"Ally {aid}.{k} must be {ALLY_FIELDS[k].__name__}.")
+        if fields.get("escort") is not None and fields["escort"] not in state["heroes"]:
+            raise Illegal(f"escort must be a hero: {', '.join(state['heroes'])}.")
+        if "x" in fields or "y" in fields:
+            _check_square(state, quest, fields.get("x", a["x"]), fields.get("y", a["y"]), f"ally {aid}")
+        a.update(fields)
+        if "body" in fields:
+            a["body"] = max(0, min(a["maxBody"], a["body"]))
+            if "alive" not in fields:
+                a["alive"] = a["body"] > 0
+        changed.append(f"{aid}: {fields}")
     for hid, fields in (patch.get("heroes") or {}).items():
         h = state["heroes"].get(hid)
         if h is None:
@@ -372,7 +399,7 @@ def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any
             changed.append(f"{mid} destroyed")
         else:
             changed.append(f"{mid}: {fields}")
-    quest_doors = {d["key"] for d in quest.get("doors", [])}
+    quest_doors = {d["key"] for d in quest.get("doors", []) + quest.get("secretDoors", [])}
     for k in TOP_FIELDS & set(patch):
         v = patch[k]
         if k == "doors":
@@ -388,10 +415,11 @@ def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any
     return changed
 
 
-def trigger_event(state: dict[str, Any], quest: dict[str, Any], letter: str, rev: int, now: int) -> dict[str, Any]:
+def trigger_event(state: dict[str, Any], quest: dict[str, Any], letter: str, rev: int, now: int,
+                  escort: str | None = None) -> dict[str, Any]:
     """Play a quest note of kind "event" (Quest 2: finding Sir Ragnar sounds the alarm): reveal the whole map
-    and open every door when the note says so, and show the note as a scroll. An "ally" in the note (a figure
-    the heroes escort) is returned for Claude; the board does not draw allies yet."""
+    and open every door when the note says so, and show the note as a scroll. An "ally" in the note (Sir
+    Ragnar) is put on the board, moved by ``escort`` (default: the hero whose turn it is, who opened the cell)."""
     from .reveal import reveal_all
     note = (quest.get("notes") or {}).get(letter)
     if not note or note.get("kind") != "event":
@@ -399,6 +427,8 @@ def trigger_event(state: dict[str, Any], quest: dict[str, Any], letter: str, rev
         raise Illegal(f"Note {letter!r} is not an event. Events in this quest: {', '.join(events) or 'none'}.")
     if letter in (state.get("notesTaken") or []):
         raise Illegal(f"Event {letter} has already happened.")
+    if escort is not None and escort not in state["heroes"]:
+        raise Illegal(f"escort must be a hero: {', '.join(state['heroes'])}.")
     found = reveal_all(state, quest, bool(note.get("openAllDoors"))) if note.get("revealAll") else []
     state["notesTaken"] = (state.get("notesTaken") or []) + [letter]
     # What the players read on the scroll: the note's own "scroll" text when it has one (the full note text
@@ -406,8 +436,11 @@ def trigger_event(state: dict[str, Any], quest: dict[str, Any], letter: str, rev
     state["note"] = {"id": f"n{rev}", "title": note.get("title") or "Event", "text": note.get("scroll") or note["text"],
                      "gold": 0, "hero": None, "ts": now}
     log(state, note["text"].split(".")[0] + ".", True)
+    if note.get("ally"):
+        from .allies import add_ally
+        add_ally(state, note["ally"], escort or (state.get("active") if state.get("phase") == "heroes" else None))
     return {"event": letter, "revealed": [m["id"] for m in found], "doorsOpened": bool(note.get("openAllDoors")),
-            "ally": note.get("ally")}
+            "ally": (state.get("allies") or {}).get((note.get("ally") or {}).get("id"))}
 
 
 def place_monster(state: dict[str, Any], quest: dict[str, Any], kind: str, at: list[int],
@@ -421,6 +454,8 @@ def place_monster(state: dict[str, Any], quest: dict[str, Any], kind: str, at: l
     _check_square(state, quest, x, y, "place_monster")
     occupied = {cell_key(h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive")}
     occupied |= {cell_key(m["x"], m["y"]) for m in (state.get("monsters") or {}).values()}
+    from .allies import squares as ally_squares
+    occupied |= ally_squares(state)
     if cell_key(x, y) in occupied:
         raise Illegal(f"{x},{y} is taken by another figure.")
     used = set(state.get("monsters") or {}) | set(state.get("dead") or []) | {m["id"] for m in quest.get("monsters", [])}

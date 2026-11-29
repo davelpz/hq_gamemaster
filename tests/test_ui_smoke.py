@@ -301,6 +301,45 @@ def test_a_found_trap_on_the_board_jump_squares_and_disarm(page, live_server):
     assert page.evaluate("Object.keys(S.traps || {}).length") == 0 and page.evaluate("S.trapsGone") == ["3,14"]
 
 
+def test_sir_ragnar_is_drawn_and_his_escort_moves_him(page, live_server):
+    """Playtest (Dave, 28 Nov 2026): the escort rolls 1 red die after their own turn and clicks his square."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    mcp_merge(live_server.mcp_url, {"allies": {"ragnar": {
+        "id": "ragnar", "name": "Sir Ragnar", "x": 3, "y": 14, "body": 2, "maxBody": 2, "defend": 2,
+        "moveDice": 1, "escort": "barbarian", "alive": True}}})
+    expect(page.locator('#board g.ally[data-ally="ragnar"]')).to_have_count(1)
+    expect(page.locator('#heroes [data-hero="barbarian"] .ally-chip')).to_contain_text("Escorting Sir Ragnar")
+    previous = dice.set_rng(AllSkulls())             # the red die a 1
+    try:
+        page.locator("#actions button", has_text="Move Sir Ragnar").click()
+        page.wait_for_function("S.turn.allyRoll === 1")
+    finally:
+        dice.set_rng(previous)
+    expect(page.locator("#actions button", has_text="Roll to move")).to_have_count(0)   # own turn over
+    assert page.evaluate("allyReachable(S.allies.ragnar).ends.has('3,15')")
+    page.locator('#board rect.ally-reach[x="123"][y="603"]').click()                    # square 3,15
+    page.wait_for_function("S.allies.ragnar.y === 15 && S.turn.allyLeft === 0")
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 15]})["ok"]
+    end_turn_and_expect(page, "Dwarf's turn")
+    end_turn_and_expect(page, "Elf's turn")
+    end_turn_and_expect(page, "Wizard's turn")
+    end_turn_and_expect(page, "Type ZT in Claude")
+    # The orc attacks him; he rolls his own 2 Defend dice from the battle panel, and falls (all skulls).
+    previous = dice.set_rng(AllSkulls())
+    try:
+        res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "ragnar"}]})
+        assert res["ok"] and res["defensesWaiting"][0]["hero"] == "ragnar", res
+        expect(page.locator("#cbx button.cbbtn")).to_have_text("Sir Ragnar: roll 2 Defend dice", timeout=15000)
+        expect(page.locator("#pending")).to_contain_text("attacks Sir Ragnar")
+        page.locator("#cbx button.cbbtn").click()
+        expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+    finally:
+        dice.set_rng(previous)
+    assert page.evaluate("S.allies.ragnar.alive") is False
+    expect(page.locator("#log")).to_contain_text("Sir Ragnar has fallen!")
+
+
 def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
     """Fog of war: only room O (the stairway) is explored at the start; the move highlights stay out of the fog."""
     expect = sync_api.expect

@@ -22,6 +22,20 @@ const HERO_META = {
   elf:       { label: "Elf",       color: "#3e9e58", init: "E" },
   wizard:    { label: "Wizard",    color: "#3d7fc4", init: "W" }
 };
+// Allies (playtest, 28 Nov 2026): figures on the heroes' side that are not heroes, in S.allies. Quest 2's Sir
+// Ragnar: his escort (the hero who opened his cell) moves him after their own turn; monsters attack him.
+const ALLY_META = { ragnar: { label: "Sir Ragnar", color: "#8a6d1f", init: "R" } };
+const allyMeta = a => ALLY_META[a.id] || { label: a.name || a.id, color: "#8a6d1f", init: (a.name || a.id)[0].toUpperCase() };
+const livingAllies = () => Object.values((S && S.allies) || {}).filter(a => a.alive !== false);
+const allyAt = (x, y) => livingAllies().find(a => a.x === x && a.y === y);
+const escortedBy = hid => livingAllies().find(a => a.escort === hid);
+// Who a pending attack or a battle-panel figure is: a hero, or an ally (same id space in S.pending).
+function figMeta(id) {
+  if (HERO_META[id]) return HERO_META[id];
+  const a = ((S && S.allies) || {})[id];
+  return a ? allyMeta(a) : { label: id, color: "#555", init: "?" };
+}
+const theFig = id => HERO_META[id] ? "the " + HERO_META[id].label : figMeta(id).label;
 const MON_META = {
   goblin: ["Goblin","Go"], skeleton: ["Skeleton","Sk"], zombie: ["Zombie","Zo"], orc: ["Orc","Or"],
   abomination: ["Abomination","Ab"], mummy: ["Mummy","Mu"], dread_warrior: ["Dread Warrior","DW"], gargoyle: ["Gargoyle","Ga"]
@@ -170,11 +184,56 @@ function reachable(hid) {
   for (const [k,d] of dist) {
     if (d === 0) continue;
     const [x,y] = k.split(",").map(Number);
-    if (heroAt(x,y,hid) && !isStairs(x,y)) continue;  // may pass over heroes, not stop on them
+    if ((heroAt(x,y,hid) || allyAt(x,y)) && !isStairs(x,y)) continue;  // may pass over heroes and allies, not stop on them
     if (monsterAt(x,y) || rock.has(k)) continue;      // Veil of Mist / Pass Through Rock: never end there
     ends.set(k, d);
   }
   return { ends, prev };
+}
+// Where an ally can go with what is left of his roll: like a hero, but he never steps onto a known trap and
+// has no spells to help him. The server checks every step (hqgm/rules/allies.py).
+function allyReachable(a) {
+  const left = (S.turn && S.turn.allyLeft) || 0;
+  const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells(), rub = rubbleSet(), stop = trapStopSet();
+  const known = exploredSet();
+  const dist = new Map([[K(a.x,a.y), 0]]), prev = new Map(), qq = [[a.x,a.y]];
+  while (qq.length) {
+    const [x,y] = qq.shift(); const d = dist.get(K(x,y));
+    if (d >= left) continue;
+    for (const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]) {
+      const k = K(nx,ny);
+      if (!inB(nx,ny) || dist.has(k)) continue;
+      const e = edgeBetween(x,y,nx,ny).split(":");
+      if (edgeBlocks(e[0], +e[1], +e[2])) continue;
+      if (rock.has(k) || sb.has(k) || fc.has(k) || rub.has(k) || stop.has(k) || monsterAt(nx,ny) || allyAt(nx,ny)) continue;
+      if (known && !known.has(k)) continue;
+      dist.set(k, d+1); prev.set(k, K(x,y)); qq.push([nx,ny]);
+    }
+  }
+  const ends = new Map();
+  for (const [k,d] of dist) {
+    if (d === 0) continue;
+    const [x,y] = k.split(",").map(Number);
+    if (heroAt(x,y) && !isStairs(x,y)) continue;
+    ends.set(k, d);
+  }
+  return { ends, prev };
+}
+async function moveAlly(a, target) {
+  if (busy) return;
+  const { ends, prev } = allyReachable(a);
+  if (!ends.has(target)) return;
+  const steps = pathTo(prev, K(a.x,a.y), target);
+  busy = true;
+  for (let i = 0; i < steps.length; i++) {
+    const [x,y] = steps[i].split(",").map(Number);
+    if (!(await act("ally_step", { hero: S.active, ally: a.id, to: [x, y], last: i === steps.length - 1 }))) break;
+    render();
+    if (!(S.turn && S.turn.allyLeft > 0) || S.turn.allyLeaveBlock) break;    // a trap sprang under him
+    await new Promise(r => setTimeout(r, T(110)));
+  }
+  busy = false;
+  render();
 }
 function pathTo(prev, from, to) {
   const out = []; let k = to;
@@ -333,7 +392,14 @@ function renderBoard() {
   }
   // reachable highlight
   let reach = null;
-  if (myTurn && S.turn.moveLeft > 0) {
+  const escorted = myTurn && S.turn.allyRoll != null ? escortedBy(S.active) : null;
+  if (escorted && S.turn.allyLeft > 0) {
+    for (const [k] of allyReachable(escorted).ends) {
+      const [x,y] = k.split(",").map(Number);
+      const r = el("rect", { x:x*CS+3, y:y*CS+3, width:CS-6, height:CS-6, rx:5, fill:"#d1a84c55", stroke:"#d1a84c", "stroke-width":1.5, class:"cell-hot ally-reach" }, g);
+      r.addEventListener("click", () => moveAlly(escorted, k));
+    }
+  } else if (myTurn && S.turn.moveLeft > 0) {
     reach = reachable(S.active);
     for (const [k] of reach.ends) {
       const [x,y] = k.split(",").map(Number);
@@ -458,6 +524,27 @@ function renderBoard() {
     if (!ghost) gg.addEventListener("click", () => { selected = selected===m.id ? null : m.id; render(); });
     el("title", {}, gg, `${m.name || MON_META[m.t][0]}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}${asleep ? " · ASLEEP" : ""}${skips ? " · misses its next turn" : ""}`);
   }
+  // allies (Sir Ragnar): a knight's token with Body pips; a fallen ally lies with a skull badge
+  for (const a of Object.values(S.allies || {})) {
+    const am = allyMeta(a), cx = (a.x+.5)*CS, cy = (a.y+.5)*CS;
+    const gg = el("g", { class: "ally", "data-ally": a.id }, g);
+    const lu = lungeOf("a:" + a.id);
+    if (lu) { gg.classList.add("lunge"); gg.setAttribute("style", `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms`); }
+    if (a.alive === false) {
+      el("ellipse", { cx, cy:cy+5, rx:17, ry:7, fill:"rgba(40,20,20,.28)" }, gg);
+      el("circle", { cx, cy, r:15, fill: am.color, stroke:"#4a4252", "stroke-width":2.5, opacity:.6 }, gg);
+      el("text", { x:cx+12, y:cy-6, "text-anchor":"middle", "font-size":11, fill:"#f2ebdb" }, gg, "\u2620");
+      el("title", {}, gg, `${am.label} has fallen here`);
+      continue;
+    }
+    if (escorted && escorted.id === a.id) el("circle", { cx, cy, r:19, fill:"none", stroke:"#d1a84c", "stroke-width":3 }, gg);
+    el("rect", { x:cx-15, y:cy-15, width:30, height:30, rx:7, fill: am.color, stroke:"#f2ebdb", "stroke-width":2 }, gg);
+    el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff" }, gg, am.init);
+    for (let i=0; i<a.maxBody; i++)
+      el("rect", { x:cx-(a.maxBody*7)/2+i*7, y:cy+12, width:5, height:5, fill: i < a.body ? "#6fae6a" : "#4b3f3f" }, gg);
+    const esc_ = a.escort && HERO_META[a.escort] ? ` · moved by the ${HERO_META[a.escort].label}` : "";
+    el("title", {}, gg, `${am.label}  Body ${a.body}/${a.maxBody} · Defend ${a.defend} · cannot attack${esc_}${a.safe ? " · on the stairway" : ""}`);
+  }
   // heroes (offset when sharing the stairs)
   const placed = {};
   for (const id of S.order) {
@@ -489,7 +576,9 @@ function renderSide() {
   if (S.phase === "heroes") {
     const hm = HERO_META[S.active];
     b.className = "banner";
-    let what = !S.turn.moveRoll && !S.turn.actionDone ? "Roll to move, or act first." :
+    const esc_ = S.turn.allyRoll != null ? escortedBy(S.active) : null;
+    let what = esc_ ? (S.turn.allyLeft > 0 ? `Move ${allyMeta(esc_).label}: ${S.turn.allyLeft} square${S.turn.allyLeft===1?"":"s"} left. Click a gold square.` : `${allyMeta(esc_).label} has moved. End the turn.`) :
+      !S.turn.moveRoll && !S.turn.actionDone ? "Roll to move, or act first." :
       S.turn.moveLeft > 0 ? `${S.turn.moveLeft} square${S.turn.moveLeft===1?"":"s"} of movement left. Click a gold square.` :
       S.turn.actionDone ? "Action taken. End the turn when ready." : "Movement done. Take an action or end the turn.";
     const fresh = (S.round||1) > 1 && S.active === aliveOrder()[0] && !S.turn.moveRoll && !S.turn.actionDone && !S.turn.moved;
@@ -511,11 +600,11 @@ function renderSide() {
   const pend = S.pending || [];
   $("pending").innerHTML = pend.slice(0, 1).map(p => {
     const m = S.monsters[p.mid]; const mn = m ? (m.name || MON_META[m.t][0]) : (p.mname || "A monster");
-    const hm = HERO_META[p.hero], ready = pendingReady(p.id);
+    const hm = { label: theFig(p.hero).replace(/^the /, "") }, ready = pendingReady(p.id), who = theFig(p.hero);
     const more = pend.length > 1 ? `<div class="t" style="opacity:.7;font-size:12px">${pend.length - 1} more attack${pend.length === 2 ? "" : "s"} to come</div>` : "";
-    return ready ? `<div class="pending"><div class="t">${esc(mn)} attacks the ${hm.label}: ${p.hits} skull${p.hits===1?"":"s"}.</div>
+    return ready ? `<div class="pending"><div class="t">${esc(mn)} attacks ${esc(who)}: ${p.hits} skull${p.hits===1?"":"s"}.</div>
       <div class="pnote">${hm.label} rolls Defend on the battle panel. <a href="#" data-show="${esc(p.id)}">Show attack</a></div>${more}</div>`
-      : `<div class="pending"><div class="t">${esc(mn)} is attacking the ${hm.label}…</div>${more}</div>`;
+      : `<div class="pending"><div class="t">${esc(mn)} is attacking ${esc(who)}…</div>${more}</div>`;
   }).join("");
   $("pending").querySelectorAll("[data-show]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); showAttack(a.dataset.show); }));
   // open requests (searches, spells, questions) wait for Claude; Claude clears S.requests when it resolves them
@@ -547,6 +636,15 @@ function renderSide() {
       $("hint").textContent = "Drink the Potion of Battle to reroll all your attack dice (the new roll stands), or keep this roll.";
       return renderHeroCards();
     }
+    const ally = escortedBy(S.active);
+    if (ally && t.allyRoll != null) {
+      // The escort's own turn is over (hqgm/rules/allies.py): only the ally's move and End turn are left.
+      btn(`Rolled ${t.allyRoll} for ${allyMeta(ally).label}`, () => {}, true, "brass");
+      btn("End turn", endTurn, busy || !!t.allyLeaveBlock, "wide primary");
+      $("hint").textContent = t.allyLeaveBlock ? `The ceiling is coming down! Click a square next to ${allyMeta(ally).label} to move him clear.`
+        : t.allyLeft > 0 ? `Click a gold square to move ${allyMeta(ally).label}. He can pass heroes but not stop on one.` : "";
+      return renderHeroCards();
+    }
     btn(t.moveRoll ? `Rolled ${t.moveRoll}` : "Roll to move", rollMove, t.moveRoll || (t.actionDone && t.moved) || busy, "brass");
     btn("Take back move", undoMove, !t.moved || t.actionDone || t.noUndo || busy);
     // One button per way this hero can attack the chosen monster (M7): any weapon they carry next to it,
@@ -575,7 +673,9 @@ function renderSide() {
     // Traps (M7): the Dwarf, or a hero with a Tool Kit, disarms a found trap next to them (an action).
     for (const tr of disarmable(S.active))
       btn(`Disarm the ${TRAP_NAME[tr.kind]}`, () => send("disarm", { hero: S.active, trap: [tr.x, tr.y] }), busy, "wide");
+    if (ally) btn(`Move ${allyMeta(ally).label} (1 red die)`, () => send("ally_roll", { hero: S.active, ally: ally.id }), busy || !!t.leaveBlock, "wide brass");
     btn("End turn", endTurn, busy || !!t.leaveBlock, "wide primary");
+    if (ally && !hint) hint = `You escort ${allyMeta(ally).label}: take your own turn first, then roll to move him (that ends your own moves and actions).`;
     if (t.leaveBlock) hint = "The ceiling is coming down! Click a square next to you to scramble clear: that ends your turn.";
     else if (jumpLandings(S.active).length && !hint) hint = "Blue squares: jump the trap (2 moves, a skull means you fall in).";
     if (hint) { /* a trap hint (above) wins */ }
@@ -602,6 +702,7 @@ function renderHeroCards() {
         <span><span class="lbl">Atk</span> <strong>${h.attack}${h.bonusAttack ? `<span style="color:var(--brass)">+${h.bonusAttack}</span>` : ""}</strong><span class="sep">•</span><span class="lbl">Def</span> <strong>${h.defend}</strong></span>
         <span class="more">Details ›</span>
       </div>
+      ${escortedBy(id) ? (a => `<div class="fxchips"><span class="fxchip ally-chip" title="Moves ${esc(allyMeta(a).label)} after their own turn (1 red die)">Escorting ${esc(allyMeta(a).label)} · Body ${a.body}/${a.maxBody}</span></div>`)(escortedBy(id)) : ""}
       ${h.carrying ? `<div class="fxchips"><span class="fxchip" title="1 red die for movement">Carrying ${esc(h.carrying)}</span></div>` : ""}
       ${h.alive && knownTraps().some(t => t.kind === "pit" && t.sprung && t.x === h.x && t.y === h.y) ? `<div class="fxchips"><span class="fxchip bad" title="One fewer die to attack and defend (never below 1). Step out next turn.">In a pit</span></div>` : ""}
       ${fxChips(h)}
@@ -1015,6 +1116,7 @@ function lungeOf(key) {
 function fxWho(w) {
   if (!w) return { label: "Unknown", color: "#555", init: "?" };
   if (w.k === "h") { const hm = HERO_META[w.id]; return { label: hm.label, color: hm.color, init: hm.init }; }
+  if (w.k === "a") { const am = figMeta(w.id); return { label: am.label, color: am.color, init: am.init }; }
   const mm = MON_META[w.t] || ["Monster", "?"]; return { label: w.name || mm[0], color: w.name ? "#1f4d2c" : "#2f6a3c", init: mm[1] };
 }
 function checkFx() {
@@ -1067,11 +1169,12 @@ function showAttack(pid) {
 function maybeResume() {
   if (fxBusy || !S) return;
   const p = (S.pending || [])[0];
-  if (!p || resumedPids.has(p.id) || fxUnplayed.has(p.id) || !S.heroes[p.hero]) return;
+  const ally = p && p.ally ? (S.allies || {})[p.hero] : null;
+  if (!p || resumedPids.has(p.id) || fxUnplayed.has(p.id) || !(S.heroes[p.hero] || ally)) return;
   resumedPids.add(p.id);
-  const m = (S.monsters || {})[p.mid], h = S.heroes[p.hero];
+  const m = (S.monsters || {})[p.mid], h = S.heroes[p.hero] || ally;
   fxQ.push({ type: "mattack", resume: true, pid: p.id, hits: p.hits,
-    a: m ? { k: "m", id: m.id, t: m.t, name: m.name || null, x: m.x, y: m.y } : null, d: { k: "h", id: p.hero, x: h.x, y: h.y } });
+    a: m ? { k: "m", id: m.id, t: m.t, name: m.name || null, x: m.x, y: m.y } : null, d: { k: ally ? "a" : "h", id: p.hero, x: h.x, y: h.y } });
   nextFx();
 }
 // pending ids whose attack animation has not finished yet: their Defend button stays locked
@@ -1201,7 +1304,7 @@ async function playFx(e) {
   try { boardFx(); } catch (err) {}
   if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {
     // Hold the panel open until this hero rolls Defend, here or in the sidebar.
-    const hh = S.heroes[e.d.id];
+    const hh = S.heroes[e.d.id] || (S.allies || {})[e.d.id];
     box.querySelector(".skip").textContent = "";
     cbD.innerHTML = `<button class="primary cbbtn" type="button">${esc(D.label)}: roll ${hh ? hh.defend : 2} Defend dice</button>`;
     const btn = cbD.querySelector("button");

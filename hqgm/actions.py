@@ -50,6 +50,8 @@ ACTIONS = {
     "pick_up": '"furniture": the id of a piece the quest lets heroes carry (Quest 4\'s chests)',
     "jump": '"trap": [x, y] of a known trap next to the hero, "to": [x, y] the landing square beyond it',
     "disarm": '"trap": [x, y] of a found, unsprung trap next to the hero (the Dwarf, or a Tool Kit)',
+    "ally_roll": '"ally": the ally id (Sir Ragnar: "ragnar"); his escort rolls his movement after their own turn',
+    "ally_step": '"ally" and "to": [x, y], one square; optional "last": true on the final square',
     "finish_attack": '"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
     "buy": '"hero" and "item" (an armory card), between quests',
     "equip": '"hero" and "item" (a weapon they own, or armor they carry), between quests',
@@ -152,6 +154,16 @@ def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args
             traps.jump(state, quest, trap, to, hid, fx)
         else:
             traps.disarm(state, quest, trap, hid, fx)
+    elif action in ("ally_roll", "ally_step"):
+        from .rules import allies
+        aid = str(args.get("ally"))
+        if action == "ally_roll":
+            allies.roll(state, aid, hero)
+        else:
+            to = args.get("to")
+            if not (isinstance(to, (list, tuple)) and len(to) == 2):
+                raise Illegal('ally_step needs "to": [x, y].')
+            allies.step(state, quest, aid, to, hero, last=bool(args.get("last")), fx=fx)
     elif action == "pick_up":
         intents.pick_up(state, quest, str(args.get("furniture")), hero)
     elif action == "free_hero":
@@ -242,6 +254,14 @@ async def migrate(store: DocStore) -> bool:
     for f in (state.get("furniture") or {}).values():
         if isinstance(f, dict) and "note" in f:
             del f["note"]
+            changed = True
+    # Playtest, 28 Nov 2026: an event with an ally (Quest 2's X) played before allies were drawn. Put him on
+    # the board where the note says, escorted by the hero whose turn it is (gm_adjust can change both).
+    from .rules.allies import add_ally
+    for letter in state.get("notesTaken") or []:
+        ally = ((quest.get("notes") or {}).get(letter) or {}).get("ally")
+        if ally and ally["id"] not in (state.get("allies") or {}):
+            add_ally(state, ally, state.get("active") if state.get("phase") == "heroes" else None)
             changed = True
     if not changed:
         return False

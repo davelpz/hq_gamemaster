@@ -148,9 +148,14 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   Playtest fixes (24 Nov 2026, Dave playing Quests 1 to 4): Restart quest reshuffles the Treasure deck; fog
   of war (the board covers every square not yet explored, walls included, until a hero enters the room or
   sees the corridor square; `game/state.seenCells`; move highlights never reach into the fog); the hero panel shows every weapon
-  a hero owns, not only the one in use. 457 pytest tests pass.
-  Still to do: an ally figure on the board for Sir Ragnar (escort moved by a hero), Quests 5 to 14,
-  artifact weapon powers. The Rogue moved to M9 (2022 expansion).
+  a hero owns, not only the one in use; a secret door, once found, opens like any other door; Sir Ragnar
+  on the board (28 Nov 2026: `game/state.allies`, hqgm/rules/allies.py; trigger_event puts him in his cell,
+  escorted by the hero whose turn it is; the escort rolls 1 red die after their own turn and clicks his
+  squares; monsters cannot pass him and may attack him, and he rolls his own 2 Defend dice; a save from
+  before gets him on load). 477 pytest tests pass.
+  Dave's rulings (28 Nov 2026): if the escort falls, Claude picks a new one (gm_adjust; players can ask);
+  hidden traps spring under Sir Ragnar as under a hero (his move ends; a falling block makes him step off).
+  Still to do: Quests 5 to 14, artifact weapon powers. The Rogue moved to M9 (2022 expansion).
 
 ## M9. Expansions (after the 2021 base game is complete)
 

@@ -295,12 +295,14 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         return await zg.use_item(store, hero, item, target)
 
     @mcp.tool()
-    async def trigger_event(letter: str) -> dict[str, Any]:
+    async def trigger_event(letter: str, escort: str | None = None) -> dict[str, Any]:
         """Play a quest event note (kind "event" in the quest's notes; get_doc zargon/questN shows them), for
         example Quest 2's X: finding Sir Ragnar sounds the alarm, every room, monster and door appears and all
-        doors open. Returns what was revealed and any ally the heroes must escort (the board does not draw
-        allies yet: track the ally in narration and gm_adjust, and tell Dave)."""
-        return await zg.trigger_event(store, letter)
+        doors open. An ally in the note (Sir Ragnar) goes on the board, moved by ``escort``: the hero who opened
+        his cell (default: the hero whose turn it is). The escort moves him from the board after their own turn;
+        monsters attack him like a hero (zargon_turn "attack": "ragnar") and he rolls his own defense. Returns
+        what was revealed and the ally."""
+        return await zg.trigger_event(store, letter, escort)
 
     # ----- M7: campaign -----
 

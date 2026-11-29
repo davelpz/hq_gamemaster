@@ -57,7 +57,9 @@ def monster_reach(state: dict[str, Any], quest: dict[str, Any], mid: str,
     """Every square monster ``mid`` can end its move on, with the number of steps (0 = stay put)."""
     m = state["monsters"][mid]
     doors = state.get("doors") or {}
+    from .allies import squares as ally_squares
     heroes = {cell_key(h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive")}
+    heroes |= ally_squares(state)                         # an ally (Sir Ragnar) blocks monsters like a hero
     others = figure_squares(state, mid) - heroes          # other monsters: pass through, never stop on
     blocked = (blockers if blockers is not None else static_blockers(quest, state)) | heroes
     start = (m["x"], m["y"])
@@ -83,13 +85,16 @@ def attack_options(state: dict[str, Any], quest: dict[str, Any], mid: str,
                    reach: dict[str, int] | None = None) -> list[dict[str, Any]]:
     """For each living hero the monster can attack this turn: the closest square to attack from.
 
-    Sorted by the hero's Body (weakest first, the default tactic), then by steps.
+    Sorted by the hero's Body (weakest first, the default tactic), then by steps. Living allies (Sir Ragnar)
+    are listed too, with ``"ally": true``; attack them the same way, by id.
     """
+    from .allies import living
     reach = reach if reach is not None else monster_reach(state, quest, mid)
     doors = state.get("doors") or {}
     out = []
-    for hid, h in state["heroes"].items():
-        if not h.get("alive"):
+    targets = [(hid, h, False) for hid, h in state["heroes"].items()] + [(a["id"], a, True) for a in living(state)]
+    for hid, h, is_ally in targets:
+        if not h.get("alive", True):
             continue
         best = None
         for nx, ny in ((h["x"] + 1, h["y"]), (h["x"] - 1, h["y"]), (h["x"], h["y"] + 1), (h["x"], h["y"] - 1)):
@@ -98,7 +103,7 @@ def attack_options(state: dict[str, Any], quest: dict[str, Any], mid: str,
                 if best is None or reach[k] < best[1] or (reach[k] == best[1] and (nx, ny) < tuple(best[0])):
                     best = ([nx, ny], reach[k])
         if best:
-            out.append({"hero": hid, "from": best[0], "steps": best[1], "heroBody": h["body"]})
+            out.append({"hero": hid, "from": best[0], "steps": best[1], "heroBody": h["body"]} | ({"ally": True} if is_ally else {}))
     out.sort(key=lambda o: (o["heroBody"], o["steps"], o["hero"]))
     return out
 

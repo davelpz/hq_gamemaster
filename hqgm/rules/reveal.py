@@ -186,10 +186,17 @@ def reveal_all(state: dict[str, Any], quest: dict[str, Any], open_doors: bool = 
     return found
 
 
+def quest_door(quest: dict[str, Any], key: str) -> dict[str, Any] | None:
+    """The door ``key`` of this quest: an ordinary door, or a secret door (once a search finds one it is in
+    game/state.doors and opens like any other). Room and corridor reveals still only list ordinary doors:
+    a secret door is never shown until it is found."""
+    return next((d for d in quest.get("doors", []) + quest.get("secretDoors", []) if d["key"] == key), None)
+
+
 def open_door_reveal(state: dict[str, Any], quest: dict[str, Any], key: str,
                      viewer: tuple[int, int] | None) -> list[dict[str, Any]]:
     """Open a door, reveal both sides, and let ``viewer`` (the active hero's square) look again."""
-    d = next((d for d in quest.get("doors", []) if d["key"] == key), None)
+    d = quest_door(quest, key)
     if d is None:
         raise KeyError(key)
     state.setdefault("doors", {})[key] = "open"

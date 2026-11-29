@@ -96,7 +96,7 @@ sections 1 to 3. Summary:
 
 | Path | Owner | Contents |
 |---|---|---|
-| `game/state` | shared | Live game: `quest, board{quest, name, goal, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone` |
+| `game/state` | shared | Live game: `quest, board{quest, name, goal, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone, allies` |
 | `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, heroStats, wandering, secretDoors, traps, notes` |
 | `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
 | `campaign` (M7) | server, read by browsers | `heroes{id:{name, gold, items[], weapons[], weapon, armor[]}}, completed[], lostArtifacts[], history[]`. Written by `end_quest` and the armory intents; `load_quest` and Restart quest build heroes from it (`rules/campaign.py: hero_stats`). game/state phase `armory` = between quests. |
@@ -258,6 +258,7 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `rules/combat.py` (M4, done) | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
 | `rules/turns.py` (M4, done) | turn order, `fresh_turn`, `end_turn`, `start_round`, `settle` (auto-advance after Zargon's turn and the last defense) |
 | `rules/search.py` (M6, done) | treasure/secret/traps against quest notes and the deck, wandering monster attack |
+| `rules/allies.py` (playtest) | figures on the heroes' side that are not heroes (Quest 2's Sir Ragnar), in `game/state.allies`: added by an event note's `ally`, moved by their `escort` after that hero's own turn (`ally_roll`, `ally_step` intents; `turn.allyRoll`, `turn.allyLeft`), block monsters, monster attack targets (pending entries with `ally: true`) |
 | `rules/traps.py` (M7) | traps on the map: springing on a step, jump and disarm intents, one fewer die in a pit, rubble. `game/state.traps` holds only the traps the heroes know (found or sprung), `trapsGone` the spent squares; hidden traps stay in the quest |
 | `rules/effects.py` (M6, done) | the effects list, break rolls, start-of-turn effects, damage and healing helpers |
 | `rules/items.py` (M6, done) | potions, usable artifacts, giving an item |
