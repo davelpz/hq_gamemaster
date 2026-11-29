@@ -96,7 +96,7 @@ sections 1 to 3. Summary:
 
 | Path | Owner | Contents |
 |---|---|---|
-| `game/state` | shared | Live game: `quest, board{quest, name, goal, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone, allies` |
+| `game/state` | shared | Live game: `quest, board{quest, name, goal, parchment, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone, allies` |
 | `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, heroStats, wandering, secretDoors, traps, notes` |
 | `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
 | `campaign` (M7) | server, read by browsers | `heroes{id:{name, gold, items[], weapons[], weapon, armor[]}}, completed[], lostArtifacts[], history[]`. Written by `end_quest` and the armory intents; `load_quest` and Restart quest build heroes from it (`rules/campaign.py: hero_stats`). game/state phase `armory` = between quests. |

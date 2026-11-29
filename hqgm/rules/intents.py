@@ -42,17 +42,28 @@ def public_board(quest: dict[str, Any]) -> dict[str, Any]:
     """The parts of the quest map the browser needs and the players may know.
 
     ``rock`` (squares outside this quest) is public on purpose: the browser still computes reachable
-    squares itself until M4 and must not offer them. Doors, furniture, monsters, blocked squares,
-    letters, notes and hero stats stay private.
+    squares itself until M4 and must not offer them. ``parchment`` is the story text the Quest Book says
+    to read aloud to all players at the start (Dave, 29 Nov 2026). Doors, furniture, monsters, blocked
+    squares, letters, notes and hero stats stay private.
     """
     return {"quest": quest["id"], "name": quest["name"], "goal": quest.get("goal", ""),
-            "stairs": quest["stairs"], "rock": list(quest.get("rock", []))}
+            "parchment": quest.get("parchment", ""), "stairs": quest["stairs"], "rock": list(quest.get("rock", []))}
 
 
-def new_game(quest: dict[str, Any], prev_rev: int = 0) -> dict[str, Any]:
+def parchment_note(quest: dict[str, Any], rev: int, now: int) -> dict[str, Any] | None:
+    """The quest's parchment as a scroll (game/state.note, ``kind`` "quest"): every open board shows it as
+    the quest starts. None when the quest has no parchment text."""
+    if not quest.get("parchment"):
+        return None
+    return {"id": f"q{quest['id']}-{rev}", "kind": "quest", "title": f"Quest {quest['id']}: {quest['name']}",
+            "text": quest["parchment"], "gold": 0, "hero": None, "ts": now}
+
+
+def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None) -> dict[str, Any]:
     """The starting state for ``quest``: heroes on the stairs, the Barbarian's turn, the stairway revealed.
 
-    ``rev`` continues from the previous state so a board tab that is open accepts the new game.
+    ``rev`` continues from the previous state so a board tab that is open accepts the new game. ``now``
+    (server time, ms): when given, the quest's parchment is shown as a scroll (:func:`parchment_note`).
     """
     sx, sy = quest["stairs"]["x"], quest["stairs"]["y"]
     heroes = {}
@@ -68,6 +79,9 @@ def new_game(quest: dict[str, Any], prev_rev: int = 0) -> dict[str, Any]:
         "zargonDone": False, "rev": prev_rev, "notesTaken": [],
     }
     fresh_turn(state, "barbarian")
+    note = parchment_note(quest, prev_rev + 1, now) if now is not None else None
+    if note:
+        state["note"] = note
     reveal_from(state, quest, sx, sy)
     log(state, f"Quest {quest['id']}: {quest['name']}. {quest.get('goal', '')}")
     log(state, "Barbarian's turn.")

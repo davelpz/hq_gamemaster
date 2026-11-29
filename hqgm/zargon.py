@@ -198,7 +198,7 @@ async def load_quest(store: DocStore, quest_no: int, force: bool = False) -> dic
         cdoc = store.get("campaign")
         campaign = cdoc.data if cdoc else camp.new_campaign(quest)
         doc = store.get("game/state")
-        state = new_game(quest, int((doc.data.get("rev") if doc else 0) or 0))
+        state = new_game(quest, int((doc.data.get("rev") if doc else 0) or 0), now_ms())
         camp.apply_to_state(state, quest, campaign)
         state["rev"] += 1
         state["by"] = "zargon"

@@ -247,6 +247,9 @@ svg text { font-family: var(--f-body); }
 .qnote .gold { margin-top: 14px; font: 800 30px var(--f-display); color: #9a6b0c; text-shadow: 0 1px 0 #fff6; }
 .qnote .gold:empty { display: none; }
 .qnote .hint { margin-top: 16px; font-size: 12px; color: #8a6a48; }
+/* the quest's parchment at the start: wider, left-aligned story text */
+.qnote.parchment .scroll { width: min(640px, 92vw); }
+.qnote.parchment .txt { text-align: left; font-style: italic; font-size: 18px; line-height: 1.5; }
 @keyframes hq-unroll { 0% { transform: scaleY(0); } 100% { transform: scaleY(1); } }
 @keyframes hq-ink { 0% { opacity: 0; transform: translateY(4px); } 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .qnote .paper { transform: none !important; animation: none !important; } .qnote .paper > * { opacity: 1 !important; animation: none !important; } * { transition: none !important; } .htok.falling, .htok.rising, .fx-ring, .lunge, .die.tumble, .die.landed, .cbx .res.slam, .fx-frag, .fx-crack, .fx-float, .fx-flash { animation: none !important; } .cbx .res { opacity: 1; } }

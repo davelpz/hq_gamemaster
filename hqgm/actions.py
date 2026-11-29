@@ -195,7 +195,7 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     if action in ("buy", "equip"):
         return await _armory(store, quest, current, action, args, prev_rev)
     if action == "new_game":
-        state = intents.new_game(quest, prev_rev)
+        state = intents.new_game(quest, prev_rev, fx["ts"])
         cdoc = store.get("campaign")
         if cdoc:
             # Restarting a quest mid-campaign: the heroes come in with their campaign kit, not the starter kit.
@@ -250,6 +250,9 @@ async def migrate(store: DocStore) -> bool:
     changed = False
     if "board" not in state:
         state["board"] = intents.public_board(quest)
+        changed = True
+    elif quest.get("parchment") and not state["board"].get("parchment"):
+        state["board"]["parchment"] = quest["parchment"]     # 29 Nov 2026: the board can show it again
         changed = True
     for f in (state.get("furniture") or {}).values():
         if isinstance(f, dict) and "note" in f:

@@ -32,7 +32,9 @@ def test_first_run_seeds_a_game_with_public_board_info(tmp_path):
         ws.send_json({"op": "sub", "path": "game/state"})
         state = ws.receive_json()["data"]
         assert state["board"] == {"quest": 1, "name": "The Trial", "goal": QUEST["goal"],
-                                  "stairs": QUEST["stairs"], "rock": QUEST["rock"]}
+                                  "parchment": QUEST["parchment"], "stairs": QUEST["stairs"], "rock": QUEST["rock"]}
+        # The quest opens with its parchment as a scroll on every board (29 Nov 2026).
+        assert state["note"]["kind"] == "quest" and state["note"]["text"] == QUEST["parchment"]
         assert state["rooms"] == {"O": True} and state["active"] == "barbarian" and state["by"] == "server"
 
 

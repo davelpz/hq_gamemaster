@@ -152,7 +152,9 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   on the board (28 Nov 2026: `game/state.allies`, hqgm/rules/allies.py; trigger_event puts him in his cell,
   escorted by the hero whose turn it is; the escort rolls 1 red die after their own turn and clicks his
   squares; monsters cannot pass him and may attack him, and he rolls his own 2 Defend dice; a save from
-  before gets him on load). 477 pytest tests pass.
+  before gets him on load); the quest's parchment text opens every new quest as a scroll (the Quest Book:
+  read aloud to all players), and a Quest button shows it again (29 Nov 2026; Quest 1's parchment
+  transcribed). 485 pytest tests pass.
   Dave's rulings (28 Nov 2026): if the escort falls, Claude picks a new one (gm_adjust; players can ask);
   hidden traps spring under Sir Ragnar as under a hero (his move ends; a falling block makes him step off).
   Still to do: Quests 5 to 14, artifact weapon powers. The Rogue moved to M9 (2022 expansion).

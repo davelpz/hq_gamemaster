@@ -808,6 +808,7 @@ let lastNoteId, qnTimer = null;
 function checkNote() {
   const n = S && S.note;
   $("lastNoteBtn").hidden = !(n && n.text);
+  $("questBtn").hidden = !questScroll();
   if (!n || !n.id || !n.text) return;
   const first = lastNoteId === undefined;
   if (n.id === lastNoteId) return;
@@ -817,16 +818,26 @@ function checkNote() {
 }
 function showNote(n, auto) {
   const v = $("qnote");
-  $("qnEye").textContent = n.hero && HERO_META[n.hero] ? `${HERO_META[n.hero].label} searches` : "Quest note";
+  // kind "quest": the parchment text the Quest Book says to read aloud at the start. It is long, so it
+  // stays up until clicked instead of closing by itself.
+  const quest = n.kind === "quest";
+  v.classList.toggle("parchment", quest);
+  $("qnEye").textContent = quest ? "Read aloud to all players" : n.hero && HERO_META[n.hero] ? `${HERO_META[n.hero].label} searches` : "Quest note";
   $("qnTitle").textContent = n.title || "";
   $("qnText").textContent = n.text || "";
   $("qnGold").textContent = n.gold ? `+${n.gold} gold` : "";
   v.classList.remove("open"); v.hidden = false; void v.offsetWidth; v.classList.add("open");
-  clearTimeout(qnTimer); if (auto) qnTimer = setTimeout(closeNote, T(9000));
+  clearTimeout(qnTimer); if (auto && !quest) qnTimer = setTimeout(closeNote, T(9000));
 }
 function closeNote() { clearTimeout(qnTimer); const v = $("qnote"); v.classList.remove("open"); setTimeout(() => { if (!v.classList.contains("open")) v.hidden = true; }, T(260)); }
 $("qnote").addEventListener("click", closeNote);
 $("lastNoteBtn").addEventListener("click", () => { const n = S && S.note; if (n && n.text) showNote(n, false); });
+// The quest's story, any time: from the public board info (game/state.board.parchment).
+function questScroll() {
+  const b = S && S.board;
+  return b && b.parchment ? { kind: "quest", title: `Quest ${b.quest}: ${b.name}`, text: b.parchment } : null;
+}
+$("questBtn").addEventListener("click", () => { const n = questScroll(); if (n) showNote(n, false); });
 function checkReveal() {
   const r = S && S.reveal;
   $("lastCardBtn").hidden = !(r && r.card);

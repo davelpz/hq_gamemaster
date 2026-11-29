@@ -93,6 +93,13 @@ def page(live_server):
         errors: list[str] = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(live_server.url)
+        # A new game opens with the quest's parchment (read aloud to all players); it stays up until clicked.
+        expect_ = sync_api.expect
+        expect_(pg.locator("#qnote.parchment.open")).to_be_visible(timeout=15000)
+        expect_(pg.locator("#qnTitle")).to_have_text("Quest 1: The Trial")
+        expect_(pg.locator("#qnText")).to_contain_text("You have learned well, my friends.")
+        pg.locator("#qnote").click()
+        expect_(pg.locator("#qnote")).to_be_hidden()
         yield pg
         browser.close()
         assert not errors, errors
@@ -338,6 +345,16 @@ def test_sir_ragnar_is_drawn_and_his_escort_moves_him(page, live_server):
         dice.set_rng(previous)
     assert page.evaluate("S.allies.ragnar.alive") is False
     expect(page.locator("#log")).to_contain_text("Sir Ragnar has fallen!")
+
+
+def test_the_quest_button_shows_the_parchment_again(page, live_server):
+    """Playtest (Dave, 29 Nov 2026): the quest's story can be read again at any time."""
+    expect = sync_api.expect
+    page.locator("#questBtn").click()
+    expect(page.locator("#qnote.parchment.open")).to_be_visible()
+    expect(page.locator("#qnText")).to_contain_text("Tread carefully, my friends.")
+    page.locator("#qnote").click()
+    expect(page.locator("#qnote")).to_be_hidden()
 
 
 def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
