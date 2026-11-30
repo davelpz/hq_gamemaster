@@ -388,6 +388,85 @@ def test_the_quest_button_shows_the_parchment_again(page, live_server):
     expect(page.locator("#qnote")).to_be_hidden()
 
 
+def test_the_quest_story_is_read_aloud_when_the_voice_is_on(page, live_server):
+    """Playtest (Dave, 29 Nov 2026): with the Voice toggle on, the story is read whenever its scroll opens
+    (quest start, Quest button); closing the scroll stops it. With the voice off it stays silent.
+    The test stands in for the speech engine (headless Chromium has no voices) and checks what it was asked."""
+    expect = sync_api.expect
+    page.evaluate("""() => { window.__said = []; window.__cancels = 0;
+        speechSynthesis.speak = u => window.__said.push(u.text);
+        speechSynthesis.cancel = () => { window.__cancels++; }; }""")
+    page.locator("#questBtn").click()                                  # voice off: nothing read
+    expect(page.locator("#qnote.open")).to_be_visible()
+    assert page.evaluate("window.__said") == []
+    page.locator("#qnote").click()
+    expect(page.locator("#qnote")).to_be_hidden()
+    page.locator("#voiceBtn").click()
+    page.locator("#questBtn").click()
+    said = page.evaluate("window.__said")
+    assert said[-1].startswith("Quest 1: The Trial. You have learned well"), said
+    cancels = page.evaluate("window.__cancels")
+    page.locator("#qnote").click()                                     # closing the scroll stops the voice
+    expect(page.locator("#qnote")).to_be_hidden()
+    assert page.evaluate("window.__cancels") > cancels
+    # A new quest (here a restart) reads its story by itself.
+    n = len(page.evaluate("window.__said"))
+    page.locator("#resetBtn").click()
+    page.locator("#resetBtn").click()
+    expect(page.locator("#qnote.parchment.open")).to_be_visible(timeout=15000)
+    page.wait_for_function(f"window.__said.length > {n}")
+    assert page.evaluate("window.__said")[-1].startswith("Quest 1: The Trial.")
+
+
+def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(page, live_server):
+    """Playtest (Dave, 29 Nov 2026): short spoken lines for attacks, kills, falls and traps. Off by default
+    and remembered per browser. The test stands in for the speech engine and checks what it was asked."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    page.evaluate("""() => { window.__said = [];
+        speechSynthesis.speak = u => window.__said.push(u.text); speechSynthesis.cancel = () => {}; }""")
+    expect(page.locator("#voiceBtn")).to_have_attribute("aria-pressed", "false")
+    say_lines = lambda: page.evaluate("window.__said")
+    page.evaluate("say('Should not be heard.')")
+    assert say_lines() == []
+    page.locator("#voiceBtn").click()
+    expect(page.locator("#voiceBtn")).to_have_attribute("aria-pressed", "true")
+    assert say_lines() == ["Voice on."]
+    assert page.evaluate("localStorage.getItem('hqVoice')") == "on"
+    # A monster attacks the Dwarf: the attack roll, then the defense, each spoken when its dice land.
+    dx, dy = page.evaluate("[S.heroes.dwarf.x, S.heroes.dwarf.y]")
+    res = mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [dx + 1, dy]})
+    assert res["ok"], res
+    end_turn_and_expect(page, "Dwarf's turn")
+    end_turn_and_expect(page, "Elf's turn")
+    end_turn_and_expect(page, "Wizard's turn")
+    end_turn_and_expect(page, "Type ZT in Claude")
+    previous = dice.set_rng(AllSkulls())
+    try:
+        res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "dwarf"}]})
+        assert res["ok"], res
+        expect(page.locator("#cbx button.cbbtn")).to_be_visible(timeout=15000)
+        page.wait_for_function("window.__said.length >= 2")
+        assert say_lines()[1] == "The Orc attacks the Dwarf! Three skulls."
+        page.locator("#cbx button.cbbtn").click()
+        page.wait_for_function("window.__said.length >= 3", timeout=15000)
+    finally:
+        dice.set_rng(previous)
+    assert say_lines()[2] == "The Dwarf loses three Body."            # all skulls: nothing blocked
+    # Hero attack lines (the same code the battle panel calls when the dice land).
+    kill = page.evaluate("""combatLine('attack', {type: 'attack', a: {k: 'h', id: 'barbarian'},
+        d: {k: 'm', id: 'x', t: 'goblin'}, hits: 2, dmg: 1, kill: true, left: 0}, null, 'a')""")
+    assert kill in ("The Goblin is slain!", "The Barbarian destroys the Goblin!", "The Goblin falls!")
+    named = page.evaluate("""combatLine('attack', {type: 'attack', a: {k: 'h', id: 'elf'},
+        d: {k: 'm', id: 'v', t: 'gargoyle', name: 'Verag'}, hits: 2, dmg: 2, kill: false, left: 1}, null, 'a')""")
+    assert named == "Two wounds! Verag has one Body left."
+    # Turning it off silences it, and the setting is remembered.
+    page.locator("#voiceBtn").click()
+    page.evaluate("say('Not heard either.')")
+    assert "Not heard either." not in say_lines()
+    assert page.evaluate("localStorage.getItem('hqVoice')") == "off"
+
+
 def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
     """Fog of war: only room O (the stairway) is explored at the start; the move highlights stay out of the fog."""
     expect = sync_api.expect

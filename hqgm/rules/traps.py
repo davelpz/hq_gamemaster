@@ -149,7 +149,7 @@ def found_by_search(state: dict[str, Any], quest: dict[str, Any], view: set[str]
 
 def _note(state: dict[str, Any], fx: dict[str, Any] | None, title: str, text: str, hid: str) -> None:
     if fx:
-        state["note"] = {"id": "n" + str(fx["id"]), "title": title, "text": text, "gold": 0, "hero": hid,
+        state["note"] = {"id": "n" + str(fx["id"]), "kind": "trap", "title": title, "text": text, "gold": 0, "hero": hid,
                          "ts": fx.get("ts", 0)}
 
 
