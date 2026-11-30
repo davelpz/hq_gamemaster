@@ -15,13 +15,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..board import HERO_LABELS
 from . import effects
+from .figures import label
 from .reveal import log
-
-
-def label(hero: str) -> str:
-    return HERO_LABELS.get(hero, hero)
 
 
 def alive_order(state: dict[str, Any]) -> list[str]:
@@ -55,7 +51,8 @@ def start_round(state: dict[str, Any]) -> None:
     state["active"] = order[0]
     fresh_turn(state, order[0])
     # The round divider goes in without the log cap, exactly like board.js; the next log() trims.
-    state.setdefault("log", []).append({"r": state["round"], "m": f"Zargon's turn is over. Round {state['round']} begins.", "h": True})
+    state.setdefault("log", []).append({"r": state["round"], "m": f"Zargon's turn is over. Round {state['round']} begins.",
+                                        "h": True})
     log(state, f"{label(order[0])}'s turn.")
     _turn_begins(state, order[0])
 

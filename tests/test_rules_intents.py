@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from hqgm.rules import Illegal
-from hqgm.rules.intents import hidden_blocker, new_game, open_door, step
+from hqgm.rules.figures import blocker_at as hidden_blocker
+from hqgm.rules.intents import new_game, open_door, step
 
 QUEST = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
 

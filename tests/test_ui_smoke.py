@@ -426,7 +426,8 @@ def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(pag
     page.evaluate("""() => { window.__said = [];
         speechSynthesis.speak = u => window.__said.push(u.text); speechSynthesis.cancel = () => {}; }""")
     expect(page.locator("#voiceBtn")).to_have_attribute("aria-pressed", "false")
-    say_lines = lambda: page.evaluate("window.__said")
+    def say_lines():
+        return page.evaluate("window.__said")
     page.evaluate("say('Should not be heard.')")
     assert say_lines() == []
     page.locator("#voiceBtn").click()

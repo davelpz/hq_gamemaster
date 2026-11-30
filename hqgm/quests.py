@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .board import H, MONSTER_STATS, ROOMS, W, cell_key, door_cells, in_bounds, is_wall_edge, parse_edge, reg
+from .board import MONSTER_STATS, ROOMS, H, W, cell_key, door_cells, in_bounds, is_wall_edge, parse_edge, reg
 
 REQUIRED = ("id", "name", "goal", "stairs", "rock", "doors", "blocked", "furniture", "monsters", "letters",
             "heroStats", "wandering", "notes")
@@ -155,7 +155,7 @@ def overlay_svg(q: dict[str, Any], cs: int = 32) -> str:
     rock = set(q.get("rock", []))
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W * cs}" height="{H * cs + 30}" '
              f'font-family="Arial, sans-serif" font-size="{cs // 3}">',
-             f'<rect width="100%" height="100%" fill="#fff"/>',
+             '<rect width="100%" height="100%" fill="#fff"/>',
              f'<text x="6" y="{H * cs + 20}" font-size="14">Quest {q.get("id")}: {q.get("name", "")} '
              f'(rock shaded, doors brown, blocked X, monsters red, letters blue)</text>']
     for y in range(H):

@@ -36,14 +36,11 @@ import copy
 from typing import Any
 
 from .. import cards
-from ..board import HERO_LABELS, HERO_ORDER
+from ..board import HERO_ORDER
 from . import Illegal
+from .figures import label
 
 ARMOR_SLOTS = ("armor", "helmet", "shield", "bracers")
-
-
-def _label(hid: str) -> str:
-    return HERO_LABELS.get(hid, hid)
 
 
 def _card(name: str) -> dict[str, Any]:
@@ -80,15 +77,15 @@ def hero_stats(quest: dict[str, Any], hid: str, ch: dict[str, Any]) -> dict[str,
         worn.append(a)
     body, mind = int(base["body"]), int(base["mind"])
     for it in ch.get("items", []):
-        c = cards.find(it, "artifacts")
-        if not c or c.get("slot") != "misc":
+        art = cards.find(it, "artifacts")
+        if not art or art.get("slot") != "misc":
             continue
-        if hid in (c.get("notFor") or []):
+        if hid in (art.get("notFor") or []):
             continue
-        defend += int(c.get("defendBonus") or 0)              # Wizard's Cloak
-        if "Body Points by 1" in c.get("text", ""):
+        defend += int(art.get("defendBonus") or 0)              # Wizard's Cloak
+        if "Body Points by 1" in art.get("text", ""):
             body += 1                                          # Ring of Fortitude
-        if "Mind Points by 1" in c.get("text", ""):
+        if "Mind Points by 1" in art.get("text", ""):
             mind += 1                                          # Talisman of Lore
     out = {"attack": attack, "defend": defend, "body": body, "maxBody": body, "mind": mind, "maxMind": mind,
            "weapon": weapon, "armor": ", ".join(worn) or None}
@@ -165,7 +162,7 @@ def end_quest(campaign: dict[str, Any], state: dict[str, Any], quest: dict[str, 
         things = ch["weapons"] + ch["armor"] + ch["items"]
         if heir:
             if heir not in state["heroes"] or not state["heroes"][heir].get("alive"):
-                raise Illegal(f"{heir!r} cannot pick up the {_label(hid)}'s things (not a living hero).")
+                raise Illegal(f"{heir!r} cannot pick up the {label(hid)}'s things (not a living hero).")
             hh = campaign["heroes"][heir]
             hh["gold"] += ch["gold"]
             hh["items"] += ch["weapons"] + ch["armor"] + ch["items"]   # they choose what to use in the armory
@@ -203,25 +200,25 @@ def buy(campaign: dict[str, Any], hid: str, item: str) -> str:
     ch = campaign["heroes"][hid]
     cost = int(c.get("cost") or 0)
     if hid in (c.get("notFor") or []):
-        raise Illegal(f"The {_label(hid)} may not use {item}.")
+        raise Illegal(f"The {label(hid)} may not use {item}.")
     if ch["gold"] < cost:
-        raise Illegal(f"{item} costs {cost} gold; the {_label(hid)} has {ch['gold']}.")
+        raise Illegal(f"{item} costs {cost} gold; the {label(hid)} has {ch['gold']}.")
     slot = c.get("slot")
     if slot == "weapon":
         if item in ch["weapons"]:
-            raise Illegal(f"The {_label(hid)} already owns a {item}.")
+            raise Illegal(f"The {label(hid)} already owns a {item}.")
         ch["weapons"].append(item)
     elif slot in ARMOR_SLOTS:
         worn = {(_card(a).get("slot")): a for a in ch["armor"]}
         if slot in worn:
-            raise Illegal(f"The {_label(hid)} already wears {worn[slot]} ({slot}).")
+            raise Illegal(f"The {label(hid)} already wears {worn[slot]} ({slot}).")
         if slot == "shield" and ch.get("weapon") and "Shield" in (_card(ch["weapon"]).get("notWith") or []):
             raise Illegal(f"No shield with a {ch['weapon']}. Pick another weapon first.")
         ch["armor"].append(item)
     else:
         ch["items"].append(item)
     ch["gold"] -= cost
-    return f"The {_label(hid)} buys {item} for {cost} gold ({ch['gold']} left)."
+    return f"The {label(hid)} buys {item} for {cost} gold ({ch['gold']} left)."
 
 
 def equip(campaign: dict[str, Any], hid: str, item: str) -> str:
@@ -231,26 +228,26 @@ def equip(campaign: dict[str, Any], hid: str, item: str) -> str:
     ch = campaign["heroes"][hid]
     c = _card(item)
     if hid in (c.get("notFor") or []):
-        raise Illegal(f"The {_label(hid)} may not use {item}.")
+        raise Illegal(f"The {label(hid)} may not use {item}.")
     slot = c.get("slot")
     if slot == "weapon":
         if item not in ch["weapons"]:
             if item not in ch["items"]:
-                raise Illegal(f"The {_label(hid)} does not own a {item}.")
+                raise Illegal(f"The {label(hid)} does not own a {item}.")
             ch["items"].remove(item)
             ch["weapons"].append(item)
         ch["weapon"] = item
-        return f"The {_label(hid)} takes up the {item}."
+        return f"The {label(hid)} takes up the {item}."
     if slot in ARMOR_SLOTS:
         if item not in ch["items"]:
-            raise Illegal(f"The {_label(hid)} does not carry {item}.")
+            raise Illegal(f"The {label(hid)} does not carry {item}.")
         for a in list(ch["armor"]):
             if _card(a).get("slot") == slot:
                 ch["armor"].remove(a)
                 ch["items"].append(a)
         ch["items"].remove(item)
         ch["armor"].append(item)
-        return f"The {_label(hid)} puts on {item}."
+        return f"The {label(hid)} puts on {item}."
     raise Illegal(f"{item} is not a weapon or armor; it works while carried.")
 
 

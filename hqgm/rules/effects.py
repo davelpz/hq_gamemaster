@@ -36,7 +36,8 @@ from __future__ import annotations
 from typing import Any
 
 from .. import dice
-from ..board import HERO_LABELS, monster_name
+from ..board import monster_name
+from .figures import label
 from .reveal import log
 
 # Effects that stop a hero from taking their turn, and the words for the log.
@@ -99,7 +100,7 @@ def mind_break_roll(mind: int) -> tuple[list[int], bool]:
 def try_break(state: dict[str, Any], hid: str, kind: str) -> bool:
     """One attempt to throw off ``kind``. Logs the roll. Returns True when the effect is gone."""
     h = state["heroes"][hid]
-    who = HERO_LABELS.get(hid, hid)
+    who = label(hid)
     src = (get(h, kind) or [{}])[0].get("src", kind)
     if kind in MIND_BREAK:
         roll, broken = mind_break_roll(h["mind"])
@@ -151,7 +152,7 @@ def hero_damaged(state: dict[str, Any], hid: str, amount: int) -> None:
         return
     h = state["heroes"][hid]
     if remove(h, "rockSkin"):
-        log(state, f"The {HERO_LABELS.get(hid, hid)}'s Rock Skin crumbles.", True)
+        log(state, f"The {label(hid)}'s Rock Skin crumbles.", True)
 
 
 def damage_hero(state: dict[str, Any], hid: str, amount: int, why: str) -> int:
@@ -160,7 +161,7 @@ def damage_hero(state: dict[str, Any], hid: str, amount: int, why: str) -> int:
     dmg = max(0, min(amount, h["body"]))
     h["body"] -= dmg
     hero_damaged(state, hid, dmg)
-    who = HERO_LABELS.get(hid, hid)
+    who = label(hid)
     msg = f"{why}: the {who} loses {dmg} Body ({h['body']} left)." if dmg else f"{why}: the {who} takes no damage."
     if h["body"] <= 0 and h.get("alive"):
         h["alive"] = False
@@ -191,7 +192,7 @@ def heal_hero(state: dict[str, Any], hid: str, amount: int, why: str) -> int:
     h = state["heroes"][hid]
     healed = max(0, min(amount, h["maxBody"] - h["body"]))
     h["body"] += healed
-    who = HERO_LABELS.get(hid, hid)
+    who = label(hid)
     msg = f"{why}: the {who} regains {healed} Body ({h['body']}/{h['maxBody']})."
     if h["body"] > 0 and not h.get("alive"):
         h["alive"] = True

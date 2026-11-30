@@ -12,7 +12,11 @@ What it owns:
   :func:`hqgm.rules.intents.step`).
 * :func:`jump` and :func:`disarm`: the two hero intents.
 * :func:`in_pit`, :func:`hero_dice`, :func:`monster_dice`: one fewer combat die in a pit.
-* :func:`rubble`: sprung falling blocks, a permanent block for every figure.
+* :func:`spring_square`: what a trap does to whoever stands on it, hero or ally (the parts both share);
+  :func:`spring` adds the hero's side (turn ends, step off rubble). Allies use it from hqgm.rules.allies.
+
+The trap list lookups (:func:`hqgm.rules.figures.known_traps`, :func:`hqgm.rules.figures.rubble`) live in the
+figures module, because movement and every figure need them.
 
 What it does not own: monsters never spring traps (p.20) and jump pits freely (p.19); monster movement just
 treats rubble as blocked (:func:`hqgm.rules.movement.static_blockers`).
@@ -38,12 +42,15 @@ The rules as written (p.16-20), and the readings taken where the book is loose:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from .. import dice
-from ..board import HERO_LABELS, cell_key, in_bounds
+from ..board import cell_key
 from . import Illegal
 from . import effects as fx_
+from .figures import blocker_at, free_neighbours, hero_at, known_traps, label, monster_squares, rubble
 from .geometry import can_melee, step_edge_blocks
 from .reveal import log, reveal_from
 from .turns import end_turn, finish_action
@@ -53,14 +60,7 @@ KIND_NAMES = {"pit": "pit trap", "spear": "spear trap", "block": "falling block 
 TOOL_KIT = "Tool Kit"
 
 
-def _label(hid: str) -> str:
-    return HERO_LABELS.get(hid, hid)
-
-
 # ----- lookups -----
-
-def known(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return state.get("traps") or {}
 
 
 def _quest_trap(quest: dict[str, Any], key: str) -> dict[str, Any] | None:
@@ -79,12 +79,12 @@ def square_trap(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) ->
     t = _quest_trap(quest, key)
     if not t or t.get("note") or t.get("kind") not in SQUARE_KINDS:
         return None
-    k = known(state).get(key)
+    k = known_traps(state).get(key)
     return {"kind": t["kind"], "known": bool(k), "sprung": bool(k and k.get("sprung"))}
 
 
 def in_pit(state: dict[str, Any], x: int, y: int) -> bool:
-    t = known(state).get(cell_key(x, y))
+    t = known_traps(state).get(cell_key(x, y))
     return bool(t and t.get("kind") == "pit" and t.get("sprung"))
 
 
@@ -101,11 +101,6 @@ def monster_dice(state: dict[str, Any], m: dict[str, Any], n: int) -> int:
     if in_pit(state, m["x"], m["y"]):
         return max(0, n - 1)
     return n
-
-
-def rubble(state: dict[str, Any]) -> set[str]:
-    """Squares under a sprung falling block: blocked for heroes and monsters for the rest of the quest."""
-    return {k for k, t in known(state).items() if t.get("kind") == "block" and t.get("sprung")}
 
 
 def _has_tool_kit(state: dict[str, Any], hid: str) -> bool:
@@ -132,7 +127,7 @@ def found_by_search(state: dict[str, Any], quest: dict[str, Any], view: set[str]
     gone = set(state.get("trapsGone") or [])
     for t in quest.get("traps") or []:
         key = cell_key(t["x"], t["y"])
-        if key not in view or key in gone or key in known(state):
+        if key not in view or key in gone or key in known_traps(state):
             continue
         if t.get("note"):
             if t["note"] in (state.get("trapsDisarmed") or []):
@@ -141,16 +136,77 @@ def found_by_search(state: dict[str, Any], quest: dict[str, Any], view: set[str]
             _mark(state, key, "chest", False, furniture=fid)
         else:
             _mark(state, key, t["kind"], False)
-        out.append(known(state)[key])
+        out.append(known_traps(state)[key])
     return out
 
 
 # ----- springing -----
 
-def _note(state: dict[str, Any], fx: dict[str, Any] | None, title: str, text: str, hid: str) -> None:
+def note(state: dict[str, Any], fx: dict[str, Any] | None, title: str, text: str, hid: str) -> None:
+    """The trap scroll every open board shows (game/state.note, kind "trap"). Only with an ``fx`` id: rules
+    replays without one (tests, golden games) write no scroll."""
     if fx:
         state["note"] = {"id": "n" + str(fx["id"]), "kind": "trap", "title": title, "text": text, "gold": 0, "hero": hid,
                          "ts": fx.get("ts", 0)}
+
+
+@dataclass
+class Victim:
+    """Whoever a trap springs on, as :func:`spring_square` needs it.
+
+    ``obj``: how the text names them ("the Barbarian", "Sir Ragnar"). ``damage(n, why)``: take ``n`` Body
+    and return what was taken. ``alive()``: still standing. The two tails finish the scroll text, because a
+    hero carries on moving after dodging a spear and an ally does not.
+    """
+    obj: str
+    damage: Callable[[int, str], int]
+    alive: Callable[[], bool]
+    dodge_tail: str
+    block_tail: str
+
+
+def spring_square(state: dict[str, Any], key: str, kind: str, v: Victim, hid: str, fx: dict[str, Any] | None,
+                  spear_rolls: bool = True) -> dict[str, Any]:
+    """What a square trap does to the figure on ``key`` (rulebook p.16-18), the part heroes and allies share:
+    mark or spend the trap, roll, write the scroll and log, and take the damage.
+
+    ``spear_rolls``: a spear rolls 1 die to hit when walked onto; after a failed jump or disarm it simply hits
+    (the reading in the module docstring). Returns {"trap", "damage", "roll"?, "hit"?}. Turn and move
+    bookkeeping (what ends, stepping off rubble) is the caller's.
+    """
+    out: dict[str, Any] = {"trap": kind}
+    obj = v.obj
+    cap = obj[0].upper() + obj[1:]
+    if kind == "pit":
+        _mark(state, key, "pit", True)
+        note(state, fx, "A pit!", f"{cap} has stumbled into a pit and loses 1 Body Point.", hid)
+        out["damage"] = v.damage(1, "A pit trap")
+    elif kind == "spear":
+        _gone(state, key)
+        hit = True
+        if spear_rolls:
+            roll = dice.roll_combat(1)
+            state["dice"] = {"label": "Spear trap", "combat": roll, "mark": "skull"}
+            out["roll"] = roll
+            hit = roll[0] == "skull"
+        out["hit"] = hit
+        if hit:
+            note(state, fx, "A spear trap!", f"A spear thrusts out at {obj}!", hid)
+            out["damage"] = v.damage(1, "A spear trap")
+        else:
+            note(state, fx, "A spear trap!", f"A spear thrusts out, but {obj} dodges it{v.dodge_tail}.", hid)
+            log(state, f"A spear trap: {obj} dodges the spear.", True)
+            out["damage"] = 0
+    elif kind == "block":
+        _mark(state, key, "block", True)
+        roll = dice.roll_combat(3)
+        state["dice"] = {"label": "Falling block", "combat": roll, "mark": "skull"}
+        out["roll"] = roll
+        note(state, fx, "A falling block!", f"The ceiling is caving in on {obj}! {v.block_tail}", hid)
+        out["damage"] = v.damage(roll.count("skull"), "A falling block trap")
+    else:
+        raise Illegal(f"Unknown trap kind {kind!r}.")
+    return out
 
 
 def spring(state: dict[str, Any], hid: str, key: str, kind: str, how: str,
@@ -158,71 +214,24 @@ def spring(state: dict[str, Any], hid: str, key: str, kind: str, how: str,
     """The hero on ``key`` springs the trap. ``how``: "step" (walked onto it), "jump" or "disarm" (a failed
     roll). Returns what happened. Ends the turn where the book says so."""
     h = state["heroes"][hid]
-    who = _label(hid)
     turn = state.get("turn") or {}
     turn["noUndo"] = True
+    v = Victim(obj=f"the {label(hid)}", damage=lambda n, why: fx_.damage_hero(state, hid, n, why),
+               alive=lambda: bool(h.get("alive")), dodge_tail=" and carries on",
+               block_tail="Step off the rubble, ahead or back: that ends the turn.")
     out: dict[str, Any] = {"trap": kind, "at": [h["x"], h["y"]]}
-    if kind == "pit":
-        _mark(state, key, "pit", True)
-        _note(state, fx, "A pit!", f"The {who} has stumbled into a pit and loses 1 Body Point.", hid)
-        out["damage"] = fx_.damage_hero(state, hid, 1, "A pit trap")
+    res = spring_square(state, key, kind, v, hid, fx, spear_rolls=how == "step")
+    hit = res.pop("hit", True)
+    out.update(res)
+    if kind == "block" and v.alive() and free_neighbours(state, h["x"], h["y"]):
+        turn["leaveBlock"] = key
+        turn["moveLeft"] = 1
+        out["mustLeave"] = True
+        return out
+    if kind != "spear" or hit:
         out["turnEnded"] = True
-    elif kind == "spear":
-        _gone(state, key)
-        if how == "step":
-            roll = dice.roll_combat(1)
-            state["dice"] = {"label": "Spear trap", "combat": roll, "mark": "skull"}
-            out["roll"] = roll
-            hit = roll[0] == "skull"
-        else:
-            hit = True
-        if hit:
-            _note(state, fx, "A spear trap!", f"A spear thrusts out at the {who}!", hid)
-            out["damage"] = fx_.damage_hero(state, hid, 1, "A spear trap")
-            out["turnEnded"] = True
-        else:
-            _note(state, fx, "A spear trap!", f"A spear thrusts out, but the {who} dodges it and carries on.", hid)
-            log(state, f"A spear trap: the {who} dodges the spear.", True)
-            out["damage"] = 0
-    elif kind == "block":
-        _mark(state, key, "block", True)
-        roll = dice.roll_combat(3)
-        state["dice"] = {"label": "Falling block", "combat": roll, "mark": "skull"}
-        out["roll"] = roll
-        _note(state, fx, "A falling block!", f"The ceiling is caving in on the {who}! Step off the rubble, "
-              "ahead or back: that ends the turn.", hid)
-        out["damage"] = fx_.damage_hero(state, hid, roll.count("skull"), "A falling block trap")
-        if h.get("alive") and _way_off(state, hid):
-            turn["leaveBlock"] = key
-            turn["moveLeft"] = 1
-            out["mustLeave"] = True
-            return out
-        out["turnEnded"] = True
-    else:
-        raise Illegal(f"Unknown trap kind {kind!r}.")
     if out.get("turnEnded") and state.get("phase") == "heroes" and state.get("active") == hid:
         end_turn(state)
-    return out
-
-
-def _way_off(state: dict[str, Any], hid: str) -> list[tuple[int, int]]:
-    """Free squares next to a hero standing on fallen rubble (for leaving it)."""
-    h = state["heroes"][hid]
-    doors = state.get("doors") or {}
-    blocked = rubble(state) | {cell_key(b["x"], b["y"]) for b in (state.get("blocked") or {}).values()}
-    rock = set((state.get("board") or {}).get("rock") or [])
-    figs = {(o["x"], o["y"]) for i, o in state["heroes"].items() if i != hid and o.get("alive")}
-    figs |= {(m["x"], m["y"]) for m in (state.get("monsters") or {}).values()}
-    furn = {(f["x"] + dx, f["y"] + dy) for f in (state.get("furniture") or {}).values()
-            for dx in range(f.get("w", 1)) for dy in range(f.get("h", 1))}
-    out = []
-    for nx, ny in ((h["x"] + 1, h["y"]), (h["x"] - 1, h["y"]), (h["x"], h["y"] + 1), (h["x"], h["y"] - 1)):
-        k = cell_key(nx, ny)
-        if not in_bounds(nx, ny) or k in blocked or k in rock or (nx, ny) in figs or (nx, ny) in furn:
-            continue
-        if step_edge_blocks(doors, h["x"], h["y"], nx, ny):
-            continue
-        out.append((nx, ny))
     return out
 
 
@@ -239,7 +248,7 @@ def on_step(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[str
         # Into a pit that is already open (p.19: to reach a monster on the far side). The move ends here.
         turn["noUndo"] = True
         turn["moveLeft"] = 0
-        dmg = fx_.damage_hero(state, hid, 1, f"The {_label(hid)} drops into the pit")
+        dmg = fx_.damage_hero(state, hid, 1, f"The {label(hid)} drops into the pit")
         if not h.get("alive") and state.get("active") == hid:
             end_turn(state)
         return {"trap": "pit", "at": [h["x"], h["y"]], "damage": dmg, "moveEnded": True}
@@ -250,14 +259,15 @@ def left_block(state: dict[str, Any], hid: str) -> None:
     """After the step off fallen rubble: that step ends the turn (p.18)."""
     turn = state.get("turn") or {}
     if turn.get("leaveBlock"):
-        log(state, f"The {_label(hid)} scrambles clear of the rubble.", True)
+        log(state, f"The {label(hid)} scrambles clear of the rubble.", True)
         end_turn(state)
 
 
 def must_leave_block(state: dict[str, Any], hid: str) -> bool:
     """True while a hero on fresh rubble still has a square to step to (so may not just end the turn)."""
     turn = state.get("turn") or {}
-    return bool(turn.get("leaveBlock")) and bool(_way_off(state, hid))
+    h = state["heroes"][hid]
+    return bool(turn.get("leaveBlock")) and bool(free_neighbours(state, h["x"], h["y"]))
 
 
 # ----- the two intents -----
@@ -272,7 +282,6 @@ def _adjacent_trap(state: dict[str, Any], quest: dict[str, Any], h: dict[str, An
 def jump(state: dict[str, Any], quest: dict[str, Any], trap: list[int], to: list[int], hid: str,
          fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """Jump over the trap on ``trap`` (next to the hero) to land on ``to`` (next to the trap)."""
-    from .intents import hidden_blocker
     h = state["heroes"][hid]
     turn = state["turn"]
     tx, ty, lx, ly = int(trap[0]), int(trap[1]), int(to[0]), int(to[1])
@@ -290,18 +299,18 @@ def jump(state: dict[str, Any], quest: dict[str, Any], trap: list[int], to: list
         raise Illegal("Land on a square right next to the trap, on another side than the one you jump from.")
     if step_edge_blocks(state.get("doors") or {}, tx, ty, lx, ly):
         raise Illegal("A wall or a closed door is in the way of that landing square.")
-    blocker = hidden_blocker(state, quest, lx, ly)
+    blocker = blocker_at(state, quest, lx, ly)
     if blocker or cell_key(lx, ly) in rubble(state):
         raise Illegal(f"You cannot land there: {blocker or 'fallen rubble'}.")
-    if any(o.get("alive") and (o["x"], o["y"]) == (lx, ly) for o in state["heroes"].values()):
+    if hero_at(state, lx, ly):
         raise Illegal("You cannot land on another hero.")
-    if any(o.get("alive") and (o["x"], o["y"]) == (tx, ty) for i, o in state["heroes"].items() if i != hid):
+    if hero_at(state, tx, ty, except_hero=hid):
         raise Illegal("Another hero is on that square.")
     roll = dice.roll_combat(1)
-    state["dice"] = {"label": f"{_label(hid)} jumps", "combat": roll, "mark": "skull"}
+    state["dice"] = {"label": f"{label(hid)} jumps", "combat": roll, "mark": "skull"}
     turn["noUndo"] = True
     turn["moved"] = True
-    who = _label(hid)
+    who = label(hid)
     if roll[0] == "skull":
         log(state, f"The {who} tries to jump the {KIND_NAMES[t['kind']]} and falls short!", True)
         h["x"], h["y"] = tx, ty
@@ -328,14 +337,14 @@ def disarm(state: dict[str, Any], quest: dict[str, Any], trap: list[int], hid: s
     """Disarm a trap the heroes know about (an action). The Dwarf needs no Tool Kit."""
     h = state["heroes"][hid]
     turn = state["turn"]
-    who = _label(hid)
+    who = label(hid)
     if turn.get("actionDone"):
         raise Illegal("You have already taken your action this turn.")
     if hid != "dwarf" and not _has_tool_kit(state, hid):
         raise Illegal("Only the Dwarf, or a hero with a Tool Kit, can disarm traps.")
     tx, ty = int(trap[0]), int(trap[1])
     key = cell_key(tx, ty)
-    k = known(state).get(key)
+    k = known_traps(state).get(key)
     if not k or k.get("sprung"):
         raise Illegal("You can only disarm a trap you have found and that has not been sprung.")
     if fx_.has(h, "restrained"):
@@ -345,8 +354,7 @@ def disarm(state: dict[str, Any], quest: dict[str, Any], trap: list[int], hid: s
             raise Illegal("Stand right next to the chest to disarm it.")
     else:
         _adjacent_trap(state, quest, h, tx, ty)
-        if any(o.get("alive") and (o["x"], o["y"]) == (tx, ty) for o in state["heroes"].values()) or \
-                any((m["x"], m["y"]) == (tx, ty) for m in (state.get("monsters") or {}).values()):
+        if hero_at(state, tx, ty) or cell_key(tx, ty) in monster_squares(state):
             raise Illegal("Someone is standing on that trap.")
     roll = dice.roll_combat(1)
     state["dice"] = {"label": f"{who} disarms", "combat": roll, "mark": "black" if hid == "dwarf" else "skull"}

@@ -39,14 +39,14 @@ def strip(case: dict, *keys: str) -> dict:
     return {k: v for k, v in case.items() if k not in keys}
 
 
-@pytest.mark.parametrize("case", GOLDEN["from"], ids=lambda c: "at%d,%d" % tuple(c["at"]))
+@pytest.mark.parametrize("case", GOLDEN["from"], ids=lambda c: f"at{c['at'][0]},{c['at'][1]}")
 def test_reveal_from_matches_board_js(case):
     s = fresh()
     reveal_from(s, QUEST, *case["at"])
     assert snap(s) == strip(case, "at")
 
 
-@pytest.mark.parametrize("case", GOLDEN["doors"], ids=lambda c: "%s-from%d,%d" % (c["key"], *c["viewer"]))
+@pytest.mark.parametrize("case", GOLDEN["doors"], ids=lambda c: f"{c['key']}-from{c['viewer'][0]},{c['viewer'][1]}")
 def test_open_door_matches_board_js(case):
     s = fresh()
     open_door_reveal(s, QUEST, case["key"], tuple(case["viewer"]))

@@ -165,7 +165,8 @@ def reveal_all(state: dict[str, Any], quest: dict[str, Any], open_doors: bool = 
     blocked squares and monsters, every corridor monster and blocked square, and every door (opened when
     ``open_doors``). Secret doors stay hidden unless already found. Returns the monsters revealed."""
     found: list[dict[str, Any]] = []
-    for room in sorted({reg(x, y) for y in range(H) for x in range(W) if reg(x, y)}):
+    rooms: set[str] = {r for y in range(H) for x in range(W) if (r := reg(x, y))}
+    for room in sorted(rooms):
         found += reveal_room(state, quest, room)
     blocked = state.setdefault("blocked", {})
     for b in quest.get("blocked", []):

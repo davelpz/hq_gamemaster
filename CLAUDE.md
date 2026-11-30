@@ -16,10 +16,23 @@ py -3.12 -m venv .venv          # Windows (any 3.11+, e.g. py -3.11); python3 -m
 .venv\Scripts\pip install -e ".[dev]"
 .venv\Scripts\python -m hqgm --open        # board at http://127.0.0.1:8765/  MCP at /mcp
 .venv\Scripts\python -m pytest
+.venv\Scripts\ruff check hqgm tests scripts  # lint (config in pyproject.toml)
+.venv\Scripts\mypy                           # type check hqgm/rules (config in pyproject.toml)
 .venv\Scripts\python scripts\smoke_mcp.py  # with the server running (it seeds game/state itself since M3)
 ```
 
 For live MCP testing from Claude Code: `claude mcp add --transport http heroquest http://127.0.0.1:8765/mcp`.
+
+## Git and GitHub
+
+The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, default branch `main`.
+
+- Every change goes on a feature branch off an up-to-date `main` (`git checkout main; git pull; git checkout
+  -b <topic>`, e.g. `refactor/figures-module`, `fix/spear-trap-reroll`). Never commit to `main` directly.
+- Commit only when Dave says so. Then push the branch and open a pull request with `gh pr create`; say what
+  changed and how it was checked, and close the issue it fixes (`Closes #4`).
+- Dave merges pull requests. Do not merge one unless he asks.
+- Refactoring work is tracked as GitHub issues labelled `refactor`.
 
 ## Conventions
 
@@ -31,6 +44,11 @@ For live MCP testing from Claude Code: `claude mcp add --transport http heroques
 - Store semantics are fixed: deep merge, arrays replace, `{"__delete__": true}` deletes, integer versions.
 - All randomness goes through `hqgm/dice.py`. Never roll in the browser for anything new.
 - Rules code is pure functions over plain dicts or pydantic models, no I/O, unit tested.
+- Rules layering: `hqgm/rules/figures.py` (who stands where, what blocks a square, one-square step checks,
+  line of sight, `label()`) sits at the bottom with `geometry` and `reveal`, below every other rules module.
+  Import at the top of the module; a function-level import means a cycle, so fix the layering instead.
+  Never import another module's `_private` name: make it public if it is shared.
+- A new action is one handler and one line in `REGISTRY` (`hqgm/actions.py`).
 - Never send `notes`, deck `remaining` or (from M3) the quest map to a browser. Add a test for every new path.
 - UI: plain HTML/CSS/JS, no bundler, no framework. Keep the artifact look. `SLOW` in board.js and `--slow`
   in board.css change together.
@@ -46,5 +64,6 @@ For live MCP testing from Claude Code: `claude mcp add --transport http heroques
 
 ## Definition of done for a milestone
 
-Tests green, smoke test passes, the board still plays a full hero turn and a Zargon turn, docs updated
+Tests green, `ruff check` and `mypy` clean, smoke test passes, the board still plays a full hero turn and a
+Zargon turn, docs updated
 (MILESTONES.md status line, DESIGN.md if the design changed, ZARGON_PROJECT_INSTRUCTIONS.md if tools changed).
