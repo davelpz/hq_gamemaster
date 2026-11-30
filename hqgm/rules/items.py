@@ -28,22 +28,18 @@ from __future__ import annotations
 from typing import Any
 
 from .. import cards, dice
-from ..board import HERO_LABELS, monster_name
-from . import Illegal
+from ..board import monster_name
+from . import Illegal, combat
 from . import effects as fx_
+from .figures import can_see, label
 from .geometry import can_melee
 from .reveal import log
-from .spells import UNDEAD, can_see
+from .spells import UNDEAD
 from .turns import finish_action
-from . import combat
 
 PASSIVE = {"Talisman of Lore", "Ring of Fortitude", "Wizard's Cloak", "Wizard’s Cloak", "Wand of Magic", "Spell Ring"}
 RULING: dict[str, str] = {}
 ONCE_PER_QUEST = {"Ring of Return", "Rod of Telekinesis"}   # kept, but spent for this quest (itemsUsed)
-
-
-def _label(hid: str) -> str:
-    return HERO_LABELS.get(hid, hid)
 
 
 def _spend(state: dict[str, Any], hero: str, item: str) -> None:
@@ -64,23 +60,23 @@ def use_item(state: dict[str, Any], quest: dict[str, Any], hero: str, item: str,
     if h is None:
         raise Illegal(f"No hero {hero!r}.")
     if item not in (state.get("items") or {}).get(hero, []):
-        raise Illegal(f"The {_label(hero)} does not carry {item}.")
+        raise Illegal(f"The {label(hero)} does not carry {item}.")
     if item in RULING:
         return {"needs_ruling": RULING[item]}
     if item in PASSIVE or (cards.find(item) or {}).get("slot") in ("weapon", "armor", "shield", "helmet", "bracers"):
         raise Illegal(f"{item} works all the time; there is nothing to drink or invoke.")
     if not h.get("alive") and item != "Potion of Healing":
-        raise Illegal(f"The {_label(hero)} has fallen. Only a Potion of Healing works at the moment of death.")
+        raise Illegal(f"The {label(hero)} has fallen. Only a Potion of Healing works at the moment of death.")
 
     def on_turn(action: bool) -> None:
         if state.get("phase") != "heroes" or state.get("active") != hero:
-            raise Illegal(f"{item} is used on the {_label(hero)}'s own turn.")
+            raise Illegal(f"{item} is used on the {label(hero)}'s own turn.")
         if state.get("pending"):
             raise Illegal("Roll defense for the attack first.")
         if action and state["turn"].get("actionDone"):
             raise Illegal("You have already taken your action this turn.")
 
-    who = _label(hero)
+    who = label(hero)
     caption = f"The {who} uses {item}"
     result: dict[str, Any] = {"item": item, "hero": hero}
     if item == "Potion of Battle":
@@ -125,7 +121,7 @@ def use_item(state: dict[str, Any], quest: dict[str, Any], hero: str, item: str,
             raise Illegal("Holy Water needs an undead monster (skeleton, zombie or mummy) as the target.")
         if not can_melee(state.get("doors") or {}, h["x"], h["y"], m["x"], m["y"]):
             raise Illegal("Holy Water is used instead of attacking: stand next to the monster.")
-        fx_.damage_monster(state, target, m["body"], "Holy Water")
+        fx_.damage_monster(state, str(target), m["body"], "Holy Water")
         finish_action(state)
         caption += f" on the {monster_name(m)}"
         result["target"] = target
@@ -134,8 +130,8 @@ def use_item(state: dict[str, Any], quest: dict[str, Any], hero: str, item: str,
         if not t or t.get("alive"):
             raise Illegal("Elixir of Life brings back a fallen hero: give that hero as the target.")
         t["body"], t["mind"], t["alive"] = t["maxBody"], t["maxMind"], True
-        log(state, f"Elixir of Life: the {_label(target)} returns with all Body and Mind.", True)
-        caption += f" on the {_label(target)}"
+        log(state, f"Elixir of Life: the {label(target)} returns with all Body and Mind.", True)
+        caption += f" on the {label(target)}"
         result["target"] = target
     elif item == "Ring of Return":
         st = (state.get("board") or {}).get("stairs") or quest["stairs"]
@@ -145,7 +141,7 @@ def use_item(state: dict[str, Any], quest: dict[str, Any], hero: str, item: str,
                 moved.append(hid)
         for hid in moved:
             state["heroes"][hid]["x"], state["heroes"][hid]["y"] = st["x"], st["y"]
-        log(state, f"Ring of Return: {', '.join(_label(x) for x in moved)} vanish and reappear on the stairway.", True)
+        log(state, f"Ring of Return: {', '.join(label(x) for x in moved)} vanish and reappear on the stairway.", True)
         result["returned"] = moved
     elif item == "Rod of Telekinesis":
         m = (state.get("monsters") or {}).get(target or "")
@@ -171,23 +167,23 @@ def use_item(state: dict[str, Any], quest: dict[str, Any], hero: str, item: str,
 def give_item(state: dict[str, Any], giver: str, to: str, item: str) -> None:
     """Hand an item to another hero. Only on the giver's turn; it does not use the action."""
     if state.get("phase") != "heroes" or state.get("active") != giver:
-        raise Illegal(f"Items are given on the giver's own turn (it is not the {_label(giver)}'s turn).")
+        raise Illegal(f"Items are given on the giver's own turn (it is not the {label(giver)}'s turn).")
     if state.get("pending"):
         raise Illegal("Roll defense for the attack first.")
     if to == giver or to not in state["heroes"]:
         raise Illegal("Give it to another hero.")
     if not state["heroes"][to].get("alive"):
-        raise Illegal(f"The {_label(to)} has fallen.")
+        raise Illegal(f"The {label(to)} has fallen.")
     items = (state.get("items") or {}).get(giver, [])
     if item not in items:
-        raise Illegal(f"The {_label(giver)} does not carry {item}.")
+        raise Illegal(f"The {label(giver)} does not carry {item}.")
     g, r = state["heroes"][giver], state["heroes"][to]
     if g.get("carrying") == item:
         # A carried chest (Quest 4) changes hands; the new bearer may carry only one.
         if r.get("carrying"):
-            raise Illegal(f"The {_label(to)} already carries a {r['carrying']}.")
+            raise Illegal(f"The {label(to)} already carries a {r['carrying']}.")
         del g["carrying"]
         r["carrying"] = item
     items.remove(item)
     state.setdefault("items", {}).setdefault(to, []).append(item)
-    log(state, f"The {_label(giver)} gives {item} to the {_label(to)}.")
+    log(state, f"The {label(giver)} gives {item} to the {label(to)}.")

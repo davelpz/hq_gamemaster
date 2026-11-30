@@ -24,15 +24,12 @@ from __future__ import annotations
 from typing import Any
 
 from .. import dice
-from ..board import HERO_LABELS, HERO_ORDER, cell_key, door_cells, in_bounds, reg
-from . import Illegal
-from .geometry import step_edge_blocks
+from ..board import HERO_ORDER, cell_key, door_cells, reg
+from . import Illegal, allies, effects, traps
+from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs
+from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
-from . import effects
-from . import traps
-from . import allies
-from .geometry import los
-from .turns import end_turn, finish_action, fresh_turn, label
+from .turns import end_turn, finish_action, fresh_turn
 
 # Where the four heroes start on the 2 x 2 stairway, in turn order (same as board.js).
 STAIR_OFFSETS = [(0, 0), (1, 0), (0, 1), (1, 1)]
@@ -67,7 +64,7 @@ def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None) -
     """
     sx, sy = quest["stairs"]["x"], quest["stairs"]["y"]
     heroes = {}
-    for hid, (ox, oy) in zip(HERO_ORDER, STAIR_OFFSETS):
+    for hid, (ox, oy) in zip(HERO_ORDER, STAIR_OFFSETS, strict=True):
         st = quest["heroStats"][hid]
         heroes[hid] = {"x": sx + ox, "y": sy + oy, "body": st["body"], "maxBody": st["body"], "mind": st["mind"],
                        "maxMind": st["mind"], "attack": st["attack"], "defend": st["defend"], "gold": 0,
@@ -100,52 +97,16 @@ def _active_hero(state: dict[str, Any], hero: str | None, own_turn: bool = True)
         raise Illegal("Your own turn is over: you are moving your ally now. End the turn when he has moved.")
     active = state["active"]
     if hero and hero != active:
-        raise Illegal(f"It is the {HERO_LABELS.get(active, active)}'s turn, not the {HERO_LABELS.get(hero, hero)}'s.")
+        raise Illegal(f"It is the {label(active)}'s turn, not the {label(hero)}'s.")
     h = state["heroes"][active]
     if not h.get("alive", True):
-        raise Illegal(f"The {HERO_LABELS.get(active, active)} has fallen.")
+        raise Illegal(f"The {label(active)} has fallen.")
     return active, h
-
-
-def hidden_blocker(state: dict[str, Any], quest: dict[str, Any], x: int, y: int,
-                   through_rock: bool = False, through_monsters: bool = False) -> str | None:
-    """What stops a hero from stepping onto (x, y), using the full quest map. None when the square is free.
-
-    Heroes may pass over other heroes (the board checks that a move does not END on one). Pass Through Rock
-    lets a hero cross rock, Veil of Mist lets them pass monsters (M6 effects).
-    """
-    key = cell_key(x, y)
-    if not in_bounds(x, y):
-        return "the edge of the board"
-    if key in rock_set(quest) and not through_rock:
-        return "solid rock"
-    if any((b["x"], b["y"]) == (x, y) for b in quest.get("blocked", [])):
-        return "a blocked square"
-    if key in traps.rubble(state):
-        return "fallen rubble"
-    gone = set(state.get("furnitureGone") or [])
-    for f in quest.get("furniture", []):
-        if f["id"] in gone:
-            continue
-        if f["x"] <= x < f["x"] + f["w"] and f["y"] <= y < f["y"] + f["h"]:
-            return "furniture"
-    if through_monsters:
-        return None
-    if any((m["x"], m["y"]) == (x, y) for m in (state.get("monsters") or {}).values()):
-        return "a monster"
-    seen = set(state.get("seenM") or [])
-    if any((m["x"], m["y"]) == (x, y) and m["id"] not in seen for m in quest.get("monsters", [])):
-        return "a monster"   # not revealed yet; the step is refused and the board re-renders
-    return None
 
 
 def monster_in_sight(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> bool:
     """Is any monster on the board in line of sight of (x, y)? (Courage ends the moment none is.)"""
-    from .reveal import all_blocked
-    figs = {cell_key(h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive")}
-    figs |= {cell_key(m["x"], m["y"]) for m in (state.get("monsters") or {}).values()}
-    doors, blocked = state.get("doors") or {}, all_blocked(quest)
-    return any(los(doors, blocked, x, y, m["x"], m["y"], figs) for m in (state.get("monsters") or {}).values())
+    return any(can_see(state, quest, (x, y), (m["x"], m["y"])) for m in (state.get("monsters") or {}).values())
 
 
 def active_hero(state: dict[str, Any], hero: str | None = None) -> tuple[str, dict[str, Any]]:
@@ -153,9 +114,9 @@ def active_hero(state: dict[str, Any], hero: str | None = None) -> tuple[str, di
     return _active_hero(state, hero)
 
 
-def _no_open_defense(state: dict[str, Any]) -> None:
-    # The board hides the hero buttons while a defense is waiting (a wandering monster on a hero turn),
-    # and while an attack roll waits for the Potion of Battle choice.
+def no_open_defense(state: dict[str, Any]) -> None:
+    """Refuse a hero action while a defense roll is waiting (a wandering monster on a hero turn) or an attack
+    roll waits for the Potion of Battle choice. The board hides the hero buttons then too."""
     if state.get("pending"):
         raise Illegal("Roll defense for the attack first.")
     if (state.get("turn") or {}).get("attackRoll"):
@@ -164,7 +125,7 @@ def _no_open_defense(state: dict[str, Any]) -> None:
 
 def roll_move(state: dict[str, Any], hero: str | None = None) -> list[int]:
     hid, _ = _active_hero(state, hero)
-    _no_open_defense(state)
+    no_open_defense(state)
     turn = state["turn"]
     if turn.get("moveRoll"):
         raise Illegal("You already rolled to move this turn.")
@@ -189,11 +150,6 @@ def roll_move(state: dict[str, Any], hero: str | None = None) -> list[int]:
     return reds
 
 
-def _stairs(state: dict[str, Any], x: int, y: int) -> bool:
-    st = (state.get("board") or {}).get("stairs")
-    return bool(st) and st["x"] <= x < st["x"] + 2 and st["y"] <= y < st["y"] + 2
-
-
 def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int, int],
          hero: str | None = None, last: bool = False, fx: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Move the active hero one square to ``to`` and look around. Returns monsters revealed.
@@ -204,37 +160,30 @@ def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int
     move or the turn; the board stops sending steps when it does.
     """
     hid, h = _active_hero(state, hero)
-    _no_open_defense(state)
+    no_open_defense(state)
     turn = state["turn"]
     if (turn.get("moveLeft") or 0) <= 0:
         raise Illegal("No movement left. Roll to move first.")
     x, y = int(to[0]), int(to[1])
     if effects.has(h, "restrained"):
         raise Illegal("Held fast by the vines. Free yourself (or have a hero next to you do it) first.")
-    if abs(x - h["x"]) + abs(y - h["y"]) != 1:
-        raise Illegal("Heroes move one square at a time, never diagonally.")
     rock_walk = effects.has(h, "passThroughRock")
     veil = effects.has(h, "veilOfMist")
-    if not rock_walk and step_edge_blocks(state.get("doors") or {}, h["x"], h["y"], x, y):
-        raise Illegal("A wall or a closed door is in the way.")
-    blocker = hidden_blocker(state, quest, x, y, through_rock=rock_walk, through_monsters=veil and not last)
-    if blocker:
-        raise Illegal(f"The way is blocked by {blocker}.")
-    if last and not _stairs(state, x, y) and any(
-            o != hid and oh.get("alive") and (oh["x"], oh["y"]) == (x, y) for o, oh in state["heroes"].items()):
+    check_step(state, quest, (h["x"], h["y"]), (x, y), through_rock=rock_walk, through_monsters=veil and not last)
+    other = hero_at(state, x, y, except_hero=hid)
+    if last and other and not on_stairs(state, x, y):
         raise Illegal("A move cannot end on another hero.")
-    if last and allies.at(state, x, y):
-        raise Illegal(f"A move cannot end on {allies.at(state, x, y)['name']}.")
-    if traps.in_pit(state, x, y) and any(
-            o != hid and oh.get("alive") and (oh["x"], oh["y"]) == (x, y) for o, oh in state["heroes"].items()):
+    ally = ally_at(state, x, y)
+    if last and ally:
+        raise Illegal(f"A move cannot end on {ally['name']}.")
+    if other and traps.in_pit(state, x, y):
         raise Illegal("Another hero is down in that pit.")
     leaving_rubble = turn.get("leaveBlock")
     h["x"], h["y"] = x, y
     turn["moveLeft"] = turn["moveLeft"] - 1
     turn["moved"] = True
     found = reveal_from(state, quest, x, y)
-    if effects.has(h, "attackDice") and any(e.get("breakNoLos") for e in effects.get(h, "attackDice")) \
-            and not monster_in_sight(state, quest, x, y):
+    if any(e.get("breakNoLos") for e in effects.get(h, "attackDice")) and not monster_in_sight(state, quest, x, y):
         h["effects"] = [e for e in effects.effects(h) if not (e.get("kind") == "attackDice" and e.get("breakNoLos"))]
         if not h["effects"]:
             del h["effects"]
@@ -259,9 +208,8 @@ def pick_up(state: dict[str, Any], quest: dict[str, Any], furniture: str, hero: 
     """Lift a piece the quest lets heroes carry (Quest 4's royal chests): the active hero stands next to it
     (side, front or rear, no wall between). Picking things up is not an action (rulebook p.12). A hero carries
     one at a time and rolls only 1 red die for movement while carrying it."""
-    from .geometry import can_melee
     hid, h = _active_hero(state, hero)
-    _no_open_defense(state)
+    no_open_defense(state)
     f = (state.get("furniture") or {}).get(furniture)
     qf = next((x for x in quest.get("furniture", []) if x["id"] == furniture), None)
     note = ((quest.get("notes") or {}).get((qf or {}).get("note") or "") or {})
@@ -282,7 +230,7 @@ def pick_up(state: dict[str, Any], quest: dict[str, Any], furniture: str, hero: 
 def free_hero(state: dict[str, Any], target: str, hero: str | None = None) -> None:
     """Creeping Grasp: the vine-held hero, or a hero next to them, spends their action to free them."""
     hid, h = _active_hero(state, hero)
-    _no_open_defense(state)
+    no_open_defense(state)
     t = state["heroes"].get(target)
     if not t or not effects.has(t, "restrained"):
         raise Illegal("That hero is not held by vines.")
@@ -316,7 +264,7 @@ SPELLCASTERS = {"elf", "wizard"}
 def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
     """Ask Zargon for something only Claude can resolve. Everything but a question uses the action."""
     hid, h = _active_hero(state, hero)
-    _no_open_defense(state)
+    no_open_defense(state)
     if kind not in REQUEST_LABELS:
         raise Illegal(f"Unknown request {kind!r}. Use one of: {', '.join(REQUEST_LABELS)}.")
     if kind != "other" and state["turn"].get("actionDone"):
@@ -333,7 +281,7 @@ def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
 
 def hero_end_turn(state: dict[str, Any], hero: str | None = None) -> None:
     hid, _ = _active_hero(state, hero, own_turn=False)
-    _no_open_defense(state)
+    no_open_defense(state)
     if traps.must_leave_block(state, hid):
         raise Illegal("The ceiling has come down on you: step off the rubble first, ahead or back.")
     if allies.must_leave_block(state):
@@ -388,7 +336,7 @@ def open_door(state: dict[str, Any], quest: dict[str, Any], key: str, hero: str 
         if (h["x"], h["y"]) not in ((ax, ay), (bx, by)):
             raise Illegal("Stand next to the door to open it.")
         viewer = (h["x"], h["y"])
-        log(state, f"{HERO_LABELS.get(hid, hid)} opens a door.")
+        log(state, f"{label(hid)} opens a door.")
     else:
         active = state.get("active")
         if active and state.get("heroes", {}).get(active, {}).get("alive"):

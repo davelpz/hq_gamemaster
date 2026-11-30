@@ -17,21 +17,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import dice
+from .. import cards, dice
 from ..board import monster_name
-from . import Illegal
+from . import Illegal, fx_rev
 from . import effects as fx_
+from .allies import fall as ally_fall
+from .figures import can_see, label, mref
 from .geometry import can_melee, can_melee_diagonal
 from .reveal import log
-from .turns import end_turn, finish_action, label, start_round
+from .traps import hero_dice, monster_dice
+from .turns import end_turn, finish_action, start_round
 
 
 def _count(faces: list[str], face: str) -> int:
     return sum(1 for f in faces if f == face)
-
-
-def _mref(m: dict[str, Any]) -> dict[str, Any]:
-    return {"k": "m", "id": m["id"], "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"]}
 
 
 FISTS = "fists"        # no usable weapon: 1 die, next to the monster only (Dave's ruling)
@@ -45,7 +44,6 @@ def hero_weapons(h: dict[str, Any]) -> list[str]:
 
 
 def _weapon_card(name: str) -> dict[str, Any]:
-    from .. import cards
     return cards.find(name, "armory") or cards.find(name, "artifacts") or {}
 
 
@@ -73,7 +71,6 @@ def _take_up(state: dict[str, Any], hid: str, m: dict[str, Any], weapon: str,
     card = _weapon_card(weapon)
     dice_n = int(card.get("attack") or 1)
     diagonal = bool(card.get("diagonal") or "diagonally" in card.get("text", ""))
-    from .spells import can_see
     if card.get("ranged"):
         if max(dx, dy) <= 1:
             raise Illegal(f"Too close for the {weapon}: it cannot shoot at a monster next to you, diagonals "
@@ -145,7 +142,6 @@ def attack(state: dict[str, Any], hid: str, mid: str, fx: dict[str, Any], weapon
     bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
     extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)
     extra = sum(e.get("n", 0) for e in extra_fx)
-    from .traps import hero_dice
     n_dice = hero_dice(state, h, base + bonus + extra)       # one fewer in a pit, never below 1
     if fx_.has(h, "fear"):
         n_dice = 1                                           # Fear: only 1 Attack die
@@ -184,8 +180,9 @@ def finish_attack(state: dict[str, Any], hid: str, reroll: bool, fx: dict[str, A
         state.setdefault("itemsUsed", {}).setdefault(hid, []).append("Potion of Battle")
         atk = dice.roll_combat(pend["n"])
         log(state, f"The {label(hid)} drinks the Potion of Battle and rerolls the attack.", True)
-        state["reveal"] = {"id": f"r{rev if rev is not None else fx['id'].lstrip('sz')}", "card": "Potion of Battle",
-                           "deck": "armory", "hero": hid, "caption": f"The {label(hid)} drinks a Potion of Battle", "ts": fx["ts"]}
+        state["reveal"] = {"id": f"r{rev if rev is not None else fx_rev(fx)}", "card": "Potion of Battle",
+                           "deck": "armory", "hero": hid, "caption": f"The {label(hid)} drinks a Potion of Battle",
+                           "ts": fx["ts"]}
     del turn["attackRoll"]
     if pend["monster"] not in (state.get("monsters") or {}):
         raise Illegal("The monster is gone.")
@@ -201,7 +198,6 @@ def _resolve_attack(state: dict[str, Any], hid: str, mid: str, atk: list[str], f
     defence: list[str] = []
     blocks = 0
     if hits > 0:
-        from .traps import monster_dice
         defence = dice.roll_combat(0 if fx_.has(m, "sleep") else monster_dice(state, m, m["defend"]))   # asleep: none
         blocks = _count(defence, "black")
     dmg = max(0, hits - blocks)
@@ -209,7 +205,7 @@ def _resolve_attack(state: dict[str, Any], hid: str, mid: str, atk: list[str], f
     a_ref = {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}
     if ranged:
         a_ref["ranged"] = True          # the board skips the lunge: nobody steps forward to shoot or throw
-    ev = {"type": "attack", "a": a_ref, "d": _mref(m),
+    ev = {"type": "attack", "a": a_ref, "d": mref(m),
           "atk": atk, "def": defence, "am": "skull", "dm": "black", "hits": hits, "dmg": dmg,
           "kill": dmg > 0 and m["body"] - dmg <= 0, "left": max(0, m["body"] - dmg)}
     state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}
@@ -247,7 +243,6 @@ def defend(state: dict[str, Any], pid: str | None, fx: dict[str, Any]) -> None:
         return _ally_defends(state, p, fx)
     h = state["heroes"][hero]
     extra_fx = fx_.get(h, "defendDice") + fx_.get(h, "rockSkin")   # Potion of Defense (once), Rock Skin (until hurt)
-    from .traps import hero_dice
     n_dice = hero_dice(state, h, h["defend"] + sum(e.get("n", 0) for e in extra_fx))   # in a pit: one fewer
     if fx_.cannot_defend(h):
         n_dice = 0                                                   # asleep or paralyzed
@@ -259,7 +254,7 @@ def defend(state: dict[str, Any], pid: str | None, fx: dict[str, Any]) -> None:
     fx_.hero_damaged(state, hero, dmg)
     pm = (state.get("monsters") or {}).get(p.get("mid"))
     state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [{
-        "type": "defend", "pid": p["id"], "a": _mref(pm) if pm else None,
+        "type": "defend", "pid": p["id"], "a": mref(pm) if pm else None,
         "d": {"k": "h", "id": hero, "x": h["x"], "y": h["y"]}, "hits": p["hits"], "def": roll, "dm": "white",
         "dmg": dmg, "fell": h["body"] <= 0, "left": h["body"]}]}
     state["dice"] = {"label": f"{label(hero)} defends", "combat": roll, "mark": "white"}
@@ -284,8 +279,6 @@ def defend(state: dict[str, Any], pid: str | None, fx: dict[str, Any]) -> None:
 
 def _ally_defends(state: dict[str, Any], p: dict[str, Any], fx: dict[str, Any]) -> None:
     """An ally (Sir Ragnar) rolls defense: his Defend dice, white shields block, as a hero would."""
-    from .allies import fall
-    from .traps import hero_dice
     a = state["allies"][p["hero"]]
     roll = dice.roll_combat(hero_dice(state, a, a["defend"]))
     blocks = _count(roll, "white")
@@ -293,7 +286,7 @@ def _ally_defends(state: dict[str, Any], p: dict[str, Any], fx: dict[str, Any]) 
     a["body"] = max(0, a["body"] - dmg)
     pm = (state.get("monsters") or {}).get(p.get("mid"))
     state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [{
-        "type": "defend", "pid": p["id"], "a": _mref(pm) if pm else None,
+        "type": "defend", "pid": p["id"], "a": mref(pm) if pm else None,
         "d": {"k": "a", "id": a["id"], "name": a["name"], "x": a["x"], "y": a["y"]}, "hits": p["hits"], "def": roll,
         "dm": "white", "dmg": dmg, "fell": a["body"] <= 0, "left": a["body"]}]}
     state["dice"] = {"label": f"{a['name']} defends", "combat": roll, "mark": "white"}
@@ -301,7 +294,7 @@ def _ally_defends(state: dict[str, Any], p: dict[str, Any], fx: dict[str, Any]) 
     log(state, msg + (f" and loses {dmg} Body ({a['body']} left)." if dmg else " and takes no damage."))
     state["pending"] = [x for x in state["pending"] if x["id"] != p["id"]]
     if a["body"] <= 0:
-        fall(state, a)
+        ally_fall(state, a)
         for v in [x for x in state["pending"] if x["hero"] == a["id"]]:
             vm = (state.get("monsters") or {}).get(v.get("mid"))
             log(state, f"{monster_name(vm) if vm else 'A monster'}'s blow lands on a fallen foe.", True)

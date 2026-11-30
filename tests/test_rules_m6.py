@@ -273,7 +273,8 @@ def test_rust_destroys_a_metal_sword_or_a_helmet_but_not_artifacts():
     s = zturn(orc("or9", 3, 15))
     s["heroes"]["dwarf"].update(armor="Helmet", defend=3, weapon="Spirit Blade")
     out = cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)
-    assert out["destroyed"] == "Helmet" and s["heroes"]["dwarf"]["defend"] == 2 and s["heroes"]["dwarf"]["weapon"] == "Spirit Blade"
+    dwarf = s["heroes"]["dwarf"]
+    assert out["destroyed"] == "Helmet" and dwarf["defend"] == 2 and dwarf["weapon"] == "Spirit Blade"
 
 
 def test_escape_hides_the_caster_at_the_quests_escape_square():

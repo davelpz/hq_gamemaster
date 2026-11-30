@@ -10,5 +10,11 @@ The functions mutate the ``state`` dict they are given. Callers pass a deep copy
 """
 
 
+def fx_rev(fx: dict) -> int:
+    """The game/state rev a write will get, from its fx id: ``s12`` (an intent, hqgm.actions) or ``z12`` (a
+    Zargon tool, hqgm.zargon). Card reveals and scrolls use it for their own ids (``r12``)."""
+    return int(str(fx["id"]).lstrip("sz") or 0)
+
+
 class Illegal(Exception):
     """An action the rules do not allow. The message is shown to the player or to Claude as is."""

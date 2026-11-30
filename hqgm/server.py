@@ -34,10 +34,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import actions
+from . import cards as cardmod
 from . import deck as deckmod
 from .backups import RoundBackups
 from .mcp_tools import build_mcp
 from .rules import Illegal
+from .store import Doc, DocStore, VersionConflict
 
 
 class BoardFiles(StaticFiles):
@@ -52,7 +54,6 @@ class BoardFiles(StaticFiles):
         resp = super().file_response(*args, **kwargs)
         resp.headers["Cache-Control"] = "no-cache"
         return resp
-from .store import Doc, DocStore, VersionConflict
 
 log = logging.getLogger("hqgm")
 
@@ -142,7 +143,6 @@ def create_app(save_file: Path | None = None) -> FastAPI:
     async def armory() -> JSONResponse:
         """The armory deck for the board's shop screen (public card data: name, cost, slot, dice, who may use it).
         One entry per card name (the earliest printing)."""
-        from . import cards as cardmod
         seen: dict[str, dict[str, Any]] = {}
         for c in cardmod.all_cards().get("armory", []):
             if c["name"] not in seen and cardmod.in_play(c):     # 2021 base game only for now
@@ -189,7 +189,8 @@ def create_app(save_file: Path | None = None) -> FastAPI:
             await reply(ws, {"op": "ok", "id": rid, "exists": w["exists"], "version": w["version"], "data": w["data"]})
         elif op in ("set", "merge"):
             if path not in BROWSER_WRITABLE:
-                await reply(ws, {"op": "err", "id": rid, "code": "permission-denied", "message": f"cannot write {path}: browsers send intents (op \"act\") since M4"})
+                await reply(ws, {"op": "err", "id": rid, "code": "permission-denied",
+                                 "message": f"cannot write {path}: browsers send intents (op \"act\") since M4"})
                 return
             data = msg.get("data") or {}
             try:

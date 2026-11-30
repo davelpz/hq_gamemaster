@@ -162,6 +162,16 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   hidden traps spring under Sir Ragnar as under a hero (his move ends; a falling block makes him step off).
   Still to do: Quests 5 to 14, artifact weapon powers. The Rogue moved to M9 (2022 expansion).
 
+## Refactoring (between M7 playtests, 30 Nov 2026)
+
+Code review before Quests 5 to 14 and the expansions; findings are GitHub issues labelled `refactor` (#1 to #13).
+- Status: #12 (ruff and mypy, both clean), #4 (shared `hqgm/rules/figures.py`: one copy of occupancy, step
+  checks, trap springing for heroes and allies, stepping off rubble, labels), #5 (no function-level imports
+  left in `hqgm/`) and #9 (action registry in `hqgm/actions.py`) done. Two small rule fixes came with the
+  merge: an ally now counts as taken when a hero steps off rubble, and summoned or wandering monsters are no
+  longer placed on an ally's square, and (Dave's ruling) Sir Ragnar now blocks line of sight like a hero or
+  a monster. 512 pytest tests pass.
+
 ## M9. Expansions (after the 2021 base game is complete)
 
 Dave's plan (24 Nov 2026): play and finish the 2021 base game first, then add expansions one at a time.

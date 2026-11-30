@@ -21,10 +21,9 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import actions
-from . import zargon as zg
+from . import actions, dice
 from . import deck as deckmod
-from . import dice
+from . import zargon as zg
 from .rules import Illegal, turns
 from .store import DocStore, VersionConflict
 

@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "playwright>=1.45"]
+dev = ["pytest>=8", "httpx>=0.27", "playwright>=1.45", "ruff>=0.6", "mypy>=1.11"]
 
 [project.scripts]
 hqgm = "hqgm.__main__:main"
@@ -25,3 +25,21 @@ packages = ["hqgm", "hqgm.rules"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, bugbear, import order, pyupgrade.
+select = ["E", "F", "W", "B", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"hqgm/quests.py" = ["E501"]   # the overlay SVG is markup in f-strings; wrapping it hurts more than it helps
+
+[tool.mypy]
+python_version = "3.11"
+files = ["hqgm/rules"]
+ignore_missing_imports = true
+# Lenient to start (issue #12): the state is plain dicts. Tighten once game/state has TypedDicts (#10).
+check_untyped_defs = true

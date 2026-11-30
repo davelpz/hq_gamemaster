@@ -11,10 +11,9 @@ import pytest
 from hqgm import dice
 from hqgm.actions import apply_action
 from hqgm.quests import validate
-from hqgm.rules import Illegal
-from hqgm.rules import traps
+from hqgm.rules import Illegal, traps
+from hqgm.rules.figures import static_blockers
 from hqgm.rules.intents import hero_end_turn, new_game, step, undo_move
-from hqgm.rules.movement import static_blockers
 from hqgm.rules.search import resolve_request
 
 ROOT = Path(__file__).resolve().parent.parent

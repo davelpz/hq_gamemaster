@@ -25,14 +25,14 @@ from typing import Any
 
 from .. import cards, dice
 from .. import deck as deckmod
-from ..board import HERO_LABELS, MONSTER_STATS, cell_key, door_cells, monster_name, reg
+from ..board import MONSTER_STATS, cell_key, door_cells, monster_name, reg
 from . import Illegal
 from . import effects as fx_
+from .combat import hero_weapons
+from .figures import free_squares_around, label
 from .reveal import log, visible_corridor
-from .spells import _free_squares_around
+from .traps import KIND_NAMES, found_by_search
 from .turns import end_turn
-
-LABELS = HERO_LABELS
 
 
 def _note(state: dict[str, Any], rev: int, now: int, title: str, text: str, gold: int, hero: str) -> None:
@@ -70,7 +70,7 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
     req = reqs[i]
     hid, kind = req["hero"], req["kind"]
     h = state["heroes"][hid]
-    who = LABELS.get(hid, hid)
+    who = label(hid)
     result: dict[str, Any] = {"hero": hid, "kind": kind}
     deck_patch = None
 
@@ -102,11 +102,10 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
             gold = int(note.get("gold") or 0)
             h["gold"] = (h.get("gold") or 0) + gold
             for item in note.get("items") or []:
-                card = cards.find(item, "armory") or cards.find(item, "artifacts") or {}
-                if card.get("slot") == "weapon":
+                item_card = cards.find(item, "armory") or cards.find(item, "artifacts") or {}
+                if item_card.get("slot") == "weapon":
                     # A weapon found (Quest 3's staff) joins the hero's weapons, so they can fight with it at
                     # once (combat picks a weapon per attack) and keep it after the quest.
-                    from .combat import hero_weapons
                     h["weapons"] = hero_weapons(h) + [item]
                 else:
                     state.setdefault("items", {}).setdefault(hid, []).append(item)
@@ -157,7 +156,6 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
             text = ruling or ("You find a secret door!" if found else "You search the walls carefully but find no secret doors.")
             result["found"] = found
         else:
-            from .traps import KIND_NAMES, found_by_search
             found = found_by_search(state, quest, view)
             names = [KIND_NAMES.get(t["kind"], t["kind"]) for t in found]
             text = ruling or (f"You find {'a ' + names[0] if len(names) == 1 else str(len(names)) + ' traps'}! "
@@ -179,7 +177,7 @@ def _wandering(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[
     if kind not in MONSTER_STATS:
         return {"needs_ruling": f"The quest's wandering monster ({kind!r}) has no stat card here; place it with place_monster."}
     h = state["heroes"][hid]
-    squares = _free_squares_around(state, quest, h["x"], h["y"], 1)
+    squares = free_squares_around(state, quest, h["x"], h["y"], 1)
     if not squares:
         return {"needs_ruling": "No free square near the searcher for the wandering monster."}
     x, y = squares[0]
@@ -195,7 +193,7 @@ def _wandering(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[
     state.setdefault("seenM", []).append(mid)
     adjacent = abs(x - h["x"]) + abs(y - h["y"]) == 1
     out: dict[str, Any] = {"monster": mid, "at": [x, y]}
-    log(state, f"A wandering {monster_name(m)} stalks the {LABELS.get(hid, hid)}!", True)
+    log(state, f"A wandering {monster_name(m)} stalks the {label(hid)}!", True)
     if adjacent:
         roll = dice.roll_combat(m["attack"] + (1 if fx_.has(h, "dreadlights") else 0))
         hits = roll.count("skull")
@@ -207,7 +205,7 @@ def _wandering(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[
             ev["pid"] = pid
         state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}
         state["dice"] = {"label": f"{monster_name(m)} attacks", "combat": roll, "mark": "skull"}
-        log(state, f"{monster_name(m)} attacks the {LABELS.get(hid, hid)}: {hits} skull{'' if hits == 1 else 's'}.", True)
+        log(state, f"{monster_name(m)} attacks the {label(hid)}: {hits} skull{'' if hits == 1 else 's'}.", True)
         out.update(roll=roll, skulls=hits)
     else:
         out["note"] = "No square right next to the searcher was free, so it could not attack at once."

@@ -7,8 +7,9 @@ the only way a browser changes the game.
 What it owns:
 * finding the quest: ``game/state.quest`` names it (default 1); ``zargon/quest<N>`` is loaded from
   ``data/quests/quest<N>.json`` into the store the first time it is needed;
-* :func:`apply_action`: the pure dispatch from an action name to the rules function (golden-game replays
-  call it directly, without a store);
+* :data:`REGISTRY`: every action a browser or Claude may send, with its argument help and the function that
+  parses the arguments and calls the rules; :func:`apply_action` runs one (golden-game replays call it
+  directly, without a store). Adding an action is one handler plus one ``REGISTRY`` line;
 * stamping every server write to game/state with ``rev = old rev + 1`` and ``by = "server"``, and giving
   new ``fx`` events a deterministic id ``s<rev>`` plus the server time;
 * running :func:`hqgm.rules.turns.settle` after every write (here and in :func:`zargon_merge`), so the
@@ -23,41 +24,19 @@ from __future__ import annotations
 import copy
 import json
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from . import deck as deckmod
-from .rules import Illegal, campaign as camp, combat, intents, items, spells, turns
+from .rules import Illegal, allies, combat, fx_rev, intents, items, spells, traps, turns
+from .rules import campaign as camp
+from .rules.allies import add_ally
+from .rules.reveal import log
 from .store import Doc, DocStore
 
 DATA = Path(__file__).resolve().parent.parent / "data"
-# Every action a browser may send with {"op": "act", "action": ...}, and what each needs.
-ACTIONS = {
-    "new_game": "",
-    "roll_move": "",
-    "step": '"to": [x, y], optional "last": true on the final square of a move',
-    "undo_move": "",
-    "open_door": '"key", for example "H:3:18"',
-    "attack": '"monster": a monster id; optional "weapon": any weapon the hero carries, or "fists"',
-    "defend": 'optional "pid": the first entry of game/state.pending',
-    "request": '"kind": treasure, secret, traps, spell or other',
-    "end_turn": "",
-    "adjust_body": '"hero" and "delta": +1 or -1',
-    "cast_spell": '"spell", "target" (hero or monster id), or "door" for Genie opening a door',
-    "use_item": '"item", optional "target" (Holy Water, Elixir of Life, Rod of Telekinesis)',
-    "give_item": '"item" and "to" (another hero), on the giver\'s turn',
-    "free_hero": '"target": the hero held by vines (yourself or a hero next to you)',
-    "pick_up": '"furniture": the id of a piece the quest lets heroes carry (Quest 4\'s chests)',
-    "jump": '"trap": [x, y] of a known trap next to the hero, "to": [x, y] the landing square beyond it',
-    "disarm": '"trap": [x, y] of a found, unsprung trap next to the hero (the Dwarf, or a Tool Kit)',
-    "ally_roll": '"ally": the ally id (Sir Ragnar: "ragnar"); his escort rolls his movement after their own turn',
-    "ally_step": '"ally" and "to": [x, y], one square; optional "last": true on the final square',
-    "finish_attack": '"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
-    "buy": '"hero" and "item" (an armory card), between quests',
-    "equip": '"hero" and "item" (a weapon they own, or armor they carry), between quests',
-}
-
-
 def quest_path(n: int) -> str:
     return f"zargon/quest{n}"
 
@@ -85,91 +64,191 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
+# ----- argument parsing shared by the handlers -----
+
+def _xy(args: dict[str, Any], field: str, action: str, what: str = "") -> list[int]:
+    """``args[field]`` as an [x, y] pair, or Illegal with a message that shows the right shape."""
+    v = args.get(field)
+    if not (isinstance(v, (list, tuple)) and len(v) == 2):
+        raise Illegal(f'{action} needs "{field}": [x, y]{what}.')
+    return [int(v[0]), int(v[1])]
+
+
+def _hero_turn(state: dict[str, Any], args: dict[str, Any], check_defense: bool = False) -> str:
+    """The active hero's id (``args.hero``, when given, must be them). ``check_defense``: also refuse while a
+    defense roll or the Potion of Battle choice is waiting."""
+    hid, _ = intents.active_hero(state, args.get("hero"))
+    if check_defense:
+        intents.no_open_defense(state)
+    return hid
+
+
+@dataclass(frozen=True)
+class Ctx:
+    """Everything a handler may need for one action. ``state`` is mutated in place."""
+    state: dict[str, Any]
+    quest: dict[str, Any]
+    args: dict[str, Any]
+    fx: dict[str, Any]
+    from_board: bool
+
+    @property
+    def hero(self) -> Any:
+        return self.args.get("hero")
+
+
+# ----- one handler per action: parse the arguments, call the rules -----
+
+def _roll_move(c: Ctx) -> None:
+    intents.roll_move(c.state, c.hero)
+
+
+def _step(c: Ctx) -> None:
+    intents.step(c.state, c.quest, _xy(c.args, "to", "step"), c.hero, last=bool(c.args.get("last")), fx=c.fx)
+
+
+def _undo_move(c: Ctx) -> None:
+    intents.undo_move(c.state, c.hero)
+
+
+def _open_door(c: Ctx) -> None:
+    key = c.args.get("key")
+    if not isinstance(key, str):
+        raise Illegal('open_door needs "key", for example "H:3:18".')
+    intents.open_door(c.state, c.quest, key, c.hero, check_turn=c.from_board)
+
+
+def _attack(c: Ctx) -> None:
+    hid = _hero_turn(c.state, c.args, check_defense=True)
+    combat.attack(c.state, hid, str(c.args.get("monster")), c.fx, c.args.get("weapon"), c.quest)
+
+
+def _defend(c: Ctx) -> None:
+    combat.defend(c.state, c.args.get("pid"), c.fx)
+
+
+def _request(c: Ctx) -> None:
+    intents.request(c.state, str(c.args.get("kind")), c.hero)
+
+
+def _end_turn(c: Ctx) -> None:
+    intents.hero_end_turn(c.state, c.hero)
+
+
+def _adjust_body(c: Ctx) -> None:
+    try:
+        delta = int(c.args.get("delta"))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise Illegal('adjust_body needs "delta": +1 or -1.') from None
+    intents.adjust_body(c.state, str(c.hero), delta)
+
+
+def _cast_spell(c: Ctx) -> None:
+    hid = _hero_turn(c.state, c.args)
+    res = spells.cast_hero_spell(c.state, c.quest, hid, str(c.args.get("spell")), c.args.get("target"), c.fx,
+                                 door=c.args.get("door"))
+    if res.get("needs_ruling"):
+        raise Illegal(res["needs_ruling"])
+
+
+def _use_item(c: Ctx) -> None:
+    res = items.use_item(c.state, c.quest, str(c.hero or c.state.get("active")), str(c.args.get("item")),
+                         c.args.get("target"), fx_rev(c.fx), c.fx["ts"])
+    if res.get("needs_ruling"):
+        raise Illegal("Ask Zargon: " + res["needs_ruling"])
+
+
+def _give_item(c: Ctx) -> None:
+    hid = _hero_turn(c.state, c.args)
+    items.give_item(c.state, hid, str(c.args.get("to")), str(c.args.get("item")))
+
+
+def _finish_attack(c: Ctx) -> None:
+    hid = _hero_turn(c.state, c.args)
+    combat.finish_attack(c.state, hid, bool(c.args.get("reroll")), c.fx)
+
+
+def _jump(c: Ctx) -> None:
+    hid = _hero_turn(c.state, c.args, check_defense=True)
+    trap = _xy(c.args, "trap", "jump")
+    to = _xy(c.args, "to", "jump", ", the landing square")
+    traps.jump(c.state, c.quest, trap, to, hid, c.fx)
+
+
+def _disarm(c: Ctx) -> None:
+    hid = _hero_turn(c.state, c.args, check_defense=True)
+    traps.disarm(c.state, c.quest, _xy(c.args, "trap", "disarm"), hid, c.fx)
+
+
+def _ally_roll(c: Ctx) -> None:
+    allies.roll(c.state, str(c.args.get("ally")), c.hero)
+
+
+def _ally_step(c: Ctx) -> None:
+    aid = str(c.args.get("ally"))
+    allies.step(c.state, c.quest, aid, _xy(c.args, "to", "ally_step"), c.hero, last=bool(c.args.get("last")), fx=c.fx)
+
+
+def _pick_up(c: Ctx) -> None:
+    intents.pick_up(c.state, c.quest, str(c.args.get("furniture")), c.hero)
+
+
+def _free_hero(c: Ctx) -> None:
+    intents.free_hero(c.state, str(c.args.get("target")), c.hero)
+
+
+@dataclass(frozen=True)
+class Action:
+    """One action: what to send (shown to Claude and in errors) and the handler. ``run`` is None for the
+    actions :func:`act` handles itself because they do more than change game/state (new_game builds a new
+    state and deck; buy and equip change the campaign)."""
+    help: str
+    run: Callable[[Ctx], None] | None
+
+
+# Every action a browser may send with {"op": "act", "action": ...} (and Claude through the MCP tools).
+REGISTRY: dict[str, Action] = {
+    "new_game": Action("", None),
+    "roll_move": Action("", _roll_move),
+    "step": Action('"to": [x, y], optional "last": true on the final square of a move', _step),
+    "undo_move": Action("", _undo_move),
+    "open_door": Action('"key", for example "H:3:18"', _open_door),
+    "attack": Action('"monster": a monster id; optional "weapon": any weapon the hero carries, or "fists"', _attack),
+    "defend": Action('optional "pid": the first entry of game/state.pending', _defend),
+    "request": Action('"kind": treasure, secret, traps, spell or other', _request),
+    "end_turn": Action("", _end_turn),
+    "adjust_body": Action('"hero" and "delta": +1 or -1', _adjust_body),
+    "cast_spell": Action('"spell", "target" (hero or monster id), or "door" for Genie opening a door', _cast_spell),
+    "use_item": Action('"item", optional "target" (Holy Water, Elixir of Life, Rod of Telekinesis)', _use_item),
+    "give_item": Action('"item" and "to" (another hero), on the giver\'s turn', _give_item),
+    "free_hero": Action('"target": the hero held by vines (yourself or a hero next to you)', _free_hero),
+    "pick_up": Action('"furniture": the id of a piece the quest lets heroes carry (Quest 4\'s chests)', _pick_up),
+    "jump": Action('"trap": [x, y] of a known trap next to the hero, "to": [x, y] the landing square beyond it', _jump),
+    "disarm": Action('"trap": [x, y] of a found, unsprung trap next to the hero (the Dwarf, or a Tool Kit)', _disarm),
+    "ally_roll": Action('"ally": the ally id (Sir Ragnar: "ragnar"); his escort rolls his movement after their own turn',
+                        _ally_roll),
+    "ally_step": Action('"ally" and "to": [x, y], one square; optional "last": true on the final square', _ally_step),
+    "finish_attack": Action('"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
+                            _finish_attack),
+    "buy": Action('"hero" and "item" (an armory card), between quests', None),
+    "equip": Action('"hero" and "item" (a weapon they own, or armor they carry), between quests', None),
+}
+# Action name -> argument help, as before the registry (server.py and the docs refer to it).
+ACTIONS: dict[str, str] = {name: a.help for name, a in REGISTRY.items()}
+
+
 def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args: dict[str, Any],
                  fx: dict[str, Any], from_board: bool = True) -> None:
-    """Run one action on ``state`` (mutated in place). Pure apart from dice. ``new_game`` is not here
-    because it builds a new state instead of changing one.
+    """Run one action on ``state`` (mutated in place). Pure apart from dice. ``new_game``, ``buy`` and
+    ``equip`` are not here (see :class:`Action`).
 
-    ``fx`` = {"id", "ts"} for any combat animation the action writes.
+    ``fx`` = {"id", "ts"} for any combat animation the action writes. After every action the round may
+    move on (:func:`hqgm.rules.turns.settle`).
     """
-    hero = args.get("hero")
-    if action == "roll_move":
-        intents.roll_move(state, hero)
-    elif action == "step":
-        to = args.get("to")
-        if not (isinstance(to, (list, tuple)) and len(to) == 2):
-            raise Illegal('step needs "to": [x, y].')
-        intents.step(state, quest, to, hero, last=bool(args.get("last")), fx=fx)
-    elif action == "undo_move":
-        intents.undo_move(state, hero)
-    elif action == "open_door":
-        key = args.get("key")
-        if not isinstance(key, str):
-            raise Illegal('open_door needs "key", for example "H:3:18".')
-        intents.open_door(state, quest, key, hero, check_turn=from_board)
-    elif action == "attack":
-        hid, _ = intents.active_hero(state, hero)
-        intents._no_open_defense(state)
-        combat.attack(state, hid, str(args.get("monster")), fx, args.get("weapon"), quest)
-    elif action == "defend":
-        combat.defend(state, args.get("pid"), fx)
-    elif action == "request":
-        intents.request(state, str(args.get("kind")), hero)
-    elif action == "end_turn":
-        intents.hero_end_turn(state, hero)
-    elif action == "adjust_body":
-        try:
-            delta = int(args.get("delta"))
-        except (TypeError, ValueError):
-            raise Illegal('adjust_body needs "delta": +1 or -1.') from None
-        intents.adjust_body(state, str(hero), delta)
-    elif action == "cast_spell":
-        hid, _ = intents.active_hero(state, hero)
-        res = spells.cast_hero_spell(state, quest, hid, str(args.get("spell")), args.get("target"), fx,
-                                     door=args.get("door"))
-        if res.get("needs_ruling"):
-            raise Illegal(res["needs_ruling"])
-    elif action == "use_item":
-        res = items.use_item(state, quest, str(hero or state.get("active")), str(args.get("item")), args.get("target"),
-                             int(fx["id"].lstrip("sz") or 0), fx["ts"])
-        if res.get("needs_ruling"):
-            raise Illegal("Ask Zargon: " + res["needs_ruling"])
-    elif action == "give_item":
-        hid, _ = intents.active_hero(state, hero)
-        items.give_item(state, hid, str(args.get("to")), str(args.get("item")))
-    elif action == "finish_attack":
-        hid, _ = intents.active_hero(state, hero)
-        combat.finish_attack(state, hid, bool(args.get("reroll")), fx)
-    elif action in ("jump", "disarm"):
-        from .rules import traps
-        hid, _ = intents.active_hero(state, hero)
-        intents._no_open_defense(state)
-        trap = args.get("trap")
-        if not (isinstance(trap, (list, tuple)) and len(trap) == 2):
-            raise Illegal(f'{action} needs "trap": [x, y].')
-        if action == "jump":
-            to = args.get("to")
-            if not (isinstance(to, (list, tuple)) and len(to) == 2):
-                raise Illegal('jump needs "to": [x, y], the landing square.')
-            traps.jump(state, quest, trap, to, hid, fx)
-        else:
-            traps.disarm(state, quest, trap, hid, fx)
-    elif action in ("ally_roll", "ally_step"):
-        from .rules import allies
-        aid = str(args.get("ally"))
-        if action == "ally_roll":
-            allies.roll(state, aid, hero)
-        else:
-            to = args.get("to")
-            if not (isinstance(to, (list, tuple)) and len(to) == 2):
-                raise Illegal('ally_step needs "to": [x, y].')
-            allies.step(state, quest, aid, to, hero, last=bool(args.get("last")), fx=fx)
-    elif action == "pick_up":
-        intents.pick_up(state, quest, str(args.get("furniture")), hero)
-    elif action == "free_hero":
-        intents.free_hero(state, str(args.get("target")), hero)
-    else:
+    entry = REGISTRY.get(action)
+    if entry is None or entry.run is None:
         raise Illegal(f"Unknown action {action!r}.")
+    entry.run(Ctx(state, quest, args, fx, from_board))
     turns.settle(state)
 
 
@@ -227,7 +306,6 @@ async def _armory(store: DocStore, quest: dict[str, Any], current: Doc, action: 
     line = camp.buy(campaign, hero, item) if action == "buy" else camp.equip(campaign, hero, item)
     state = copy.deepcopy(current.data)
     camp.apply_to_state(state, quest, campaign)
-    from .rules.reveal import log
     log(state, line)
     state["rev"], state["by"] = prev_rev + 1, "server"
     await store.set("campaign", campaign, cdoc.version if cdoc else None)
@@ -260,7 +338,6 @@ async def migrate(store: DocStore) -> bool:
             changed = True
     # Playtest, 28 Nov 2026: an event with an ally (Quest 2's X) played before allies were drawn. Put him on
     # the board where the note says, escorted by the hero whose turn it is (gm_adjust can change both).
-    from .rules.allies import add_ally
     for letter in state.get("notesTaken") or []:
         ally = ((quest.get("notes") or {}).get(letter) or {}).get("ally")
         if ally and ally["id"] not in (state.get("allies") or {}):

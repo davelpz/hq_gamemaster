@@ -29,11 +29,12 @@ from __future__ import annotations
 from typing import Any
 
 from .. import cards, dice
-from ..board import HERO_LABELS, MONSTER_STATS, cell_key, in_bounds, monster_name, reg
-from . import Illegal
+from ..board import MONSTER_STATS, cell_key, in_bounds, monster_name, reg
+from . import Illegal, fx_rev
 from . import effects as fx_
-from .geometry import edge_blocks, los
-from .reveal import all_blocked, log, open_door_reveal, visible_corridor
+from .figures import can_see, free_squares_around, label
+from .geometry import edge_blocks
+from .reveal import log, open_door_reveal, visible_corridor
 from .turns import end_turn, finish_action
 
 SCHOOLS = {"wizard": ["Fire", "Water", "Air"], "elf": ["Earth"]}
@@ -42,24 +43,9 @@ RUSTABLE_SWORDS = {"Broadsword", "Shortsword", "Longsword"}   # metal swords fro
 DIRECTIONS = {"N": (0, -1), "S": (0, 1), "E": (1, 0), "W": (-1, 0), "NE": (1, -1), "NW": (-1, -1), "SE": (1, 1), "SW": (-1, 1)}
 
 
-def _label(hid: str) -> str:
-    return HERO_LABELS.get(hid, hid)
-
-
 def school_of(spell: str) -> str | None:
     c = cards.find(spell, "spells")
     return c.get("school") if c else None
-
-
-def _figures(state: dict[str, Any]) -> set[str]:
-    out = {cell_key(h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive")}
-    out |= {cell_key(m["x"], m["y"]) for m in (state.get("monsters") or {}).values()}
-    return out
-
-
-def can_see(state: dict[str, Any], quest: dict[str, Any], a: tuple[int, int], b: tuple[int, int]) -> bool:
-    """Spell line of sight: walls, closed doors, blocked squares and figures in between block it."""
-    return a == b or los(state.get("doors") or {}, all_blocked(quest), a[0], a[1], b[0], b[1], _figures(state))
 
 
 def _reveal(state: dict[str, Any], rev: int, now: int, card: str, deck: str, hero: str | None, caption: str) -> None:
@@ -86,7 +72,7 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
     if school is None:
         raise Illegal(f"{spell!r} is not a hero spell. Hero spells: {', '.join(cards.names('spells'))}.")
     if school not in SCHOOLS.get(caster, []):
-        raise Illegal(f"The {_label(caster)} does not know {school} spells.")
+        raise Illegal(f"The {label(caster)} does not know {school} spells.")
     used = (state.get("spellsUsed") or {}).get(caster, [])
     ring_second = False
     if spell in used:
@@ -94,7 +80,7 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
         if "Spell Ring" in items and h.get("spellRing") == spell and used.count(spell) == 1:
             ring_second = True
         else:
-            raise Illegal(f"The {_label(caster)} has already cast {spell} this quest.")
+            raise Illegal(f"The {label(caster)} has already cast {spell} this quest.")
 
     # When may it be cast?
     turn = state.get("turn") or {}
@@ -109,12 +95,12 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
             if spell != "Water of Healing":
                 raise Illegal("Only Water of Healing can save another hero at the moment of death.")
             if not h.get("alive") or h["mind"] < 1:
-                raise Illegal(f"The {_label(caster)} needs to be standing with at least 1 Mind to do that.")
+                raise Illegal(f"The {label(caster)} needs to be standing with at least 1 Mind to do that.")
     else:
         if not h.get("alive"):
-            raise Illegal(f"The {_label(caster)} has fallen.")
+            raise Illegal(f"The {label(caster)} has fallen.")
         if state.get("phase") != "heroes" or state.get("active") != caster:
-            raise Illegal(f"Spells are cast on the caster's own turn (it is not the {_label(caster)}'s turn).")
+            raise Illegal(f"Spells are cast on the caster's own turn (it is not the {label(caster)}'s turn).")
         if state.get("pending"):
             raise Illegal("Roll defense for the attack first.")
         if turn.get("actionDone"):
@@ -122,7 +108,7 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
         if turn.get("attackRoll"):
             raise Illegal("Finish the attack first: keep the roll or drink the Potion of Battle.")
         if fx_.disabled(h):
-            raise Illegal(f"The {_label(caster)} {fx_.disabled(h)}.")
+            raise Illegal(f"The {label(caster)} {fx_.disabled(h)}.")
         cast_now = turn.get("spellsCast") or []
         if cast_now:
             if "Wand of Magic" not in (state.get("items") or {}).get(caster, []) or len(cast_now) >= 2 or spell in cast_now:
@@ -130,7 +116,7 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
             wand_second = True
 
     me = (h["x"], h["y"])
-    caption = f"The {_label(caster)} casts {spell}"
+    caption = f"The {label(caster)} casts {spell}"
     result: dict[str, Any] = {"spell": spell, "caster": caster}
 
     def hero_target() -> tuple[str, dict[str, Any]]:
@@ -139,18 +125,18 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
             raise Illegal(f"{spell} needs a hero as the target.")
         if not at_death and not t.get("alive"):
             # Rulebook: a fallen hero is saved only at the moment of death (at_death), not on a later turn.
-            raise Illegal(f"The {_label(target)} has fallen. A hero can only be saved at the moment of death (at_death).")
+            raise Illegal(f"The {label(target)} has fallen. A hero can only be saved at the moment of death (at_death).")
         if not at_death and not can_see(state, quest, me, (t["x"], t["y"])):
-            raise Illegal(f"The {_label(caster)} cannot see the {_label(target)}.")
-        return target, t
+            raise Illegal(f"The {label(caster)} cannot see the {label(target)}.")
+        return str(target), t
 
     def monster_target() -> tuple[str, dict[str, Any]]:
         m = (state.get("monsters") or {}).get(target or "")
         if not m:
             raise Illegal(f"{spell} needs a monster on the board as the target.")
         if not can_see(state, quest, me, (m["x"], m["y"])):
-            raise Illegal(f"The {_label(caster)} cannot see the {monster_name(m)}.")
-        return target, m
+            raise Illegal(f"The {label(caster)} cannot see the {monster_name(m)}.")
+        return str(target), m
 
     if spell == "Genie":
         if door:
@@ -195,16 +181,16 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
             fx_.add(t, "attackDice", spell, n=2, breakNoLos=True)
         else:
             fx_.add(t, "veilOfMist", spell)
-        log(state, f"{spell} on the {_label(tid)}.", True)
-        caption += f" on the {_label(tid)}" if tid != caster else ""
+        log(state, f"{spell} on the {label(tid)}.", True)
+        caption += f" on the {label(tid)}" if tid != caster else ""
         result["target"] = tid
     elif spell in ("Heal Body", "Water of Healing"):
         tid, t = hero_target()
         if at_death and caster != tid:
             h["mind"] -= 1
-            log(state, f"The {_label(caster)} spends 1 Mind to reach the fallen {_label(tid)}.", True)
+            log(state, f"The {label(caster)} spends 1 Mind to reach the fallen {label(tid)}.", True)
         result.update(target=tid, healed=fx_.heal_hero(state, tid, 4, spell))
-        caption += f" on the {_label(tid)}" if tid != caster else ""
+        caption += f" on the {label(tid)}" if tid != caster else ""
     elif spell in ("Ball of Flame", "Fire of Wrath"):
         mid, m = monster_target()
         if spell == "Ball of Flame":
@@ -233,7 +219,7 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
         return {"needs_ruling": f"{spell} is not handled by the server yet. Apply it with gm_adjust."}
 
     state.setdefault("spellsUsed", {}).setdefault(caster, []).append(spell)
-    _reveal(state, int(fx["id"].lstrip("sz") or 0), fx["ts"], spell, "spells", caster, caption)
+    _reveal(state, fx_rev(fx), fx["ts"], spell, "spells", caster, caption)
     log(state, f"{caption}.")
     if not at_death:
         turn = state["turn"]
@@ -248,39 +234,19 @@ def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, s
 
 # ----- Dread spells -----
 
-def _free_squares_around(state: dict[str, Any], quest: dict[str, Any], x: int, y: int, n: int) -> list[tuple[int, int]]:
-    """The ``n`` free squares closest to (x, y), walking out through open edges (for summoned monsters)."""
-    from .movement import static_blockers
-    from .geometry import step_edge_blocks
-    blocked = static_blockers(quest, state) | _figures(state)
-    doors = state.get("doors") or {}
-    seen, frontier, out = {(x, y)}, [(x, y)], []
-    while frontier and len(out) < n:
-        nxt = []
-        for cx, cy in frontier:
-            for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                if (nx, ny) in seen or not in_bounds(nx, ny) or step_edge_blocks(doors, cx, cy, nx, ny):
-                    continue
-                seen.add((nx, ny))
-                if cell_key(nx, ny) in blocked:
-                    continue
-                out.append((nx, ny))
-                nxt.append((nx, ny))
-        frontier = nxt
-    return out[:n]
-
-
 SUMMONS = {
-    "Summon Undead": lambda r: (["skeleton"] * 4) if r <= 2 else (["skeleton"] * 3 + ["zombie"] * 2) if r <= 4 else (["zombie"] * 2 + ["mummy"] * 2),
+    "Summon Undead": lambda r: (["skeleton"] * 4) if r <= 2
+    else (["skeleton"] * 3 + ["zombie"] * 2) if r <= 4
+    else (["zombie"] * 2 + ["mummy"] * 2),
     "Summon Orcs": lambda r: ["orc"] * (4 if r <= 3 else 5 if r <= 5 else 6),
 }
 
 
 def _summon(state: dict[str, Any], quest: dict[str, Any], m: dict[str, Any], kinds: list[str]) -> list[str]:
-    squares = _free_squares_around(state, quest, m["x"], m["y"], len(kinds))
+    squares = free_squares_around(state, quest, m["x"], m["y"], len(kinds))
     used = set(state.get("monsters") or {}) | set(state.get("dead") or []) | {q["id"] for q in quest.get("monsters", [])}
     ids = []
-    for kind, (x, y) in zip(kinds, squares):
+    for kind, (x, y) in zip(kinds, squares, strict=False):   # fewer free squares than summons: the rest are lost
         n = 1
         while f"sm{n}" in used:
             n += 1
@@ -336,17 +302,18 @@ def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, 
         if not t or not t.get("alive"):
             raise Illegal(f"{spell} needs a living hero as the target.")
         if card.get("lineOfSight") and not can_see(state, quest, me, (t["x"], t["y"])):
-            raise Illegal(f"The {name} cannot see the {_label(target)}.")
-        return target, t
+            raise Illegal(f"The {name} cannot see the {label(target)}.")
+        return str(target), t
 
     if spell in ("Fear", "Tempest", "Sleep", "Command", "Dreadlights"):
         tid, t = hero_target()
-        kind = {"Fear": "fear", "Tempest": "missTurn", "Sleep": "sleep", "Command": "commanded", "Dreadlights": "dreadlights"}[spell]
+        kind = {"Fear": "fear", "Tempest": "missTurn", "Sleep": "sleep", "Command": "commanded",
+                "Dreadlights": "dreadlights"}[spell]
         fx_.add(t, kind, spell)
-        log(state, f"{spell} grips the {_label(tid)}.", True)
+        log(state, f"{spell} grips the {label(tid)}.", True)
         if spell in ("Sleep", "Command", "Dreadlights"):     # "can be broken at once" on these cards
             result["brokenAtOnce"] = fx_.try_break(state, tid, kind)
-        caption += f" on the {_label(tid)}"
+        caption += f" on the {label(tid)}"
         result["target"] = tid
     elif spell == "Rust":
         tid, t = hero_target()
@@ -356,26 +323,26 @@ def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, 
         choice = item or ("sword" if sword else "helmet" if has_helmet else None)
         if choice == "sword":
             if not sword:
-                raise Illegal(f"The {_label(tid)} has no metal sword to rust (artifacts are immune).")
+                raise Illegal(f"The {label(tid)} has no metal sword to rust (artifacts are immune).")
             t["weapon"] = None
             t["attack"] = 1
             state.setdefault("lostItems", {}).setdefault(tid, []).append(sword)
-            log(state, f"The {_label(tid)}'s {sword} rusts away. Until they find another weapon they attack with 1 die.", True)
+            log(state, f"The {label(tid)}'s {sword} rusts away. Until they find another weapon they attack with 1 die.", True)
             result.update(target=tid, destroyed=sword)
         elif choice == "helmet":
             if not has_helmet:
-                raise Illegal(f"The {_label(tid)} wears no helmet.")
+                raise Illegal(f"The {label(tid)} wears no helmet.")
             if t.get("armor") == "Helmet":
                 t["armor"] = None
             else:
                 hero_items.remove("Helmet")
             t["defend"] = max(0, t["defend"] - 1)
             state.setdefault("lostItems", {}).setdefault(tid, []).append("Helmet")
-            log(state, f"The {_label(tid)}'s Helmet rusts away (defend {t['defend']}).", True)
+            log(state, f"The {label(tid)}'s Helmet rusts away (defend {t['defend']}).", True)
             result.update(target=tid, destroyed="Helmet")
         else:
-            raise Illegal(f"The {_label(tid)} has no metal sword or helmet; Rust has nothing to destroy.")
-        caption += f" on the {_label(tid)}"
+            raise Illegal(f"The {label(tid)} has no metal sword or helmet; Rust has nothing to destroy.")
+        caption += f" on the {label(tid)}"
     elif spell == "Escape":
         x, y = quest["escapeTo"]
         # Back into the private quest map at the escape square: hidden again until the heroes see it there.
@@ -391,10 +358,10 @@ def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, 
     elif spell == "Ball of Flame":
         tid, t = hero_target()
         roll, saves = _reds_5_6(2)
-        state["dice"] = {"label": f"{_label(tid)} resists", "red": roll}
+        state["dice"] = {"label": f"{label(tid)} resists", "red": roll}
         result.update(target=tid, resist=roll,
                       damage=fx_.damage_hero(state, tid, max(0, 2 - saves), f"Ball of Flame (rolls {', '.join(map(str, roll))})"))
-        caption += f" at the {_label(tid)}"
+        caption += f" at the {label(tid)}"
     elif spell == "Channel Dread":
         tid, t = hero_target()
         roll = dice.roll_red(1)
@@ -404,19 +371,19 @@ def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, 
         result.update(target=tid, roll=roll, total=total,
                       damage=fx_.damage_hero(state, tid, dmg, f"Channel Dread (rolls {roll[0]}, total {total})") if dmg else 0)
         if not dmg:
-            log(state, f"The {_label(tid)} resists Channel Dread (total {total}).", True)
-        caption += f" on the {_label(tid)}"
+            log(state, f"The {label(tid)} resists Channel Dread (total {total}).", True)
+        caption += f" on the {label(tid)}"
     elif spell == "Creeping Grasp":
         tid, t = hero_target()
-        roll = dice.roll_combat(1)
-        if roll[0] == "skull":
+        grasp = dice.roll_combat(1)
+        if grasp[0] == "skull":
             fx_.damage_hero(state, tid, 1, "Creeping Grasp")
             if t.get("alive"):
                 fx_.add(t, "restrained", spell)
         else:
-            log(state, f"The vines miss the {_label(tid)}.", True)
-        result.update(target=tid, roll=roll, held=roll[0] == "skull")
-        caption += f" on the {_label(tid)}"
+            log(state, f"The vines miss the {label(tid)}.", True)
+        result.update(target=tid, roll=grasp, held=grasp[0] == "skull")
+        caption += f" on the {label(tid)}"
     elif spell == "Firestorm":
         room = reg(*me)
         if not room:
@@ -425,11 +392,13 @@ def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, 
         for hid, t in state["heroes"].items():
             if t.get("alive") and reg(t["x"], t["y"]) == room:
                 roll, saves = _reds_5_6(2)
-                hit.append({"hero": hid, "resist": roll, "damage": fx_.damage_hero(state, hid, max(0, 3 - saves), f"Firestorm (rolls {', '.join(map(str, roll))})")})
+                why = f"Firestorm (rolls {', '.join(map(str, roll))})"
+                hit.append({"hero": hid, "resist": roll, "damage": fx_.damage_hero(state, hid, max(0, 3 - saves), why)})
         for mid, o in list((state.get("monsters") or {}).items()):
             if mid != caster and reg(o["x"], o["y"]) == room:
                 roll, saves = _reds_5_6(2)
-                hit.append({"monster": mid, "resist": roll, "damage": fx_.damage_monster(state, mid, max(0, 3 - saves), f"Firestorm (rolls {', '.join(map(str, roll))})")})
+                why = f"Firestorm (rolls {', '.join(map(str, roll))})"
+                hit.append({"monster": mid, "resist": roll, "damage": fx_.damage_monster(state, mid, max(0, 3 - saves), why)})
         result["victims"] = hit
     elif spell == "Cloud of Dread":
         room = reg(*me)
@@ -438,7 +407,10 @@ def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, 
         for hid, t in state["heroes"].items():
             if not t.get("alive"):
                 continue
-            inside = reg(t["x"], t["y"]) == room if room else (not reg(t["x"], t["y"]) and cell_key(t["x"], t["y"]) in area)
+            if room:
+                inside = reg(t["x"], t["y"]) == room
+            else:
+                inside = not reg(t["x"], t["y"]) and cell_key(t["x"], t["y"]) in (area or set())
             if inside:
                 fx_.add(t, "paralyzed", spell)
                 caught.append({"hero": hid, "brokenAtOnce": fx_.try_break(state, hid, "paralyzed")})
@@ -486,7 +458,7 @@ def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, 
     state.setdefault("dreadUsed", {}).setdefault(caster, []).append(spell)
     if caster in (state.get("monsters") or {}):
         state["monsters"][caster]["castRound"] = state.get("round")
-    _reveal(state, int(fx["id"].lstrip("sz") or 0), fx["ts"], spell, "dreadSpells", None, caption)
+    _reveal(state, fx_rev(fx), fx["ts"], spell, "dreadSpells", None, caption)
     log(state, f"{caption}.", True)
     # A hero who fell during the hero phase (not possible for Dread spells today, kept for safety).
     if state.get("phase") == "heroes" and state.get("active") and not state["heroes"][state["active"]].get("alive"):

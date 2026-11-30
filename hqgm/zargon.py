@@ -13,14 +13,16 @@ from __future__ import annotations
 
 import copy
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from . import deck as deckmod
 from .actions import _quest_number, ensure_quest, now_ms
-from .rules import campaign as camp
-from .rules.intents import new_game
 from .rules import Illegal, items, search, spells
+from .rules import campaign as camp
 from .rules import zargon as rz
+from .rules.intents import new_game
+from .rules.reveal import log
 from .store import DocStore, VersionConflict
 
 
@@ -175,7 +177,6 @@ async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
         summary = camp.end_quest(campaign, doc.data, quest, outcome, reward_each, give)
         state = copy.deepcopy(doc.data)
         camp.to_armory(state, quest, campaign)
-        from .rules.reveal import log
         log(state, f"Quest {quest['id']} is over ({outcome}). Body, Mind and spells are restored. The armory is open.", True)
         state["rev"], state["by"] = int(state.get("rev") or 0) + 1, "zargon"
         await store.set("campaign", campaign, cdoc.version if cdoc else None)

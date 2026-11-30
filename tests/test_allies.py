@@ -53,7 +53,7 @@ def found_ragnar(active: str = "dwarf") -> dict:
     s = new_game(Q2)
     s["active"] = active
     s["turn"].update(hero=active)
-    for hid, (x, y) in zip(s["order"], [(6, 11), (8, 11), (7, 10), (7, 12)]):
+    for hid, (x, y) in zip(s["order"], [(6, 11), (8, 11), (7, 10), (7, 12)], strict=True):
         s["heroes"][hid].update(x=x, y=y)
     rz.trigger_event(s, Q2, "X", 1, 0)
     s["monsters"] = {}
@@ -177,7 +177,8 @@ def test_a_save_from_before_allies_gets_sir_ragnar_on_load():
         assert await actions.migrate(store) is True
         return store.get("game/state").data
     data = asyncio.run(go())
-    assert data["allies"]["ragnar"]["escort"] == "dwarf" and (data["allies"]["ragnar"]["x"], data["allies"]["ragnar"]["y"]) == (5, 11)
+    ragnar = data["allies"]["ragnar"]
+    assert ragnar["escort"] == "dwarf" and (ragnar["x"], ragnar["y"]) == (5, 11)
 
 
 def test_the_board_actions_move_him():

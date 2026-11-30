@@ -59,7 +59,8 @@ hq_gamemaster/
     relay.py                stdio MCP relay to /mcp for Claude Desktop without Node
     actions.py              runs a rules intent against the store (used by /ws act and MCP tools)
     board.py                the fixed 26 x 19 board: rooms, regions, edge keys, walls
-    rules/                  pure rules: geometry.py (walls, LOS), reveal.py, intents.py (new_game, step, open_door)
+    rules/                  pure rules (section 7): figures.py and geometry.py at the bottom, then reveal,
+                            effects, turns, traps, allies, intents, combat, spells, items, search, zargon
   web/
     index.html  favicon.svg
     css/board.css
@@ -168,8 +169,10 @@ Access rules (`server.py: browser_view`, `browser_may_read`, `BROWSER_WRITABLE`)
 | `zargon/deck` | read `quest` + `drawn` | read `quest` + `drawn` (the board flips new draws) | same (open question: reveals could come only from `game/state`) |
 | anything else | denied | denied | denied |
 
-`act` intents (`hqgm/actions.py: ACTIONS`): `new_game`, `roll_move`, `step` (one square; `last: true` on the
-final square of a move), `undo_move`, `open_door`, `attack`, `defend`, `request`, `end_turn`, `adjust_body`.
+`act` intents (`hqgm/actions.py: REGISTRY`, one handler and one help line per action; `ACTIONS` is the
+name -> help view of it): `new_game`, `roll_move`, `step` (one square; `last: true` on the final square of a
+move), `undo_move`, `open_door`, `attack`, `defend`, `request`, `end_turn`, `adjust_body`, and the later ones
+listed there (spells, items, traps, allies, the armory).
 The server checks each one (the same limits the board's disabled buttons used to enforce), rolls with
 `hqgm/dice.py`, writes the result with `rev = old + 1`, `by = "server"` and fx id `s<rev>`, then runs
 `rules.turns.settle` (next round once Zargon is done and no defense waits). The reply carries the new
@@ -250,6 +253,7 @@ recorded by running the original board.js code in Node on every square of Quest 
 | Module | Contents (board.js source) |
 |---|---|
 | `hqgm/board.py` (M3, done) | `W=26, H=19`, `ROOMS`, region map, `edge_between`, `is_wall_edge`, door keys `V:x:y`/`H:x:y` (board.js: "Fixed gameboard" and "Geometry helpers" sections) |
+| `rules/figures.py` (refactor, issue #4) | the shared lower layer: `label`, `mref`, occupancy (`occupied`, `hero_at`, `ally_at`, `on_stairs`), `static_blockers` and `blocker_at` (full quest map), `check_step` (the step checks heroes and allies share), `free_neighbours` (stepping off rubble), `can_see`, `free_squares_around`. Imports only board, geometry and reveal, so every rules module imports it at the top |
 | `rules/geometry.py` (M3, done) | `edge_blocks`, `can_melee`, `los` (centre-to-centre, corners allowed, figures block) |
 | `rules/movement.py` (M5, done) | monster BFS (blocked by walls, closed doors, furniture, blocked squares, rock, monsters and living heroes), attack squares per hero, doorways. Hero reachable squares are still computed in board.js for display; the server checks each step |
 | `rules/zargon.py` (M5, done) | `situation`, `monster_options`, `zargon_turn`, `narrate`, `gm_adjust`, `place_monster` |
@@ -259,7 +263,7 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `rules/turns.py` (M4, done) | turn order, `fresh_turn`, `end_turn`, `start_round`, `settle` (auto-advance after Zargon's turn and the last defense) |
 | `rules/search.py` (M6, done) | treasure/secret/traps against quest notes and the deck, wandering monster attack |
 | `rules/allies.py` (playtest) | figures on the heroes' side that are not heroes (Quest 2's Sir Ragnar), in `game/state.allies`: added by an event note's `ally`, moved by their `escort` after that hero's own turn (`ally_roll`, `ally_step` intents; `turn.allyRoll`, `turn.allyLeft`), block monsters, monster attack targets (pending entries with `ally: true`) |
-| `rules/traps.py` (M7) | traps on the map: springing on a step, jump and disarm intents, one fewer die in a pit, rubble. `game/state.traps` holds only the traps the heroes know (found or sprung), `trapsGone` the spent squares; hidden traps stay in the quest |
+| `rules/traps.py` (M7) | traps on the map: springing on a step, jump and disarm intents, one fewer die in a pit. `spring_square` is what a trap does to any figure (heroes and Sir Ragnar share it); `spring` adds the hero's turn rules. `game/state.traps` holds only the traps the heroes know (found or sprung), `trapsGone` the spent squares; hidden traps stay in the quest |
 | `rules/effects.py` (M6, done) | the effects list, break rolls, start-of-turn effects, damage and healing helpers |
 | `rules/items.py` (M6, done) | potions, usable artifacts, giving an item |
 | `rules/spells.py` (M6, done) | all 12 hero spells and 16 Dread spells (Summon Specters, and Escape without `escapeTo`, return needs_ruling) |
@@ -314,6 +318,8 @@ functions over the store.
 
 - Unit: store semantics, deck rules, every rules module (table-driven, e.g. "orc at (14,8) with Move 8
   can reach (9,9) through open door V:16:9").
+- Static checks: `ruff check hqgm tests scripts` and `mypy` (on `hqgm/rules`, lenient until game/state has
+  TypedDicts, issue #10). Both must be clean, like the tests.
 - Server: TestClient WebSocket tests for access control and push updates.
 - MCP: `scripts/smoke_mcp.py` against a running server; `tests/test_mcp.py` runs the same checks with the SDK
   client against uvicorn on a free port (`live_server` fixture), directly and through the stdio relay.
