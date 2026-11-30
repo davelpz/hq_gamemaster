@@ -828,8 +828,107 @@ function showNote(n, auto) {
   $("qnGold").textContent = n.gold ? `+${n.gold} gold` : "";
   v.classList.remove("open"); v.hidden = false; void v.offsetWidth; v.classList.add("open");
   clearTimeout(qnTimer); if (auto && !quest) qnTimer = setTimeout(closeNote, T(9000));
+  stopReading();
+  if (quest && voiceOn) startReading();
+  else if (auto && n.kind === "trap") say(n.title);
 }
-function closeNote() { clearTimeout(qnTimer); const v = $("qnote"); v.classList.remove("open"); setTimeout(() => { if (!v.classList.contains("open")) v.hidden = true; }, T(260)); }
+function closeNote() { clearTimeout(qnTimer); stopReading(); const v = $("qnote"); v.classList.remove("open"); setTimeout(() => { if (!v.classList.contains("open")) v.hidden = true; }, T(260)); }
+
+// ---------- Read aloud ----------
+// The browser's own text-to-speech (the Web Speech API) reads the quest's story: nothing leaves the
+// machine and the server is not involved. With the Voice toggle on (Call-outs, below) the story is read
+// whenever its scroll opens: at the start of a quest and from the Quest button. Closing the scroll or
+// turning the voice off stops it. Browsers only allow speech after a click on the page, so on a board
+// just opened the start-of-quest reading is silent; the Quest button reads it again (Dave, 29 Nov 2026:
+// no separate Read aloud button). The voice is the best English one the browser offers: Edge's
+// "Natural" voices sound far better than the plain Windows ones Chrome has.
+let reading = null;                                   // the utterance being spoken, or null
+function canRead() { return "speechSynthesis" in window && typeof SpeechSynthesisUtterance === "function"; }
+function storyVoice() {
+  const en = window.speechSynthesis.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang));
+  return en.find(v => /natural/i.test(v.name)) || en.find(v => /online|neural/i.test(v.name))
+    || en.find(v => /en-GB/i.test(v.lang)) || en.find(v => v.default) || en[0] || null;
+}
+function startReading() {
+  const u = new SpeechSynthesisUtterance(`${$("qnTitle").textContent}. ${$("qnText").textContent}`);
+  const voice = storyVoice();
+  if (voice) { u.voice = voice; u.lang = voice.lang; }
+  u.rate = 0.9; u.pitch = 0.9;                        // a little slower and lower: a storyteller, not a robot
+  u.onend = u.onerror = () => { if (reading === u) reading = null; };
+  window.speechSynthesis.cancel();
+  reading = u;
+  window.speechSynthesis.speak(u);
+}
+function stopReading() {
+  if (!reading) return;
+  reading = null;
+  if (canRead()) window.speechSynthesis.cancel();
+}
+if (canRead()) window.speechSynthesis.getVoices();    // some browsers load their voice list on first ask
+
+// ---------- Call-outs ----------
+// Short spoken lines at the big moments: monster attacks, hits, kills, a hero falling, traps, a wandering
+// monster. Off by default and set per browser (localStorage), so with the board open on two screens only
+// one talks. Lines are spoken when the dice land, never before. Browsers stay silent until the page has
+// had a click; after the first click (a roll, a button) call-outs play by themselves.
+let voiceOn = false;
+try { voiceOn = localStorage.getItem("hqVoice") === "on"; } catch (e) {}
+function setVoiceBtn() {
+  const b = $("voiceBtn");
+  b.classList.toggle("on", voiceOn); b.setAttribute("aria-pressed", String(voiceOn));
+  b.title = voiceOn ? "Voice on: click to silence call-outs" : "Voice off: click to hear call-outs";
+  b.setAttribute("aria-label", voiceOn ? "Voice on" : "Voice off");
+  b.hidden = !canRead();
+}
+$("voiceBtn").addEventListener("click", () => {
+  voiceOn = !voiceOn;
+  try { localStorage.setItem("hqVoice", voiceOn ? "on" : "off"); } catch (e) {}
+  if (!voiceOn) { stopReading(); if (canRead()) window.speechSynthesis.cancel(); }
+  setVoiceBtn();
+  if (voiceOn) say("Voice on.");
+});
+setVoiceBtn();
+// The same event picks the same wording on every screen: a hash of a seed (the fx id), not a dice roll.
+function pick(lines, seed) {
+  let h = 0; for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return lines[Math.abs(h) % lines.length];
+}
+// Speak one call-out. The story being read aloud is never interrupted. If lines pile up (a busy Zargon
+// turn) the stale ones are dropped so the voice keeps pace with the board.
+function say(text) {
+  if (!voiceOn || !canRead() || reading || !text) return;
+  const sp = window.speechSynthesis;
+  if (sp.pending) sp.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const voice = storyVoice();
+  if (voice) { u.voice = voice; u.lang = voice.lang; }
+  u.rate = 1.05; u.pitch = 0.9;
+  sp.speak(u);
+}
+const NUM = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
+const num = n => NUM[n] || String(n);
+// "the Orc", "the Barbarian", but "Sir Ragnar" and "Verag" (named figures) without "the".
+function who(w, f) { return w && (w.k === "a" || w.name) ? f.label : `the ${f.label}`; }
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// The line for a combat result, when its dice have landed. stage: "attack" (hero attack), "mattack"
+// (monster's attack roll), "defend" (the defender's roll that settles it).
+function combatLine(stage, e, r, seed) {
+  const A = who(e.a, fxWho(e.a)), D = who(e.d, fxWho(e.d));
+  if (stage === "attack") {
+    if (!e.hits) return pick([`${cap(A)} misses.`, `A miss!`, `${cap(D)} is untouched.`], seed);
+    if (!e.dmg) return pick([`${cap(D)} blocks the blow.`, `Blocked!`], seed);
+    if (e.kill) return pick([`${cap(D)} is slain!`, `${cap(A)} destroys ${D}!`, `${cap(D)} falls!`], seed);
+    return `${num(e.dmg)} ${e.dmg === 1 ? "wound" : "wounds"}! ${cap(D)} has ${num(e.left).toLowerCase()} Body left.`;
+  }
+  if (stage === "mattack") {
+    const n = r;
+    if (!n) return pick([`${cap(A)} attacks ${D}, and misses.`, `${cap(A)} swings at ${D}, but misses.`], seed);
+    return `${cap(A)} attacks ${D}! ${num(n)} ${n === 1 ? "skull" : "skulls"}.`;
+  }
+  if (r.fell) return pick([`${cap(D)} has fallen!`, `${cap(D)} falls!`], seed);
+  if (!r.dmg) return pick([`${cap(D)} blocks the blow.`, `${cap(D)} takes no damage.`], seed);
+  return `${cap(D)} loses ${num(r.dmg).toLowerCase()} Body.`;
+}
 $("qnote").addEventListener("click", closeNote);
 $("lastNoteBtn").addEventListener("click", () => { const n = S && S.note; if (n && n.text) showNote(n, false); });
 // The quest's story, any time: from the public board info (game/state.board.parchment).
@@ -858,6 +957,7 @@ function playReveal(card, deck, caption) {
   }
   lastPlayed = { card, at: Date.now() };
   showCard(card, deck, { reveal: true, caption, autoMs: 12000 });
+  if (card === "Wandering Monster") say("A wandering monster!");
 }
 // Treasure draws reveal themselves: every new entry in zargon/deck.drawn flips up, even if Zargon wrote no reveal.
 let deckSeen;
@@ -1158,7 +1258,7 @@ function checkFx() {
   if (f.id === lastFxId) return;
   lastFxId = f.id;
   if (Date.now() - (f.ts || 0) > (first ? 15000 : 60000)) return;
-  const evs = (f.ev || []).map(e => ({ ...e }));
+  const evs = (f.ev || []).map(e => ({ ...e, fx: f.id }));
   // Tie each Zargon attack to its pending defense, so the next attack waits until that defense is rolled.
   const claimed = new Set();
   for (const e of evs) if (e.type === "mattack" && (e.hits ?? 0) > 0) {
@@ -1335,6 +1435,7 @@ async function playFx(e) {
   } else { box.classList.remove("show"); return; }
   R.textContent = res; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
   try { boardFx(); } catch (err) {}
+  if (!e.resume) say(combatLine(e.type, e, e.type === "mattack" ? mHits : e, `${e.fx}:${e.pid || ""}:${e.type}`));
   if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {
     // Hold the panel open until this hero rolls Defend, here or in the sidebar.
     const hh = S.heroes[e.d.id] || (S.allies || {})[e.d.id];
@@ -1355,6 +1456,7 @@ async function playFx(e) {
       else { res = `-${dEv.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${dEv.left} Body left`; bfx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${dEv.dmg}`, "#ff7a70"); }; }
       R.textContent = res; void R.offsetWidth; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
       try { bfx(); } catch (err) {}
+      say(combatLine("defend", e, dEv, `${dEv.fx || e.fx}:${e.pid}:defend`));
       await fxWait(skipped ? 350 : T(1500));
     }
     box.classList.remove("show"); await fxWait(180);
@@ -1401,6 +1503,7 @@ function render() {
   for (const [type, id] of fx) {
     const lbl = HERO_META[id].label;
     if (type === "fall") toast(`The ${lbl} has fallen!`, "Only healing magic or a potion can save them now", "fall");
+    if (type === "fall" && !fxBusy && !fxQ.length) say(`The ${lbl} has fallen!`);
     else toast(`The ${lbl} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
   }
   if (lastRound !== null && S.phase === "heroes" && (S.round||1) > lastRound)
