@@ -23,7 +23,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..board import H, W, cell_key, door_cells, in_bounds, monster_name, reg
+from ..board import H, W, cell_key, door_cells, in_bounds, reg
+from ..roster import monster_name
 from .geometry import los
 
 LOG_MAX = 80

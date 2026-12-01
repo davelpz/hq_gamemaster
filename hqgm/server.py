@@ -33,7 +33,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions
+from . import actions, roster
 from . import cards as cardmod
 from . import deck as deckmod
 from .backups import RoundBackups
@@ -149,6 +149,12 @@ def create_app(save_file: Path | None = None) -> FastAPI:
                 seen[c["name"]] = {k: c.get(k) for k in ("name", "cost", "slot", "attack", "defendBonus", "notFor",
                                                          "notWith", "diagonal", "ranged", "thrown", "text", "year")}
         return JSONResponse(sorted(seen.values(), key=lambda c: (c["slot"] != "weapon", c["slot"], c["cost"] or 0)))
+
+    @app.get("/api/roster")
+    async def roster_api() -> JSONResponse:
+        """Heroes and monster types for the board to draw and label figures (hqgm.roster.public_catalog):
+        names, token colors and letters, spell schools, abilities. Public card facts only."""
+        return JSONResponse(roster.public_catalog(), headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

@@ -274,8 +274,8 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     if action in ("buy", "equip"):
         return await _armory(store, quest, current, action, args, prev_rev)
     if action == "new_game":
-        state = intents.new_game(quest, prev_rev, fx["ts"])
         cdoc = store.get("campaign")
+        state = intents.new_game(quest, prev_rev, fx["ts"], camp.party(cdoc.data if cdoc else None))
         if cdoc:
             # Restarting a quest mid-campaign: the heroes come in with their campaign kit, not the starter kit.
             camp.apply_to_state(state, quest, cdoc.data)
@@ -301,7 +301,7 @@ async def _armory(store: DocStore, quest: dict[str, Any], current: Doc, action: 
     if hero not in current.data["heroes"]:
         raise Illegal(f"No hero {hero!r}.")
     cdoc = store.get("campaign")
-    campaign = copy.deepcopy(cdoc.data) if cdoc else camp.new_campaign(quest)
+    campaign = copy.deepcopy(cdoc.data) if cdoc else camp.new_campaign()
     item = str(args.get("item"))
     line = camp.buy(campaign, hero, item) if action == "buy" else camp.equip(campaign, hero, item)
     state = copy.deepcopy(current.data)

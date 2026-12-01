@@ -1,5 +1,5 @@
 // Records what the artifact board's own reveal and line-of-sight code does on Quest 1, as golden data
-// for the Python port (hqgm/rules/geometry.py, hqgm/rules/reveal.py; checked by tests/test_rules_reveal.py).
+// for the Python port (hqgm/rules/geometry.py, hqgm/rules/reveal.py; checked by tests/test_reveal.py).
 // The browser reveal code was removed in M3, so run it against the last board.js that had it:
 //   git show 4727d31:web/js/board.js > board_head.js
 //   node tests/golden/gen_quest1_reveal.js board_head.js data/quests/quest1.json tests/golden/quest1_reveal.json

@@ -6,7 +6,7 @@
 * Heroic Brew: drunk before attacking; that hero attacks twice this turn.
 * Potion of Restoration: 1 Body and 1 Mind back. Potion of Speed: twice the red dice next move.
   Potion of Dexterity: +5 squares on the next movement roll.
-* Holy Water: instead of attacking, kills an adjacent skeleton, zombie or mummy.
+* Holy Water: instead of attacking, kills an adjacent undead monster (skeleton, zombie or mummy).
 * Elixir of Life: a fallen hero rises with all Body and Mind.
 * Ring of Return: every hero the wearer can see goes back to the stairway; once.
 * Rod of Telekinesis: once per quest a monster misses its next turn, unless it rolls a 6 on 1 red die
@@ -16,7 +16,11 @@
 * Venom Antidote: heals up to 2 Body lost to poison needles or darts. Poison damage is counted per hero in
   ``poisonDamage`` (Claude adds to it with gm_adjust when a poison needle or dart trap hits, until the server
   springs traps itself); the antidote heals min(2, poisonDamage) and lowers the counter by as much.
-Items that work all the time (weapons, armor, rings, Talisman, Wand, Spell Ring) are not "used".
+Items that work all the time (weapons, armor, and the cards marked ``passive`` in cards.json: rings,
+Talisman, Wand, Spell Ring, Wizard's Cloak) are not "used".
+
+Each card is one handler registered with ``@item("Card Name")`` in :data:`ITEMS`; adding a card is one handler
+plus its data, with no change to :func:`use_item`. A card with no handler returns ``needs_ruling``.
 
 :func:`give_item`: on the giver's turn, a hero may hand an item to another hero (reference section 6).
 
@@ -25,21 +29,20 @@ Pure functions; ``state`` is mutated, dice come from hqgm.dice.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from .. import cards, dice
-from ..board import monster_name
+from ..roster import has_tag, monster_name
 from . import Illegal, combat
 from . import effects as fx_
 from .figures import can_see, label
 from .geometry import can_melee
 from .reveal import log
-from .spells import UNDEAD
 from .turns import finish_action
 
-PASSIVE = {"Talisman of Lore", "Ring of Fortitude", "Wizard's Cloak", "Wizard’s Cloak", "Wand of Magic", "Spell Ring"}
-RULING: dict[str, str] = {}
-ONCE_PER_QUEST = {"Ring of Return", "Rod of Telekinesis"}   # kept, but spent for this quest (itemsUsed)
+WORN_SLOTS = ("weapon", "armor", "shield", "helmet", "bracers")
 
 
 def _spend(state: dict[str, Any], hero: str, item: str) -> None:
@@ -54,115 +57,208 @@ def _deck_of(item: str) -> str:
     return c["deck"] if c else "treasure"
 
 
-def use_item(state: dict[str, Any], quest: dict[str, Any], hero: str, item: str, target: str | None,
-             rev: int, now: int) -> dict[str, Any]:
-    h = state["heroes"].get(hero)
-    if h is None:
-        raise Illegal(f"No hero {hero!r}.")
-    if item not in (state.get("items") or {}).get(hero, []):
-        raise Illegal(f"The {label(hero)} does not carry {item}.")
-    if item in RULING:
-        return {"needs_ruling": RULING[item]}
-    if item in PASSIVE or (cards.find(item) or {}).get("slot") in ("weapon", "armor", "shield", "helmet", "bracers"):
-        raise Illegal(f"{item} works all the time; there is nothing to drink or invoke.")
-    if not h.get("alive") and item != "Potion of Healing":
-        raise Illegal(f"The {label(hero)} has fallen. Only a Potion of Healing works at the moment of death.")
+@dataclass
+class ItemUse:
+    """One use of an item, handed to its handler. A handler changes ``state``, may add to ``caption`` (the card
+    reveal's line) and ``result`` (returned to the caller), and raises Illegal when the card says no."""
+    state: dict[str, Any]
+    quest: dict[str, Any]
+    hero: str
+    item: str
+    target: str | None
+    rev: int
+    now: int
+    caption: str = ""
+    result: dict[str, Any] = field(default_factory=dict)
 
-    def on_turn(action: bool) -> None:
-        if state.get("phase") != "heroes" or state.get("active") != hero:
-            raise Illegal(f"{item} is used on the {label(hero)}'s own turn.")
+    @property
+    def h(self) -> dict[str, Any]:
+        return self.state["heroes"][self.hero]
+
+    @property
+    def who(self) -> str:
+        return label(self.hero)
+
+    def on_turn(self, action: bool) -> None:
+        """Refuse unless it is the hero's own turn (``action``: and they still have their action)."""
+        state = self.state
+        if state.get("phase") != "heroes" or state.get("active") != self.hero:
+            raise Illegal(f"{self.item} is used on the {self.who}'s own turn.")
         if state.get("pending"):
             raise Illegal("Roll defense for the attack first.")
         if action and state["turn"].get("actionDone"):
             raise Illegal("You have already taken your action this turn.")
 
-    who = label(hero)
-    caption = f"The {who} uses {item}"
-    result: dict[str, Any] = {"item": item, "hero": hero}
-    if item == "Potion of Battle":
-        if state.get("active") != hero or not (state.get("turn") or {}).get("attackRoll"):
-            raise Illegal("Drink the Potion of Battle right after your attack roll, before the monster defends.")
-        combat.finish_attack(state, hero, True, {"id": f"s{rev}", "ts": now}, rev)
-        return {"item": item, "hero": hero, "rerolled": True}
-    if item == "Venom Antidote":
-        owed = int(h.get("poisonDamage") or 0)
-        if owed <= 0:
-            raise Illegal("Venom Antidote only heals damage from poison needles or darts, and the "
-                          f"{who} has none.")
-        healed = fx_.heal_hero(state, hero, min(2, owed), "Venom Antidote")
-        h["poisonDamage"] = owed - healed
-        result["healed"] = healed
-    elif item == "Potion of Healing":
-        roll = dice.roll_red(1)
-        state["dice"] = {"label": f"{who} drinks", "red": roll}
-        result["healed"] = fx_.heal_hero(state, hero, roll[0], f"Potion of Healing (rolls {roll[0]})")
-        caption = f"The {who} drinks a Potion of Healing"
-    elif item == "Potion of Strength":
-        fx_.add(h, "attackDice", item, n=2)
-    elif item == "Potion of Defense":
-        fx_.add(h, "defendDice", item, n=2)
-    elif item == "Heroic Brew":
-        on_turn(action=True)
-        fx_.add(h, "extraAttack", item)
-    elif item == "Potion of Restoration":
-        b = min(1, h["maxBody"] - h["body"])
-        mnd = min(1, h["maxMind"] - h["mind"])
-        h["body"] += b
-        h["mind"] += mnd
-        log(state, f"Potion of Restoration: the {who} regains {b} Body and {mnd} Mind.", True)
-    elif item == "Potion of Speed":
-        fx_.add(h, "moveDice", item, mult=2)
-    elif item == "Potion of Dexterity":
-        fx_.add(h, "moveBonus", item, n=5)
-    elif item == "Holy Water":
-        on_turn(action=True)
-        m = (state.get("monsters") or {}).get(target or "")
-        if not m or m["t"] not in UNDEAD:
-            raise Illegal("Holy Water needs an undead monster (skeleton, zombie or mummy) as the target.")
-        if not can_melee(state.get("doors") or {}, h["x"], h["y"], m["x"], m["y"]):
-            raise Illegal("Holy Water is used instead of attacking: stand next to the monster.")
-        fx_.damage_monster(state, str(target), m["body"], "Holy Water")
-        finish_action(state)
-        caption += f" on the {monster_name(m)}"
-        result["target"] = target
-    elif item == "Elixir of Life":
-        t = state["heroes"].get(target or "")
-        if not t or t.get("alive"):
-            raise Illegal("Elixir of Life brings back a fallen hero: give that hero as the target.")
-        t["body"], t["mind"], t["alive"] = t["maxBody"], t["maxMind"], True
-        log(state, f"Elixir of Life: the {label(target)} returns with all Body and Mind.", True)
-        caption += f" on the {label(target)}"
-        result["target"] = target
-    elif item == "Ring of Return":
-        st = (state.get("board") or {}).get("stairs") or quest["stairs"]
-        moved = []
-        for hid, t in state["heroes"].items():
-            if t.get("alive") and (hid == hero or can_see(state, quest, (h["x"], h["y"]), (t["x"], t["y"]))):
-                moved.append(hid)
-        for hid in moved:
-            state["heroes"][hid]["x"], state["heroes"][hid]["y"] = st["x"], st["y"]
-        log(state, f"Ring of Return: {', '.join(label(x) for x in moved)} vanish and reappear on the stairway.", True)
-        result["returned"] = moved
-    elif item == "Rod of Telekinesis":
-        m = (state.get("monsters") or {}).get(target or "")
-        if not m:
-            raise Illegal("The Rod of Telekinesis needs a monster on the board as the target.")
-        roll, resisted = fx_.mind_break_roll(m.get("mind", 0))
-        if resisted:
-            log(state, f"The {monster_name(m)} resists the Rod of Telekinesis (rolls {', '.join(map(str, roll))}).", True)
-        else:
-            m["skipRound"] = state.get("round") if state.get("phase") == "heroes" else (state.get("round") or 0) + 1
-            log(state, f"The {monster_name(m)} is trapped by magical force and misses its next turn.", True)
-        caption += f" on the {monster_name(m)}"
-        result.update(target=target, resist=roll, trapped=not resisted)
-    else:
+
+Handler = Callable[[ItemUse], "dict[str, Any] | None"]
+
+
+@dataclass(frozen=True)
+class ItemHandler:
+    run: Handler           # returning a dict ends use_item early: the handler spent the item itself
+    fallen: bool = False   # may be used by a hero at the moment of death
+
+
+# Card name (cards.norm) -> handler. Adding an item card is one handler here plus its card in cards.json.
+ITEMS: dict[str, ItemHandler] = {}
+
+
+def item(*names: str, fallen: bool = False) -> Callable[[Handler], Handler]:
+    """Register the decorated function as the handler for the item card(s) ``names``."""
+    def deco(fn: Handler) -> Handler:
+        for n in names:
+            ITEMS[cards.norm(n)] = ItemHandler(fn, fallen)
+        return fn
+    return deco
+
+
+def use_item(state: dict[str, Any], quest: dict[str, Any], hero: str, item: str, target: str | None,
+             rev: int, now: int) -> dict[str, Any]:
+    """Use (drink, invoke) an item the hero carries, as its card says. Returns what happened, or
+    ``{"needs_ruling": ...}`` for a card with no handler (Claude applies it with gm_adjust)."""
+    h = state["heroes"].get(hero)
+    if h is None:
+        raise Illegal(f"No hero {hero!r}.")
+    if item not in (state.get("items") or {}).get(hero, []):
+        raise Illegal(f"The {label(hero)} does not carry {item}.")
+    if cards.flag(item, "passive") or (cards.find(item) or {}).get("slot") in WORN_SLOTS:
+        raise Illegal(f"{item} works all the time; there is nothing to drink or invoke.")
+    handler = ITEMS.get(cards.norm(item))
+    if not h.get("alive") and not (handler and handler.fallen):
+        raise Illegal(f"The {label(hero)} has fallen. Only a Potion of Healing works at the moment of death.")
+    if handler is None:
         return {"needs_ruling": f"{item} is not handled by the server. Apply it with gm_adjust."}
 
+    c = ItemUse(state, quest, hero, item, target, rev, now, caption=f"The {label(hero)} uses {item}",
+                result={"item": item, "hero": hero})
+    early = handler.run(c)
+    if early is not None:
+        return early
     _spend(state, hero, item)
-    state["reveal"] = {"id": f"r{rev}", "card": item, "deck": _deck_of(item), "hero": hero, "caption": caption, "ts": now}
-    log(state, f"{caption}.")
-    return result
+    state["reveal"] = {"id": f"r{rev}", "card": item, "deck": _deck_of(item), "hero": hero, "caption": c.caption,
+                       "ts": now}
+    log(state, f"{c.caption}.")
+    return c.result
 
+
+# ----- the handlers, one per card -----
+
+@item("Potion of Battle")
+def _potion_of_battle(c: ItemUse) -> dict[str, Any]:
+    if c.state.get("active") != c.hero or not (c.state.get("turn") or {}).get("attackRoll"):
+        raise Illegal("Drink the Potion of Battle right after your attack roll, before the monster defends.")
+    combat.finish_attack(c.state, c.hero, True, {"id": f"s{c.rev}", "ts": c.now}, c.rev)   # spends it
+    return {"item": c.item, "hero": c.hero, "rerolled": True}
+
+
+@item("Venom Antidote")
+def _venom_antidote(c: ItemUse) -> None:
+    owed = int(c.h.get("poisonDamage") or 0)
+    if owed <= 0:
+        raise Illegal(f"Venom Antidote only heals damage from poison needles or darts, and the {c.who} has none.")
+    healed = fx_.heal_hero(c.state, c.hero, min(2, owed), "Venom Antidote")
+    c.h["poisonDamage"] = owed - healed
+    c.result["healed"] = healed
+
+
+@item("Potion of Healing", fallen=True)
+def _potion_of_healing(c: ItemUse) -> None:
+    roll = dice.roll_red(1)
+    c.state["dice"] = {"label": f"{c.who} drinks", "red": roll}
+    c.result["healed"] = fx_.heal_hero(c.state, c.hero, roll[0], f"Potion of Healing (rolls {roll[0]})")
+    c.caption = f"The {c.who} drinks a Potion of Healing"
+
+
+@item("Potion of Strength")
+def _potion_of_strength(c: ItemUse) -> None:
+    fx_.add(c.h, "attackDice", c.item, n=2)
+
+
+@item("Potion of Defense")
+def _potion_of_defense(c: ItemUse) -> None:
+    fx_.add(c.h, "defendDice", c.item, n=2)
+
+
+@item("Heroic Brew")
+def _heroic_brew(c: ItemUse) -> None:
+    c.on_turn(action=True)
+    fx_.add(c.h, "extraAttack", c.item)
+
+
+@item("Potion of Restoration")
+def _potion_of_restoration(c: ItemUse) -> None:
+    h = c.h
+    b = min(1, h["maxBody"] - h["body"])
+    mnd = min(1, h["maxMind"] - h["mind"])
+    h["body"] += b
+    h["mind"] += mnd
+    log(c.state, f"Potion of Restoration: the {c.who} regains {b} Body and {mnd} Mind.", True)
+
+
+@item("Potion of Speed")
+def _potion_of_speed(c: ItemUse) -> None:
+    fx_.add(c.h, "moveDice", c.item, mult=2)
+
+
+@item("Potion of Dexterity")
+def _potion_of_dexterity(c: ItemUse) -> None:
+    fx_.add(c.h, "moveBonus", c.item, n=5)
+
+
+@item("Holy Water")
+def _holy_water(c: ItemUse) -> None:
+    c.on_turn(action=True)
+    m = (c.state.get("monsters") or {}).get(c.target or "")
+    if not m or not has_tag(m["t"], "undead"):
+        raise Illegal("Holy Water needs an undead monster (skeleton, zombie or mummy) as the target.")
+    if not can_melee(c.state.get("doors") or {}, c.h["x"], c.h["y"], m["x"], m["y"]):
+        raise Illegal("Holy Water is used instead of attacking: stand next to the monster.")
+    fx_.damage_monster(c.state, str(c.target), m["body"], "Holy Water")
+    finish_action(c.state)
+    c.caption += f" on the {monster_name(m)}"
+    c.result["target"] = c.target
+
+
+@item("Elixir of Life")
+def _elixir_of_life(c: ItemUse) -> None:
+    t = c.state["heroes"].get(c.target or "")
+    if not t or t.get("alive"):
+        raise Illegal("Elixir of Life brings back a fallen hero: give that hero as the target.")
+    t["body"], t["mind"], t["alive"] = t["maxBody"], t["maxMind"], True
+    log(c.state, f"Elixir of Life: the {label(c.target)} returns with all Body and Mind.", True)
+    c.caption += f" on the {label(c.target)}"
+    c.result["target"] = c.target
+
+
+@item("Ring of Return")
+def _ring_of_return(c: ItemUse) -> None:
+    state, h = c.state, c.h
+    st = (state.get("board") or {}).get("stairs") or c.quest["stairs"]
+    moved = [hid for hid, t in state["heroes"].items()
+             if t.get("alive") and (hid == c.hero or can_see(state, c.quest, (h["x"], h["y"]), (t["x"], t["y"])))]
+    for hid in moved:
+        state["heroes"][hid]["x"], state["heroes"][hid]["y"] = st["x"], st["y"]
+    log(state, f"Ring of Return: {', '.join(label(x) for x in moved)} vanish and reappear on the stairway.", True)
+    c.result["returned"] = moved
+
+
+@item("Rod of Telekinesis")
+def _rod_of_telekinesis(c: ItemUse) -> None:
+    state = c.state
+    m = (state.get("monsters") or {}).get(c.target or "")
+    if not m:
+        raise Illegal("The Rod of Telekinesis needs a monster on the board as the target.")
+    roll, resisted = fx_.mind_break_roll(m.get("mind", 0))
+    if resisted:
+        log(state, f"The {monster_name(m)} resists the Rod of Telekinesis (rolls {', '.join(map(str, roll))}).", True)
+    else:
+        m["skipRound"] = state.get("round") if state.get("phase") == "heroes" else (state.get("round") or 0) + 1
+        log(state, f"The {monster_name(m)} is trapped by magical force and misses its next turn.", True)
+    c.caption += f" on the {monster_name(m)}"
+    c.result.update(target=c.target, resist=roll, trapped=not resisted)
+
+
+# ----- handing items over -----
 
 def give_item(state: dict[str, Any], giver: str, to: str, item: str) -> None:
     """Hand an item to another hero. Only on the giver's turn; it does not use the action."""

@@ -1,0 +1,13 @@
+{
+  "_comment": "Hero character cards (2021 base game). The party plays in the order listed (the Barbarian starts); year works like the cards' years (hqgm/cards.py EDITIONS): a hero joins the default party when their year is in play. spellSchools: the Spell card schools the hero draws (empty for non-casters). abilities: rules that belong to the hero (disarm: disarms traps without a Tool Kit, failing on a black shield). color and init are the board token; role is the line under the name on the hero card.",
+  "heroes": [
+    {"id": "barbarian", "label": "Barbarian", "init": "B", "color": "#c8402f", "role": "Mighty Warrior", "year": 2021,
+     "attack": 3, "defend": 2, "body": 8, "mind": 2, "weapon": "Broadsword", "spellSchools": [], "abilities": []},
+    {"id": "dwarf", "label": "Dwarf", "init": "D", "color": "#d9902a", "role": "Stout Warrior · Disarms traps", "year": 2021,
+     "attack": 2, "defend": 2, "body": 7, "mind": 3, "weapon": "Shortsword", "spellSchools": [], "abilities": ["disarm"]},
+    {"id": "elf", "label": "Elf", "init": "E", "color": "#3e9e58", "role": "Warrior & Spellcaster", "year": 2021,
+     "attack": 2, "defend": 2, "body": 6, "mind": 4, "weapon": "Shortsword", "spellSchools": ["Earth"], "abilities": []},
+    {"id": "wizard", "label": "Wizard", "init": "W", "color": "#3d7fc4", "role": "Arcane Caster", "year": 2021,
+     "attack": 1, "defend": 2, "body": 4, "mind": 6, "weapon": "Dagger", "spellSchools": ["Fire", "Water", "Air"], "abilities": []}
+  ]
+}

@@ -173,7 +173,7 @@ async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
         if doc.data.get("phase") == "armory":
             raise Illegal("The quest is already over; the armory is open. Next: load_quest.")
         cdoc = store.get("campaign")
-        campaign = copy.deepcopy(cdoc.data) if cdoc else camp.new_campaign(quest)
+        campaign = copy.deepcopy(cdoc.data) if cdoc else camp.new_campaign()
         summary = camp.end_quest(campaign, doc.data, quest, outcome, reward_each, give)
         state = copy.deepcopy(doc.data)
         camp.to_armory(state, quest, campaign)
@@ -197,9 +197,9 @@ async def load_quest(store: DocStore, quest_no: int, force: bool = False) -> dic
             raise Illegal("A quest is in progress. End it first with end_quest (or pass force=true to throw it away).")
         quest = await ensure_quest(store, int(quest_no))
         cdoc = store.get("campaign")
-        campaign = cdoc.data if cdoc else camp.new_campaign(quest)
+        campaign = cdoc.data if cdoc else camp.new_campaign()
         doc = store.get("game/state")
-        state = new_game(quest, int((doc.data.get("rev") if doc else 0) or 0), now_ms())
+        state = new_game(quest, int((doc.data.get("rev") if doc else 0) or 0), now_ms(), camp.party(campaign))
         camp.apply_to_state(state, quest, campaign)
         state["rev"] += 1
         state["by"] = "zargon"

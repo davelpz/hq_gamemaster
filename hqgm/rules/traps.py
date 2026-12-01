@@ -48,6 +48,7 @@ from typing import Any
 
 from .. import dice
 from ..board import cell_key
+from ..roster import has_ability
 from . import Illegal
 from . import effects as fx_
 from .figures import blocker_at, free_neighbours, hero_at, known_traps, label, monster_squares, rubble
@@ -334,13 +335,15 @@ def jump(state: dict[str, Any], quest: dict[str, Any], trap: list[int], to: list
 
 def disarm(state: dict[str, Any], quest: dict[str, Any], trap: list[int], hid: str,
            fx: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Disarm a trap the heroes know about (an action). The Dwarf needs no Tool Kit."""
+    """Disarm a trap the heroes know about (an action). A hero with the ``disarm`` ability (the Dwarf)
+    needs no Tool Kit and fails only on a black shield; with a Tool Kit a skull fails."""
     h = state["heroes"][hid]
     turn = state["turn"]
     who = label(hid)
     if turn.get("actionDone"):
         raise Illegal("You have already taken your action this turn.")
-    if hid != "dwarf" and not _has_tool_kit(state, hid):
+    natural = has_ability(hid, "disarm")
+    if not natural and not _has_tool_kit(state, hid):
         raise Illegal("Only the Dwarf, or a hero with a Tool Kit, can disarm traps.")
     tx, ty = int(trap[0]), int(trap[1])
     key = cell_key(tx, ty)
@@ -357,9 +360,9 @@ def disarm(state: dict[str, Any], quest: dict[str, Any], trap: list[int], hid: s
         if hero_at(state, tx, ty) or cell_key(tx, ty) in monster_squares(state):
             raise Illegal("Someone is standing on that trap.")
     roll = dice.roll_combat(1)
-    state["dice"] = {"label": f"{who} disarms", "combat": roll, "mark": "black" if hid == "dwarf" else "skull"}
+    state["dice"] = {"label": f"{who} disarms", "combat": roll, "mark": "black" if natural else "skull"}
     turn["noUndo"] = True
-    failed = roll[0] == ("black" if hid == "dwarf" else "skull")
+    failed = roll[0] == ("black" if natural else "skull")
     name = KIND_NAMES[k["kind"]]
     out: dict[str, Any] = {"roll": roll, "trap": k["kind"]}
     if k["kind"] == "chest":

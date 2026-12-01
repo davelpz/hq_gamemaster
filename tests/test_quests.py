@@ -107,7 +107,7 @@ def test_quest_3_staff_from_the_armory_is_a_weapon_the_finder_can_use_and_keep()
     out, _ = resolve_request(s, Q3, None, None, None, 5, 0, {"id": "s5", "ts": 0})
     assert out["items"] == ["Staff"] and s["heroes"]["elf"]["weapons"] == ["Shortsword", "Staff"]
     assert "Staff" not in (s.get("items") or {}).get("elf", [])
-    c = camp.new_campaign(Q3)
+    c = camp.new_campaign()
     camp.end_quest(c, s, Q3, "won")
     assert c["heroes"]["elf"]["weapons"] == ["Shortsword", "Staff"]
 
@@ -166,6 +166,6 @@ def test_a_chest_can_change_hands_and_is_not_kept_after_the_quest():
     del s["heroes"]["dwarf"]["carrying"]
     give_item(s, "barbarian", "dwarf", "Royal Chest")
     assert s["heroes"]["dwarf"]["carrying"] == "Royal Chest" and "carrying" not in s["heroes"]["barbarian"]
-    c = camp.new_campaign(Q4)
+    c = camp.new_campaign()
     camp.end_quest(c, s, Q4, "won", reward_each=60)
     assert "Royal Chest" not in c["heroes"]["dwarf"]["items"] and c["heroes"]["dwarf"]["gold"] == 60

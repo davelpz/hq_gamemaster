@@ -16,12 +16,18 @@ for (const [k, rects] of Object.entries(ROOMS)) for (const [x1,y1,x2,y2] of rect
 const reg = (x,y) => REGION[y][x];
 const inB = (x,y) => x>=0 && y>=0 && x<W && y<H;
 
-const HERO_META = {
-  barbarian: { label: "Barbarian", color: "#c8402f", init: "B" },
-  dwarf:     { label: "Dwarf",     color: "#d9902a", init: "D" },
-  elf:       { label: "Elf",       color: "#3e9e58", init: "E" },
-  wizard:    { label: "Wizard",    color: "#3d7fc4", init: "W" }
-};
+// Heroes and monster types come from the server (/api/roster, hqgm/roster.py: data/heroes.json and
+// data/monsters.json), loaded once at boot before the first render (loadRoster).
+// HERO_META[id] = {label, init, color, role, spellSchools, abilities}; MON_META[type] = [name, abbr].
+const HERO_META = {};
+const MON_META = {};
+const spellSchoolsOf = hid => (HERO_META[hid] && HERO_META[hid].spellSchools) || [];
+const hasAbility = (hid, a) => ((HERO_META[hid] && HERO_META[hid].abilities) || []).includes(a);
+async function loadRoster() {
+  const r = await (await fetch("/api/roster")).json();
+  Object.assign(HERO_META, r.heroes);
+  for (const [t, m] of Object.entries(r.monsters)) MON_META[t] = [m.name, m.abbr];
+}
 // Allies (playtest, 28 Nov 2026): figures on the heroes' side that are not heroes, in S.allies. Quest 2's Sir
 // Ragnar: his escort (the hero who opened his cell) moves him after their own turn; monsters attack him.
 const ALLY_META = { ragnar: { label: "Sir Ragnar", color: "#8a6d1f", init: "R" } };
@@ -36,10 +42,6 @@ function figMeta(id) {
   return a ? allyMeta(a) : { label: id, color: "#555", init: "?" };
 }
 const theFig = id => HERO_META[id] ? "the " + HERO_META[id].label : figMeta(id).label;
-const MON_META = {
-  goblin: ["Goblin","Go"], skeleton: ["Skeleton","Sk"], zombie: ["Zombie","Zo"], orc: ["Orc","Or"],
-  abomination: ["Abomination","Ab"], mummy: ["Mummy","Mu"], dread_warrior: ["Dread Warrior","DW"], gargoyle: ["Gargoyle","Ga"]
-};
 const FURN_LABEL = { tomb:"Tomb", chest:"Chest", table:"Table", sorcerers_table:"Sorcerer's table", fireplace:"Fireplace",
   throne:"Throne", rack:"Rack", bookcase:"Bookcase", alchemists_bench:"Alchemist's bench", weapons_rack:"Weapons rack", cupboard:"Cupboard" };
 
@@ -97,7 +99,8 @@ const rubbleSet = () => new Set(knownTraps().filter(t => t.kind === "block" && t
 // Squares a planned path must not cross: a found trap, or an open pit. The hero may still end a move there
 // (stepping in on purpose); to get past, jump it or disarm it.
 const trapStopSet = () => new Set(knownTraps().filter(t => t.kind !== "chest" && !(t.kind === "block" && t.sprung)).map(t => K(t.x,t.y)));
-const hasToolKit = (hid) => hid === "dwarf" || ((S.items || {})[hid] || []).includes("Tool Kit");
+// A hero with the "disarm" ability (the Dwarf) needs no Tool Kit.
+const hasToolKit = (hid) => hasAbility(hid, "disarm") || ((S.items || {})[hid] || []).includes("Tool Kit");
 // Where the active hero can land by jumping a trap next to them: [{trap:[x,y], to:[x,y]}].
 function jumpLandings(hid) {
   const h = S.heroes[hid], out = [];
@@ -655,7 +658,7 @@ function renderSide() {
     if (!opts.length) btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), true, "primary");
     opts.forEach((o, i) => btn(o.label, () => send("attack", { hero: S.active, monster: target.id, weapon: o.weapon }),
       t.actionDone || busy, i === 0 ? "primary" : ""));
-    btn("Cast spell", () => openSpells(), t.actionDone || busy || !["elf","wizard"].includes(S.active));
+    btn("Cast spell", () => openSpells(), t.actionDone || busy || !spellSchoolsOf(S.active).length);
     btn("Search treasure", () => request("treasure"), t.actionDone || busy || !inRoom);
     btn("Search doors", () => request("secret"), t.actionDone || busy);
     btn("Search traps", () => request("traps"), t.actionDone || busy);
@@ -727,8 +730,6 @@ function pie(v, max, color) {
   return `<svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.22)" stroke-width="1.5"/>${wedge}</svg>`;
 }
 let openHeroId = null;
-const HERO_ROLE = { barbarian: "Mighty Warrior", dwarf: "Stout Warrior · Disarms traps", elf: "Warrior & Spellcaster", wizard: "Arcane Caster" };
-const SPELL_SCHOOLS = { wizard: ["Fire", "Water", "Air"], elf: ["Earth"] };
 const SPELL_SCHOOL_OF = { "Water of Healing": "Water", "Veil of Mist": "Water", "Sleep": "Water", "Ball of Flame": "Fire", "Courage": "Fire", "Fire of Wrath": "Fire",
   "Genie": "Air", "Swift Wind": "Air", "Tempest": "Air", "Heal Body": "Earth", "Pass Through Rock": "Earth", "Rock Skin": "Earth" };
 const SPELL_CARDS = {
@@ -978,7 +979,7 @@ function openHero(id) {
   if (openHeroId !== id) openSchool = null;
   openHeroId = id;
   const items = (S.items||{})[id] || [], usedItems = (S.itemsUsed||{})[id] || [], usedSpells = (S.spellsUsed||{})[id] || [];
-  const schools = SPELL_SCHOOLS[id] || [];
+  const schools = spellSchoolsOf(id);
   const left = sc => 3 - usedSpells.filter(n => SPELL_SCHOOL_OF[n] === sc).length;
   const totalLeft = schools.reduce((a, sc) => a + left(sc), 0);
   if (schools.length && !schools.includes(openSchool)) openSchool = schools.find(sc => left(sc) > 0) || schools[0];
@@ -993,7 +994,7 @@ function openHero(id) {
   const bag = itemCells(id, items).concat(usedItems.map(it => cardThumb(it, null, "Used")));
   const html = `
     <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : " (fallen)"}</h2>
-      <div class="sub">${HERO_ROLE[id]} · Movement 2d6</div></div>
+      <div class="sub">${hm.role || ""} · Movement 2d6</div></div>
       <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
     <div class="mbody">
       <div class="tiles">${tile("Body", `${h.body} / ${h.maxBody}`, "#7fc47a")}${tile("Mind", `${h.mind} / ${h.maxMind}`, "#86a3e0")}${tile("Attack", h.bonusAttack ? `${h.attack}+${h.bonusAttack}` : h.attack)}${tile("Defend", h.defend)}</div>
@@ -1147,7 +1148,7 @@ function closeSpells() { spellPick = null; $("spellModal").hidden = true; }
 function renderSpells() {
   if (!spellPick) return;
   const id = spellPick.caster, hm = HERO_META[id], used = (S.spellsUsed||{})[id] || [];
-  const cardsHtml = (SPELL_SCHOOLS[id] || []).map(sc => `<div class="sec">${sc}</div><div class="cardgrid">${SPELL_CARDS[sc].map(([n]) => {
+  const cardsHtml = spellSchoolsOf(id).map(sc => `<div class="sec">${sc}</div><div class="cardgrid">${SPELL_CARDS[sc].map(([n]) => {
     const spent = used.includes(n);
     return `<div class="cardcell"><button type="button" class="card${spent ? " spent" : ""}${spellPick.spell === n ? " picked" : ""}" data-spell="${esc(n)}" ${spent ? "disabled" : ""} aria-label="${esc(n)}${spent ? " (cast)" : ""}">${cardFace(n, "spells", spent ? "Cast" : "")}</button><div class="cap">${esc(n)}</div></div>`;
   }).join("")}</div>`).join("");
@@ -1541,6 +1542,10 @@ window.addEventListener("hashchange", render);
   db = HQDB.connect({ onStatus: t => { if (t === "Connected") Sver = 0; setStatus(t); } });
   loadArmoryCards().then(() => { if (S) render(); }).catch(() => {});   // weapon facts for the attack buttons
   const timer = setTimeout(() => showMsg("The game server isn't answering yet. Is \"python -m hqgm\" running?"), 10000);
+  // Hero and monster names, colors and spell schools: needed by every render, so wait for them.
+  for (;;) {
+    try { await loadRoster(); break; } catch (e) { await new Promise(res => setTimeout(res, 2000)); }
+  }
   try { db.doc("zargon/deck").onSnapshot(s => onDeck(s.exists ? s.data() : null), () => {}); } catch (e) {}
   // The campaign (gold and kit between quests) feeds the armory screen.
   try { db.doc("campaign").onSnapshot(s => { campaignDoc = s.exists ? s.data() : null; if (armoryOpen) renderArmory(); }, () => {}); } catch (e) {}

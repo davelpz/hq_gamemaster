@@ -23,8 +23,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import dice
-from ..board import HERO_ORDER, cell_key, door_cells, reg
+from .. import dice, roster
+from ..board import cell_key, door_cells, reg
 from . import Illegal, allies, effects, traps
 from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs
 from .geometry import can_melee
@@ -56,32 +56,40 @@ def parchment_note(quest: dict[str, Any], rev: int, now: int) -> dict[str, Any] 
             "text": quest["parchment"], "gold": 0, "hero": None, "ts": now}
 
 
-def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None) -> dict[str, Any]:
-    """The starting state for ``quest``: heroes on the stairs, the Barbarian's turn, the stairway revealed.
+def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None,
+             party: list[str] | None = None) -> dict[str, Any]:
+    """The starting state for ``quest``: heroes on the stairs, the first hero's turn, the stairway revealed.
+
+    ``party``: the hero ids in turn order (the campaign's, hqgm.rules.campaign.party); the default party when
+    None. Stats come from the character cards (data/heroes.json); the campaign's kit goes on top
+    (hqgm.rules.campaign.apply_to_state).
 
     ``rev`` continues from the previous state so a board tab that is open accepts the new game. ``now``
     (server time, ms): when given, the quest's parchment is shown as a scroll (:func:`parchment_note`).
     """
+    order = list(roster.default_party() if party is None else party)
+    if not 1 <= len(order) <= len(STAIR_OFFSETS) or len(set(order)) != len(order):
+        raise Illegal(f"A party has 1 to {len(STAIR_OFFSETS)} different heroes (the stairway holds four), not {order}.")
     sx, sy = quest["stairs"]["x"], quest["stairs"]["y"]
     heroes = {}
-    for hid, (ox, oy) in zip(HERO_ORDER, STAIR_OFFSETS, strict=True):
-        st = quest["heroStats"][hid]
+    for hid, (ox, oy) in zip(order, STAIR_OFFSETS, strict=False):
+        st = roster.hero(hid)
         heroes[hid] = {"x": sx + ox, "y": sy + oy, "body": st["body"], "maxBody": st["body"], "mind": st["mind"],
                        "maxMind": st["mind"], "attack": st["attack"], "defend": st["defend"], "gold": 0,
                        "alive": True, "weapon": st.get("weapon")}
     state: dict[str, Any] = {
-        "quest": quest["id"], "board": public_board(quest), "round": 1, "phase": "heroes", "order": list(HERO_ORDER),
-        "heroes": heroes, "active": "barbarian", "monsters": {}, "furniture": {}, "blocked": {}, "doors": {},
+        "quest": quest["id"], "board": public_board(quest), "round": 1, "phase": "heroes", "order": order,
+        "heroes": heroes, "active": order[0], "monsters": {}, "furniture": {}, "blocked": {}, "doors": {},
         "rooms": {}, "seenM": [], "dead": [], "pending": [], "requests": [], "log": [], "dice": None,
         "zargonDone": False, "rev": prev_rev, "notesTaken": [],
     }
-    fresh_turn(state, "barbarian")
+    fresh_turn(state, order[0])
     note = parchment_note(quest, prev_rev + 1, now) if now is not None else None
     if note:
         state["note"] = note
     reveal_from(state, quest, sx, sy)
     log(state, f"Quest {quest['id']}: {quest['name']}. {quest.get('goal', '')}")
-    log(state, "Barbarian's turn.")
+    log(state, f"{label(order[0])}'s turn.")
     return state
 
 
@@ -258,7 +266,6 @@ def undo_move(state: dict[str, Any], hero: str | None = None) -> None:
 
 REQUEST_LABELS = {"treasure": "searches for treasure", "secret": "searches for secret doors",
                   "traps": "searches for traps", "spell": "wants to cast a spell", "other": "asks Zargon something"}
-SPELLCASTERS = {"elf", "wizard"}
 
 
 def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
@@ -269,8 +276,9 @@ def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
         raise Illegal(f"Unknown request {kind!r}. Use one of: {', '.join(REQUEST_LABELS)}.")
     if kind != "other" and state["turn"].get("actionDone"):
         raise Illegal("You have already taken your action this turn.")
-    if kind == "spell" and hid not in SPELLCASTERS:
-        raise Illegal("Only the Elf and the Wizard cast spells.")
+    if kind == "spell" and not roster.spell_schools(hid):
+        casters = [label(h) for h in state.get("order") or [] if roster.spell_schools(h)]
+        raise Illegal(f"The {label(hid)} casts no spells" + (f" (spellcasters: {', '.join(casters)})." if casters else "."))
     if kind == "treasure" and not reg(h["x"], h["y"]):
         raise Illegal("Search for treasure inside a room.")
     state.setdefault("requests", []).append({"hero": hid, "kind": kind, "round": state.get("round"), "x": h["x"], "y": h["y"]})

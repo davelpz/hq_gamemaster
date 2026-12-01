@@ -13,10 +13,13 @@ Rulebook (2021), "What happens between quests?" (p.22) and "A Trip to the Armory
 * a quest's final reward is split among the heroes.
 
 The ``campaign`` document:
-    {"heroes": {id: {"name", "gold", "items": [...], "weapons": [...], "weapon": <in use>, "armor": [...]}},
+    {"party": [hero ids in turn order],
+     "heroes": {id: {"name", "gold", "items": [...], "weapons": [...], "weapon": <in use>, "armor": [...]}},
      "completed": [quest ids], "lostArtifacts": [...], "history": [{quest, outcome, round}]}
-``weapons`` are the weapons a hero owns, ``weapon`` the one in use, ``armor`` the armor pieces worn (one per
-slot: armor, helmet, shield, bracers). Everything else they carry is in ``items`` (potions, tool kit,
+``party`` is who plays, in turn order (a new campaign takes :func:`hqgm.roster.default_party`; a campaign
+saved before it had one plays its ``heroes`` in their stored order). ``weapons`` are the weapons a hero
+owns, ``weapon`` the one in use, ``armor`` the armor pieces worn (one per slot: armor, helmet, shield,
+bracers). Everything else they carry is in ``items`` (potions, tool kit,
 artifacts such as the Talisman of Lore, which work while carried).
 
 :func:`hero_stats` turns that into the numbers the game uses: attack = the weapon's dice (1 without a weapon,
@@ -35,8 +38,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .. import cards
-from ..board import HERO_ORDER
+from .. import cards, roster
 from . import Illegal
 from .figures import label
 
@@ -50,20 +52,29 @@ def _card(name: str) -> dict[str, Any]:
     return c
 
 
-def fresh_hero(quest: dict[str, Any], hid: str) -> dict[str, Any]:
-    """A hero as they start their first quest (or a new character after a death)."""
-    w = quest["heroStats"][hid].get("weapon")
+def fresh_hero(hid: str) -> dict[str, Any]:
+    """A hero as they start their first quest (or a new character after a death): the starting weapon on
+    their character card (data/heroes.json)."""
+    w = roster.hero(hid).get("weapon")
     return {"name": None, "gold": 0, "items": [], "weapons": [w] if w else [], "weapon": w, "armor": []}
 
 
-def new_campaign(quest: dict[str, Any]) -> dict[str, Any]:
-    return {"heroes": {h: fresh_hero(quest, h) for h in HERO_ORDER}, "completed": [], "lostArtifacts": [],
+def new_campaign() -> dict[str, Any]:
+    party_ = roster.default_party()
+    return {"party": party_, "heroes": {h: fresh_hero(h) for h in party_}, "completed": [], "lostArtifacts": [],
             "history": []}
 
 
-def hero_stats(quest: dict[str, Any], hid: str, ch: dict[str, Any]) -> dict[str, Any]:
+def party(campaign: dict[str, Any] | None) -> list[str]:
+    """Who plays, in turn order. No campaign yet: the default party."""
+    if not campaign:
+        return roster.default_party()
+    return list(campaign.get("party") or campaign["heroes"])
+
+
+def hero_stats(hid: str, ch: dict[str, Any]) -> dict[str, Any]:
     """Body, Mind, Attack, Defend and flags for a hero from their character card and equipment."""
-    base = quest["heroStats"][hid]
+    base = roster.hero(hid)
     weapon = ch.get("weapon")
     wcard = _card(weapon) if weapon else None
     attack = int(wcard.get("attack", base["attack"])) if wcard else 1
@@ -100,10 +111,10 @@ def apply_to_state(state: dict[str, Any], quest: dict[str, Any], campaign: dict[
     """Put the campaign heroes (stats, gold, items, names) into a fresh game/state."""
     state["items"] = {}
     for hid, h in state["heroes"].items():
-        ch = campaign["heroes"].get(hid) or fresh_hero(quest, hid)
+        ch = campaign["heroes"].get(hid) or fresh_hero(hid)
         for k in ("moveDice", "diagonal"):
             h.pop(k, None)
-        h.update(hero_stats(quest, hid, ch))
+        h.update(hero_stats(hid, ch))
         h["weapons"] = list(ch.get("weapons", []))        # every weapon carried; any can be used mid-quest
         h["gold"] = ch.get("gold", 0)
         h["alive"] = True
@@ -137,10 +148,11 @@ def end_quest(campaign: dict[str, Any], state: dict[str, Any], quest: dict[str, 
         raise Illegal('outcome must be "won", "abandoned" or "failed".')
     give = give or {}
     summary: dict[str, Any] = {"quest": quest["id"], "outcome": outcome, "heroes": {}}
-    dead = [h for h in HERO_ORDER if not state["heroes"][h].get("alive")]
-    for hid in HERO_ORDER:
+    order = list(state["heroes"])
+    dead = [h for h in order if not state["heroes"][h].get("alive")]
+    for hid in order:
         sh = state["heroes"][hid]
-        ch = campaign["heroes"].setdefault(hid, fresh_hero(quest, hid))
+        ch = campaign["heroes"].setdefault(hid, fresh_hero(hid))
         ch["gold"] = int(sh.get("gold") or 0)
         ch["items"] = list((state.get("items") or {}).get(hid, []))
         if sh.get("carrying") in ch["items"]:
@@ -172,8 +184,8 @@ def end_quest(campaign: dict[str, Any], state: dict[str, Any], quest: dict[str, 
             campaign["lostArtifacts"] = campaign.get("lostArtifacts", []) + stolen
             summary["heroes"][hid] = {"died": True, "claimedByMonsters": things, "gold": ch["gold"],
                                       "artifactsToReturn": stolen}
-        campaign["heroes"][hid] = fresh_hero(quest, hid)       # a new character next quest
-    for hid in HERO_ORDER:
+        campaign["heroes"][hid] = fresh_hero(hid)       # a new character next quest
+    for hid in order:
         if hid not in dead and reward_each:
             campaign["heroes"][hid]["gold"] += int(reward_each)
         if hid not in dead:

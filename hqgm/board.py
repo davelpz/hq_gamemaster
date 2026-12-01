@@ -3,11 +3,11 @@
 Ported from web/js/board.js ("Fixed gameboard" and the edge helpers). What this module owns:
 * ``W``, ``H``, ``ROOMS`` and the region lookup ``reg(x, y)`` (room letter, or None for corridor);
 * edge keys: ``V:x:y`` is the edge between (x-1, y) and (x, y); ``H:x:y`` is between (x, y-1) and (x, y);
-* ``is_wall_edge``: whether the printed board has a wall on an edge (room boundary or board edge);
-* display names for monsters and heroes, used in log lines.
+* ``is_wall_edge``: whether the printed board has a wall on an edge (room boundary or board edge).
 
 What it does not own: anything quest specific (doors, furniture, monsters live in the quest file) and
-anything that depends on the game state (open doors, figures). That is ``hqgm.rules``.
+anything that depends on the game state (open doors, figures). That is ``hqgm.rules``. Heroes and monster
+types (names, stat cards) are data: ``hqgm.roster``.
 
 Coordinates: x grows to the right (0..25), y grows downwards (0..18). Positions in JSON are ``"x,y"``
 strings where a set is needed (``rock``) and ``{x, y}`` objects or ``[x, y]`` pairs elsewhere.
@@ -35,26 +35,6 @@ for _room, _rects in ROOMS.items():
         for _y in range(_y1, _y2 + 1):
             for _x in range(_x1, _x2 + 1):
                 REGION[_y][_x] = _room
-
-MONSTER_NAMES = {
-    "goblin": "Goblin", "skeleton": "Skeleton", "zombie": "Zombie", "orc": "Orc", "abomination": "Abomination",
-    "mummy": "Mummy", "dread_warrior": "Dread Warrior", "gargoyle": "Gargoyle",
-}
-# Monster stat cards (docs/reference/heroquest-gm-reference.md section 7, from Dave's 2021 cards).
-# Used when Zargon places a monster that is not in the quest map (wandering monsters, summons).
-MONSTER_STATS = {
-    "goblin": {"move": 10, "attack": 2, "defend": 1, "body": 1, "mind": 1},
-    "skeleton": {"move": 6, "attack": 2, "defend": 2, "body": 1, "mind": 0},
-    "zombie": {"move": 5, "attack": 2, "defend": 3, "body": 1, "mind": 0},
-    "orc": {"move": 8, "attack": 3, "defend": 2, "body": 1, "mind": 2},
-    "abomination": {"move": 6, "attack": 3, "defend": 3, "body": 2, "mind": 3},
-    "mummy": {"move": 4, "attack": 3, "defend": 4, "body": 2, "mind": 0},
-    "dread_warrior": {"move": 7, "attack": 4, "defend": 4, "body": 3, "mind": 3},
-    "gargoyle": {"move": 6, "attack": 4, "defend": 5, "body": 3, "mind": 4},
-}
-HERO_LABELS = {"barbarian": "Barbarian", "dwarf": "Dwarf", "elf": "Elf", "wizard": "Wizard"}
-HERO_ORDER = ["barbarian", "dwarf", "elf", "wizard"]
-
 
 def in_bounds(x: int, y: int) -> bool:
     return 0 <= x < W and 0 <= y < H
@@ -99,7 +79,3 @@ def is_wall_edge(d: str, x: int, y: int) -> bool:
     if y <= 0 or y >= H:
         return True
     return reg(x, y - 1) != reg(x, y)
-
-
-def monster_name(m: dict) -> str:
-    return m.get("name") or MONSTER_NAMES.get(m.get("t", ""), m.get("t", "monster"))

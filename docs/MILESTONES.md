@@ -170,7 +170,13 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   left in `hqgm/`) and #9 (action registry in `hqgm/actions.py`) done. Two small rule fixes came with the
   merge: an ally now counts as taken when a hero steps off rubble, and summoned or wandering monsters are no
   longer placed on an ally's square, and (Dave's ruling) Sir Ragnar now blocks line of sight like a hero or
-  a monster. 512 pytest tests pass.
+  a monster. Merged as PR #14.
+- Content as data (second batch): #2 (monster stat cards in `data/monsters.json`, `undead` as a tag), #1
+  (hero cards in `data/heroes.json`, the party and turn order from the campaign's `party`, `heroStats` gone
+  from the quest files, the board reads names and colors from `/api/roster`), #3 (item and spell handler
+  registries, card properties `passive`, `rusts`, `atDeath` in cards.json, one apostrophe-safe name match)
+  and #13 (tests named by topic) done. 527 pytest tests pass.
+  Left on the board for #7: spell school per card, spell texts and item targets in board.js.
 
 ## M9. Expansions (after the 2021 base game is complete)
 

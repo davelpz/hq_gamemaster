@@ -8,7 +8,7 @@ All functions are pure. The game-state inputs are passed explicitly:
   that figures block, such as spells).
 
 The line-of-sight port keeps the JS arithmetic step for step (same float expressions, same order),
-so the server reveals exactly what the artifact board revealed. tests/test_rules_reveal.py checks it
+so the server reveals exactly what the artifact board revealed. tests/test_reveal.py checks it
 against golden output recorded from board.js.
 """
 

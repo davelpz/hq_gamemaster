@@ -36,7 +36,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import dice
-from ..board import monster_name
+from ..roster import monster_name
 from .figures import label
 from .reveal import log
 
