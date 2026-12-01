@@ -66,8 +66,14 @@ const FIGURE_MODELS = {
   skeleton: { url: "models/skeleton.glb", height: 1.0 },
   goblin: { url: "models/goblin.glb", height: 0.75 },
   orc: { url: "models/orc.glb", height: 1.05 },
+  zombie: { url: "models/zombie.glb", height: 1.0 },
+  mummy: { url: "models/mummy.glb", height: 1.05 },
+  dread_warrior: { url: "models/dread_warrior.glb", height: 1.15 },
+  gargoyle: { url: "models/gargoyle.glb", height: 1.3 },
+  abomination: { url: "models/abomination.glb", height: 1.05 },
 };
 const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
+const TORCH_GAP = 5;                      // corridor torches are at least this many squares apart
 
 let S = null, HERO = {}, MON = {};
 const $ = id => document.getElementById(id);
@@ -100,7 +106,7 @@ controls.minPolarAngle = 0.25;            // never straight down: standees look 
 controls.maxPolarAngle = 1.32;            // never below the floor
 controls.update();
 
-// Lights: a dim cool fill, a warm key light that casts the shadows, and torches in the explored rooms.
+// Lights: a dim cool fill, a warm key light that casts the shadows, and torches in the explored rooms and corridors.
 scene.add(new THREE.HemisphereLight("#8a9bb8", "#3a2a1e", 0.9));
 const sun = new THREE.DirectionalLight("#ffe2b8", 1.6);
 sun.position.set(4, 18, 2);
@@ -379,19 +385,30 @@ function build() {
   for (const b of Object.values(S.blocked || {})) if (isKnown(b.x, b.y)) rubble(b.x, b.y, 0.55, 40 + b.x * 7 + b.y);
   for (const t of Object.values(S.traps || {})) if (isKnown(t.x, t.y)) addTrap(t);
 
-  // Torches: a warm flickering light over each explored room (at most 8, nearest the camera's target).
+  // Torches: a warm flickering light over every explored room, sized to the room, and dimmer ones along the
+  // explored corridors, at least TORCH_GAP squares apart, so the whole board is lit evenly when everything
+  // is on show. (It used to be the 8 rooms nearest the camera's target, which left far rooms dark.) Point
+  // lights without shadows are cheap; a full board is about 22 rooms and 15 corridor torches.
   if (opt.torches) {
-    const seen = Object.keys(ROOMS).filter(k => ROOMS[k].some(([x1, y1, x2, y2]) => isKnown(x1, y1) && isKnown(x2, y2)));
-    const centre = k => { const [x1, y1, x2, y2] = ROOMS[k][0]; return [(x1 + x2 + 1) / 2, (y1 + y2 + 1) / 2]; };
-    const t = controls.target;
-    seen.sort((a, b) => { const [ax, az] = centre(a), [bx, bz] = centre(b); return Math.hypot(ax - t.x, az - t.z) - Math.hypot(bx - t.x, bz - t.z); });
-    seen.slice(0, 8).forEach((k, i) => {
-      const [x, z] = centre(k);
-      const light = new THREE.PointLight("#ffa24a", 6, 7, 1.6);
+    let i = 0;
+    const torch = (x, z, base, dist) => {
+      const light = new THREE.PointLight("#ffa24a", base, dist, 1.6);
       light.position.set(x, 1.5, z);
       scene.add(light);
-      torches.push({ light, base: 6, phase: i * 1.7 });
-    });
+      torches.push({ light, base, phase: (i++) * 1.7 });
+    };
+    for (const [k, rects] of Object.entries(ROOMS)) {
+      if (!rects.some(([x1, y1, x2, y2]) => isKnown(x1, y1) && isKnown(x2, y2))) continue;
+      const [x1, y1, x2, y2] = rects[0], w = x2 - x1 + 1, h = y2 - y1 + 1;
+      torch((x1 + x2 + 1) / 2, (y1 + y2 + 1) / 2, 6, Math.max(7, Math.hypot(w, h) + 3));
+    }
+    const lit = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (reg(x, y) || !open(x, y) || isStairs(x, y)) continue;
+      if (lit.some(([lx, ly]) => Math.max(Math.abs(lx - x), Math.abs(ly - y)) < TORCH_GAP)) continue;
+      lit.push([x, y]);
+      torch(x + .5, y + .5, 3, 6);
+    }
   }
 
   addFigures();
