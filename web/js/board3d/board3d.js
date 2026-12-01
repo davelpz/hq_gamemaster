@@ -17,10 +17,11 @@
 // view sheet); which one is shown follows the camera's angle to the way he faces. The "1 view" button shows the
 // front picture only, for comparison. Everyone else is a lettered stand-in.
 //
-// A figure can instead be a real 3D model (web/models/<id>.glb, FIGURE_MODELS): it is scaled so its base is
-// about a square wide, stands on the floor and turns to its facing. The Barbarian's model came from Dave
-// (made with an image-to-3D tool, then simplified from about 1.9 million to about 26,000 triangles with
-// gltf-transform). The "3D model" button switches him between the model and the pictures.
+// A figure can instead be a real 3D model (web/models/<id>.glb, FIGURE_MODELS): it is scaled to that hero's
+// height, stands on the floor and turns to its facing. The four heroes' models came from Dave
+// (made with an image-to-3D tool, then simplified from 2 to 5 million triangles to about 80,000 each with
+// gltf-transform weld and simplify). The "3D model" button switches the heroes between the models and the
+// pictures (only the Barbarian has pictures; the others then show as lettered stand-ins).
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
@@ -53,14 +54,23 @@ const WALL_T = 0.16;                      // wall thickness
 const FIG_H = 1.2;                        // a picture standee's height
 const VIEWS = ["front", "right", "back", "left"];
 const FIGURE_VIEWS = { barbarian: VIEWS }; // the pictures we have so far: web/figures/<id>-<view>.png
-const FIGURE_MODELS = { barbarian: "models/barbarian.glb" };   // the 3D models we have so far
-const MODEL_BASE = 0.86;                  // a model's base width in squares
+// The 3D models we have so far, each with its height in squares (base to the top of the model). Each model
+// was made on its own, at its own scale, so neither its size in the file nor its base says how big it should
+// be next to the others: the height is set by eye here (the Dwarf a head shorter than the rest).
+const FIGURE_MODELS = {
+  barbarian: { url: "models/barbarian.glb", height: 1.0 },
+  dwarf: { url: "models/dwarf.glb", height: 0.8 },
+  elf: { url: "models/elf.glb", height: 1.05 },
+  wizard: { url: "models/wizard.glb", height: 1.02 },
+};
+const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
 
 let S = null, HERO = {}, MON = {};
 const $ = id => document.getElementById(id);
-// walls: cut (cutaway), full, low. fig: how the Barbarian is drawn: model, views4 or views1.
+// walls: cut (cutaway), full, low. fig: how the heroes are drawn: model, views4 or views1.
 const opt = { all: false, walls: "cut", torches: true, fig: "model" };
-const facing = { barbarian: 2 };          // quarter turns from north: 0 north, 1 east, 2 south, 3 west
+// Each hero's facing, in quarter turns from north: 0 north, 1 east, 2 south, 3 west.
+const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
 
 // ---------- Renderer, scene, camera ----------
 const canvas = $("view");
@@ -668,26 +678,45 @@ function placeArrow(group, f) {
   return arrow;
 }
 
-// The 3D models, loaded once: each is scaled so its base is MODEL_BASE wide, centered, with its lowest point
-// on the floor. Clones share the geometry and textures (userData.shared keeps clear() from disposing them).
+// The 3D models, loaded once: each is scaled to its height in FIGURE_MODELS, with its lowest point on the
+// floor and its base centered on the square. The base is found from the vertices in the bottom few percent
+// of the model, not from the whole bounding box, so a sword or a cloak sticking out does not pull the figure
+// off center.
+// Clones share the geometry and textures (userData.shared keeps clear() from disposing them).
 const models = {};
 let modelFigs = [];                       // {group, id}: model figures to turn to their facing every frame
 function loadModels() {
   const loader = new GLTFLoader();
-  for (const [id, url] of Object.entries(FIGURE_MODELS)) {
+  for (const [id, { url, height }] of Object.entries(FIGURE_MODELS)) {
     loader.load(url, gltf => {
       const root = gltf.scene;
-      const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3());
-      const k = MODEL_BASE / Math.max(size.x, size.z);
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root, true);
+      const foot = baseBox(root, box.min.y + (box.max.y - box.min.y) * BASE_SLICE);
+      const k = height / (box.max.y - box.min.y);
       const wrap = new THREE.Group();
       root.scale.setScalar(k);
-      root.position.set(-(box.min.x + box.max.x) / 2 * k, -box.min.y * k, -(box.min.z + box.max.z) / 2 * k);
+      root.position.set(-(foot.min.x + foot.max.x) / 2 * k, -box.min.y * k, -(foot.min.z + foot.max.z) / 2 * k);
       root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
       wrap.add(root);
       models[id] = wrap;
       build();
     }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
   }
+}
+
+// The box around every vertex below height yCut: the model's base.
+function baseBox(root, yCut) {
+  const foot = new THREE.Box3(), v = new THREE.Vector3();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (v.y < yCut) foot.expandByPoint(v);
+    }
+  });
+  return foot;
 }
 
 function fallenToken(x, y, color) {
@@ -822,6 +851,11 @@ function animate(now) {
 
 // ---------- Boot ----------
 function bindToggle(id, key) { $(id).addEventListener("change", e => { opt[key] = e.target.checked; build(); }); }
+// Turn the hero whose turn it is a quarter turn clockwise (the Barbarian when no hero is active).
+function turnActive() {
+  const id = S && facing[S.active] !== undefined ? S.active : "barbarian";
+  facing[id] = (facing[id] + 1) % 4;
+}
 function setFig(mode) {
   opt.fig = mode;
   for (const k of ["model", "views4", "views1"]) $("fig_" + k).classList.toggle("on", k === mode);
@@ -835,7 +869,7 @@ function setFig(mode) {
   bindToggle("allBox", "all"); bindToggle("torchBox", "torches");
   $("wallSel").addEventListener("change", e => { opt.walls = e.target.value; build(); });
   for (const k of ["model", "views4", "views1"]) $("fig_" + k).addEventListener("click", () => setFig(k));
-  $("turnFig").addEventListener("click", () => { facing.barbarian = (facing.barbarian + 1) % 4; });
+  $("turnFig").addEventListener("click", turnActive);
   $("rotL").addEventListener("click", () => orbit(-Math.PI / 4));
   $("rotR").addEventListener("click", () => orbit(Math.PI / 4));
   $("focus").addEventListener("click", focusActive);
@@ -844,7 +878,7 @@ function setFig(mode) {
     if (k === "q") orbit(-Math.PI / 4);
     if (k === "e") orbit(Math.PI / 4);
     if (k === "f") focusActive();
-    if (k === "r") facing.barbarian = (facing.barbarian + 1) % 4;
+    if (k === "r") turnActive();
   });
   const db = HQDB.connect({ onStatus: t => ($("status").textContent = t) });
   let first = true;

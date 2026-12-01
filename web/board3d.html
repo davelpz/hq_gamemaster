@@ -34,11 +34,11 @@
     <option value="cut" selected>Cutaway</option><option value="full">Full height</option><option value="low">Low</option>
   </select></label>
   <label><input type="checkbox" id="torchBox" checked> Torchlight</label>
-  <span>Barbarian:
+  <span>Heroes:
     <button type="button" id="fig_model" class="on" title="The 3D model">3D model</button>
     <button type="button" id="fig_views4" title="Four pictures: front, back and the two sides">4 views</button>
     <button type="button" id="fig_views1" title="The front picture only, always facing you">1 view</button>
-    <button type="button" id="turnFig" title="Turn the Barbarian a quarter turn (R)">Turn him (R)</button>
+    <button type="button" id="turnFig" title="Turn the active hero a quarter turn (R)">Turn active hero (R)</button>
   </span>
   <button type="button" id="rotL" title="Orbit left (Q)">&#x27F2; Q</button>
   <button type="button" id="rotR" title="Orbit right (E)">E &#x27F3;</button>
@@ -46,7 +46,7 @@
   <span class="muted" id="status">Connecting…</span>
 </div>
 <canvas id="view"></canvas>
-<div class="help">Drag to orbit, right-drag (or Shift-drag) to pan, wheel to zoom. Q / E orbit, F focus, R turns the Barbarian.</div>
+<div class="help">Drag to orbit, right-drag (or Shift-drag) to pan, wheel to zoom. Q / E orbit, F focus, R turns the active hero.</div>
 <script>
   // Show any error in the bar: the page is a prototype and a blank canvas tells nobody anything.
   const showErr = t => { const el = document.getElementById("status"); el.textContent = "Error: " + t; el.style.color = "#ff8a7a"; el.style.opacity = 1; };
