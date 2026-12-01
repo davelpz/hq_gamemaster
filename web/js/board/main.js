@@ -1,0 +1,94 @@
+// board/main.js: Entry point: render(), restart, the Escape key, boot. Loaded by index.html as a module.
+// Split out of the single board.js (issue #8); the modules share state through core.js.
+import { $, act, adopt, exploredSet, HERO_META, loadRoster, S, setStatus, showMsg, ui } from "./core.js";
+import { renderBoard, renderDice, renderSide } from "./view.js";
+import { checkNote, checkReveal, closeCard, closeNote, onDeck } from "./cards.js";
+import { combatLine, say } from "./voice.js";
+import { closeHero, openHeroId } from "./hero.js";
+import { armoryOpen, closeArmory, loadArmoryCards, renderArmory } from "./armory.js";
+import { closeSpells, spellPick } from "./spells.js";
+import { checkFx, checkHeroFx, fxBusy, fxQ, maybeResume, toast } from "./fx.js";
+import { moveHero, openDoor } from "./turn.js";
+import { openSpells } from "./spells.js";
+
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (spellPick) closeSpells(); else if (armoryOpen) closeArmory(); else if (openHeroId) closeHero();
+});
+
+function render() {
+  if (!S) return;
+  const fx = checkHeroFx();
+  checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws
+  maybeResume();
+  renderBoard(); renderSide(); renderDice(); checkReveal(); checkNote();
+  for (const [type, id] of fx) {
+    const lbl = HERO_META[id].label;
+    if (type === "fall") toast(`The ${lbl} has fallen!`, "Only healing magic or a potion can save them now", "fall");
+    if (type === "fall" && !fxBusy && !fxQ.length) say(`The ${lbl} has fallen!`);
+    else toast(`The ${lbl} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
+  }
+  if (ui.lastRound !== null && S.phase === "heroes" && (S.round||1) > ui.lastRound)
+    toast("Zargon's turn is over", `Round ${S.round} · ${HERO_META[S.active].label}'s turn`);
+  else if (ui.lastPhase === "heroes" && S.phase === "zargon")
+    toast("Zargon's turn", "Type ZT in Claude");
+  ui.lastRound = S.round || 1; ui.lastPhase = S.phase;
+}
+
+// ---------- Restart ----------
+// The server builds the starting state (hqgm/rules/intents.py: new_game): it holds the hero stats and
+// the quest map, and reveals the stairway room.
+async function newGame() {
+  ui.busy = true;
+  const ok = await act("new_game", {});
+  ui.busy = false;
+  if (ok) { ui.selected = null; render(); }
+}
+$("resetBtn").addEventListener("click", () => {
+  if (!ui.db) return;
+  if (!ui.resetArmed) { ui.resetArmed = true; $("resetBtn").textContent = "Click again to restart"; setTimeout(() => { ui.resetArmed = false; $("resetBtn").textContent = "Restart quest"; }, 4000); return; }
+  ui.resetArmed = false; $("resetBtn").textContent = "Restart quest";
+  newGame();
+});
+window.addEventListener("hashchange", render);
+
+// ---------- Boot ----------
+(async function boot() {
+  // Local client: the game store is the Python server this page was loaded from (see js/hqdb.js).
+  // HQDB mimics the small slice of the claude.ai artifact db API that this board used:
+  // db.doc(path).get() / .set(data) / .onSnapshot(cb, errCb).
+  if (!window.HQDB) { $("banner").innerHTML = `<div class="who">Store client missing</div><div class="what">js/hqdb.js did not load. Start the board with "python -m hqgm".</div>`; return; }
+  // After a reconnect the server re-sends the latest game/state. Its version may be lower than ours (the
+  // server was restarted from a backup or a fresh save), so forget the old version and take what comes.
+  ui.db = HQDB.connect({ onStatus: t => { if (t === "Connected") ui.Sver = 0; setStatus(t); } });
+  loadArmoryCards().then(() => { if (S) render(); }).catch(() => {});   // weapon facts for the attack buttons
+  const timer = setTimeout(() => showMsg("The game server isn't answering yet. Is \"python -m hqgm\" running?"), 10000);
+  // Hero and monster names, colors and spell schools: needed by every render, so wait for them.
+  for (;;) {
+    try { await loadRoster(); break; } catch (e) { await new Promise(res => setTimeout(res, 2000)); }
+  }
+  try { ui.db.doc("zargon/deck").onSnapshot(s => onDeck(s.exists ? s.data() : null), () => {}); } catch (e) {}
+  // The campaign (gold and kit between quests) feeds the armory screen.
+  try { ui.db.doc("campaign").onSnapshot(s => { ui.campaignDoc = s.exists ? s.data() : null; if (armoryOpen) renderArmory(); }, () => {}); } catch (e) {}
+  ui.db.doc("game/state").onSnapshot(snap => {
+    clearTimeout(timer); showMsg("");
+    if (!snap.exists) {
+      // The server seeds a game on first run, so this only happens if game/state was deleted.
+      if (!S && !ui.busy) newGame();
+      return;
+    }
+    // S is always the server's state, so a push is adopted even while a move animates (it is either the
+    // same as a step reply or newer, such as a write from Claude). The server starts the next round by
+    // itself after Zargon's turn (hqgm.rules.turns.settle).
+    if (!adopt(snap.data(), snap.version)) return;
+    render();
+  }, err => { clearTimeout(timer); showMsg("Lost connection to the game server (" + err.code + "). Reconnecting…"); });
+})();
+
+// For the console and the Playwright tests (tests/test_ui_smoke.py): modules keep their names to themselves,
+// so the few the tests drive are put on window. S and db are read live (they change with every update).
+Object.assign(window, { closeSpells, combatLine, exploredSet, moveHero, openDoor, openSpells, render, say, ui });
+Object.defineProperty(window, "S", { get: () => S });
+Object.defineProperty(window, "db", { get: () => ui.db });
+
+export { newGame, render };

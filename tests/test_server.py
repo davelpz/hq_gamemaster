@@ -30,7 +30,7 @@ def test_board_page_and_cards_are_served(tmp_path):
 def test_board_files_are_revalidated_so_updates_show_on_reload(tmp_path):
     """Playtest (29 Nov 2026): a cached board.css hid a style fix until the cache was cleared."""
     c = TestClient(create_app(tmp_path / "session.json"))
-    for path in ("/", "/css/board.css", "/js/board.js"):
+    for path in ("/", "/css/board.css", "/js/board/main.js", "/js/board/core.js"):
         r = c.get(path)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
 

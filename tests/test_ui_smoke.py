@@ -309,7 +309,7 @@ def test_throwing_a_dagger_from_the_board(page, live_server):
     end_turn_and_expect(page, "Dwarf's turn")
     end_turn_and_expect(page, "Elf's turn")
     end_turn_and_expect(page, "Wizard's turn")
-    page.evaluate("selected = 'wm1'; render();")                  # the same as clicking the orc on the board
+    page.evaluate("ui.selected = 'wm1'; render();")                  # the same as clicking the orc on the board
     page.locator("#actions button", has_text="Throw Dagger at Orc").click()
     page.wait_for_function("S.turn.actionDone === true")
     assert page.evaluate("S.heroes.wizard.weapon") is None

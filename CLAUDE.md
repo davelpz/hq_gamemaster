@@ -63,8 +63,10 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 - The board computes no rules. What it highlights and enables comes from `S.options` (`hqgm/rules/options.py`,
   built from game/state alone and added on the way to the browser). A new action or card that the board
   offers gets its option there, with a test in `tests/test_options.py`.
-- UI: plain HTML/CSS/JS, no bundler, no framework. Keep the artifact look. `SLOW` in board.js and `--slow`
-  in board.css change together.
+- UI: plain HTML/CSS/JS, no bundler, no framework. The board is ES modules in `web/js/board/` (`main.js` is
+  the entry; `core.js` holds the shared state). State more than one module changes lives on `ui` in core.js
+  (a module cannot assign another module's exported `let`). Keep the artifact look. `SLOW` in
+  `web/js/board/core.js` and `--slow` in board.css change together.
 - MCP SDK is v2: `from mcp.server.mcpserver import MCPServer` (FastMCP was renamed). Check the installed
   SDK before using an API from memory.
 - MCP tool results: return dicts with `ok`, and on failure an `error` code plus a message that tells

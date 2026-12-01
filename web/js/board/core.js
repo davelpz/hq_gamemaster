@@ -1,0 +1,154 @@
+// board/core.js: The fixed board, figure names and colors, the shared state (S, the options), geometry helpers,
+// effects chips and talking to the server (adopt, act, send).
+// Split out of the single board.js (issue #8); the modules share state through core.js.
+import { render } from "./main.js";
+
+// ---------- Fixed gameboard (the printed board, same for every quest) ----------
+const W = 26, H = 19, CS = 40, PAD = 0;
+const SLOW = 1.1;                       // global animation slow-down (1 = original speed); keep --slow in the CSS in step
+const T = ms => Math.round(ms * SLOW);
+const ROOMS = {
+  A:[[1,1,4,3]], B:[[5,1,8,3]], C:[[1,4,4,8]], D:[[5,4,8,8]], E:[[9,1,11,5]],
+  F:[[14,1,16,5]], G:[[17,1,20,4]], H:[[21,1,24,4]], I:[[17,5,20,8]], J:[[21,5,24,8]],
+  K:[[10,7,15,11]],
+  L:[[1,10,4,13]], M:[[5,10,6,12]], N:[[7,10,8,12]], O:[[1,14,4,17]], P:[[5,13,8,17]], Q:[[9,13,11,17]],
+  R:[[14,13,17,17]], S:[[17,10,20,12],[18,13,20,13]], T:[[21,10,24,13]], U:[[18,14,20,17]], V:[[21,14,24,17]]
+};
+const REGION = Array.from({length:H}, () => Array(W).fill(null));
+for (const [k, rects] of Object.entries(ROOMS)) for (const [x1,y1,x2,y2] of rects)
+  for (let y=y1; y<=y2; y++) for (let x=x1; x<=x2; x++) REGION[y][x] = k;
+const reg = (x,y) => REGION[y][x];
+
+// Heroes and monster types come from the server (/api/roster, hqgm/roster.py: data/heroes.json and
+// data/monsters.json), loaded once at boot before the first render (loadRoster).
+// HERO_META[id] = {label, init, color, role, spellSchools, abilities}; MON_META[type] = [name, abbr].
+const HERO_META = {};
+const MON_META = {};
+const spellSchoolsOf = hid => (HERO_META[hid] && HERO_META[hid].spellSchools) || [];
+async function loadRoster() {
+  const r = await (await fetch("/api/roster")).json();
+  Object.assign(HERO_META, r.heroes);
+  for (const [t, m] of Object.entries(r.monsters)) MON_META[t] = [m.name, m.abbr];
+}
+// Allies (playtest, 28 Nov 2026): figures on the heroes' side that are not heroes, in S.allies. Quest 2's Sir
+// Ragnar: his escort (the hero who opened his cell) moves him after their own turn; monsters attack him.
+const ALLY_META = { ragnar: { label: "Sir Ragnar", color: "#8a6d1f", init: "R" } };
+const allyMeta = a => ALLY_META[a.id] || { label: a.name || a.id, color: "#8a6d1f", init: (a.name || a.id)[0].toUpperCase() };
+const livingAllies = () => Object.values((S && S.allies) || {}).filter(a => a.alive !== false);
+const escortedBy = hid => livingAllies().find(a => a.escort === hid);
+// Who a pending attack or a battle-panel figure is: a hero, or an ally (same id space in S.pending).
+function figMeta(id) {
+  if (HERO_META[id]) return HERO_META[id];
+  const a = ((S && S.allies) || {})[id];
+  return a ? allyMeta(a) : { label: id, color: "#555", init: "?" };
+}
+const theFig = id => HERO_META[id] ? "the " + HERO_META[id].label : figMeta(id).label;
+const FURN_LABEL = { tomb:"Tomb", chest:"Chest", table:"Table", sorcerers_table:"Sorcerer's table", fireplace:"Fireplace",
+  throne:"Throne", rack:"Rack", bookcase:"Bookcase", alchemists_bench:"Alchemist's bench", weapons_rack:"Weapons rack", cupboard:"Cupboard" };
+
+// ---------- State ----------
+let S = null;   // S = game/state. The private quest map never reaches the browser (M3).
+// selected monster id
+// animating a move
+const peek = () => location.hash === "#zargon";
+const $ = id => document.getElementById(id);
+const K = (x,y) => x + "," + y;
+const edgeKey = (d,x,y) => d + ":" + x + ":" + y;  // V:x:y = between (x-1,y)|(x,y); H:x:y = between (x,y-1)/(x,y)
+
+function setStatus(t) { $("status").textContent = t; }
+function showMsg(t) { const m = $("msg"); if (!t) { m.hidden = true; return; } m.hidden = false; m.textContent = t; }
+
+// ---------- Geometry helpers ----------
+function isWallEdge(d,x,y) {           // true if the printed board has a wall here
+  if (d === "V") { if (x<=0 || x>=W) return true; return reg(x-1,y) !== reg(x,y); }
+  if (y<=0 || y>=H) return true; return reg(x,y-1) !== reg(x,y);
+}
+// The public part of the quest map lives in S.board (name, goal, stairs, rock); the server puts it there.
+const rockSet = () => new Set((S && S.board && S.board.rock) || []);
+// What the players may do right now comes from the server with game/state (S.options, worked out by
+// hqgm/rules/options.py from game/state alone, issue #7): reachable squares and paths, attacks per monster and
+// weapon, jumps, disarms, doors, spells, usable items. The board only draws it; the intents check the rules.
+const OPT = () => (S && S.options) || {};
+const TOPT = () => (OPT().turn) || null;                     // the active hero's options, or null
+const heroOpt = id => ((OPT().heroes) || {})[id] || { spells: [], items: [] };
+// Traps the heroes know about (M7): S.traps = {"x,y": {x, y, kind: pit|spear|block|chest, sprung}}. Hidden
+// traps stay on the server and spring when a hero steps on them (hqgm/rules/traps.py).
+const knownTraps = () => Object.values((S && S.traps) || {});
+const TRAP_NAME = { pit: "pit trap", spear: "spear trap", block: "falling block trap", chest: "trapped chest" };
+// Fog of war: what the heroes have explored. A revealed room (S.rooms) or a corridor square a hero has seen
+// (S.seenCells, kept by the server for the rest of the quest). Games saved before the fog have no seenCells:
+// they show no fog. The #zargon peek view shows everything.
+function exploredSet() {
+  if (!S || !Array.isArray(S.seenCells) || peek()) return null;
+  const out = new Set(S.seenCells), rooms = S.rooms || {};
+  for (let y=0; y<H; y++) for (let x=0; x<W; x++) { const r = reg(x,y); if (r && rooms[r]) out.add(K(x,y)); }
+  const st = S.board && S.board.stairs;
+  if (st) for (const [dx,dy] of [[0,0],[1,0],[0,1],[1,1]]) out.add(K(st.x+dx, st.y+dy));
+  return out;
+}
+
+// Line of sight and reveals run on the server since M3 (hqgm/rules/geometry.py, hqgm/rules/reveal.py):
+// they need the private quest map. The board asks with db.act("step" | "open_door" | "new_game").
+// A door key "V:x:y" / "H:x:y" is all the board needs to draw a door and find its two squares.
+function parseDoor(key) { const [d, x, y] = key.split(":"); return { key, d, x: +x, y: +y }; }
+
+
+// ---------- Effects (M6) ----------
+// Spells, potions and Dread spells leave effects on figures: S.heroes[id].effects / S.monsters[id].effects,
+// each {kind, src, ...}. The server applies them (hqgm/rules/effects.py); the board only shows them.
+const hasFx = (fig, kind) => !!(fig && fig.effects && fig.effects.some(e => e.kind === kind));
+const FX_LABEL = {
+  attackDice: e => `+${e.n} attack`, defendDice: e => `+${e.n} defend`, rockSkin: () => "Rock Skin", extraAttack: () => "2 attacks",
+  moveDice: e => `x${e.mult} move dice`, moveBonus: e => `+${e.n} move`, passThroughRock: () => "Through walls",
+  veilOfMist: () => "Veil of Mist", fear: () => "Fear", sleep: () => "Asleep", paralyzed: () => "Paralyzed",
+  commanded: () => "Commanded", missTurn: () => "Misses a turn", dreadlights: () => "Dreadlights", restrained: () => "Vines" };
+const FX_BAD = new Set(["fear", "sleep", "paralyzed", "commanded", "missTurn", "dreadlights", "restrained"]);
+function fxChips(fig) {
+  const list = (fig && fig.effects) || [];
+  if (!list.length) return "";
+  return `<div class="fxchips">${list.map(e => `<span class="fxchip${FX_BAD.has(e.kind) ? " bad" : ""}" title="${esc(e.src)}">${esc((FX_LABEL[e.kind] || (() => e.kind))(e))}</span>`).join("")}</div>`;
+}
+
+// ---------- Talking to the server ----------
+// Since M4 the board never changes game/state itself: every button sends an intent (db.act) and the
+// server applies the rules (hqgm/rules/), rolls the dice (hqgm/dice.py) and answers with the new state.
+// The same state is pushed to every other open tab. Sver is the store version of S, so an older copy
+// (a push that arrives after a newer reply) never replaces a newer one.
+let acting = Promise.resolve();       // intents go one at a time, in click order
+function adopt(data, version) {
+  if (!data || version < ui.Sver) return false;
+  S = JSON.parse(JSON.stringify(data)); ui.Sver = version;
+  if (ui.selected && !(S.monsters||{})[ui.selected]) ui.selected = null;
+  setStatus(`Synced · rev ${S.rev||0}`);
+  return true;
+}
+// Resolves to true when the server applied the intent (S is then the new state), false when the rules
+// said no (the reason shows in the footer).
+let lastActError = "";
+function act(action, args) {
+  const p = acting.then(() => ui.db.act(action, args)).then(res => { adopt(res.data, res.version); lastActError = ""; return true; }, e => {
+    lastActError = e && e.code === "illegal" ? e.message : "Server error: " + (e && (e.message || e.code) || e);
+    setStatus(lastActError);
+    return false;
+  });
+  acting = p.then(() => {}, () => {});
+  return p;
+}
+async function send(action, args) { const ok = await act(action, args); render(); return ok; }
+
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]); }
+
+// State more than one module changes (a module cannot assign another module's exported let).
+export const ui = {
+  Sver: 0,
+  busy: false,
+  campaignDoc: null,
+  db: null,
+  lastPhase: null,
+  lastRound: null,
+  resetArmed: false,
+  selected: null
+};
+
+export { $, act, acting, adopt, ALLY_META, allyMeta, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, TOPT, TRAP_NAME, W };

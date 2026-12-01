@@ -188,7 +188,11 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   `hasToolKit` and its copies of the spell cards, spell targets and usable items. Small gains: a ranged
   or thrown attack is offered only at a monster in sight (from what the heroes know), and no moves are
   offered while a defense roll waits. Still on the board: the fog drawing (`exploredSet`) and the armory's
-  list of equippable artifacts.
+  list of equippable artifacts. Merged as PR #17.
+- #8 (board.js split into ES modules): `web/js/board/` core, turn, view, cards, voice, hero, armory,
+  spells, fx and main, loaded as a module with no bundler. A mechanical move: whole statements by section,
+  every top-level name exported and imported where used, the state several modules change on `ui`
+  (core.js). The board looks and plays the same.
 
 ## M9. Expansions (after the 2021 base game is complete)
 

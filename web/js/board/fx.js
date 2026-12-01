@@ -1,0 +1,268 @@
+// board/fx.js: Combat animation (state.fx), the battle panel, toasts and hero fall / rise effects.
+// Split out of the single board.js (issue #8); the modules share state through core.js.
+import { $, CS, esc, figMeta, H, HERO_META, MON_META, S, T } from "./core.js";
+import { defend } from "./turn.js";
+import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
+import { combatLine, say } from "./voice.js";
+
+// ---------- Combat FX ----------
+// state.fx = { id, ts, ev: [event...] }. Every open board plays a new id once. Events:
+//  attack  (hero hits monster): a, d, atk[], def[], hits, dmg, kill, left
+//  mattack (monster hits hero, written by Zargon): a, d, atk[], hits
+//  defend  (hero defends): a (monster or null), d, hits, def[], dmg, fell, left
+// a / d = { k: "h"|"m", id, t?, name?, x, y }
+let lastFxId, fxQ = [], fxBusy = false, fxSkip = null; const lunges = {};
+function lungeOf(key) {
+  const l = lunges[key]; if (!l) return null;
+  const dt = performance.now() - l.t; return dt < T(520) ? { dx: l.dx, dy: l.dy, ms: Math.max(1, Math.round(dt)) } : null;
+}
+function fxWho(w) {
+  if (!w) return { label: "Unknown", color: "#555", init: "?" };
+  if (w.k === "h") { const hm = HERO_META[w.id]; return { label: hm.label, color: hm.color, init: hm.init }; }
+  if (w.k === "a") { const am = figMeta(w.id); return { label: am.label, color: am.color, init: am.init }; }
+  const mm = MON_META[w.t] || ["Monster", "?"]; return { label: w.name || mm[0], color: w.name ? "#1f4d2c" : "#2f6a3c", init: mm[1] };
+}
+function checkFx() {
+  const f = S && S.fx; if (!f || !f.id) return;
+  const first = lastFxId === undefined;
+  if (f.id === lastFxId) return;
+  lastFxId = f.id;
+  if (Date.now() - (f.ts || 0) > (first ? 15000 : 60000)) return;
+  const evs = (f.ev || []).map(e => ({ ...e, fx: f.id }));
+  // Tie each Zargon attack to its pending defense, so the next attack waits until that defense is rolled.
+  const claimed = new Set();
+  for (const e of evs) if (e.type === "mattack" && (e.hits ?? 0) > 0) {
+    if (!e.pid) { const p = (S.pending || []).find(p => !claimed.has(p.id) && p.mid === (e.a && e.a.id) && p.hero === (e.d && e.d.id)); if (p) e.pid = p.id; }
+    if (e.pid) { claimed.add(e.pid); fxUnplayed.add(e.pid); }
+  }
+  const rest = [];
+  for (const e of evs) {
+    if (e.type === "defend" && defWaiter && (e.pid ? e.pid === defWaiter.pid : true)) { const w = defWaiter; defWaiter = null; w.res(e); }
+    else rest.push(e);
+  }
+  if (rest.length && rest.every(e => e.type === "defend")) fxQ.unshift(...rest); else fxQ.push(...rest);
+  if (!fxBusy && fxQ.length) nextFx();
+}
+// The open panel waits here for the defense roll of the attack it shows (from the panel button or the sidebar).
+let defWaiter = null;
+function waitDefense(pid) {
+  return new Promise(res => {
+    defWaiter = { pid, res };
+    const tick = () => {
+      if (!defWaiter || defWaiter.pid !== pid) return;
+      if (!S || !(S.pending || []).some(p => p.id === pid)) {
+        setTimeout(() => { if (defWaiter && defWaiter.pid === pid) { defWaiter = null; res(null); } }, 400);
+        return;
+      }
+      setTimeout(tick, 250);
+    };
+    tick();
+  });
+}
+// After a reload, or for an attack Zargon sent without an animation: reopen the panel for the first open defense.
+const resumedPids = new Set();
+// Safety net from the sidebar: reopen the battle panel for an open defense if it is not on screen.
+function showAttack(pid) {
+  const box = $("cbx");
+  if (!box.hidden && box.classList.contains("show")) return;
+  fxQ.length = 0; defWaiter = null; fxBusy = false;
+  resumedPids.delete(pid); fxUnplayed.delete(pid);
+  maybeResume();
+}
+function maybeResume() {
+  if (fxBusy || !S) return;
+  const p = (S.pending || [])[0];
+  const ally = p && p.ally ? (S.allies || {})[p.hero] : null;
+  if (!p || resumedPids.has(p.id) || fxUnplayed.has(p.id) || !(S.heroes[p.hero] || ally)) return;
+  resumedPids.add(p.id);
+  const m = (S.monsters || {})[p.mid], h = S.heroes[p.hero] || ally;
+  fxQ.push({ type: "mattack", resume: true, pid: p.id, hits: p.hits,
+    a: m ? { k: "m", id: m.id, t: m.t, name: m.name || null, x: m.x, y: m.y } : null, d: { k: ally ? "a" : "h", id: p.hero, x: h.x, y: h.y } });
+  nextFx();
+}
+// pending ids whose attack animation has not finished yet: their Defend button stays locked
+const fxUnplayed = new Set();
+function pendingReady(pid) { return !fxUnplayed.has(pid); }
+function waitPending(pid) {
+  return new Promise(res => {
+    const tick = () => { if (!S || !(S.pending || []).some(p => p.id === pid)) res(); else setTimeout(tick, 200); };
+    tick();
+  });
+}
+function nextFx() {
+  let e = fxQ.shift(); const box = $("cbx");
+  // Skip attack animations whose defense was cancelled (their target fell to an earlier attack).
+  while (e && e.type === "mattack" && e.pid && !e.resume && (e.hits ?? 0) > 0 && S && !(S.pending || []).some(p => p.id === e.pid)) { fxUnplayed.delete(e.pid); e = fxQ.shift(); }
+  if (!e) {
+    fxBusy = false;
+    if (S) { maybeResume(); if (fxBusy) return; }     // another defense still open: reopen the panel for it
+    box.classList.remove("show"); setTimeout(() => { if (!fxBusy) box.hidden = true; }, 200); return;
+  }
+  fxBusy = true;
+  const after = () => {
+    if (e.pid) { fxUnplayed.delete(e.pid); if (S) renderSide(); }
+    setTimeout(nextFx, 120);
+  };
+  waitOverlays().then(() => playFx(e)).then(after, after);
+}
+// Hold combat animations while a card reveal or quest-note scroll is up, so the overlay never hides them.
+function overlayUp() { return !$("cardView").hidden || !$("qnote").hidden; }
+function waitOverlays() {
+  return new Promise(res => {
+    const tick = () => { if (overlayUp()) setTimeout(tick, 150); else res(); };
+    setTimeout(tick, 80);          // the reveal for the same update opens a moment after the animation is queued
+  });
+}
+function fxWait(ms) { return new Promise(res => { const t = setTimeout(res, ms); fxSkip = () => { clearTimeout(t); res(); }; }); }
+function dieSpan(f) { const s = document.createElement("span"); s.className = "die"; s.innerHTML = faceInner(f); return s; }
+async function tumbleDice(holder, faces, mark, glow, skipped) {
+  holder.innerHTML = "";
+  const spans = faces.map(f => { const s = dieSpan(FACES[Math.floor(Math.random()*6)]); holder.appendChild(s); return s; });
+  if (!faces.length) return;
+  const land = (s, f) => { s.innerHTML = faceInner(f); s.classList.remove("tumble"); s.classList.add("landed"); if (f === mark) s.classList.add(glow); };
+  if (skipped() || reduceMotion()) { spans.forEach((s, i) => land(s, faces[i])); return; }
+  spans.forEach(s => s.classList.add("tumble"));
+  const iv = setInterval(() => spans.forEach(s => { if (s.classList.contains("tumble")) s.innerHTML = faceInner(FACES[Math.floor(Math.random()*6)]); }), 70);
+  for (let i = 0; i < spans.length; i++) {
+    await fxWait(T(i === 0 ? 560 : 110));
+    if (skipped()) { clearInterval(iv); spans.forEach((s, j) => land(s, faces[j])); return; }
+    land(spans[i], faces[i]);
+  }
+  clearInterval(iv);
+}
+function fxSvg(tag, attrs, parent) { return el(tag, attrs, parent || $("fxsvg")); }
+function fxFloat(x, y, text, color) {
+  const t = fxSvg("text", { x: (x+.5)*CS, y: (y+.5)*CS - 20, "text-anchor": "middle", "font-size": 22, fill: color, class: "fx-float" }); t.textContent = text;
+  setTimeout(() => t.remove(), T(1500));
+}
+function fxFlash(x, y, color) {
+  // Everything is drawn around a local origin inside a translated group, so scale/rotate pivot on the square's centre.
+  const g = fxSvg("g", { transform: `translate(${(x+.5)*CS},${(y+.5)*CS})` });
+  fxSvg("circle", { cx: 0, cy: 0, r: 17, fill: "none", stroke: color, "stroke-width": 5, class: "fx-flash" }, g);
+  setTimeout(() => g.remove(), T(700));
+}
+function fxBurst(w) {
+  const who = fxWho(w);
+  const g = fxSvg("g", { transform: `translate(${(w.x+.5)*CS},${(w.y+.5)*CS})` });
+  const crack = fxSvg("g", { class: "fx-crack" }, g);
+  fxSvg("circle", { cx: 0, cy: 0, r: 16, fill: who.color, stroke: "#0f2416", "stroke-width": 2.5 }, crack);
+  fxSvg("path", { d: "M-9 -12 L-2 -2 L-7 4 L3 13 M-2 -2 L9 -6", stroke: "#f2ebdb", "stroke-width": 2, fill: "none" }, crack);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + Math.random() * .4, d = 30 + Math.random() * 30;
+    const sz = 4 + Math.random() * 5;
+    fxSvg("rect", { x: -sz/2, y: -sz/2, width: sz, height: sz, fill: i % 3 ? who.color : "#f2ebdb", class: "fx-frag",
+      style: `--fx:${(Math.cos(a)*d).toFixed(1)}px;--fy:${(Math.sin(a)*d).toFixed(1)}px;--fr:${Math.round(Math.random()*360)}deg;animation-delay:${T(180 + Math.random()*80)}ms` }, g);
+  }
+  setTimeout(() => g.remove(), T(1200));
+}
+function fxLunge(a, d) {
+  if (!a || !d || a.ranged) return;      // shooting or throwing: nobody steps forward
+  const dx = Math.sign(d.x - a.x) * CS * .38, dy = Math.sign(d.y - a.y) * CS * .38;
+  lunges[(a.k === "h" ? "h:" : "m:") + a.id] = { dx, dy, t: performance.now() };
+  renderBoard(); setTimeout(() => { if (S) renderBoard(); }, T(560));
+}
+async function playFx(e) {
+  const box = $("cbx"); let skipped = false; const isSkipped = () => skipped;
+  box.onclick = () => { skipped = true; if (fxSkip) fxSkip(); };
+  const A = fxWho(e.a), D = fxWho(e.d);
+  const tokHtml = w => `<span class="tok" style="background:${w.color}">${esc(w.init)}</span>`;
+  box.className = "cbx " + ((e.d && e.d.y < H/2) ? "bottom" : "top");
+  box.innerHTML = `<span class="skip">click to skip</span>
+    <div class="row">
+      <div class="col"><div class="who">${tokHtml(A)}${esc(A.label)}</div><div class="dd" id="cbA"></div><div class="note" id="cbAn"></div></div>
+      <div class="vs">VS</div>
+      <div class="col"><div class="who">${tokHtml(D)}${esc(D.label)}</div><div class="dd" id="cbD"></div><div class="note" id="cbDn"></div></div>
+    </div>
+    <div class="res" id="cbR"></div><div class="sub" id="cbS"></div>`;
+  box.hidden = false; void box.offsetWidth; box.classList.add("show");
+  const cbA = $("cbA"), cbD = $("cbD"), R = $("cbR"), Sb = $("cbS");
+  let res = "", cls = "", sub = "", boardFx = () => {}, mHits = 0;
+  if (e.type === "attack") {
+    $("cbAn").textContent = "Attack"; $("cbDn").textContent = (e.def && e.def.length) ? "Defend (black shields block)" : "";
+    await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);
+    if (e.def && e.def.length) { await fxWait(skipped ? 0 : T(200)); await tumbleDice(cbD, e.def, "black", "blk", isSkipped); }
+    if (!e.hits) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de"), T(220)); }; }
+    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} blocks every hit`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }, T(220)); }; }
+    else if (e.kill) { res = "DESTROYED!"; cls = "kill"; sub = `${A.label} slays the ${D.label}`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#ffcf5a"); fxBurst(e.d); }, T(200)); }; }
+    else { res = `${e.dmg} HIT${e.dmg === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }, T(220)); }; }
+  } else if (e.type === "mattack") {
+    $("cbAn").textContent = e.resume ? "Incoming" : "Attack";
+    cbD.innerHTML = "";
+    if (e.resume) { cbA.innerHTML = ""; for (let i = 0; i < (e.hits || 0); i++) { const s = dieSpan("skull"); s.classList.add("landed", "hit"); cbA.appendChild(s); } await fxWait(T(300)); }
+    else await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);
+    const n = e.hits ?? (e.atk || []).filter(f => f === "skull").length;
+    mHits = n;
+    if (!n) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de"), T(220)); }; }
+    else { res = `${n} SKULL${n === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} must defend`; boardFx = e.resume ? () => {} : () => { fxLunge(e.a, e.d); setTimeout(() => fxFlash(e.d.x, e.d.y, "#e0483f"), T(220)); }; }
+  } else if (e.type === "defend") {
+    $("cbAn").textContent = "Incoming"; $("cbDn").textContent = "Defend (white shields block)";
+    cbA.innerHTML = ""; for (let i = 0; i < (e.hits || 0); i++) { const s = dieSpan("skull"); s.classList.add("hit"); cbA.appendChild(s); }
+    await fxWait(skipped ? 0 : T(250));
+    await tumbleDice(cbD, e.def || [], "white", "blk", isSkipped);
+    if (e.fell) { res = "FALLEN!"; cls = "hit"; sub = `${D.label} drops to 0 Body`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); }; }
+    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} takes no damage`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }; }
+    else { res = `-${e.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }; }
+  } else { box.classList.remove("show"); return; }
+  R.textContent = res; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
+  try { boardFx(); } catch (err) {}
+  if (!e.resume) say(combatLine(e.type, e, e.type === "mattack" ? mHits : e, `${e.fx}:${e.pid || ""}:${e.type}`));
+  if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {
+    // Hold the panel open until this hero rolls Defend, here or in the sidebar.
+    const hh = S.heroes[e.d.id] || (S.allies || {})[e.d.id];
+    box.querySelector(".skip").textContent = "";
+    cbD.innerHTML = `<button class="primary cbbtn" type="button">${esc(D.label)}: roll ${hh ? hh.defend : 2} Defend dice</button>`;
+    const btn = cbD.querySelector("button");
+    btn.addEventListener("click", ev => { ev.stopPropagation(); btn.disabled = true; defend(e.pid); });
+    fxUnplayed.delete(e.pid); renderSide();
+    const dEv = await waitDefense(e.pid);
+    if (dEv) {
+      skipped = false; box.querySelector(".skip").textContent = "click to skip";
+      $("cbDn").textContent = "Defend (white shields block)";
+      R.className = "res"; Sb.classList.remove("on");
+      await tumbleDice(cbD, dEv.def || [], "white", "blk", isSkipped);
+      let bfx = () => {};
+      if (dEv.fell) { res = "FALLEN!"; cls = "hit"; sub = `${D.label} drops to 0 Body`; bfx = () => fxFlash(e.d.x, e.d.y, "#e0483f"); }
+      else if (!dEv.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} takes no damage`; bfx = () => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }; }
+      else { res = `-${dEv.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${dEv.left} Body left`; bfx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${dEv.dmg}`, "#ff7a70"); }; }
+      R.textContent = res; void R.offsetWidth; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
+      try { bfx(); } catch (err) {}
+      say(combatLine("defend", e, dEv, `${dEv.fx || e.fx}:${e.pid}:defend`));
+      await fxWait(skipped ? 350 : T(1500));
+    }
+    box.classList.remove("show"); await fxWait(180);
+    return;
+  }
+  await fxWait(skipped ? 350 : T(1500));
+  box.classList.remove("show"); await fxWait(180);
+}
+let toastTimer = null, toastQ = [], toastBusy = false;
+function toast(big, small, kind) { toastQ.push([big, small, kind || ""]); if (!toastBusy) nextToast(); }
+function nextToast() {
+  const t = $("toast"); const item = toastQ.shift();
+  if (!item) { toastBusy = false; return; }
+  toastBusy = true; const [big, small, kind] = item;
+  t.querySelector(".big").textContent = big; t.querySelector(".small").textContent = small;
+  t.classList.remove("fall", "rise"); if (kind) t.classList.add(kind);
+  t.classList.add("show"); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.classList.remove("show"); setTimeout(nextToast, 380); }, T(kind ? 3600 : 3200));
+}
+// Fall / rise effects: detected by comparing each hero's alive flag between renders.
+let prevAlive = null; const heroFx = {};
+const FX_MS = T(1300);
+function heroFxActive(id, type) {
+  const f = heroFx[id]; if (!f || f.type !== type) return 0;
+  const dt = performance.now() - f.t; return dt < FX_MS ? Math.max(1, Math.round(dt)) : 0;
+}
+function checkHeroFx() {
+  const now = {}; for (const [id, h] of Object.entries(S.heroes || {})) now[id] = !!h.alive;
+  const events = [];
+  if (prevAlive) for (const id of Object.keys(now)) {
+    if (prevAlive[id] === true && now[id] === false) { heroFx[id] = { type: "fall", t: performance.now() }; events.push(["fall", id]); }
+    else if (prevAlive[id] === false && now[id] === true) { heroFx[id] = { type: "rise", t: performance.now() }; events.push(["rise", id]); }
+  }
+  prevAlive = now;
+  if (events.length) setTimeout(() => { if (S) renderBoard(); }, FX_MS + 50);
+  return events;
+}
+
+export { checkFx, checkHeroFx, defWaiter, dieSpan, FX_MS, fxBurst, fxBusy, fxFlash, fxFloat, fxLunge, fxQ, fxSkip, fxSvg, fxUnplayed, fxWait, fxWho, heroFxActive, lastFxId, lungeOf, maybeResume, nextFx, nextToast, overlayUp, pendingReady, playFx, prevAlive, resumedPids, showAttack, toast, toastBusy, toastQ, toastTimer, tumbleDice, waitDefense, waitOverlays, waitPending };
