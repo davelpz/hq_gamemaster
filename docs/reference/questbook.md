@@ -16,7 +16,7 @@ below) at about 110 dpi, for example with PyMuPDF in a scratch folder.
 | 2 | The Rescue of Sir Ragnar | 17 | 7 | quest2.json |
 | 3 | Lair of the Orc Warlord | 18 | 9 | quest3.json |
 | 4 | Prince Magnus' Gold | 19 | 11 | quest4.json |
-| 5 | Melar's Maze | 20 | 13 | not yet |
+| 5 | Melar's Maze | 20 | 13 | quest5.json |
 | 6 | Legacy of the Orc Warlord | 21 | 15 | not yet |
 | 7 | The Lost Wizard | 22 | 17 | not yet |
 | 8 | The Fire Mage | 23 | 19 | not yet |

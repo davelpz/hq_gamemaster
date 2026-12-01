@@ -172,6 +172,8 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
         if kind == "secret":
             found = []
             for d in quest.get("secretDoors") or []:
+                if d.get("search") is False:
+                    continue        # only a quest event reveals it (Quest 5's throne: Melar's key, note E)
                 ax, ay, bx, by = door_cells(d["d"], d["x"], d["y"])
                 if (cell_key(ax, ay) in view or cell_key(bx, by) in view) and d["key"] not in (state.get("doors") or {}):
                     state.setdefault("doors", {})[d["key"]] = "closed"
