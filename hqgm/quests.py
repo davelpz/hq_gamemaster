@@ -177,6 +177,13 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
     for d in q.get("doors", []):
         if "false" in d and not isinstance(d["false"], bool):
             out.append(f"door {d['key']}: false must be true or false")
+    for d in q.get("secretDoors", []):
+        if "search" in d and not isinstance(d["search"], bool):
+            out.append(f"secret door {d['key']}: search must be true or false")
+        if d.get("search") is False and not any(
+                e.get("do") == "revealSecretDoor" and e.get("door") == d["key"]
+                for n in q["notes"].values() for e in (n.get("do") or []) + ((n.get("trap") or {}).get("do") or [])):
+            out.append(f"secret door {d['key']}: search is false but no note reveals it (revealSecretDoor)")
     for mid, m in monsters.items():
         out += _check_monster_fields(f"monster {mid}", m)
 

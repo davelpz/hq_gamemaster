@@ -169,3 +169,55 @@ def test_a_chest_can_change_hands_and_is_not_kept_after_the_quest():
     c = camp.new_campaign()
     camp.end_quest(c, s, Q4, "won", reward_each=60)
     assert "Royal Chest" not in c["heroes"]["dwarf"]["items"] and c["heroes"]["dwarf"]["gold"] == 60
+
+
+# ----- Quest 5: Melar's Maze (Quest Book page 13): the first quest on the event vocabulary (issue #6) -----
+
+from hqgm.rules import effects as fx_  # noqa: E402
+from hqgm.rules import events  # noqa: E402
+from hqgm.rules.intents import open_door  # noqa: E402
+
+Q5 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest5.json").read_text(encoding="utf-8"))
+FX5 = {"id": "s5", "ts": 0}
+
+
+def search(s: dict, hero: str, x: int, y: int, kind: str = "treasure") -> dict:
+    s["heroes"][hero].update(x=x, y=y)
+    s["requests"] = [{"hero": hero, "kind": kind, "round": 1, "x": x, "y": y}]
+    out, _ = resolve_request(s, Q5, None, None, None, 7, 0, FX5)
+    return out
+
+
+def test_quest_5_is_valid_and_starts_on_the_stairs_in_room_a():
+    assert validate(Q5) == []
+    s = new_game(Q5)
+    assert s["rooms"] == {"A": True} and (s["heroes"]["barbarian"]["x"], s["heroes"]["barbarian"]["y"]) == (3, 1)
+
+
+def test_quest_5_gargoyle_is_a_statue_until_the_door_to_the_next_room_opens():
+    s = new_game(Q5)
+    s["heroes"]["barbarian"].update(x=2, y=11)                 # room L, beside the gargoyle's room door
+    reveal_room(s, Q5, "L")
+    assert s["monsters"]["ga1"]["statue"] == "asleep" and fx_.damage_monster(s, "ga1", 3, "Test") == 0
+    s["heroes"]["barbarian"].update(x=3, y=13)
+    open_door(s, Q5, "H:3:14", check_turn=False)
+    events.check(s, Q5, FX5, 6, 0)
+    assert s["monsters"]["ga1"]["statue"] == "awake" and "B" in s["notesTaken"]
+
+
+def test_quest_5_melars_key_reveals_the_secret_door_a_search_never_finds():
+    s = new_game(Q5)
+    reveal_room(s, Q5, "C")
+    assert search(s, "elf", 3, 7, "secret")["found"] == []     # "they find nothing on either side of the wall"
+    assert "V:5:7" not in s["doors"]
+    out = search(s, "elf", 3, 7)
+    assert out["effects"][0]["secretDoor"] == "V:5:7" and s["doors"]["V:5:7"] == "closed"
+
+
+def test_quest_5_gas_chest_costs_two_body_then_gives_144_gold_and_the_talisman_is_in_the_laboratory():
+    s = new_game(Q5)
+    out = search(s, "dwarf", 2, 17)
+    assert out["trapSprung"]["damage"] == 2 and out["gold"] == 144 and s["heroes"]["dwarf"]["body"] == 5
+    assert "alreadyTaken" in search(s, "dwarf", 2, 16)          # "there is no other treasure in this room"
+    search(s, "wizard", 11, 8)
+    assert "Talisman of Lore" in s["items"]["wizard"]

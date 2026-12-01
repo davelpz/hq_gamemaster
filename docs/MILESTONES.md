@@ -200,6 +200,11 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   the board). The quest checker knows every field. Still to build, each its own piece: escaping by the
   stairs and quest-end rules (Quests 6, 9, 10), rewards and bounties (7, 8, 11, 12), the Quest 12 and 13
   falling-block variants, equipment taken (6), teleporting doors (10), the stone potion (7).
+- Quest 5 (Melar's Maze, PDF page 20) transcribed and checked against the printed map with the overlay: the
+  first quest built only from the event vocabulary (the statue gargoyle woken by the door to room O, Melar's
+  key revealing the throne's secret door, which a secret door search never finds: new secret door field
+  `search: false`; the gas chest; the Talisman of Lore). Note A's half-filled flask follows the Potion of
+  Healing card (1 red die), as Dave ruled for Quest 2.
 - #8 (board.js split into ES modules): `web/js/board/` core, turn, view, cards, voice, hero, armory,
   spells, fx and main, loaded as a module with no bundler. A mechanical move: whole statements by section,
   every top-level name exported and imported where used, the state several modules change on `ui`
