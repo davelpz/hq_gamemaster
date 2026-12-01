@@ -98,17 +98,19 @@ Handler = Callable[[ItemUse], "dict[str, Any] | None"]
 class ItemHandler:
     run: Handler           # returning a dict ends use_item early: the handler spent the item itself
     fallen: bool = False   # may be used by a hero at the moment of death
+    target: str | None = None   # what the board asks for first: "monster", "fallen" (a fallen hero) or None
 
 
 # Card name (cards.norm) -> handler. Adding an item card is one handler here plus its card in cards.json.
 ITEMS: dict[str, ItemHandler] = {}
 
 
-def item(*names: str, fallen: bool = False) -> Callable[[Handler], Handler]:
-    """Register the decorated function as the handler for the item card(s) ``names``."""
+def item(*names: str, fallen: bool = False, target: str | None = None) -> Callable[[Handler], Handler]:
+    """Register the decorated function as the handler for the item card(s) ``names``. ``target``: the kind of
+    target the card needs, so the board can offer the choices (hqgm.rules.options)."""
     def deco(fn: Handler) -> Handler:
         for n in names:
-            ITEMS[cards.norm(n)] = ItemHandler(fn, fallen)
+            ITEMS[cards.norm(n)] = ItemHandler(fn, fallen, target)
         return fn
     return deco
 
@@ -206,7 +208,7 @@ def _potion_of_dexterity(c: ItemUse) -> None:
     fx_.add(c.h, "moveBonus", c.item, n=5)
 
 
-@item("Holy Water")
+@item("Holy Water", target="monster")
 def _holy_water(c: ItemUse) -> None:
     c.on_turn(action=True)
     m = (c.state.get("monsters") or {}).get(c.target or "")
@@ -220,7 +222,7 @@ def _holy_water(c: ItemUse) -> None:
     c.result["target"] = c.target
 
 
-@item("Elixir of Life")
+@item("Elixir of Life", target="fallen")
 def _elixir_of_life(c: ItemUse) -> None:
     t = c.state["heroes"].get(c.target or "")
     if not t or t.get("alive"):
@@ -243,7 +245,7 @@ def _ring_of_return(c: ItemUse) -> None:
     c.result["returned"] = moved
 
 
-@item("Rod of Telekinesis")
+@item("Rod of Telekinesis", target="monster")
 def _rod_of_telekinesis(c: ItemUse) -> None:
     state = c.state
     m = (state.get("monsters") or {}).get(c.target or "")

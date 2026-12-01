@@ -27,7 +27,7 @@ import contextlib
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -39,6 +39,8 @@ from . import deck as deckmod
 from .backups import RoundBackups
 from .mcp_tools import build_mcp
 from .rules import Illegal
+from .rules.options import hero_options
+from .rules.schema import GameState
 from .store import Doc, DocStore, VersionConflict
 
 
@@ -67,15 +69,30 @@ BROWSER_READABLE = {"game/state", "zargon/deck", "campaign"}   # campaign: gold 
 
 
 def browser_view(path: str, doc: Doc | None) -> dict[str, Any] | None:
-    """What a browser may see of a document, or None when it may not read it at all."""
+    """What a browser may see of a document, or None when it may not read it at all.
+
+    game/state goes out with ``options`` added: what the players may do right now, worked out by the server
+    from game/state alone (hqgm.rules.options; issue #7). It is not stored.
+    """
     if path == "game/state":
-        return doc.data if doc else None
+        return with_options(doc.data) if doc else None
     if path == "campaign":
         return doc.data if doc else None
     if path == "zargon/deck":
         # The board flips up new draws itself; what is left in the deck stays secret.
         return {"quest": doc.data.get("quest"), "drawn": doc.data.get("drawn", [])} if doc else None
     return None
+
+
+def with_options(state: dict[str, Any]) -> dict[str, Any]:
+    """game/state plus ``options`` for the board. A failure here must not cost the players their board:
+    it is logged and the board gets ``options: null`` (it then offers no moves until the next update)."""
+    try:
+        opts = hero_options(cast(GameState, state))
+    except Exception:
+        log.exception("hero_options failed; sending game/state without options")
+        opts = None
+    return {**state, "options": opts}
 
 
 def browser_may_read(path: str) -> bool:

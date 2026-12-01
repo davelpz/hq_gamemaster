@@ -68,7 +68,7 @@ hq_gamemaster/
     index.html  favicon.svg
     css/board.css
     js/hqdb.js              WebSocket client with the artifact db API shape
-    js/board.js             the ported artifact board: renders, animates, sends intents (no rules that change state)
+    js/board.js             the ported artifact board: renders, animates, sends intents; draws S.options (no rules)
     cards/<deck>/*.svg      83 card images
   scripts/  run.ps1  smoke_mcp.py
   data/     cards.json  heroes.json  monsters.json  quests/questN.json
@@ -266,7 +266,8 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `hqgm/roster.py` (refactor, issues #1 and #2) | heroes and monster types as data: hero cards (stats, starting weapon, `spellSchools`, `abilities` such as `disarm`, token color), `default_party()` (heroes whose year is in play), monster stat cards with `tags` (`undead`), `new_monster`. `/api/roster` gives the board the display part (`public_catalog`) |
 | `rules/figures.py` (refactor, issue #4) | the shared lower layer: `label`, `mref`, occupancy (`occupied`, `hero_at`, `ally_at`, `on_stairs`), `static_blockers` and `blocker_at` (full quest map), `check_step` (the step checks heroes and allies share), `free_neighbours` (stepping off rubble), `can_see`, `free_squares_around`. Imports only board, geometry and reveal, so every rules module imports it at the top |
 | `rules/geometry.py` (M3, done) | `edge_blocks`, `can_melee`, `los` (centre-to-centre, corners allowed, figures block) |
-| `rules/movement.py` (M5, done) | monster BFS (blocked by walls, closed doors, furniture, blocked squares, rock, monsters and living heroes), attack squares per hero, doorways. Hero reachable squares are still computed in board.js for display; the server checks each step |
+| `rules/movement.py` (M5, done) | monster BFS (blocked by walls, closed doors, furniture, blocked squares, rock, monsters and living heroes), attack squares per hero, doorways. Hero reachable squares are in `rules/options.py` (issue #7) |
+| `rules/options.py` (refactor, issue #7) | what the players may do right now, for the board to draw: reachable squares with paths (hero and escorted ally), doors, jumps, disarms, attacks per monster and weapon, spells and usable items per hero, freeing from vines, chests to pick up. Reads only game/state (never the quest map), so it cannot give anything away; added to game/state as `options` by `server.browser_view`, never stored. The intents still check every rule |
 | `rules/zargon.py` (M5, done) | `situation`, `monster_options`, `zargon_turn`, `narrate`, `gm_adjust`, `place_monster` |
 | `rules/reveal.py` (M3, done) | `reveal_room`, `reveal_from` (corridor line-of-sight reveal), door reveal (board.js: "Reveal" section) |
 | `rules/intents.py` (M3-M4, done) | `new_game`, `roll_move`, `step`, `undo_move`, `open_door`, `request`, `hero_end_turn`, `adjust_body` |
@@ -282,7 +283,8 @@ recorded by running the original board.js code in Node on every square of Quest 
 Migration of the browser (done in M4): board.js keeps rendering, but its mutating functions (`moveHero`,
 `openDoor`, `attack`, `defend`, `request`, `endTurn`, `rollMove`, `undoMove`, `adjustBody`) are now `act`
 intents and `save()` is gone. The server answers with the new public state; animations still play from `fx`.
-board.js still computes the reachable squares it highlights (display only; the server checks every step).
+Since issue #7 the board computes no rules: the server sends what it may offer with game/state
+(`options`, `hqgm/rules/options.py`) and checks every intent.
 
 Monster AI stays with Claude. `monster_options` gives Claude the facts; Claude picks targets
 (default: weakest reachable hero, hold doorways) and explains its choice in one line.

@@ -14,7 +14,6 @@ const REGION = Array.from({length:H}, () => Array(W).fill(null));
 for (const [k, rects] of Object.entries(ROOMS)) for (const [x1,y1,x2,y2] of rects)
   for (let y=y1; y<=y2; y++) for (let x=x1; x<=x2; x++) REGION[y][x] = k;
 const reg = (x,y) => REGION[y][x];
-const inB = (x,y) => x>=0 && y>=0 && x<W && y<H;
 
 // Heroes and monster types come from the server (/api/roster, hqgm/roster.py: data/heroes.json and
 // data/monsters.json), loaded once at boot before the first render (loadRoster).
@@ -22,7 +21,6 @@ const inB = (x,y) => x>=0 && y>=0 && x<W && y<H;
 const HERO_META = {};
 const MON_META = {};
 const spellSchoolsOf = hid => (HERO_META[hid] && HERO_META[hid].spellSchools) || [];
-const hasAbility = (hid, a) => ((HERO_META[hid] && HERO_META[hid].abilities) || []).includes(a);
 async function loadRoster() {
   const r = await (await fetch("/api/roster")).json();
   Object.assign(HERO_META, r.heroes);
@@ -33,7 +31,6 @@ async function loadRoster() {
 const ALLY_META = { ragnar: { label: "Sir Ragnar", color: "#8a6d1f", init: "R" } };
 const allyMeta = a => ALLY_META[a.id] || { label: a.name || a.id, color: "#8a6d1f", init: (a.name || a.id)[0].toUpperCase() };
 const livingAllies = () => Object.values((S && S.allies) || {}).filter(a => a.alive !== false);
-const allyAt = (x, y) => livingAllies().find(a => a.x === x && a.y === y);
 const escortedBy = hid => livingAllies().find(a => a.escort === hid);
 // Who a pending attack or a battle-panel figure is: a hero, or an ally (same id space in S.pending).
 function figMeta(id) {
@@ -59,82 +56,21 @@ function setStatus(t) { $("status").textContent = t; }
 function showMsg(t) { const m = $("msg"); if (!t) { m.hidden = true; return; } m.hidden = false; m.textContent = t; }
 
 // ---------- Geometry helpers ----------
-function edgeBetween(ax,ay,bx,by) {
-  if (ax !== bx) return edgeKey("V", Math.max(ax,bx), ay);
-  return edgeKey("H", ax, Math.max(ay,by));
-}
-function doorState(key) { return S && S.doors ? S.doors[key] : undefined; }
 function isWallEdge(d,x,y) {           // true if the printed board has a wall here
   if (d === "V") { if (x<=0 || x>=W) return true; return reg(x-1,y) !== reg(x,y); }
   if (y<=0 || y>=H) return true; return reg(x,y-1) !== reg(x,y);
 }
-function edgeBlocks(d,x,y) {           // wall that is not an open door
-  if (!isWallEdge(d,x,y)) return false;
-  return doorState(edgeKey(d,x,y)) !== "open";
-}
 // The public part of the quest map lives in S.board (name, goal, stairs, rock); the server puts it there.
 const rockSet = () => new Set((S && S.board && S.board.rock) || []);
-function revealedBlockedSet() { return new Set(Object.values(S.blocked || {}).map(b => K(b.x,b.y))); }
-function furnitureCells() {
-  const s = new Set();
-  for (const f of Object.values(S.furniture || {})) for (let y=f.y; y<f.y+f.h; y++) for (let x=f.x; x<f.x+f.w; x++) s.add(K(x,y));
-  return s;
-}
-// Melee reach: orthogonally adjacent with no wall or closed door on the shared edge.
-function canMelee(ax,ay,bx,by, diagonal) {
-  // Staff and Longsword (hero.diagonal, set by the server from the weapon) also reach diagonal neighbours,
-  // unless both ways around the shared corner are walled (the line-of-sight corner rule).
-  if (diagonal && Math.abs(ax-bx) === 1 && Math.abs(ay-by) === 1) {
-    const blocked = (x1,y1,x2,y2) => { const e = edgeBetween(x1,y1,x2,y2).split(":"); return edgeBlocks(e[0], +e[1], +e[2]); };
-    return !((blocked(ax,ay,bx,ay) || blocked(bx,ay,bx,by)) && (blocked(ax,ay,ax,by) || blocked(ax,by,bx,by)));
-  }
-  if (Math.abs(ax-bx)+Math.abs(ay-by) !== 1) return false;
-  const e = edgeBetween(ax,ay,bx,by).split(":");
-  return !edgeBlocks(e[0], +e[1], +e[2]);
-}
+// What the players may do right now comes from the server with game/state (S.options, worked out by
+// hqgm/rules/options.py from game/state alone, issue #7): reachable squares and paths, attacks per monster and
+// weapon, jumps, disarms, doors, spells, usable items. The board only draws it; the intents check the rules.
+const OPT = () => (S && S.options) || {};
+const TOPT = () => (OPT().turn) || null;                     // the active hero's options, or null
+const heroOpt = id => ((OPT().heroes) || {})[id] || { spells: [], items: [] };
 // Traps the heroes know about (M7): S.traps = {"x,y": {x, y, kind: pit|spear|block|chest, sprung}}. Hidden
 // traps stay on the server and spring when a hero steps on them (hqgm/rules/traps.py).
 const knownTraps = () => Object.values((S && S.traps) || {});
-const rubbleSet = () => new Set(knownTraps().filter(t => t.kind === "block" && t.sprung).map(t => K(t.x,t.y)));
-// Squares a planned path must not cross: a found trap, or an open pit. The hero may still end a move there
-// (stepping in on purpose); to get past, jump it or disarm it.
-const trapStopSet = () => new Set(knownTraps().filter(t => t.kind !== "chest" && !(t.kind === "block" && t.sprung)).map(t => K(t.x,t.y)));
-// A hero with the "disarm" ability (the Dwarf) needs no Tool Kit.
-const hasToolKit = (hid) => hasAbility(hid, "disarm") || ((S.items || {})[hid] || []).includes("Tool Kit");
-// Where the active hero can land by jumping a trap next to them: [{trap:[x,y], to:[x,y]}].
-function jumpLandings(hid) {
-  const h = S.heroes[hid], out = [];
-  if (!S.turn || (S.turn.moveLeft || 0) < 2 || hasFx(h, "restrained")) return out;
-  const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells(), rub = rubbleSet();
-  const steps = [[1,0],[-1,0],[0,1],[0,-1]];
-  for (const t of knownTraps()) {
-    if (t.kind === "chest" || (t.kind === "block" && t.sprung)) continue;
-    if (Math.abs(t.x - h.x) + Math.abs(t.y - h.y) !== 1) continue;
-    const e = edgeBetween(h.x,h.y,t.x,t.y).split(":");
-    if (edgeBlocks(e[0], +e[1], +e[2])) continue;
-    for (const [dx,dy] of steps) {
-      const lx = t.x+dx, ly = t.y+dy, k = K(lx,ly);
-      if (!inB(lx,ly) || (lx === h.x && ly === h.y)) continue;
-      const e2 = edgeBetween(t.x,t.y,lx,ly).split(":");
-      if (edgeBlocks(e2[0], +e2[1], +e2[2])) continue;
-      if (rock.has(k) || sb.has(k) || fc.has(k) || rub.has(k) || monsterAt(lx,ly) || heroAt(lx,ly)) continue;
-      out.push({ trap: [t.x,t.y], to: [lx,ly] });
-    }
-  }
-  return out;
-}
-// Found, unsprung traps the active hero could disarm now (the Dwarf, or a Tool Kit; an action).
-function disarmable(hid) {
-  const h = S.heroes[hid];
-  if (!S.turn || S.turn.actionDone || !hasToolKit(hid)) return [];
-  return knownTraps().filter(t => {
-    if (t.sprung) return false;
-    if (t.kind === "chest") return canMelee(h.x,h.y,t.x,t.y);
-    if (Math.abs(t.x - h.x) + Math.abs(t.y - h.y) !== 1) return false;
-    const e = edgeBetween(h.x,h.y,t.x,t.y).split(":");
-    return !edgeBlocks(e[0], +e[1], +e[2]) && !monsterAt(t.x,t.y) && !heroAt(t.x,t.y);
-  });
-}
 const TRAP_NAME = { pit: "pit trap", spear: "spear trap", block: "falling block trap", chest: "trapped chest" };
 // Fog of war: what the heroes have explored. A revealed room (S.rooms) or a corridor square a hero has seen
 // (S.seenCells, kept by the server for the rest of the quest). Games saved before the fog have no seenCells:
@@ -147,85 +83,20 @@ function exploredSet() {
   if (st) for (const [dx,dy] of [[0,0],[1,0],[0,1],[1,1]]) out.add(K(st.x+dx, st.y+dy));
   return out;
 }
-function monsterAt(x,y) { return Object.values(S.monsters || {}).find(m => m.x===x && m.y===y); }
-function heroAt(x,y, except) { return Object.entries(S.heroes).find(([id,h]) => h.alive && h.x===x && h.y===y && id!==except); }
-function isStairs(x,y) { const st = S && S.board && S.board.stairs; return !!st && x>=st.x && x<st.x+2 && y>=st.y && y<st.y+2; }
 
 // Line of sight and reveals run on the server since M3 (hqgm/rules/geometry.py, hqgm/rules/reveal.py):
 // they need the private quest map. The board asks with db.act("step" | "open_door" | "new_game").
 // A door key "V:x:y" / "H:x:y" is all the board needs to draw a door and find its two squares.
 function parseDoor(key) { const [d, x, y] = key.split(":"); return { key, d, x: +x, y: +y }; }
-function doorCells(d) { return d.d === "V" ? [d.x-1,d.y,d.x,d.y] : [d.x,d.y-1,d.x,d.y]; }
 
 // ---------- Movement ----------
-function reachable(hid) {
-  const h = S.heroes[hid];
-  // Vines (Creeping Grasp) hold the hero in place; Pass Through Rock ignores walls (but never offers an end
-  // square in solid rock); Veil of Mist passes monsters (but never ends on one). The server checks each step.
-  const held = hasFx(h, "restrained"), throughWalls = hasFx(h, "passThroughRock"), veil = hasFx(h, "veilOfMist");
-  const left = held ? 0 : (S.turn.moveLeft || 0);
-  // Only what the heroes know: revealed blocked squares and furniture. Anything still hidden is caught
-  // by the server when the step is sent, and the move stops there.
-  const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells(), rub = rubbleSet(), stop = trapStopSet();
-  const known = exploredSet();          // fog: only squares the heroes have explored (Pass Through Rock excepted)
-  const dist = new Map([[K(h.x,h.y), 0]]), prev = new Map();
-  const qq = [[h.x,h.y]];
-  while (qq.length) {
-    const [x,y] = qq.shift(); const d = dist.get(K(x,y));
-    if (d >= left) continue;
-    if (d > 0 && stop.has(K(x,y))) continue;          // a known trap: step onto it, but never through it
-    for (const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]) {
-      if (!inB(nx,ny) || dist.has(K(nx,ny))) continue;
-      const e = edgeBetween(x,y,nx,ny).split(":");
-      if (!throughWalls && edgeBlocks(e[0], +e[1], +e[2])) continue;
-      if ((!throughWalls && rock.has(K(nx,ny))) || sb.has(K(nx,ny)) || fc.has(K(nx,ny)) || rub.has(K(nx,ny)) || (!veil && monsterAt(nx,ny))) continue;
-      if (known && !throughWalls && !known.has(K(nx,ny))) continue;
-      dist.set(K(nx,ny), d+1); prev.set(K(nx,ny), K(x,y)); qq.push([nx,ny]);
-    }
-  }
-  const ends = new Map();
-  for (const [k,d] of dist) {
-    if (d === 0) continue;
-    const [x,y] = k.split(",").map(Number);
-    if ((heroAt(x,y,hid) || allyAt(x,y)) && !isStairs(x,y)) continue;  // may pass over heroes and allies, not stop on them
-    if (monsterAt(x,y) || rock.has(k)) continue;      // Veil of Mist / Pass Through Rock: never end there
-    ends.set(k, d);
-  }
-  return { ends, prev };
-}
-// Where an ally can go with what is left of his roll: like a hero, but he never steps onto a known trap and
-// has no spells to help him. The server checks every step (hqgm/rules/allies.py).
-function allyReachable(a) {
-  const left = (S.turn && S.turn.allyLeft) || 0;
-  const rock = rockSet(), sb = revealedBlockedSet(), fc = furnitureCells(), rub = rubbleSet(), stop = trapStopSet();
-  const known = exploredSet();
-  const dist = new Map([[K(a.x,a.y), 0]]), prev = new Map(), qq = [[a.x,a.y]];
-  while (qq.length) {
-    const [x,y] = qq.shift(); const d = dist.get(K(x,y));
-    if (d >= left) continue;
-    for (const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]) {
-      const k = K(nx,ny);
-      if (!inB(nx,ny) || dist.has(k)) continue;
-      const e = edgeBetween(x,y,nx,ny).split(":");
-      if (edgeBlocks(e[0], +e[1], +e[2])) continue;
-      if (rock.has(k) || sb.has(k) || fc.has(k) || rub.has(k) || stop.has(k) || monsterAt(nx,ny) || allyAt(nx,ny)) continue;
-      if (known && !known.has(k)) continue;
-      dist.set(k, d+1); prev.set(k, K(x,y)); qq.push([nx,ny]);
-    }
-  }
-  const ends = new Map();
-  for (const [k,d] of dist) {
-    if (d === 0) continue;
-    const [x,y] = k.split(",").map(Number);
-    if (heroAt(x,y) && !isStairs(x,y)) continue;
-    ends.set(k, d);
-  }
-  return { ends, prev };
-}
+// S.options.turn.move = {ends: ["x,y"...], prev: {"x,y": "x,y"}}: where the hero can end the move, and the
+// path to each square (follow prev back to the hero). The ally's move (options.turn.ally) has the same shape.
 async function moveAlly(a, target) {
   if (busy) return;
-  const { ends, prev } = allyReachable(a);
-  if (!ends.has(target)) return;
+  const r = TOPT() && TOPT().ally;
+  if (!r || !r.ends.includes(target)) return;
+  const prev = r.prev;
   const steps = pathTo(prev, K(a.x,a.y), target);
   busy = true;
   for (let i = 0; i < steps.length; i++) {
@@ -240,7 +111,7 @@ async function moveAlly(a, target) {
 }
 function pathTo(prev, from, to) {
   const out = []; let k = to;
-  while (k && k !== from) { out.unshift(k); k = prev.get(k); }
+  while (k && k !== from) { out.unshift(k); k = prev[k]; }
   return out;
 }
 
@@ -295,8 +166,9 @@ function rollMove() { return send("roll_move", { hero: S.active }); }
 async function moveHero(target) {
   if (busy) return;
   const hid = S.active, h = S.heroes[hid];
-  const { ends, prev } = reachable(hid);
-  if (!ends.has(target)) return;
+  const r = TOPT() && TOPT().move;
+  if (!r || !r.ends.includes(target)) return;
+  const prev = r.prev;
   const steps = pathTo(prev, K(h.x,h.y), target);
   busy = true;
   // One server step per square: the server moves the hero and reveals what they now see, so rooms and
@@ -393,18 +265,17 @@ function renderBoard() {
     el("rect", { x:sx+2, y:sy+2, width:CS*2-4, height:CS*2-4, fill:"#8a7f70", stroke:"#3a2f28", "stroke-width":2 }, g);
     for (let i=1; i<6; i++) el("line", { x1:sx+4, y1:sy+i*CS*2/6, x2:sx+CS*2-4, y2:sy+i*CS*2/6, stroke:"#3a2f28", "stroke-width":2 }, g);
   }
-  // reachable highlight
-  let reach = null;
-  const escorted = myTurn && S.turn.allyRoll != null ? escortedBy(S.active) : null;
-  if (escorted && S.turn.allyLeft > 0) {
-    for (const [k] of allyReachable(escorted).ends) {
+  // reachable highlight (S.options.turn.move / .ally, from the server)
+  const to = myTurn ? TOPT() : null;
+  const escorted = to && to.ally ? (S.allies || {})[to.ally.id] : null;
+  if (escorted) {
+    for (const k of to.ally.ends) {
       const [x,y] = k.split(",").map(Number);
       const r = el("rect", { x:x*CS+3, y:y*CS+3, width:CS-6, height:CS-6, rx:5, fill:"#d1a84c55", stroke:"#d1a84c", "stroke-width":1.5, class:"cell-hot ally-reach" }, g);
       r.addEventListener("click", () => moveAlly(escorted, k));
     }
-  } else if (myTurn && S.turn.moveLeft > 0) {
-    reach = reachable(S.active);
-    for (const [k] of reach.ends) {
+  } else if (to && to.move) {
+    for (const k of to.move.ends) {
       const [x,y] = k.split(",").map(Number);
       const r = el("rect", { x:x*CS+3, y:y*CS+3, width:CS-6, height:CS-6, rx:5, fill:"#d1a84c55", stroke:"#d1a84c", "stroke-width":1.5, class:"cell-hot" }, g);
       r.addEventListener("click", () => moveHero(k));
@@ -451,7 +322,7 @@ function renderBoard() {
     }
     el("title", {}, gg, (t.sprung ? "Sprung " : "Found: ") + TRAP_NAME[t.kind]);
   }
-  if (myTurn) for (const j of jumpLandings(S.active)) {
+  for (const j of (to && to.jumps) || []) {
     const [lx,ly] = j.to;
     const r = el("rect", { x:lx*CS+5, y:ly*CS+5, width:CS-10, height:CS-10, rx:5, fill:"#4f7fd955", stroke:"#4f7fd9", "stroke-width":2, "stroke-dasharray":"4 3", class:"cell-hot" }, g);
     el("title", {}, r, `Jump the ${TRAP_NAME[(S.traps[K(j.trap[0], j.trap[1])] || {}).kind] || "trap"} to here (2 moves, fails on a skull)`);
@@ -487,7 +358,7 @@ function renderBoard() {
       el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, fill:"#e8dbbd", stroke:"none" }, gg);
       el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, fill:"none", stroke:"#8b5a2b", "stroke-width":2, "stroke-dasharray":"3 3" }, gg);
     } else {
-      const canOpen = myTurn && st === "closed" && adjacentToDoor(d);
+      const canOpen = !!to && st === "closed" && (to.doors || []).includes(d.key);
       const r = el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, rx:2, fill: canOpen ? "#d1a84c" : "#8b5a2b", stroke:"#2b1a0e", "stroke-width":2, class: canOpen ? "cell-hot" : "" }, gg);
       if (canOpen) { r.addEventListener("click", () => openDoor(d.key)); el("title", {}, r, "Open this door"); }
     }
@@ -510,9 +381,9 @@ function renderBoard() {
   // monsters
   const mons = Object.values(S.monsters||{});
   const hidM = [];
-  const h = myTurn ? S.heroes[S.active] : null;
+  const near = new Set((to && to.near) || []);
   for (const [list, ghost] of [[mons,false],[hidM,true]]) for (const m of list) {
-    const adj = h && !ghost && canMelee(h.x,h.y,m.x,m.y, h.diagonal);
+    const adj = !ghost && near.has(m.id);
     const gg = el("g", { opacity: ghost ? .4 : 1, class: (!ghost) ? "cell-hot" : "" }, g);
     const lu = !ghost && lungeOf("m:" + m.id);
     if (lu) { gg.classList.add("lunge"); gg.setAttribute("style", `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms`); }
@@ -565,10 +436,6 @@ function renderBoard() {
     el("circle", { cx, cy, r:15, fill: HERO_META[id].color, stroke:"#f2ebdb", "stroke-width":2 }, tok);
     el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff" }, tok, HERO_META[id].init);
   }
-}
-function adjacentToDoor(d) {
-  const h = S.heroes[S.active]; const [ax,ay,bx,by] = doorCells(d);
-  return (h.x===ax && h.y===ay) || (h.x===bx && h.y===by);
 }
 
 function renderSide() {
@@ -624,12 +491,11 @@ function renderSide() {
     x.addEventListener("click", () => openArmory()); a.appendChild(x);
   }
   if (S.phase === "heroes" && !pend.length) {
-    const t = S.turn, hh = S.heroes[S.active];
-    const near = Object.values(S.monsters||{}).filter(m => canMelee(hh.x,hh.y,m.x,m.y, hh.diagonal));
+    const t = S.turn, hh = S.heroes[S.active], to = TOPT() || {};
+    const near = (to.near || []).map(id => S.monsters[id]).filter(Boolean);
     let sel = selected && S.monsters[selected];
     if ((!sel || !near.includes(sel)) && near.length === 1) sel = near[0];
     const adj = sel && near.includes(sel);
-    const inRoom = !!reg(hh.x,hh.y);
     const btn = (label, fn, dis, cls) => { const x = document.createElement("button"); x.type = "button"; x.textContent = label; x.disabled = !!dis; if (cls) x.className = cls; x.addEventListener("click", fn); a.appendChild(x); return x; };
     if (t.attackRoll) {
       // Potion of Battle: the attack dice are rolled and shown in the tray; the monster has not defended yet.
@@ -654,37 +520,33 @@ function renderSide() {
     // a crossbow or a thrown dagger or handaxe from a distance, or bare hands (1 die) when nothing else
     // reaches. The server checks line of sight and range (hqgm/rules/combat.py).
     const target = (selected && S.monsters[selected]) || sel;
-    const opts = target ? attackOptions(hh, target) : [];
+    const opts = target ? attackLabels(hh, target, (to.attacks || {})[target.id] || []) : [];
     if (!opts.length) btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), true, "primary");
     opts.forEach((o, i) => btn(o.label, () => send("attack", { hero: S.active, monster: target.id, weapon: o.weapon }),
       t.actionDone || busy, i === 0 ? "primary" : ""));
-    btn("Cast spell", () => openSpells(), t.actionDone || busy || !spellSchoolsOf(S.active).length);
-    btn("Search treasure", () => request("treasure"), t.actionDone || busy || !inRoom);
+    btn("Cast spell", () => openSpells(), t.actionDone || busy || !to.canCast);
+    btn("Search treasure", () => request("treasure"), t.actionDone || busy || !to.searchTreasure);
     btn("Search doors", () => request("secret"), t.actionDone || busy);
     btn("Search traps", () => request("traps"), t.actionDone || busy);
     btn("Ask Zargon", () => request("other"), busy);
     // Creeping Grasp: the held hero, or a hero next to them, can spend the action to tear the vines away.
-    for (const [vid, vh] of Object.entries(S.heroes)) {
-      if (!vh.alive || !hasFx(vh, "restrained")) continue;
-      if (vid === S.active || Math.abs(vh.x - hh.x) + Math.abs(vh.y - hh.y) === 1)
-        btn(vid === S.active ? "Break free of the vines" : `Free the ${HERO_META[vid].label}`, () => send("free_hero", { hero: S.active, target: vid }), t.actionDone || busy, "wide");
-    }
+    for (const vid of to.freeVines || [])
+      btn(vid === S.active ? "Break free of the vines" : `Free the ${HERO_META[vid].label}`, () => send("free_hero", { hero: S.active, target: vid }), t.actionDone || busy, "wide");
     // Quest 4: a chest the heroes may carry, right next to the active hero (picking up is not an action).
-    for (const f of Object.values(S.furniture || {}))
-      if (f.carry && !hh.carrying && canMelee(hh.x, hh.y, f.x, f.y))
-        btn("Pick up the chest", () => send("pick_up", { hero: S.active, furniture: f.id }), busy, "wide");
+    for (const fid of to.pickUp || [])
+      btn("Pick up the chest", () => send("pick_up", { hero: S.active, furniture: fid }), busy, "wide");
     // Traps (M7): the Dwarf, or a hero with a Tool Kit, disarms a found trap next to them (an action).
-    for (const tr of disarmable(S.active))
+    for (const tr of to.disarm || [])
       btn(`Disarm the ${TRAP_NAME[tr.kind]}`, () => send("disarm", { hero: S.active, trap: [tr.x, tr.y] }), busy, "wide");
     if (ally) btn(`Move ${allyMeta(ally).label} (1 red die)`, () => send("ally_roll", { hero: S.active, ally: ally.id }), busy || !!t.leaveBlock, "wide brass");
     btn("End turn", endTurn, busy || !!t.leaveBlock, "wide primary");
     if (ally && !hint) hint = `You escort ${allyMeta(ally).label}: take your own turn first, then roll to move him (that ends your own moves and actions).`;
     if (t.leaveBlock) hint = "The ceiling is coming down! Click a square next to you to scramble clear: that ends your turn.";
-    else if (jumpLandings(S.active).length && !hint) hint = "Blue squares: jump the trap (2 moves, a skull means you fall in).";
+    else if ((to.jumps || []).length && !hint) hint = "Blue squares: jump the trap (2 moves, a skull means you fall in).";
     if (hint) { /* a trap hint (above) wins */ }
     else if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are next to you. Click the one to attack.";
     else if (selected && S.monsters[selected] && !opts.length) hint = "Move next to a monster to attack it.";
-    else if (!target && (hh.weapons || []).some(w => weaponCard(w).ranged || weaponCard(w).thrown)) hint = "Click a monster to shoot or throw at it.";
+    else if (!target && Object.values(to.attacks || {}).some(l => l.some(o => o.how === "shoot" || o.how === "throw"))) hint = "Click a monster to shoot or throw at it.";
   }
   $("hint").textContent = hint;
   renderHeroCards();
@@ -730,22 +592,7 @@ function pie(v, max, color) {
   return `<svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.22)" stroke-width="1.5"/>${wedge}</svg>`;
 }
 let openHeroId = null;
-const SPELL_SCHOOL_OF = { "Water of Healing": "Water", "Veil of Mist": "Water", "Sleep": "Water", "Ball of Flame": "Fire", "Courage": "Fire", "Fire of Wrath": "Fire",
-  "Genie": "Air", "Swift Wind": "Air", "Tempest": "Air", "Heal Body": "Earth", "Pass Through Rock": "Earth", "Rock Skin": "Earth" };
-const SPELL_CARDS = {
-  Air: [["Genie", "Opens any door on the board (revealing what lies beyond), or attacks any monster in your line of sight with 5 combat dice."],
-        ["Tempest", "A small whirlwind envelops one monster of your choice. That monster misses its next turn."],
-        ["Swift Wind", "Cast on any one hero, including yourself. That hero rolls twice as many red dice as normal the next time they move."]],
-  Earth: [["Pass Through Rock", "Cast on any one hero, including yourself. That hero may move through walls on their next move. Ending a move in solid rock traps them forever!"],
-          ["Rock Skin", "Cast on any one hero, including yourself. That hero throws 1 extra combat die when defending. Broken when the hero suffers 1 Body Point of damage."],
-          ["Heal Body", "Cast on any one hero, including yourself. Restores up to 4 lost Body Points, but not above their starting number."]],
-  Fire: [["Courage", "Cast on any one hero, including yourself. The next time that hero attacks, they roll 2 extra combat dice. Broken the moment no monster is in the hero's line of sight."],
-         ["Ball of Flame", "Inflicts 2 Body Points of damage on one monster. The monster rolls 2 red dice; each 5 or 6 reduces the damage by 1."],
-         ["Fire of Wrath", "Inflicts 1 Body Point of damage on one monster, unless it immediately rolls a 5 or 6 on 1 red die."]],
-  Water: [["Water of Healing", "Cast on any one hero, including yourself. Restores up to 4 lost Body Points, but not above their starting number."],
-          ["Sleep", "Puts one monster into a deep sleep: it cannot move, attack or defend. It breaks free by rolling a 6 on 1 red die per Mind Point. Not usable on mummies, zombies or skeletons."],
-          ["Veil of Mist", "Cast on any one hero, including yourself. On their next move, that hero may move unseen through spaces occupied by monsters."]]
-};
+// A hero's spell cards (name, school, target, text, used) come with the options: heroOpt(id).spells.
 let openSchool = null;
 // ---------- Cards ----------
 // Files live beside the page at cards/<deck>/<slug>-<year>[-n].svg. When a card exists in several printings, the earliest year wins.
@@ -978,9 +825,10 @@ function openHero(id) {
   const h = S.heroes[id], hm = HERO_META[id]; if (!h) return;
   if (openHeroId !== id) openSchool = null;
   openHeroId = id;
-  const items = (S.items||{})[id] || [], usedItems = (S.itemsUsed||{})[id] || [], usedSpells = (S.spellsUsed||{})[id] || [];
+  const items = (S.items||{})[id] || [], usedItems = (S.itemsUsed||{})[id] || [];
   const schools = spellSchoolsOf(id);
-  const left = sc => 3 - usedSpells.filter(n => SPELL_SCHOOL_OF[n] === sc).length;
+  const book = heroOpt(id).spells;
+  const left = sc => book.filter(c => c.school === sc && !c.used).length;
   const totalLeft = schools.reduce((a, sc) => a + left(sc), 0);
   if (schools.length && !schools.includes(openSchool)) openSchool = schools.find(sc => left(sc) > 0) || schools[0];
   const tile = (k, v, color) => `<div class="tile"><div class="k" style="${color ? `color:${color}` : ""}">${k}</div><div class="v">${v}</div></div>`;
@@ -1006,7 +854,7 @@ function openHero(id) {
         ${itemMsg ? `<div class="spellmsg" role="alert">${esc(itemMsg)}</div>` : ""}</div>
       ${schools.length ? `<div><div class="sec">Spells (${totalLeft} left)</div>
         ${schools.length > 1 ? `<div class="chips" style="margin-bottom:12px">${schools.map(sc => `<button type="button" class="chip school${openSchool === sc ? " on" : ""}" data-school="${sc}" aria-pressed="${openSchool === sc}">${sc} (${left(sc)})</button>`).join("")}</div>` : ""}
-        <div class="cardgrid">${(SPELL_CARDS[openSchool] || []).map(([n]) => cardThumb(n, "spells", usedSpells.includes(n) ? "Cast" : "")).join("")}</div></div>` : ""}
+        <div class="cardgrid">${book.filter(c => c.school === openSchool).map(c => cardThumb(c.name, "spells", c.used ? "Cast" : "")).join("")}</div></div>` : ""}
     </div>
     <div class="mfoot"><button type="button" data-act="close">Done</button></div>`;
   if (html !== lastHeroHtml || $("heroModal").hidden) { $("heroModalBody").innerHTML = html; lastHeroHtml = html; }
@@ -1118,44 +966,33 @@ $("armoryModal").addEventListener("click", e => { if (e.target.id === "armoryMod
 
 // ---------- Weapons (M7) ----------
 // Weapon facts come from the armory deck (/api/armory); artifact weapons are not in it and count as melee.
-const weaponCard = name => (armoryCards || []).find(c => c.name === name) || {};
-function attackOptions(h, m) {
-  const weapons = (h.weapons || [h.weapon]).filter(Boolean);
-  const dx = Math.abs(m.x - h.x), dy = Math.abs(m.y - h.y), name = m.name || MON_META[m.t][0];
-  const beside = canMelee(h.x, h.y, m.x, m.y), out = [];
-  for (const w of weapons) {
-    const c = weaponCard(w), diag = !!c.diagonal || /diagonally/.test(c.text || "") || /Staff|Longsword/.test(w);
-    if (c.ranged) { if (Math.max(dx, dy) > 1) out.push({ weapon: w, label: `Shoot ${name} (${w})` }); continue; }
-    if (beside || (diag && canMelee(h.x, h.y, m.x, m.y, true))) out.push({ weapon: w, label: weapons.length > 1 ? `Attack ${name} (${w})` : `Attack ${name}` });
-    else if (c.thrown) out.push({ weapon: w, label: `Throw ${w} at ${name}` });
-  }
-  if (beside && !out.some(o => !weaponCard(o.weapon).ranged)) out.push({ weapon: "fists", label: `Attack ${name} (1 die)` });
-  // The weapon in hand first, so the usual attack stays the big button.
-  out.sort((a, b) => (b.weapon === h.weapon) - (a.weapon === h.weapon));
-  return out;
+// Button labels for S.options.turn.attacks[monster]: [{weapon, how: melee | shoot | throw | fists}], the weapon
+// in hand first (the server orders them).
+function attackLabels(h, m, opts) {
+  const name = m.name || MON_META[m.t][0], several = (h.weapons || [h.weapon]).filter(Boolean).length > 1;
+  return opts.map(o => ({ weapon: o.weapon, label:
+    o.how === "shoot" ? `Shoot ${name} (${o.weapon})` : o.how === "throw" ? `Throw ${o.weapon} at ${name}` :
+    o.how === "fists" ? `Attack ${name} (1 die)` : several ? `Attack ${name} (${o.weapon})` : `Attack ${name}` }));
 }
 
 // ---------- Spell picker (M6) ----------
 // "Cast spell" opens this: the caster's spell cards (cast ones are stamped), then the targets for the chosen
 // spell. The server checks school, once per quest, line of sight and the turn, rolls and applies the card
 // (hqgm/rules/spells.py); a refusal shows here in words.
-const SPELL_TARGET = { Genie: "any", Tempest: "monster", "Swift Wind": "hero", "Pass Through Rock": "hero", "Rock Skin": "hero",
-  "Heal Body": "hero", Courage: "hero", "Ball of Flame": "monster", "Fire of Wrath": "monster", "Water of Healing": "hero",
-  Sleep: "monster", "Veil of Mist": "hero" };
 let spellPick = null;   // {caster, spell, msg}
 function openSpells() { if (!S || !S.active) return; spellPick = { caster: S.active, spell: null, msg: "" }; renderSpells(); }
 function closeSpells() { spellPick = null; $("spellModal").hidden = true; }
 function renderSpells() {
   if (!spellPick) return;
-  const id = spellPick.caster, hm = HERO_META[id], used = (S.spellsUsed||{})[id] || [];
-  const cardsHtml = spellSchoolsOf(id).map(sc => `<div class="sec">${sc}</div><div class="cardgrid">${SPELL_CARDS[sc].map(([n]) => {
-    const spent = used.includes(n);
+  const id = spellPick.caster, hm = HERO_META[id], book = heroOpt(id).spells;
+  const cardsHtml = spellSchoolsOf(id).map(sc => `<div class="sec">${sc}</div><div class="cardgrid">${book.filter(c => c.school === sc).map(c => {
+    const n = c.name, spent = c.used;
     return `<div class="cardcell"><button type="button" class="card${spent ? " spent" : ""}${spellPick.spell === n ? " picked" : ""}" data-spell="${esc(n)}" ${spent ? "disabled" : ""} aria-label="${esc(n)}${spent ? " (cast)" : ""}">${cardFace(n, "spells", spent ? "Cast" : "")}</button><div class="cap">${esc(n)}</div></div>`;
   }).join("")}</div>`).join("");
   let targets = "";
   if (spellPick.spell) {
-    const kind = SPELL_TARGET[spellPick.spell];
-    const desc = ((SPELL_CARDS[SPELL_SCHOOL_OF[spellPick.spell]] || []).find(c => c[0] === spellPick.spell) || [])[1] || "";
+    const card = book.find(c => c.name === spellPick.spell) || {};
+    const kind = card.target, desc = card.text || "";
     const tb = (label, data) => `<button type="button" class="tgt" ${data}>${esc(label)}</button>`;
     let opts = [];
     if (kind === "hero") opts = S.order.filter(h => S.heroes[h].alive).map(h => tb(HERO_META[h].label + (h === id ? " (yourself)" : ""), `data-target="${h}"`));
@@ -1188,26 +1025,24 @@ $("spellModal").addEventListener("click", e => { if (e.target.id === "spellModal
 // ---------- Items in the hero popup (M6) ----------
 // Potions and usable artifacts get a Use button (any time; Holy Water and Heroic Brew on the hero's own turn),
 // and on the holder's turn a Give button. Items that need a target ask for it inline.
-const USABLE_ITEMS = new Set(["Potion of Healing", "Potion of Strength", "Potion of Defense", "Heroic Brew", "Potion of Restoration",
-  "Potion of Speed", "Potion of Dexterity", "Holy Water", "Elixir of Life", "Ring of Return", "Rod of Telekinesis", "Potion of Battle", "Venom Antidote"]);
-const ITEM_TARGET = { "Holy Water": "monster", "Rod of Telekinesis": "monster", "Elixir of Life": "fallen" };
+// heroOpt(id).items[i] = {name, use, target}: whether the card can be used, and what it asks for first.
 let itemPick = null, itemMsg = "";   // itemPick = {hero, idx, mode: "use" | "give"}
 function itemThumb(name, extra) {
   return `<div class="cardcell"><button type="button" class="card" data-card="${esc(name)}" data-deck="" data-stamp="" aria-label="${esc(name)}: show full size">${cardFace(name, null, "")}</button>${extra || ""}</div>`;
 }
 function itemCells(id, items) {
   const mine = S.phase === "heroes" && S.active === id && !(S.pending || []).length;
-  const others = S.order.filter(o => o !== id && S.heroes[o].alive);
+  const others = S.order.filter(o => o !== id && S.heroes[o].alive), io = heroOpt(id).items;
   return items.map((it, i) => {
-    const acts = [];
-    if (USABLE_ITEMS.has(it)) acts.push(`<button type="button" class="mini" data-use="${i}">Use</button>`);
+    const acts = [], opt = io[i] || {};
+    if (opt.use) acts.push(`<button type="button" class="mini" data-use="${i}">Use</button>`);
     if (mine && others.length) acts.push(`<button type="button" class="mini" data-give="${i}">Give</button>`);
     let pick = "";
     if (itemPick && itemPick.hero === id && itemPick.idx === i) {
       let opts = [];
       if (itemPick.mode === "give") opts = others.map(o => [o, HERO_META[o].label]);
-      else if (ITEM_TARGET[it] === "monster") opts = Object.values(S.monsters || {}).map(m => [m.id, `${m.name || MON_META[m.t][0]} (${m.id})`]);
-      else if (ITEM_TARGET[it] === "fallen") opts = S.order.filter(o => !S.heroes[o].alive).map(o => [o, HERO_META[o].label]);
+      else if (opt.target === "monster") opts = Object.values(S.monsters || {}).map(m => [m.id, `${m.name || MON_META[m.t][0]} (${m.id})`]);
+      else if (opt.target === "fallen") opts = S.order.filter(o => !S.heroes[o].alive).map(o => [o, HERO_META[o].label]);
       pick = `<div class="itempick">${opts.map(([v, l]) => `<button type="button" class="tgt" data-pick="${esc(v)}">${esc(l)}</button>`).join("") || '<span class="muted">No one to choose.</span>'}</div>`;
     }
     return itemThumb(it, (acts.length ? `<div class="itemacts">${acts.join("")}</div>` : "") + pick);
@@ -1217,7 +1052,7 @@ async function itemClick(id, b) {
   const items = (S.items || {})[id] || [];
   if (b.dataset.use !== undefined) {
     const i = +b.dataset.use, it = items[i];
-    if (ITEM_TARGET[it]) { itemPick = { hero: id, idx: i, mode: "use" }; itemMsg = ""; openHero(id); return; }
+    if ((heroOpt(id).items[i] || {}).target) { itemPick = { hero: id, idx: i, mode: "use" }; itemMsg = ""; openHero(id); return; }
     itemMsg = (await send("use_item", { hero: id, item: it })) ? "" : lastActError;
   } else if (b.dataset.give !== undefined) {
     itemPick = { hero: id, idx: +b.dataset.give, mode: "give" }; itemMsg = ""; openHero(id); return;
