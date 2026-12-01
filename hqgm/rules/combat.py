@@ -132,6 +132,9 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     if not m:
         raise Illegal("There is no such monster on the board.")
     doors = state.get("doors") or {}
+    blocked = fx_.immune(m, weapon=weapon if weapon is not None else (h.get("weapon") or FISTS))
+    if blocked:
+        raise Illegal(blocked)
     ranged = False
     base = h["attack"]
     if weapon is not None:
@@ -203,7 +206,7 @@ def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: di
     if hits > 0:
         defence = dice.roll_combat(0 if fx_.has(m, "sleep") else monster_dice(state, m, m["defend"]))   # asleep: none
         blocks = _count(defence, "black")
-    dmg = max(0, hits - blocks)
+    dmg = 0 if m.get("statue") else max(0, hits - blocks)     # a statue takes no damage until it acts
     name = monster_name(m)
     a_ref = {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}
     if ranged:
@@ -221,16 +224,35 @@ def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: di
         msg += f". {name} is destroyed!"
         del state["monsters"][mid]
         state.setdefault("dead", []).append(mid)
+        state.setdefault("killedBy", {})[mid] = hid
     elif dmg:
         msg += f". {name} takes {dmg} damage ({m['body']} Body left)."
     else:
-        msg += ". No damage."
+        msg += ". It is stone: no damage." if m.get("statue") and hits > blocks else ". No damage."
     log(state, msg)
     if fx_.remove(h, "extraAttack"):
         # Heroic Brew: this attack does not use up the action, so the hero may attack once more.
         log(state, f"Heroic Brew: the {label(hid)} may attack again.", True)
     else:
         finish_action(state)
+
+
+def attack_now(state: GameState, mid: str, hid: str, fx: dict[str, Any], tag: str = "w") -> dict[str, Any]:
+    """Monster ``mid`` attacks hero ``hid`` straight away, outside Zargon's turn: a wandering monster that
+    appears next to a searcher, or a statue a trapped chest wakes (Quest 11). The roll is shown and a defense is
+    queued (``pending``) when it hits. Returns {"roll", "skulls"}; the caller checks it stands next to the hero."""
+    m, h = state["monsters"][mid], state["heroes"][hid]
+    roll = dice.roll_combat(monster_dice(state, m, m["attack"]) + (1 if fx_.has(h, "dreadlights") else 0))
+    hits = roll.count("skull")
+    ev = {"type": "mattack", "a": mref(m), "d": {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}, "atk": roll, "hits": hits}
+    if hits:
+        pid = f"{fx['id']}_{tag}"
+        state["pending"] = (state.get("pending") or []) + [{"id": pid, "mid": mid, "hero": hid, "hits": hits}]
+        ev["pid"] = pid
+    state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}
+    state["dice"] = {"label": f"{monster_name(m)} attacks", "combat": roll, "mark": "skull"}
+    log(state, f"{monster_name(m)} attacks the {label(hid)}: {hits} skull{'' if hits == 1 else 's'}.", True)
+    return {"roll": roll, "skulls": hits}
 
 
 def defend(state: GameState, pid: str | None, fx: dict[str, Any]) -> None:

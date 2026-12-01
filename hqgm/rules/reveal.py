@@ -21,12 +21,12 @@ Log lines match the board's: quiet Zargon lines (``z: true``), log capped at 80 
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from ..board import H, W, cell_key, door_cells, in_bounds, reg
 from ..roster import monster_name
 from .geometry import los
-from .schema import GameState
+from .schema import GameState, Monster
 
 LOG_MAX = 80
 PUBLIC_FURNITURE_KEYS = ("id", "t", "x", "y", "w", "h")
@@ -59,14 +59,23 @@ def rock_set(quest: dict[str, Any]) -> set[str]:
     return set(quest.get("rock", []))
 
 
+# Quest monster fields that go onto the board with the monster (issue #6, hqgm/rules/events.py): a statue,
+# immunities, the one weapon that harms it, and the Dread spells it knows.
+QUEST_MONSTER_FIELDS = ("statue", "immune", "harmedOnlyBy", "spells")
+
+
 def add_monster(state: GameState, m: dict[str, Any]) -> None:
-    """Put a quest monster on the board (same fields the board created)."""
+    """Put a quest monster on the board (same fields the board created, plus its quest fields)."""
     state.setdefault("seenM", []).append(m["id"])
-    state.setdefault("monsters", {})[m["id"]] = {
+    rec: dict[str, Any] = {
         "id": m["id"], "t": m["t"], "x": m["x"], "y": m["y"], "name": m.get("name"),
         "body": m["body"], "maxBody": m["body"], "attack": m["attack"], "defend": m["defend"],
         "move": m["move"], "mind": m["mind"],
     }
+    for k in QUEST_MONSTER_FIELDS:
+        if m.get(k) is not None:
+            rec[k] = m[k]
+    state.setdefault("monsters", {})[m["id"]] = cast(Monster, rec)
 
 
 def _seen(state: GameState, mid: str) -> bool:

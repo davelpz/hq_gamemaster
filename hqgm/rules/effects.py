@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import dice
+from .. import cards, dice
 from ..roster import monster_name
 from .figures import label
 from .reveal import log
@@ -171,15 +171,50 @@ def damage_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     return dmg
 
 
-def damage_monster(state: GameState, mid: str, amount: int, why: str) -> int:
-    """Take ``amount`` Body from a monster; at 0 it is removed and listed in ``dead``."""
+def immune(m: Monster, *, weapon: str | None = None, spell: str | None = None) -> str | None:
+    """Why ``weapon`` or ``spell`` cannot affect monster ``m`` (quest monster fields), or None when it can.
+
+    * ``harmedOnlyBy``: an artifact name (Quests 12 and 14: "Spirit Blade"). Every other weapon and every
+      spell has no effect, even one that does no damage (Sleep, Tempest). Artifacts that are not weapons
+      (the Rod of Telekinesis) are neither, so they still work (Dave, 30 Nov 2026).
+    * ``immune``: a list of what cannot affect it: a spell school such as "Fire" (Quest 8's Balur), or
+      "spells" / "weapons" for all of them.
+    The hero may still try: the caller refuses the action with this sentence, so no turn is wasted.
+    """
+    name = monster_name(m)
+    only = m.get("harmedOnlyBy")
+    if only and weapon != only and (weapon is not None or spell is not None):
+        return f"Nothing harms {name} but the {only}."
+    tags = set(m.get("immune") or [])
+    if spell is not None:
+        school = (cards.find(spell, "spells") or {}).get("school")
+        if "spells" in tags or (school and school in tags):
+            return f"{spell} has no effect on {name}" + (f": no {school} magic can harm it." if school in tags else ".")
+    if weapon is not None and "weapons" in tags:
+        return f"No weapon can harm {name}."
+    return None
+
+
+def damage_monster(state: GameState, mid: str, amount: int, why: str, *, by: str | None = None,
+                   spell: str | None = None) -> int:
+    """Take ``amount`` Body from a monster; at 0 it is removed and listed in ``dead``.
+
+    ``by``: the hero who did it (``killedBy`` remembers who destroyed each monster, for a prize the quest gives
+    the killer). ``spell``: the spell doing it, checked against the monster's immunities. A statue
+    (``statue``, Quests 5 and 11) takes no damage until it has moved or attacked."""
     m = state["monsters"][mid]
+    name = monster_name(m)
+    blocked = immune(m, spell=spell) if spell else None
+    if blocked or m.get("statue"):
+        log(state, f"{why}: {blocked or name + ' is stone and takes no damage.'}", True)
+        return 0
     dmg = max(0, amount)
     m["body"] -= dmg
-    name = monster_name(m)
     if dmg and m["body"] <= 0:
         del state["monsters"][mid]
         state.setdefault("dead", []).append(mid)
+        if by:
+            state.setdefault("killedBy", {})[mid] = by
         log(state, f"{why}: {name} is destroyed!", True)
     elif dmg:
         log(state, f"{why}: {name} takes {dmg} damage ({m['body']} Body left).", True)

@@ -250,6 +250,8 @@ def attacks(state: GameState, h: Hero, m: Monster) -> list[dict[str, str]]:
     weapons = hero_weapons(h)
     out: list[dict[str, str]] = []
     for w in weapons:
+        if fx_.immune(m, weapon=w):
+            continue                    # the Witch Lord ignores everything but the Spirit Blade (issue #6)
         c = _weapon_card(w)
         diagonal = bool(c.get("diagonal") or "diagonally" in c.get("text", ""))
         if c.get("ranged"):
@@ -259,7 +261,7 @@ def attacks(state: GameState, h: Hero, m: Monster) -> list[dict[str, str]]:
             out.append({"weapon": w, "how": "melee"})
         elif c.get("thrown") and _public_sight(state, (h["x"], h["y"]), (m["x"], m["y"])):
             out.append({"weapon": w, "how": "throw"})
-    if beside and not any(o["how"] == "melee" for o in out):
+    if beside and not any(o["how"] == "melee" for o in out) and not fx_.immune(m, weapon=FISTS):
         out.append({"weapon": FISTS, "how": "fists"})
     out.sort(key=lambda o: o["weapon"] != h.get("weapon"))
     return out

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import deck as deckmod
-from .rules import Illegal, allies, combat, fx_rev, intents, items, spells, traps, turns
+from .rules import Illegal, allies, combat, events, fx_rev, intents, items, spells, traps, turns
 from .rules import campaign as camp
 from .rules.reveal import log
 from .rules.schema import Campaign, GameState
@@ -138,7 +138,7 @@ def _defend(c: Ctx) -> None:
 
 
 def _request(c: Ctx) -> None:
-    intents.request(c.state, str(c.args.get("kind")), c.hero)
+    intents.request(c.state, str(c.args.get("kind")), c.hero, c.quest)
 
 
 def _end_turn(c: Ctx) -> None:
@@ -259,6 +259,7 @@ def apply_action(state: GameState, quest: dict[str, Any], action: str, args: dic
     if entry is None or entry.run is None:
         raise Illegal(f"Unknown action {action!r}.")
     entry.run(Ctx(state, quest, args, fx, from_board))
+    events.check(state, quest, fx, fx_rev(fx), int(fx["ts"]))      # quest notes with a "when" that came true
     turns.settle(state)
 
 

@@ -725,19 +725,35 @@
   "X": {
    "kind": "event",
    "text": "Finding Sir Ragnar: an alarm sounds. Place all remaining monsters, doors and furniture on the board; all doors are now open. Sir Ragnar is moved by the hero who opened the door to his cell: that hero takes their own turn first, then rolls 1 red die to move him. Heroes cannot search for treasure in the cell. He may not attack but rolls 2 Defend dice, and has 2 Body Points left. He must reach the stairs alive for the reward.",
-   "revealAll": true,
-   "openAllDoors": true,
-   "ally": {
-    "id": "ragnar",
-    "name": "Sir Ragnar",
-    "x": 5,
-    "y": 11,
-    "body": 2,
-    "defend": 2,
-    "move": "1 red die"
+   "when": {
+    "revealed": "X"
    },
-   "title": "Alarm!",
-   "scroll": "You have found Sir Ragnar! An alarm sounds through the halls, and every door bursts open."
+   "noTreasure": true,
+   "do": [
+    {
+     "do": "revealAll",
+     "openDoors": true
+    },
+    {
+     "do": "scroll",
+     "title": "Alarm!",
+     "text": "You have found Sir Ragnar! An alarm sounds through the halls, and every door bursts open."
+    },
+    {
+     "do": "addAlly",
+     "ally": {
+      "id": "ragnar",
+      "name": "Sir Ragnar",
+      "x": 5,
+      "y": 11,
+      "body": 2,
+      "defend": 2,
+      "move": "1 red die",
+      "color": "#8a6d1f",
+      "init": "R"
+     }
+    }
+   ]
   }
  },
  "_comment": "Transcribed 24 Nov 2026 from the 2021 Quest Book page 7 (docs/F3649...rulebook.pdf, PDF page 17), checked with scripts/quest_check.py and the overlay. Note B's potion: the Quest Book says it restores up to 4 Body; Dave's ruling (24 Nov 2026) is to use the card, 1 red die."

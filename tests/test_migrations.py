@@ -49,7 +49,7 @@ def test_steps_run_in_order_from_the_saved_version():
     s["schemaVersion"] = 2
     del s["board"]["parchment"]
     done = migrations.upgrade(s, Q1, migrations.STATE_STEPS, STATE_SCHEMA)
-    assert done == ["quest parchment added to the public board"]   # only step 3
+    assert done == ["quest parchment added to the public board", "ally tokens (color, letter) stored with the ally"]
     assert s["board"]["parchment"] == Q1["parchment"] and s["schemaVersion"] == STATE_SCHEMA
 
 
@@ -63,10 +63,21 @@ def test_step_1_m3_public_board():
 
 def test_step_2_allies_for_ally_events_already_played():
     s = new_game(Q2)
-    letter = next(k for k, n in Q2["notes"].items() if n.get("ally"))
-    s["notesTaken"] = [letter]
+    s["notesTaken"] = ["X"]
     migrations.STATE_STEPS[1].run(s, Q2)
     assert "ragnar" in s["allies"] and s["allies"]["ragnar"]["escort"] == "barbarian"
+
+
+def test_step_2_reads_a_quest_map_saved_in_the_old_note_format():
+    """A save keeps the quest map it started with: Quest 2's X there still has "ally" on the note itself."""
+    old = copy.deepcopy(Q2)
+    add = next(e for e in Q2["notes"]["X"]["do"] if e["do"] == "addAlly")
+    old["notes"]["X"] = {"kind": "event", "text": "Finding Sir Ragnar.", "revealAll": True, "openAllDoors": True,
+                         "ally": {k: v for k, v in add["ally"].items() if k not in ("color", "init")}}
+    s = new_game(old)
+    s["notesTaken"] = ["X"]
+    migrations.STATE_STEPS[1].run(s, old)
+    assert s["allies"]["ragnar"]["name"] == "Sir Ragnar"
 
 
 def test_step_3_parchment():
@@ -74,6 +85,13 @@ def test_step_3_parchment():
     del s["board"]["parchment"]
     migrations.STATE_STEPS[2].run(s, Q1)
     assert s["board"]["parchment"] == Q1["parchment"]
+
+
+def test_step_4_ally_tokens_for_sir_ragnar_already_on_the_board():
+    s = new_game(Q2)
+    s["allies"] = {"ragnar": {"id": "ragnar", "name": "Sir Ragnar", "x": 5, "y": 11, "alive": True}}
+    migrations.STATE_STEPS[3].run(s, Q2)
+    assert (s["allies"]["ragnar"]["color"], s["allies"]["ragnar"]["init"]) == ("#8a6d1f", "R")
 
 
 def test_campaign_step_1_party_from_the_stored_heroes():

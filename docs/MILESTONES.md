@@ -189,6 +189,17 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   or thrown attack is offered only at a monster in sight (from what the heroes know), and no moves are
   offered while a defense roll waits. Still on the board: the fog drawing (`exploredSet`) and the armory's
   list of equippable artifacts. Merged as PR #17.
+- #8 merged as PR #18. Quest Book text transcribed to `docs/reference/questbook.md` (PR #19).
+- #6 (quest event vocabulary, `hqgm/rules/events.py`): notes can say when they play by themselves (a door
+  opened, a room revealed or entered, monsters killed) and what they do (reveal everything, scroll, add an
+  ally, place a monster, wake a statue, attack at once, reveal a secret door, give a prize). Quest and
+  monster fields for start squares, rooms without treasure, false doors, treasure that waits for kills,
+  statues, immunities (Fire; everything but the Spirit Blade, Dave's Rod of Telekinesis ruling) and spell
+  lists with counts; no wandering monster (Quest 10). Quest 2's alarm moved onto it and now plays by itself
+  when the cell is revealed; Sir Ragnar's token comes from the quest file (save step 4 for allies already on
+  the board). The quest checker knows every field. Still to build, each its own piece: escaping by the
+  stairs and quest-end rules (Quests 6, 9, 10), rewards and bounties (7, 8, 11, 12), the Quest 12 and 13
+  falling-block variants, equipment taken (6), teleporting doors (10), the stone potion (7).
 - #8 (board.js split into ES modules): `web/js/board/` core, turn, view, cards, voice, hero, armory,
   spells, fx and main, loaded as a module with no bundler. A mechanical move: whole statements by section,
   every top-level name exported and imported where used, the state several modules change on `ui`

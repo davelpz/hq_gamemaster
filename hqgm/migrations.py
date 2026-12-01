@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from .actions import ensure_quest, quest_number
-from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, intents
+from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, events, intents
 from .rules.allies import add_ally
 from .rules.schema import GameState
 from .store import DocStore
@@ -62,9 +62,13 @@ def _allies_from_events(state: dict[str, Any], quest: dict[str, Any]) -> None:
     """Playtest, 28 Nov 2026: an event with an ally (Quest 2's X) played before allies were drawn. Put him on
     the board where the note says, escorted by the hero whose turn it is (gm_adjust can change both)."""
     for letter in state.get("notesTaken") or []:
-        ally = ((quest.get("notes") or {}).get(letter) or {}).get("ally")
-        if ally and ally["id"] not in (state.get("allies") or {}):
-            add_ally(cast(GameState, state), ally, state.get("active") if state.get("phase") == "heroes" else None)
+        note = (quest.get("notes") or {}).get(letter) or {}
+        if note.get("kind") != "event":
+            continue
+        for e in events.effects_of(note):      # the note's addAlly, old format or new (issue #6)
+            ally = e.get("ally") if e.get("do") == "addAlly" else None
+            if ally and ally["id"] not in (state.get("allies") or {}):
+                add_ally(cast(GameState, state), ally, state.get("active") if state.get("phase") == "heroes" else None)
 
 
 def _parchment(state: dict[str, Any], quest: dict[str, Any]) -> None:
@@ -74,10 +78,26 @@ def _parchment(state: dict[str, Any], quest: dict[str, Any]) -> None:
         board["parchment"] = quest["parchment"]
 
 
+# The board drew these allies from its own table before the quest file carried a token (issue #6).
+LEGACY_ALLY_TOKENS = {"ragnar": ("#8a6d1f", "R")}
+
+
+def _ally_tokens(state: dict[str, Any], quest: dict[str, Any]) -> None:
+    """Issue #6: an ally's token color and letter come from the quest file, not from board.js. Allies already on
+    the board in a save get the ones the board used to draw."""
+    for aid, a in (state.get("allies") or {}).items():
+        color, init = LEGACY_ALLY_TOKENS.get(aid, (None, None))
+        if color and not a.get("color"):
+            a["color"] = color
+        if init and not a.get("init"):
+            a["init"] = init
+
+
 STATE_STEPS: list[Step] = [
     Step(1, "public board info added, furniture notes removed (M3)", _m3_public_board),
     Step(2, "allies placed for ally events already played", _allies_from_events),
     Step(3, "quest parchment added to the public board", _parchment),
+    Step(4, "ally tokens (color, letter) stored with the ally", _ally_tokens),
 ]
 
 

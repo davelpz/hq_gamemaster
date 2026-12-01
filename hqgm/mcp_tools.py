@@ -295,12 +295,12 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
 
     @mcp.tool()
     async def trigger_event(letter: str, escort: str | None = None) -> dict[str, Any]:
-        """Play a quest event note (kind "event" in the quest's notes; get_doc zargon/questN shows them), for
-        example Quest 2's X: finding Sir Ragnar sounds the alarm, every room, monster and door appears and all
-        doors open. An ally in the note (Sir Ragnar) goes on the board, moved by ``escort``: the hero who opened
-        his cell (default: the hero whose turn it is). The escort moves him from the board after their own turn;
-        monsters attack him like a hero (zargon_turn "attack": "ragnar") and he rolls his own defense. Returns
-        what was revealed and the ally."""
+        """Play a quest note's effects now (a note of kind "event", or any note with a "do" list; get_doc
+        zargon/questN shows them). Notes with a "when" play by themselves after the action that makes them true
+        (a door opened, a room revealed or entered, monsters killed): use this for notes without one, or to play
+        a moment the server could not see. Quest 2's X now plays by itself when Sir Ragnar's cell is revealed:
+        every room, monster and door appears, all doors open, and Sir Ragnar goes on the board moved by
+        ``escort`` (default: the hero whose turn it is). Returns each effect's result (revealed, ally, ...)."""
         return await zg.trigger_event(store, letter, escort)
 
     # ----- M7: campaign -----

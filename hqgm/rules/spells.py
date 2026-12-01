@@ -108,6 +108,9 @@ class HeroCast:
             raise Illegal(f"{self.spell} needs a monster on the board as the target.")
         if not can_see(self.state, self.quest, self.me, (m["x"], m["y"])):
             raise Illegal(f"The {label(self.caster)} cannot see the {monster_name(m)}.")
+        blocked = fx_.immune(m, spell=self.spell)      # Balur and Fire spells, the Witch Lord and every spell
+        if blocked:
+            raise Illegal(blocked)
         return str(self.target), m
 
 
@@ -228,7 +231,7 @@ def _genie(c: HeroCast) -> None:
           "kill": dmg > 0 and left <= 0, "left": left}
     state["fx"] = {"id": c.fx["id"], "ts": c.fx["ts"], "ev": [ev]}
     state["dice"] = {"label": "The Genie attacks", "combat": atk, "vs": defence, "mark": "skull", "vsMark": "black"}
-    fx_.damage_monster(state, mid, dmg, f"The Genie strikes with 5 dice ({hits} skulls)")
+    fx_.damage_monster(state, mid, dmg, f"The Genie strikes with 5 dice ({hits} skulls)", by=c.caster, spell=c.spell)
     c.caption += f" at the {monster_name(m)}"
     c.result.update(target=mid, roll=atk, defence=defence, damage=dmg)
 
@@ -277,7 +280,8 @@ def _flame(dice_n: int, damage: int) -> HeroHandler:
         roll, saves = _reds_5_6(dice_n)
         dmg = max(0, damage - saves)
         c.state["dice"] = {"label": f"{monster_name(m)} resists", "red": roll}
-        fx_.damage_monster(c.state, mid, dmg, f"{c.spell} (the {monster_name(m)} rolls {', '.join(map(str, roll))})")
+        fx_.damage_monster(c.state, mid, dmg, f"{c.spell} (the {monster_name(m)} rolls {', '.join(map(str, roll))})",
+                           by=c.caster, spell=c.spell)
         c.caption += f" at the {monster_name(m)}"
         c.result.update(target=mid, resist=roll, damage=dmg)
     return run
@@ -373,7 +377,18 @@ def cast_dread_spell(state: GameState, quest: dict[str, Any], caster: str, spell
         raise Illegal(f"The {monster_name(m)} cannot act this turn.")
     if m.get("castRound") == state.get("round"):
         raise Illegal(f"The {monster_name(m)} already cast a spell this turn.")
-    if spell in (state.get("dreadUsed") or {}).get(caster, []):
+    used = (state.get("dreadUsed") or {}).get(caster, []).count(spell)
+    known = m.get("spells")
+    if known is not None:
+        # A quest monster with its own spell list (Grak, Balur, the Witch Lord): only those, each as often as
+        # the quest says (the Witch Lord casts Fear twice in Quest 14).
+        allowed = next((n for s_, n in known.items() if cards.norm(s_) == cards.norm(spell)), 0)
+        if not allowed:
+            raise Illegal(f"The {monster_name(m)} does not know {spell}. It knows: {', '.join(known)}.")
+        if used >= allowed:
+            times = "once" if allowed == 1 else f"{allowed} times"
+            raise Illegal(f"The {monster_name(m)} has already cast {spell} {times} this quest.")
+    elif used:
         raise Illegal(f"The {monster_name(m)} has already cast {spell} this quest.")
 
     handler = DREAD_SPELLS.get(cards.norm(spell))
@@ -530,7 +545,8 @@ def _firestorm(c: DreadCast) -> None:
         if mid != c.caster and reg(o["x"], o["y"]) == room:
             roll, saves = _reds_5_6(2)
             why = f"Firestorm (rolls {', '.join(map(str, roll))})"
-            hit.append({"monster": mid, "resist": roll, "damage": fx_.damage_monster(state, mid, max(0, 3 - saves), why)})
+            dmg = fx_.damage_monster(state, mid, max(0, 3 - saves), why, spell=c.spell)
+            hit.append({"monster": mid, "resist": roll, "damage": dmg})
     c.result["victims"] = hit
 
 
@@ -617,6 +633,6 @@ def _lightning_bolt(c: DreadCast) -> None:
                 struck.append({"hero": hid, "damage": fx_.damage_hero(state, hid, 2, "Lightning Bolt")})
         for mid, o in list((state.get("monsters") or {}).items()):
             if (o["x"], o["y"]) == (x, y):
-                struck.append({"monster": mid, "damage": fx_.damage_monster(state, mid, 2, "Lightning Bolt")})
+                struck.append({"monster": mid, "damage": fx_.damage_monster(state, mid, 2, "Lightning Bolt", spell=c.spell)})
     c.result.update(path=path, victims=struck)
     c.caption += f" to the {c.direction}"
