@@ -49,6 +49,10 @@ def add_ally(state: GameState, spec: dict[str, Any], escort: str | None) -> Ally
     a: Ally = {"id": aid, "name": spec.get("name") or aid, "x": int(spec["x"]), "y": int(spec["y"]),
          "body": int(spec.get("body", 2)), "maxBody": int(spec.get("maxBody", spec.get("body", 2))),
          "defend": int(spec.get("defend", 2)), "moveDice": dice_n, "escort": escort, "alive": True}
+    if spec.get("color"):
+        a["color"] = str(spec["color"])            # the board token (issue #6: from the quest, not board.js)
+    if spec.get("init"):
+        a["init"] = str(spec["init"])
     state.setdefault("allies", {})[aid] = a
     who = f" The {label(escort)} escorts him." if escort else ""
     log(state, f"{a['name']} joins the heroes (Body {a['body']}, Defend {a['defend']}, cannot attack).{who}", True)

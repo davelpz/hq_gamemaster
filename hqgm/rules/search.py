@@ -23,13 +23,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import cards, dice
+from .. import cards
 from .. import deck as deckmod
 from ..board import cell_key, door_cells, reg
 from ..roster import is_monster_type, monster_name, new_monster
-from . import Illegal
+from . import Illegal, events
 from . import effects as fx_
-from .combat import hero_weapons
+from .combat import attack_now, hero_weapons
 from .figures import free_squares_around, label
 from .reveal import log, visible_corridor
 from .schema import GameState
@@ -85,7 +85,19 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
     elif kind == "treasure":
         letter, note = _room_note(quest, req["x"], req["y"])
         taken = letter in (state.get("notesTaken") or [])
-        if note and note.get("kind") == "search":
+        waiting = [mid for mid in ((note or {}).get("requires") or {}).get("killed", []) if mid not in (state.get("dead") or [])]
+        if note and note.get("noTreasure"):
+            # Quest 2's cell, Quest 6's cell: the quest says nothing can be found here.
+            text = ruling or note.get("noTreasureText") or "There is no treasure to find here."
+            _note(state, rev, now, "Nothing", text, 0, hid)
+            log(state, f"The {who} searches, but there is nothing to find here.", True)
+            result.update(questNote=letter, noTreasure=True)
+        elif note and note.get("kind") == "treasure" and waiting and not taken:
+            # Quest 7 (Wardoz), Quest 10 (two Dread warriors): the treasure is found only once they are destroyed.
+            _note(state, rev, now, "Nothing yet", ruling or note.get("waitingText") or "You find nothing... yet.", 0, hid)
+            log(state, f"The {who} searches but finds nothing yet.", True)
+            result.update(questNote=letter, waitingFor=waiting)
+        elif note and note.get("kind") == "search":
             _note(state, rev, now, "Search", ruling or note["text"], 0, hid)
             log(state, f"The {who} searches: {ruling or note['text']}", True)
             result.update(questNote=letter, text=note["text"])
@@ -95,12 +107,18 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
                               {f["id"] for f in quest.get("furniture") or [] if f.get("note") == letter}
                               for t in (state.get("traps") or {}).values())
             if trap and letter not in (state.get("trapsDisarmed") or []) and not found_first:
-                # A trapped chest (Quest 2, note A): searching before the trap is disarmed springs it.
-                dmg = fx_.damage_hero(state, hid, int(trap.get("damage") or 1), trap.get("text") or "A trap springs")
-                if trap.get("poison"):
-                    h["poisonDamage"] = int(h.get("poisonDamage") or 0) + dmg   # Venom Antidote can heal it
+                # A trapped chest (Quest 2, note A): searching before the trap is disarmed springs it. A trap with
+                # its own effects (Quest 11's B: the gargoyle wakes and attacks) runs those instead of hurting.
                 state["trapsDisarmed"] = (state.get("trapsDisarmed") or []) + [str(letter)]   # sprung: it is spent
-                result["trapSprung"] = {"damage": dmg, "poison": bool(trap.get("poison"))}
+                if trap.get("do") is not None:
+                    if trap.get("text"):
+                        log(state, trap["text"], True)
+                    result["trapSprung"] = {"effects": events.apply(state, quest, str(letter), trap["do"], hid, fx, rev, now)}
+                else:
+                    dmg = fx_.damage_hero(state, hid, int(trap.get("damage") or 1), trap.get("text") or "A trap springs")
+                    if trap.get("poison"):
+                        h["poisonDamage"] = int(h.get("poisonDamage") or 0) + dmg   # Venom Antidote can heal it
+                    result["trapSprung"] = {"damage": dmg, "poison": bool(trap.get("poison"))}
             gold = int(note.get("gold") or 0)
             h["gold"] = (h.get("gold") or 0) + gold
             for item in note.get("items") or []:
@@ -114,6 +132,9 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
             if note.get("once"):
                 state["notesTaken"] = (state.get("notesTaken") or []) + [str(letter)]
             _note(state, rev, now, "Treasure", ruling or note["text"], gold, hid)
+            if note.get("do") is not None:
+                # Quest 5's E: Melar's key, and the throne slides aside to reveal a secret door.
+                result["effects"] = events.apply(state, quest, str(letter), note["do"], hid, fx, rev, now)
             log(state, f"The {who} finds treasure" + (f": {gold} gold." if gold else "."), True)
             result.update(questNote=letter, gold=gold, items=note.get("items") or [])
         elif note and note.get("kind") == "treasure" and taken:
@@ -176,6 +197,9 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
 def _wandering(state: GameState, quest: dict[str, Any], hid: str, fx: dict[str, Any]) -> dict[str, Any]:
     """The quest's wandering monster appears next to the searcher and attacks at once."""
     kind = quest.get("wandering")
+    if kind is None and quest.get("wanderingText"):
+        log(state, quest["wanderingText"], True)            # Quest 10: Ollar's ghost chuckles and vanishes
+        return {"wanderingText": quest["wanderingText"]}
     if not is_monster_type(kind):
         return {"needs_ruling": f"The quest's wandering monster ({kind!r}) has no stat card here; place it with place_monster."}
     h = state["heroes"][hid]
@@ -195,18 +219,7 @@ def _wandering(state: GameState, quest: dict[str, Any], hid: str, fx: dict[str, 
     out: dict[str, Any] = {"monster": mid, "at": [x, y]}
     log(state, f"A wandering {monster_name(m)} stalks the {label(hid)}!", True)
     if adjacent:
-        roll = dice.roll_combat(m["attack"] + (1 if fx_.has(h, "dreadlights") else 0))
-        hits = roll.count("skull")
-        ev = {"type": "mattack", "a": {"k": "m", "id": mid, "t": kind, "name": None, "x": x, "y": y},
-              "d": {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}, "atk": roll, "hits": hits}
-        if hits:
-            pid = f"{fx['id']}_w"
-            state["pending"] = (state.get("pending") or []) + [{"id": pid, "mid": mid, "hero": hid, "hits": hits}]
-            ev["pid"] = pid
-        state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}
-        state["dice"] = {"label": f"{monster_name(m)} attacks", "combat": roll, "mark": "skull"}
-        log(state, f"{monster_name(m)} attacks the {label(hid)}: {hits} skull{'' if hits == 1 else 's'}.", True)
-        out.update(roll=roll, skulls=hits)
+        out.update(attack_now(state, mid, hid, fx, "w"))
     else:
         out["note"] = "No square right next to the searcher was free, so it could not attack at once."
     return out

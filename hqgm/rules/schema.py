@@ -61,6 +61,11 @@ class Monster(TypedDict, total=False):
     effects: list[Effect]
     skipRound: int | None     # misses its turn in this round (Tempest, Rod of Telekinesis)
     castRound: int | None     # cast a Dread spell this round, so it may not attack
+    # Quest monster fields (hqgm/rules/events.py and the quest file, issue #6):
+    statue: str               # "asleep": cannot act or be harmed; "awake": cannot be harmed until it acts
+    immune: list[str]         # spell schools ("Fire"), or "spells" / "weapons"
+    harmedOnlyBy: str         # the one weapon that can harm it ("Spirit Blade"); every spell is blocked
+    spells: dict[str, int]    # the Dread spells it knows, and how often each may be cast this quest
 
 
 class Ally(TypedDict, total=False):
@@ -76,6 +81,8 @@ class Ally(TypedDict, total=False):
     escort: str | None        # the hero who moves him after their own turn
     alive: bool
     safe: bool                # reached the stairway
+    color: str                # the board token, from the quest file (issue #6)
+    init: str
     effects: list[Effect]
 
 
@@ -141,6 +148,7 @@ class GameState(TypedDict, total=False):
     seenCells: list[str]
     seenM: list[str]
     dead: list[str]
+    killedBy: dict[str, str]  # monster id -> the hero who destroyed it (a prize for the killer)
     pending: list[dict[str, Any]]    # defenses waiting to be rolled
     requests: list[dict[str, Any]]   # requests for Zargon
     items: dict[str, list[str]]      # hero id -> items carried

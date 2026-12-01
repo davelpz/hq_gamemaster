@@ -18,12 +18,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import cards
 from .board import ROOMS, H, W, cell_key, door_cells, in_bounds, is_wall_edge, parse_edge, reg
 from .roster import is_monster_type, monster_types
+from .rules.events import EFFECTS
 
 REQUIRED = ("id", "name", "goal", "stairs", "rock", "doors", "blocked", "furniture", "monsters", "letters",
             "wandering", "notes")
-NOTE_KINDS = {"treasure", "search", "monster", "trap", "secret", "event", "carry"}   # event: a scripted moment (Sir Ragnar found)
+# event: a scripted moment (Sir Ragnar found); rule: a room rule with no treasure (Quest 6's cell, noTreasure)
+NOTE_KINDS = {"treasure", "search", "monster", "trap", "secret", "event", "carry", "rule"}
+WHEN_KINDS = ("door", "revealed", "enter", "killed")     # hqgm/rules/events.py
+STATUE = ("asleep", "awake")
 FURNITURE = {"tomb", "chest", "table", "sorcerers_table", "fireplace", "throne", "rack", "bookcase",
              "alchemists_bench", "weapons_rack", "cupboard"}
 
@@ -143,8 +148,129 @@ def validate(q: dict[str, Any]) -> list[str]:
     if q.get("escapeTo") is not None:
         e = q["escapeTo"]
         square("escapeTo", e[0], e[1])
-    if not is_monster_type(q["wandering"]):
+    if q["wandering"] is None:
+        if not q.get("wanderingText"):
+            out.append("wandering is null: give wanderingText, what happens instead (Quest 10's ghost)")
+    elif not is_monster_type(q["wandering"]):
         out.append(f"wandering monster {q['wandering']!r} is not a known type")
+    out += _check_events(q, square)
+    return out
+
+
+def _check_events(q: dict[str, Any], square: Any) -> list[str]:
+    """The issue #6 vocabulary (hqgm/rules/events.py): start squares, false doors, monster fields, note
+    triggers and effects, treasure that waits. Every id, letter, door and card named must exist."""
+    out: list[str] = []
+    letters = set(q["letters"])
+    monsters = {m["id"]: m for m in q["monsters"]}
+    doors = {d["key"] for d in q.get("doors", [])}
+    secret = {d["key"] for d in q.get("secretDoors", [])}
+    placed: set[str] = set()       # monsters a placeMonster effect adds (the Witch Lord)
+
+    starts = q.get("start")
+    if starts is not None:
+        if not isinstance(starts, list) or len(starts) < 4:
+            out.append("start: give at least 4 squares [[x, y], ...], one per hero in party order")
+        else:
+            for i, p in enumerate(starts):
+                square(f"start square {i + 1}", p[0], p[1])
+    for d in q.get("doors", []):
+        if "false" in d and not isinstance(d["false"], bool):
+            out.append(f"door {d['key']}: false must be true or false")
+    for mid, m in monsters.items():
+        out += _check_monster_fields(f"monster {mid}", m)
+
+    def check_effects(where: str, ops: Any) -> None:
+        if not isinstance(ops, list):
+            out.append(f"{where}: do must be a list of effects")
+            return
+        for i, e in enumerate(ops):
+            w = f"{where} effect {i + 1}"
+            kind = e.get("do") if isinstance(e, dict) else None
+            if kind not in EFFECTS:
+                out.append(f"{w}: unknown effect {kind!r} (known: {', '.join(EFFECTS)})")
+                continue
+            if kind == "scroll" and not e.get("text"):
+                out.append(f"{w}: a scroll needs text")
+            elif kind == "addAlly":
+                a = e.get("ally") or {}
+                if not all(k in a for k in ("id", "name", "x", "y")):
+                    out.append(f"{w}: ally needs id, name, x and y")
+                else:
+                    square(w, a["x"], a["y"])
+            elif kind == "placeMonster":
+                m = e.get("monster") or {}
+                if not all(k in m for k in ("id", "t", "x", "y")):
+                    out.append(f"{w}: monster needs id, t, x and y")
+                    continue
+                if m["id"] in monsters or m["id"] in placed:
+                    out.append(f"{w}: monster id {m['id']!r} is already used")
+                placed.add(m["id"])
+                if not is_monster_type(m["t"]):
+                    out.append(f"{w}: unknown monster type {m['t']!r}")
+                square(w, m["x"], m["y"])
+                out.extend(_check_monster_fields(w, m))
+            elif kind in ("wake", "attack"):
+                if e.get("monster") not in monsters:
+                    out.append(f"{w}: monster {e.get('monster')!r} is not in the monster list")
+                elif kind == "wake" and monsters[e["monster"]].get("statue") != "asleep":
+                    out.append(f"{w}: {e['monster']} is not a sleeping statue (statue: \"asleep\")")
+            elif kind == "revealSecretDoor" and e.get("door") not in secret:
+                out.append(f"{w}: {e.get('door')!r} is not one of the quest's secretDoors")
+            elif kind == "give":
+                if not (cards.find(str(e.get("item")), "armory") or cards.find(str(e.get("item")), "artifacts")
+                        or cards.find(str(e.get("item")), "treasure")):
+                    out.append(f"{w}: no card named {e.get('item')!r}")
+                to = e.get("to", "searcher")
+                if to == "killer" and e.get("monster") not in monsters and e.get("monster") not in placed:
+                    out.append(f"{w}: to \"killer\" needs the monster")
+                elif to not in ("killer", "searcher") and not isinstance(to, str):
+                    out.append(f"{w}: to must be \"killer\", \"searcher\" or a hero id")
+
+    for letter, n in q["notes"].items():
+        where = f"note {letter}"
+        when = n.get("when")
+        if when is not None:
+            keys = [k for k in WHEN_KINDS if k in (when or {})]
+            if len(keys) != 1:
+                out.append(f"{where}: when needs exactly one of {', '.join(WHEN_KINDS)}")
+            elif keys[0] == "door" and when["door"] not in doors | secret:
+                out.append(f"{where}: when door {when['door']!r} is not a door of this quest")
+            elif keys[0] in ("revealed", "enter") and when[keys[0]] not in letters:
+                out.append(f"{where}: when {keys[0]} {when[keys[0]]!r} is not a letter on the map")
+            elif keys[0] in ("revealed", "enter") and not reg(*q["letters"][when[keys[0]]]):
+                out.append(f"{where}: letter {when[keys[0]]} is in a corridor; {keys[0]} needs a room")
+        if n.get("do") is not None:
+            check_effects(where, n["do"])
+        trap = n.get("trap") or {}
+        if trap.get("do") is not None:
+            check_effects(f"{where} trap", trap["do"])
+        for mid in (n.get("requires") or {}).get("killed", []):
+            if mid not in monsters and mid not in placed:
+                out.append(f"{where}: requires killed {mid!r}, which is not in the monster list")
+        if "noTreasure" in n and not isinstance(n["noTreasure"], bool):
+            out.append(f"{where}: noTreasure must be true or false")
+    for letter, n in q["notes"].items():          # after every placeMonster is known
+        if n.get("when") and "killed" in n["when"]:
+            for mid in n["when"]["killed"]:
+                if mid not in monsters and mid not in placed:
+                    out.append(f"note {letter}: when killed {mid!r}, which is not in the monster list")
+    return out
+
+
+def _check_monster_fields(where: str, m: dict[str, Any]) -> list[str]:
+    out = []
+    if "statue" in m and m["statue"] not in STATUE:
+        out.append(f"{where}: statue must be \"asleep\" or \"awake\"")
+    if "immune" in m and not (isinstance(m["immune"], list) and all(isinstance(t, str) for t in m["immune"])):
+        out.append(f"{where}: immune must be a list such as [\"Fire\"] or [\"spells\"]")
+    if m.get("harmedOnlyBy") and not cards.find(m["harmedOnlyBy"]):
+        out.append(f"{where}: harmedOnlyBy {m['harmedOnlyBy']!r} is not a card")
+    for spell, n in (m.get("spells") or {}).items():
+        if not cards.find(spell, "dreadSpells"):
+            out.append(f"{where}: {spell!r} is not a Dread spell")
+        if not (isinstance(n, int) and n >= 1):
+            out.append(f"{where}: {spell} count must be a whole number, 1 or more")
     return out
 
 

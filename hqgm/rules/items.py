@@ -216,7 +216,7 @@ def _holy_water(c: ItemUse) -> None:
         raise Illegal("Holy Water needs an undead monster (skeleton, zombie or mummy) as the target.")
     if not can_melee(c.state.get("doors") or {}, c.h["x"], c.h["y"], m["x"], m["y"]):
         raise Illegal("Holy Water is used instead of attacking: stand next to the monster.")
-    fx_.damage_monster(c.state, str(c.target), m["body"], "Holy Water")
+    fx_.damage_monster(c.state, str(c.target), m["body"], "Holy Water", by=c.hero)
     finish_action(c.state)
     c.caption += f" on the {monster_name(m)}"
     c.result["target"] = c.target

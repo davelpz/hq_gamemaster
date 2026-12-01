@@ -32,8 +32,8 @@ async function loadRoster() {
 }
 // Allies (playtest, 28 Nov 2026): figures on the heroes' side that are not heroes, in S.allies. Quest 2's Sir
 // Ragnar: his escort (the hero who opened his cell) moves him after their own turn; monsters attack him.
-const ALLY_META = { ragnar: { label: "Sir Ragnar", color: "#8a6d1f", init: "R" } };
-const allyMeta = a => ALLY_META[a.id] || { label: a.name || a.id, color: "#8a6d1f", init: (a.name || a.id)[0].toUpperCase() };
+// The token's color and letter come from the quest file with the ally (S.allies[id].color / .init, issue #6).
+const allyMeta = a => ({ label: a.name || a.id, color: a.color || "#8a6d1f", init: a.init || (a.name || a.id)[0].toUpperCase() });
 const livingAllies = () => Object.values((S && S.allies) || {}).filter(a => a.alive !== false);
 const escortedBy = hid => livingAllies().find(a => a.escort === hid);
 // Who a pending attack or a battle-panel figure is: a hero, or an ally (same id space in S.pending).
@@ -151,4 +151,4 @@ export const ui = {
   selected: null
 };
 
-export { $, act, acting, adopt, ALLY_META, allyMeta, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, TOPT, TRAP_NAME, W };
+export { $, act, acting, adopt, allyMeta, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, TOPT, TRAP_NAME, W };

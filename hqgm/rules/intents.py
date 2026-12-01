@@ -72,10 +72,14 @@ def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None,
     if not 1 <= len(order) <= len(STAIR_OFFSETS) or len(set(order)) != len(order):
         raise Illegal(f"A party has 1 to {len(STAIR_OFFSETS)} different heroes (the stairway holds four), not {order}.")
     sx, sy = quest["stairs"]["x"], quest["stairs"]["y"]
+    # Quests 6 and 9 start in a room, not on the stairway: the quest's "start" lists the squares in party order.
+    starts = [tuple(p) for p in quest.get("start") or []] or [(sx + ox, sy + oy) for ox, oy in STAIR_OFFSETS]
+    if len(starts) < len(order):
+        raise Illegal(f"Quest {quest['id']} has start squares for {len(starts)} heroes, not {len(order)}.")
     heroes: dict[str, Hero] = {}
-    for hid, (ox, oy) in zip(order, STAIR_OFFSETS, strict=False):
+    for hid, (hx, hy) in zip(order, starts, strict=False):
         st = roster.hero(hid)
-        heroes[hid] = {"x": sx + ox, "y": sy + oy, "body": st["body"], "maxBody": st["body"], "mind": st["mind"],
+        heroes[hid] = {"x": int(hx), "y": int(hy), "body": st["body"], "maxBody": st["body"], "mind": st["mind"],
                        "maxMind": st["mind"], "attack": st["attack"], "defend": st["defend"], "gold": 0,
                        "alive": True, "weapon": st.get("weapon")}
     state: GameState = {
@@ -88,7 +92,7 @@ def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None,
     note = parchment_note(quest, prev_rev + 1, now) if now is not None else None
     if note:
         state["note"] = note
-    reveal_from(state, quest, sx, sy)
+    reveal_from(state, quest, int(starts[0][0]), int(starts[0][1]))
     log(state, f"Quest {quest['id']}: {quest['name']}. {quest.get('goal', '')}")
     log(state, f"{label(order[0])}'s turn.")
     return state
@@ -269,8 +273,20 @@ REQUEST_LABELS = {"treasure": "searches for treasure", "secret": "searches for s
                   "traps": "searches for traps", "spell": "wants to cast a spell", "other": "asks Zargon something"}
 
 
-def request(state: GameState, kind: str, hero: str | None = None) -> None:
-    """Ask Zargon for something only Claude can resolve. Everything but a question uses the action."""
+def no_treasure_here(quest: dict[str, Any] | None, x: int, y: int) -> bool:
+    """Does a quest note forbid treasure searches in the room holding (x, y)? (Quest 2's and Quest 6's cells.)
+    Only the room's own letters count; a note's ``noTreasure`` says so."""
+    room = reg(x, y)
+    if not quest or not room:
+        return False
+    return any(reg(int(at[0]), int(at[1])) == room and ((quest.get("notes") or {}).get(letter) or {}).get("noTreasure")
+               for letter, at in (quest.get("letters") or {}).items())
+
+
+def request(state: GameState, kind: str, hero: str | None = None, quest: dict[str, Any] | None = None) -> None:
+    """Ask Zargon for something only Claude can resolve. Everything but a question uses the action.
+    ``quest`` (the private map) lets the server refuse a treasure search the quest forbids, before the action
+    is spent; nothing about the room is given away beyond what the Quest Book tells the players."""
     hid, h = _active_hero(state, hero)
     no_open_defense(state)
     if kind not in REQUEST_LABELS:
@@ -282,6 +298,8 @@ def request(state: GameState, kind: str, hero: str | None = None) -> None:
         raise Illegal(f"The {label(hid)} casts no spells" + (f" (spellcasters: {', '.join(casters)})." if casters else "."))
     if kind == "treasure" and not reg(h["x"], h["y"]):
         raise Illegal("Search for treasure inside a room.")
+    if kind == "treasure" and no_treasure_here(quest, h["x"], h["y"]):
+        raise Illegal("Heroes cannot search for treasure in this room.")
     state.setdefault("requests", []).append({"hero": hid, "kind": kind, "round": state.get("round"), "x": h["x"], "y": h["y"]})
     log(state, f"{label(hid)} {REQUEST_LABELS[kind]}. Type resolve in Claude.")
     if kind != "other":
@@ -336,6 +354,8 @@ def open_door(state: GameState, quest: dict[str, Any], key: str, hero: str | Non
     doors = state.setdefault("doors", {})
     if doors.get(key) == "open":
         raise Illegal("That door is already open.")
+    if door.get("false"):
+        raise Illegal("This door is false: it cannot be opened at all.")      # Quest 12's A
     viewer = None
     if check_turn:
         hid, h = _active_hero(state, hero)

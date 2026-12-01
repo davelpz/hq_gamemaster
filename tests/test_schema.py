@@ -46,8 +46,7 @@ def test_a_campaign_quest_uses_only_declared_keys():
     s = new_game(Q2)
     c = camp.new_campaign()
     camp.apply_to_state(s, Q2, c)
-    letter = next(k for k, n in Q2["notes"].items() if n.get("ally"))
-    add_ally(s, Q2["notes"][letter]["ally"], "barbarian")
+    add_ally(s, next(e["ally"] for e in Q2["notes"]["X"]["do"] if e["do"] == "addAlly"), "barbarian")
     assert undeclared(s) == []
     assert set(c) <= keys(schema.Campaign)
     for ch in c["heroes"].values():

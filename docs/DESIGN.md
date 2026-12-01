@@ -144,11 +144,33 @@ Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer nee
 
 `kind` is `treasure` (optional `gold`, `items`, `once`, and `trap` {damage, poison, text}: a trapped chest that
 springs on the first search unless the trap was disarmed, listed in `game/state.trapsDisarmed`), `event` (a
-scripted moment played with the MCP tool `trigger_event`: `revealAll`, `openAllDoors`, `ally`, `title`,
-`scroll` for the players' text; Quest 2's alarm), `carry` (furniture the heroes can pick up and carry, with
+scripted moment, see "Quest events" below; Quest 2's alarm), `rule` (a room rule with nothing else, such as
+`noTreasure` in Quest 6's cell), `carry` (furniture the heroes can pick up and carry, with
 `item`: Quest 4's royal chests; the board shows a Pick up button, the bearer moves with 1 red die, the piece
 leaves the board via `game/state.furnitureGone`), `search` (flavor on any search), `monster` (changes a monster, not a treasure note)
 or `trap`/`secret` (later quests). The server never sends `notes` to a browser.
+
+**Quest events (issue #6, `hqgm/rules/events.py`).** Any note may carry a `do` list of effects and a `when`
+that plays it by itself; the server checks after every action and plays each note once (`notesTaken`).
+Without `when`, Claude plays it with `trigger_event`. The module docstring is the reference; in short:
+
+| Field | Values | Quests |
+|---|---|---|
+| `when` | `{"door": key}`, `{"revealed": letter}`, `{"enter": letter}`, `{"killed": [ids]}` | 2, 5, 6, 11, 12, 14 |
+| `do` effects | `revealAll` (`openDoors`), `scroll` (`title`, `text`), `addAlly` (`ally` with `color`, `init`), `placeMonster` (`monster`), `wake`, `attack` (`monster`, `hero`), `revealSecretDoor` (`door`), `give` (`item`, `to`: killer / searcher / hero id, `monster`) | 2, 5, 6, 11, 12, 14 |
+| note `noTreasure` | a treasure search in that room is refused | 2, 6 |
+| treasure `requires` | `{"killed": [ids]}`: nothing is found until they are dead | 7, 10 |
+| treasure `do`, trap `do` | effects after a treasure search; a chest trap that runs effects instead of hurting | 5, 11 |
+| monster `statue` | `"asleep"` (cannot act or be harmed until woken), `"awake"` (unharmed until it moves or attacks) | 5, 11 |
+| monster `immune`, `harmedOnlyBy` | spell schools or "spells" / "weapons"; the one weapon that harms it (every spell blocked, non-weapon artifacts still work) | 8, 12, 14 |
+| monster `spells` | `{"Fear": 2, ...}`: the Dread spells it knows and how often | 6, 8, 12, 14 |
+| door `false` | it never opens | 12 |
+| quest `start` | `[[x, y], ...]` in party order instead of the stairway | 6, 9 |
+| quest `wandering: null` + `wanderingText` | no wandering monster, a line of text instead | 10 |
+
+Quest notes written before this (`revealAll`, `openAllDoors`, `ally`, `title`, `scroll` on the note itself) are
+read as the same effects, so quest maps already in a save keep working. `scripts/quest_check.py` checks every
+field above (ids, letters, doors and cards named must exist).
 
 ### 4.3 Target model (M3+)
 

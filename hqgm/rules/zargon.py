@@ -22,14 +22,14 @@ from typing import Any, cast
 from .. import dice
 from ..board import cell_key, in_bounds, reg
 from ..roster import is_monster_type, monster_name, monster_types, new_monster
-from . import Illegal
+from . import Illegal, events
 from . import effects as fx_
-from .allies import add_ally, summary_lines
+from .allies import summary_lines
 from .allies import target as ally_target
 from .figures import label, mref, occupied, static_blockers
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach
-from .reveal import log, reveal_all
+from .reveal import log
 from .schema import GameState, Monster
 from .spells import cast_dread_spell
 from .traps import in_pit, monster_dice
@@ -195,6 +195,8 @@ def zargon_turn(state: GameState, quest: dict[str, Any], actions: list[dict[str,
             raise Illegal(f"{where}: it misses this turn (skipRound {m['skipRound']}); leave it out or give no move or attack.")
         if mid in asleep and (to and list(to) != [m["x"], m["y"]] or target):
             raise Illegal(f"{where}: it is asleep and cannot move or attack; leave it out.")
+        if m.get("statue") == "asleep" and (to and list(to) != [m["x"], m["y"]] or target or cast):
+            raise Illegal(f"{where}: it is still a stone statue and cannot act until the quest wakes it; leave it out.")
         if target and m.get("castRound") == state.get("round"):
             raise Illegal(f"{where}: it cast a Dread spell this turn instead of attacking (it may still move).")
         steps = 0
@@ -209,6 +211,8 @@ def zargon_turn(state: GameState, quest: dict[str, Any], actions: list[dict[str,
             steps = reach[k]
             m["x"], m["y"] = int(to[0]), int(to[1])
         res = {"monster": mid, "to": [m["x"], m["y"]], "steps": steps}
+        if m.get("statue") == "awake" and (steps or target or cast):
+            del m["statue"]       # it has moved or attacked: from now on it can be harmed (Quests 5 and 11)
         if cast:
             # Move, then cast (rulebook p.20: move then act). Casting first is cast_spell before zargon_turn.
             if not isinstance(cast, dict) or not cast.get("spell"):
@@ -423,29 +427,27 @@ def gm_adjust(state: GameState, quest: dict[str, Any], patch: dict[str, Any], re
 
 
 def trigger_event(state: GameState, quest: dict[str, Any], letter: str, rev: int, now: int,
-                  escort: str | None = None) -> dict[str, Any]:
-    """Play a quest note of kind "event" (Quest 2: finding Sir Ragnar sounds the alarm): reveal the whole map
-    and open every door when the note says so, and show the note as a scroll. An "ally" in the note (Sir
-    Ragnar) is put on the board, moved by ``escort`` (default: the hero whose turn it is, who opened the cell)."""
+                  escort: str | None = None, fx: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Play a quest note's effects now (hqgm.rules.events), for a moment the quest leaves to Zargon or to
+    replay one the server did not catch. ``escort``: the hero the note concerns (default: the hero whose turn
+    it is), who moves an ally it adds (Quest 2: whoever opened Sir Ragnar's cell).
+
+    Notes with a ``when`` play by themselves after the action that makes them true (events.check)."""
     note = (quest.get("notes") or {}).get(letter)
-    if not note or note.get("kind") != "event":
-        events = [k for k, n in (quest.get("notes") or {}).items() if n.get("kind") == "event"]
-        raise Illegal(f"Note {letter!r} is not an event. Events in this quest: {', '.join(events) or 'none'}.")
-    if letter in (state.get("notesTaken") or []):
-        raise Illegal(f"Event {letter} has already happened.")
+    if not note or not (note.get("kind") == "event" or note.get("do") is not None):
+        playable = [k for k, n in (quest.get("notes") or {}).items() if n.get("kind") == "event" or n.get("do") is not None]
+        raise Illegal(f"Note {letter!r} is not an event. Events in this quest: {', '.join(playable) or 'none'}.")
     if escort is not None and escort not in state["heroes"]:
         raise Illegal(f"escort must be a hero: {', '.join(state['heroes'])}.")
-    found = reveal_all(state, quest, bool(note.get("openAllDoors"))) if note.get("revealAll") else []
-    state["notesTaken"] = (state.get("notesTaken") or []) + [letter]
-    # What the players read on the scroll: the note's own "scroll" text when it has one (the full note text
-    # can hold instructions meant for Zargon only).
-    state["note"] = {"id": f"n{rev}", "title": note.get("title") or "Event", "text": note.get("scroll") or note["text"],
-                     "gold": 0, "hero": None, "ts": now}
-    log(state, note["text"].split(".")[0] + ".", True)
-    if note.get("ally"):
-        add_ally(state, note["ally"], escort or (state.get("active") if state.get("phase") == "heroes" else None))
-    return {"event": letter, "revealed": [m["id"] for m in found], "doorsOpened": bool(note.get("openAllDoors")),
-            "ally": (state.get("allies") or {}).get(str((note.get("ally") or {}).get("id")))}
+    hero = escort or (state.get("active") if state.get("phase") == "heroes" else None)
+    out = events.play(state, quest, letter, hero, fx or {"id": f"z{rev}", "ts": now}, rev, now)
+    # The older result shape, which Claude's instructions and the tests read.
+    for e in out["effects"]:
+        if e["do"] == "revealAll":
+            out.update(revealed=e["revealed"], doorsOpened=e["doorsOpened"])
+        elif e["do"] == "addAlly":
+            out["ally"] = e["ally"]
+    return out
 
 
 def place_monster(state: GameState, quest: dict[str, Any], kind: str, at: list[int],
