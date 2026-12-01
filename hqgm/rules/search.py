@@ -32,11 +32,12 @@ from . import effects as fx_
 from .combat import hero_weapons
 from .figures import free_squares_around, label
 from .reveal import log, visible_corridor
+from .schema import GameState
 from .traps import KIND_NAMES, found_by_search
 from .turns import end_turn
 
 
-def _note(state: dict[str, Any], rev: int, now: int, title: str, text: str, gold: int, hero: str) -> None:
+def _note(state: GameState, rev: int, now: int, title: str, text: str, gold: int, hero: str) -> None:
     state["note"] = {"id": f"n{rev}", "title": title, "text": text, "gold": gold, "hero": hero, "ts": now}
 
 
@@ -50,7 +51,7 @@ def _room_note(quest: dict[str, Any], x: int, y: int) -> tuple[str, dict[str, An
     return None, None
 
 
-def _in_view(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> set[str]:
+def _in_view(state: GameState, quest: dict[str, Any], x: int, y: int) -> set[str]:
     """The searcher's room, or the corridor squares in their sight."""
     room = reg(x, y)
     if room:
@@ -58,7 +59,7 @@ def _in_view(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> se
     return visible_corridor(state, quest, x, y)
 
 
-def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str, Any] | None,
+def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any] | None,
                     index: int | None, ruling: str | None, rev: int, now: int,
                     fx: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Apply one open request. Returns (result for Claude, patch for zargon/deck or None)."""
@@ -98,7 +99,7 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
                 dmg = fx_.damage_hero(state, hid, int(trap.get("damage") or 1), trap.get("text") or "A trap springs")
                 if trap.get("poison"):
                     h["poisonDamage"] = int(h.get("poisonDamage") or 0) + dmg   # Venom Antidote can heal it
-                state["trapsDisarmed"] = (state.get("trapsDisarmed") or []) + [letter]   # sprung: it is spent
+                state["trapsDisarmed"] = (state.get("trapsDisarmed") or []) + [str(letter)]   # sprung: it is spent
                 result["trapSprung"] = {"damage": dmg, "poison": bool(trap.get("poison"))}
             gold = int(note.get("gold") or 0)
             h["gold"] = (h.get("gold") or 0) + gold
@@ -111,7 +112,7 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
                 else:
                     state.setdefault("items", {}).setdefault(hid, []).append(item)
             if note.get("once"):
-                state["notesTaken"] = (state.get("notesTaken") or []) + [letter]
+                state["notesTaken"] = (state.get("notesTaken") or []) + [str(letter)]
             _note(state, rev, now, "Treasure", ruling or note["text"], gold, hid)
             log(state, f"The {who} finds treasure" + (f": {gold} gold." if gold else "."), True)
             result.update(questNote=letter, gold=gold, items=note.get("items") or [])
@@ -172,7 +173,7 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
     return result, deck_patch
 
 
-def _wandering(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[str, Any]) -> dict[str, Any]:
+def _wandering(state: GameState, quest: dict[str, Any], hid: str, fx: dict[str, Any]) -> dict[str, Any]:
     """The quest's wandering monster appears next to the searcher and attacks at once."""
     kind = quest.get("wandering")
     if not is_monster_type(kind):

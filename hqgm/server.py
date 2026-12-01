@@ -33,7 +33,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, roster
+from . import actions, migrations, roster
 from . import cards as cardmod
 from . import deck as deckmod
 from .backups import RoundBackups
@@ -127,8 +127,9 @@ def create_app(save_file: Path | None = None) -> FastAPI:
         store.add_listener(RoundBackups(store))
         if not loaded:
             await seed(store)
-        elif await actions.migrate(store):
-            log.info("migrated game/state to the M3 layout (board info added, furniture notes removed)")
+        else:
+            for line in await migrations.migrate_store(store):
+                log.info("migrated %s", line)
         async with mcp.session_manager.run():   # the MCP transport needs its task group running
             yield
 

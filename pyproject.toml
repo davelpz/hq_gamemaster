@@ -39,7 +39,8 @@ select = ["E", "F", "W", "B", "I", "UP"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["hqgm/rules"]
+files = ["hqgm/rules", "hqgm/roster.py", "hqgm/cards.py", "hqgm/migrations.py", "hqgm/actions.py", "hqgm/quests.py"]
 ignore_missing_imports = true
-# Lenient to start (issue #12): the state is plain dicts. Tighten once game/state has TypedDicts (#10).
+# game/state and the campaign are TypedDicts (hqgm/rules/schema.py, issue #10). actions.py is where the
+# store's plain dicts become typed (actions.game_state); the MCP and server layers are not checked yet.
 check_untyped_defs = true

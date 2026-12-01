@@ -12,11 +12,13 @@ What it does not own: what the numbers mean in play (hqgm.rules), the printed bo
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from .cards import EDITIONS
+from .rules.schema import Monster
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 # The fields of a hero card the rules read (the rest is for the board).
@@ -92,12 +94,12 @@ def monster_type_name(kind: str) -> str:
     return m["name"] if m else kind
 
 
-def monster_name(m: dict[str, Any]) -> str:
+def monster_name(m: Mapping[str, Any]) -> str:
     """A monster on the board: its own name if the quest gave it one (Verag), else its type's name."""
     return m.get("name") or monster_type_name(m.get("t") or "monster")
 
 
-def new_monster(kind: str, mid: str, x: int, y: int, name: str | None = None) -> dict[str, Any]:
+def new_monster(kind: str, mid: str, x: int, y: int, name: str | None = None) -> Monster:
     """A game/state monster record from its stat card, for monsters the quest map does not hold (wandering
     monsters, summons, place_monster). Raises KeyError for an unknown type."""
     st = monster_stats(kind)

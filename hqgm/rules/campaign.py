@@ -39,8 +39,9 @@ import copy
 from typing import Any
 
 from .. import cards, roster
-from . import Illegal
+from . import CAMPAIGN_SCHEMA, Illegal
 from .figures import label
+from .schema import Campaign, CampaignHero, GameState, Hero
 
 ARMOR_SLOTS = ("armor", "helmet", "shield", "bracers")
 
@@ -52,27 +53,27 @@ def _card(name: str) -> dict[str, Any]:
     return c
 
 
-def fresh_hero(hid: str) -> dict[str, Any]:
+def fresh_hero(hid: str) -> CampaignHero:
     """A hero as they start their first quest (or a new character after a death): the starting weapon on
     their character card (data/heroes.json)."""
     w = roster.hero(hid).get("weapon")
     return {"name": None, "gold": 0, "items": [], "weapons": [w] if w else [], "weapon": w, "armor": []}
 
 
-def new_campaign() -> dict[str, Any]:
+def new_campaign() -> Campaign:
     party_ = roster.default_party()
     return {"party": party_, "heroes": {h: fresh_hero(h) for h in party_}, "completed": [], "lostArtifacts": [],
-            "history": []}
+            "history": [], "schemaVersion": CAMPAIGN_SCHEMA}
 
 
-def party(campaign: dict[str, Any] | None) -> list[str]:
+def party(campaign: Campaign | None) -> list[str]:
     """Who plays, in turn order. No campaign yet: the default party."""
     if not campaign:
         return roster.default_party()
     return list(campaign.get("party") or campaign["heroes"])
 
 
-def hero_stats(hid: str, ch: dict[str, Any]) -> dict[str, Any]:
+def hero_stats(hid: str, ch: CampaignHero) -> Hero:
     """Body, Mind, Attack, Defend and flags for a hero from their character card and equipment."""
     base = roster.hero(hid)
     weapon = ch.get("weapon")
@@ -98,7 +99,7 @@ def hero_stats(hid: str, ch: dict[str, Any]) -> dict[str, Any]:
             body += 1                                          # Ring of Fortitude
         if "Mind Points by 1" in art.get("text", ""):
             mind += 1                                          # Talisman of Lore
-    out = {"attack": attack, "defend": defend, "body": body, "maxBody": body, "mind": mind, "maxMind": mind,
+    out: Hero = {"attack": attack, "defend": defend, "body": body, "maxBody": body, "mind": mind, "maxMind": mind,
            "weapon": weapon, "armor": ", ".join(worn) or None}
     if "Plate Mail" in worn:
         out["moveDice"] = 1                                    # plate mail: 1 red die for movement
@@ -107,13 +108,13 @@ def hero_stats(hid: str, ch: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def apply_to_state(state: dict[str, Any], quest: dict[str, Any], campaign: dict[str, Any]) -> None:
+def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) -> None:
     """Put the campaign heroes (stats, gold, items, names) into a fresh game/state."""
     state["items"] = {}
     for hid, h in state["heroes"].items():
         ch = campaign["heroes"].get(hid) or fresh_hero(hid)
-        for k in ("moveDice", "diagonal"):
-            h.pop(k, None)
+        h.pop("moveDice", None)
+        h.pop("diagonal", None)
         h.update(hero_stats(hid, ch))
         h["weapons"] = list(ch.get("weapons", []))        # every weapon carried; any can be used mid-quest
         h["gold"] = ch.get("gold", 0)
@@ -124,7 +125,7 @@ def apply_to_state(state: dict[str, Any], quest: dict[str, Any], campaign: dict[
             state["items"][hid] = list(ch["items"])
 
 
-def carried_treasure(campaign: dict[str, Any]) -> dict[str, int]:
+def carried_treasure(campaign: Campaign) -> dict[str, int]:
     """Treasure-deck cards the heroes carry into the next quest (they stay out of the deck)."""
     deck_names = set(cards.names("treasure"))
     out: dict[str, int] = {}
@@ -135,7 +136,7 @@ def carried_treasure(campaign: dict[str, Any]) -> dict[str, int]:
     return out
 
 
-def end_quest(campaign: dict[str, Any], state: dict[str, Any], quest: dict[str, Any], outcome: str,
+def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outcome: str,
               reward_each: int = 0, give: dict[str, str | None] | None = None) -> dict[str, Any]:
     """Close the quest into the campaign. Returns a summary. ``campaign`` is mutated.
 
@@ -196,15 +197,17 @@ def end_quest(campaign: dict[str, Any], state: dict[str, Any], quest: dict[str, 
     return summary
 
 
-def to_armory(state: dict[str, Any], quest: dict[str, Any], campaign: dict[str, Any]) -> None:
+def to_armory(state: GameState, quest: dict[str, Any], campaign: Campaign) -> None:
     """game/state between quests: phase "armory", heroes restored (stats from the campaign)."""
-    state.update(phase="armory", active=None, turn=None, pending=[], requests=[], zargonDone=False, dice=None)
+    state["phase"], state["active"], state["pending"], state["requests"] = "armory", None, [], []
+    state["zargonDone"], state["dice"] = False, None
+    state["turn"] = None  # type: ignore[typeddict-item]  # null between hero turns (schema.GameState.turn)
     apply_to_state(state, quest, campaign)
     for h in state["heroes"].values():
         h.pop("effects", None)
 
 
-def buy(campaign: dict[str, Any], hid: str, item: str) -> str:
+def buy(campaign: Campaign, hid: str, item: str) -> str:
     """Buy one armory item. Returns a log line. Raises Illegal (not enough gold, not for this hero, ...)."""
     c = next((x for x in cards.all_cards().get("armory", []) if x["name"] == item and cards.in_play(x)), None)
     if not c:
@@ -224,7 +227,8 @@ def buy(campaign: dict[str, Any], hid: str, item: str) -> str:
         worn = {(_card(a).get("slot")): a for a in ch["armor"]}
         if slot in worn:
             raise Illegal(f"The {label(hid)} already wears {worn[slot]} ({slot}).")
-        if slot == "shield" and ch.get("weapon") and "Shield" in (_card(ch["weapon"]).get("notWith") or []):
+        held = ch.get("weapon")
+        if slot == "shield" and held and "Shield" in (_card(held).get("notWith") or []):
             raise Illegal(f"No shield with a {ch['weapon']}. Pick another weapon first.")
         ch["armor"].append(item)
     else:
@@ -233,7 +237,7 @@ def buy(campaign: dict[str, Any], hid: str, item: str) -> str:
     return f"The {label(hid)} buys {item} for {cost} gold ({ch['gold']} left)."
 
 
-def equip(campaign: dict[str, Any], hid: str, item: str) -> str:
+def equip(campaign: Campaign, hid: str, item: str) -> str:
     """Fight with an owned weapon, or put on armor the hero carries (an artifact like Borin's Armor, or a
     dead friend's things picked up). The piece it replaces goes back into the hero's items. A shield and a
     Battle Axe or Staff may both be owned; the shield just does not count while that weapon is in use."""
@@ -263,5 +267,5 @@ def equip(campaign: dict[str, Any], hid: str, item: str) -> str:
     raise Illegal(f"{item} is not a weapon or armor; it works while carried.")
 
 
-def snapshot(campaign: dict[str, Any]) -> dict[str, Any]:
+def snapshot(campaign: Campaign) -> Campaign:
     return copy.deepcopy(campaign)

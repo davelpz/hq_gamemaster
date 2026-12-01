@@ -17,7 +17,7 @@ py -3.12 -m venv .venv          # Windows (any 3.11+, e.g. py -3.11); python3 -m
 .venv\Scripts\python -m hqgm --open        # board at http://127.0.0.1:8765/  MCP at /mcp
 .venv\Scripts\python -m pytest
 .venv\Scripts\ruff check hqgm tests scripts  # lint (config in pyproject.toml)
-.venv\Scripts\mypy                           # type check hqgm/rules (config in pyproject.toml)
+.venv\Scripts\mypy                           # type check the rules, actions, roster (pyproject.toml)
 .venv\Scripts\python scripts\smoke_mcp.py  # with the server running (it seeds game/state itself since M3)
 ```
 
@@ -41,6 +41,9 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 - No em dashes in docs, comments or UI strings.
 - Keep JSON field names from the reference doc (`game/state`, `zargon/questN`, `zargon/deck`). Saves and
   the board depend on them. Add fields; do not rename them without a migration.
+- A new field in game/state or the campaign goes into `hqgm/rules/schema.py` (the TypedDicts mypy checks the
+  rules against). If old saves need it, add a step to `hqgm/migrations.py`, bump `STATE_SCHEMA` /
+  `CAMPAIGN_SCHEMA` in `hqgm/rules/__init__.py`, and test the step (`tests/test_migrations.py`).
 - Store semantics are fixed: deep merge, arrays replace, `{"__delete__": true}` deletes, integer versions.
 - All randomness goes through `hqgm/dice.py`. Never roll in the browser for anything new.
 - Rules code is pure functions over plain dicts or pydantic models, no I/O, unit tested.

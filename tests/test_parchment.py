@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from hqgm import actions
+from hqgm import actions, migrations
 from hqgm.rules.intents import new_game
 from hqgm.store import DocStore
 
@@ -51,10 +51,11 @@ def test_an_older_save_gets_the_parchment_for_the_quest_button():
     q = json.loads(QUESTS[0].read_text(encoding="utf-8"))
     s = new_game(q)
     del s["board"]["parchment"]
+    s["schemaVersion"] = 2          # saved before step 3
     store = DocStore()
 
     async def go():
         await store.set("game/state", s)
-        assert await actions.migrate(store) is True
+        assert await migrations.migrate_store(store)
         return store.get("game/state").data
     assert asyncio.run(go())["board"]["parchment"] == q["parchment"]

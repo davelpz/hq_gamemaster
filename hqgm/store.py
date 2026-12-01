@@ -25,7 +25,7 @@ import copy
 import json
 import os
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -165,8 +165,8 @@ class DocStore:
                 raise VersionConflict(path, if_version, actual)
         return current
 
-    async def set(self, path: str, data: dict[str, Any], if_version: int | None = None) -> Doc:
-        """Replace a document. Creates it when missing."""
+    async def set(self, path: str, data: Mapping[str, Any], if_version: int | None = None) -> Doc:
+        """Replace a document. Creates it when missing. ``data`` may be a TypedDict (hqgm.rules.schema)."""
         async with self._lock:
             current = self._check(path, if_version)
             doc = Doc(_strip_deletes(copy.deepcopy(data)), (current.version if current else 0) + 1)

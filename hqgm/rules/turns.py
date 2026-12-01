@@ -13,24 +13,23 @@ Pure functions over the ``state`` dict (mutated in place).
 
 from __future__ import annotations
 
-from typing import Any
-
 from . import effects
 from .figures import label
 from .reveal import log
+from .schema import GameState
 
 
-def alive_order(state: dict[str, Any]) -> list[str]:
+def alive_order(state: GameState) -> list[str]:
     return [h for h in state.get("order", []) if state["heroes"][h].get("alive")]
 
 
-def fresh_turn(state: dict[str, Any], hero: str) -> None:
+def fresh_turn(state: GameState, hero: str) -> None:
     h = state["heroes"][hero]
     state["turn"] = {"hero": hero, "moveRoll": None, "moveLeft": 0, "moved": False, "actionDone": False,
                      "sx": h["x"], "sy": h["y"]}
 
 
-def finish_action(state: dict[str, Any]) -> None:
+def finish_action(state: GameState) -> None:
     """The hero used their action. A hero who already moved loses the rest of the move (HeroQuest: move
     then act, or act then move, but one move)."""
     turn = state["turn"]
@@ -39,7 +38,7 @@ def finish_action(state: dict[str, Any]) -> None:
         turn["moveLeft"] = 0
 
 
-def start_round(state: dict[str, Any]) -> None:
+def start_round(state: GameState) -> None:
     state["round"] = (state.get("round") or 1) + 1
     state["phase"] = "heroes"
     state["zargonDone"] = False
@@ -57,7 +56,7 @@ def start_round(state: dict[str, Any]) -> None:
     _turn_begins(state, order[0])
 
 
-def _turn_begins(state: dict[str, Any], hero: str) -> None:
+def _turn_begins(state: GameState, hero: str) -> None:
     """Start-of-turn effects (M6): break attempts, and a hero who is asleep, paralyzed, commanded or hit by
     Tempest skips the turn. Without effects this does nothing (no dice are rolled)."""
     why = effects.hero_turn_starts(state, hero)
@@ -66,7 +65,7 @@ def _turn_begins(state: dict[str, Any], hero: str) -> None:
         end_turn(state)
 
 
-def end_turn(state: dict[str, Any]) -> None:
+def end_turn(state: GameState) -> None:
     order = alive_order(state)
     active = state.get("active")
     i = order.index(active) if active in order else -1
@@ -78,13 +77,14 @@ def end_turn(state: dict[str, Any]) -> None:
         i = order.index(later[0]) - 1 if later else len(order) - 1
     state["dice"] = None
     if 0 <= i < len(order) - 1:
-        state["active"] = order[i + 1]
-        fresh_turn(state, state["active"])
-        log(state, f"{label(state['active'])}'s turn.")
-        _turn_begins(state, state["active"])
+        nxt = order[i + 1]
+        state["active"] = nxt
+        fresh_turn(state, nxt)
+        log(state, f"{label(nxt)}'s turn.")
+        _turn_begins(state, nxt)
     elif not state.get("monsters") and not state.get("requests") and not state.get("pending"):
         # Nothing on the board for Zargon to move: skip his turn without a round trip to Claude.
-        state["turn"] = None
+        state["turn"] = None  # type: ignore[typeddict-item]  # null between hero turns (schema.GameState.turn)
         log(state, "No monsters on the board. Zargon's turn passes.")
         state["dice"] = None
         start_round(state)
@@ -92,11 +92,11 @@ def end_turn(state: dict[str, Any]) -> None:
         state["phase"] = "zargon"
         state["active"] = None
         state["zargonDone"] = False
-        state["turn"] = None
+        state["turn"] = None  # type: ignore[typeddict-item]  # null between hero turns (schema.GameState.turn)
         log(state, "The heroes have moved. Zargon's turn.")
 
 
-def settle(state: dict[str, Any]) -> bool:
+def settle(state: GameState) -> bool:
     """Start the next round when Zargon is done and every defense is rolled. Returns True if it did."""
     if state.get("phase") == "zargon" and state.get("zargonDone") and not state.get("pending"):
         state["dice"] = None

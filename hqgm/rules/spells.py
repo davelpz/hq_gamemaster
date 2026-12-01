@@ -44,6 +44,7 @@ from . import effects as fx_
 from .figures import can_see, free_squares_around, label
 from .geometry import edge_blocks
 from .reveal import log, open_door_reveal, visible_corridor
+from .schema import GameState, Hero, Monster
 from .turns import end_turn, finish_action
 
 DIRECTIONS = {"N": (0, -1), "S": (0, 1), "E": (1, 0), "W": (-1, 0), "NE": (1, -1), "NW": (-1, -1), "SE": (1, 1), "SW": (-1, 1)}
@@ -54,7 +55,7 @@ def school_of(spell: str) -> str | None:
     return c.get("school") if c else None
 
 
-def _reveal(state: dict[str, Any], rev: int, now: int, card: str, deck: str, hero: str | None, caption: str) -> None:
+def _reveal(state: GameState, rev: int, now: int, card: str, deck: str, hero: str | None, caption: str) -> None:
     state["reveal"] = {"id": f"r{rev}", "card": card, "deck": deck, "hero": hero, "caption": caption, "ts": now}
 
 
@@ -69,7 +70,7 @@ def _reds_5_6(n: int) -> tuple[list[int], int]:
 class HeroCast:
     """One hero spell being cast, handed to its handler. The handler changes ``state``, may add to ``caption``
     and ``result``, and raises Illegal when the card says no (before changing anything)."""
-    state: dict[str, Any]
+    state: GameState
     quest: dict[str, Any]
     caster: str
     spell: str
@@ -81,14 +82,14 @@ class HeroCast:
     result: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def h(self) -> dict[str, Any]:
+    def h(self) -> Hero:
         return self.state["heroes"][self.caster]
 
     @property
     def me(self) -> tuple[int, int]:
         return self.h["x"], self.h["y"]
 
-    def hero_target(self) -> tuple[str, dict[str, Any]]:
+    def hero_target(self) -> tuple[str, Hero]:
         """The target hero: living (unless at the moment of death) and in the caster's sight."""
         t = self.state["heroes"].get(self.target or "")
         if not t:
@@ -100,7 +101,7 @@ class HeroCast:
             raise Illegal(f"The {label(self.caster)} cannot see the {label(self.target)}.")
         return str(self.target), t
 
-    def monster_target(self) -> tuple[str, dict[str, Any]]:
+    def monster_target(self) -> tuple[str, Monster]:
         """The target monster: on the board and in the caster's sight."""
         m = (self.state.get("monsters") or {}).get(self.target or "")
         if not m:
@@ -124,7 +125,7 @@ def hero_spell(*names: str) -> Callable[[HeroHandler], HeroHandler]:
     return deco
 
 
-def cast_hero_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, spell: str, target: str | None,
+def cast_hero_spell(state: GameState, quest: dict[str, Any], caster: str, spell: str, target: str | None,
                     fx: dict[str, Any], *, door: str | None = None, at_death: bool = False) -> dict[str, Any]:
     """Cast ``spell`` by hero ``caster`` on ``target`` (a hero id, a monster id, or None for Genie's door).
 
@@ -306,10 +307,10 @@ def _sleep(c: HeroCast) -> None:
 @dataclass
 class DreadCast:
     """One Dread spell being cast by a monster, handed to its handler (like :class:`HeroCast`)."""
-    state: dict[str, Any]
+    state: GameState
     quest: dict[str, Any]
     caster: str
-    m: dict[str, Any]
+    m: Monster
     spell: str
     card: dict[str, Any]
     target: str | None
@@ -327,7 +328,7 @@ class DreadCast:
     def name(self) -> str:
         return monster_name(self.m)
 
-    def hero_target(self) -> tuple[str, dict[str, Any]]:
+    def hero_target(self) -> tuple[str, Hero]:
         """The target hero: living, and in sight when the card needs line of sight."""
         t = self.state["heroes"].get(self.target or "")
         if not t or not t.get("alive"):
@@ -351,7 +352,7 @@ def dread_spell(*names: str) -> Callable[[DreadHandler], DreadHandler]:
     return deco
 
 
-def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, spell: str, target: str | None,
+def cast_dread_spell(state: GameState, quest: dict[str, Any], caster: str, spell: str, target: str | None,
                      fx: dict[str, Any], *, direction: str | None = None, adjacent_casters: int = 0,
                      item: str | None = None, in_turn: bool = False) -> dict[str, Any]:
     """Cast a Dread spell by monster ``caster``. ``target`` is a hero id for targeted spells.
@@ -390,7 +391,7 @@ def cast_dread_spell(state: dict[str, Any], quest: dict[str, Any], caster: str, 
     _reveal(state, fx_rev(fx), fx["ts"], spell, "dreadSpells", None, c.caption)
     log(state, f"{c.caption}.", True)
     # A hero who fell during the hero phase (not possible for Dread spells today, kept for safety).
-    if state.get("phase") == "heroes" and state.get("active") and not state["heroes"][state["active"]].get("alive"):
+    if state.get("phase") == "heroes" and state.get("active") and not state["heroes"][state["active"] or ""].get("alive"):
         end_turn(state)
     return c.result
 
@@ -552,7 +553,7 @@ def _cloud_of_dread(c: DreadCast) -> None:
     c.result["victims"] = caught
 
 
-def _summon_around(state: dict[str, Any], quest: dict[str, Any], m: dict[str, Any], kinds: list[str]) -> list[str]:
+def _summon_around(state: GameState, quest: dict[str, Any], m: Monster, kinds: list[str]) -> list[str]:
     squares = free_squares_around(state, quest, m["x"], m["y"], len(kinds))
     used = set(state.get("monsters") or {}) | set(state.get("dead") or []) | {q["id"] for q in quest.get("monsters", [])}
     ids = []

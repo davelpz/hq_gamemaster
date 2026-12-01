@@ -44,7 +44,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from .. import dice
 from ..board import cell_key
@@ -54,6 +54,7 @@ from . import effects as fx_
 from .figures import blocker_at, free_neighbours, hero_at, known_traps, label, monster_squares, rubble
 from .geometry import can_melee, step_edge_blocks
 from .reveal import log, reveal_from
+from .schema import Ally, GameState, Hero, Monster, Trap
 from .turns import end_turn, finish_action
 
 SQUARE_KINDS = ("pit", "spear", "block")
@@ -71,7 +72,7 @@ def _quest_trap(quest: dict[str, Any], key: str) -> dict[str, Any] | None:
     return None
 
 
-def square_trap(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> dict[str, Any] | None:
+def square_trap(state: GameState, quest: dict[str, Any], x: int, y: int) -> dict[str, Any] | None:
     """The live trap on (x, y) that a hero can step on: {"kind", "known", "sprung"}, or None (no trap, spent,
     or a chest trap, which is under furniture)."""
     key = cell_key(x, y)
@@ -84,12 +85,12 @@ def square_trap(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) ->
     return {"kind": t["kind"], "known": bool(k), "sprung": bool(k and k.get("sprung"))}
 
 
-def in_pit(state: dict[str, Any], x: int, y: int) -> bool:
+def in_pit(state: GameState, x: int, y: int) -> bool:
     t = known_traps(state).get(cell_key(x, y))
     return bool(t and t.get("kind") == "pit" and t.get("sprung"))
 
 
-def hero_dice(state: dict[str, Any], h: dict[str, Any], n: int) -> int:
+def hero_dice(state: GameState, h: Hero | Ally, n: int) -> int:
     """Combat dice for a hero, one fewer in a pit but never below 1 (p.17). Dice already at 0 stay 0
     (a sleeping hero rolls none)."""
     if n > 0 and in_pit(state, h["x"], h["y"]):
@@ -97,31 +98,31 @@ def hero_dice(state: dict[str, Any], h: dict[str, Any], n: int) -> int:
     return n
 
 
-def monster_dice(state: dict[str, Any], m: dict[str, Any], n: int) -> int:
+def monster_dice(state: GameState, m: Monster, n: int) -> int:
     """Combat dice for a monster, one fewer in a pit (p.17). The floor of 1 is for heroes only."""
     if in_pit(state, m["x"], m["y"]):
         return max(0, n - 1)
     return n
 
 
-def _has_tool_kit(state: dict[str, Any], hid: str) -> bool:
+def _has_tool_kit(state: GameState, hid: str) -> bool:
     return TOOL_KIT in ((state.get("items") or {}).get(hid) or [])
 
 
 # ----- changing the trap list -----
 
-def _mark(state: dict[str, Any], key: str, kind: str, sprung: bool, **extra: Any) -> None:
+def _mark(state: GameState, key: str, kind: str, sprung: bool, **extra: Any) -> None:
     x, y = (int(v) for v in key.split(","))
-    state.setdefault("traps", {})[key] = {"x": x, "y": y, "kind": kind, "sprung": sprung, **extra}
+    state.setdefault("traps", {})[key] = cast(Trap, {"x": x, "y": y, "kind": kind, "sprung": sprung, **extra})
 
 
-def _gone(state: dict[str, Any], key: str) -> None:
+def _gone(state: GameState, key: str) -> None:
     (state.get("traps") or {}).pop(key, None)
     if key not in (state.get("trapsGone") or []):
         state["trapsGone"] = (state.get("trapsGone") or []) + [key]
 
 
-def found_by_search(state: dict[str, Any], quest: dict[str, Any], view: set[str]) -> list[dict[str, Any]]:
+def found_by_search(state: GameState, quest: dict[str, Any], view: set[str]) -> list[Trap]:
     """A search for traps: every live trap in ``view`` becomes known (shown on the board, not sprung).
     Returns the newly found ones, as they appear in ``game/state.traps``."""
     out = []
@@ -143,7 +144,7 @@ def found_by_search(state: dict[str, Any], quest: dict[str, Any], view: set[str]
 
 # ----- springing -----
 
-def note(state: dict[str, Any], fx: dict[str, Any] | None, title: str, text: str, hid: str) -> None:
+def note(state: GameState, fx: dict[str, Any] | None, title: str, text: str, hid: str) -> None:
     """The trap scroll every open board shows (game/state.note, kind "trap"). Only with an ``fx`` id: rules
     replays without one (tests, golden games) write no scroll."""
     if fx:
@@ -166,7 +167,7 @@ class Victim:
     block_tail: str
 
 
-def spring_square(state: dict[str, Any], key: str, kind: str, v: Victim, hid: str, fx: dict[str, Any] | None,
+def spring_square(state: GameState, key: str, kind: str, v: Victim, hid: str, fx: dict[str, Any] | None,
                   spear_rolls: bool = True) -> dict[str, Any]:
     """What a square trap does to the figure on ``key`` (rulebook p.16-18), the part heroes and allies share:
     mark or spend the trap, roll, write the scroll and log, and take the damage.
@@ -210,7 +211,7 @@ def spring_square(state: dict[str, Any], key: str, kind: str, v: Victim, hid: st
     return out
 
 
-def spring(state: dict[str, Any], hid: str, key: str, kind: str, how: str,
+def spring(state: GameState, hid: str, key: str, kind: str, how: str,
            fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """The hero on ``key`` springs the trap. ``how``: "step" (walked onto it), "jump" or "disarm" (a failed
     roll). Returns what happened. Ends the turn where the book says so."""
@@ -236,7 +237,7 @@ def spring(state: dict[str, Any], hid: str, key: str, kind: str, how: str,
     return out
 
 
-def on_step(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def on_step(state: GameState, quest: dict[str, Any], hid: str, fx: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The hero has just moved onto their square. Spring a live trap there, or fall into a sprung pit."""
     h = state["heroes"][hid]
     turn = state.get("turn") or {}
@@ -256,7 +257,7 @@ def on_step(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[str
     return spring(state, hid, cell_key(h["x"], h["y"]), t["kind"], "step", fx)
 
 
-def left_block(state: dict[str, Any], hid: str) -> None:
+def left_block(state: GameState, hid: str) -> None:
     """After the step off fallen rubble: that step ends the turn (p.18)."""
     turn = state.get("turn") or {}
     if turn.get("leaveBlock"):
@@ -264,7 +265,7 @@ def left_block(state: dict[str, Any], hid: str) -> None:
         end_turn(state)
 
 
-def must_leave_block(state: dict[str, Any], hid: str) -> bool:
+def must_leave_block(state: GameState, hid: str) -> bool:
     """True while a hero on fresh rubble still has a square to step to (so may not just end the turn)."""
     turn = state.get("turn") or {}
     h = state["heroes"][hid]
@@ -273,14 +274,14 @@ def must_leave_block(state: dict[str, Any], hid: str) -> bool:
 
 # ----- the two intents -----
 
-def _adjacent_trap(state: dict[str, Any], quest: dict[str, Any], h: dict[str, Any], x: int, y: int) -> None:
+def _adjacent_trap(state: GameState, quest: dict[str, Any], h: Hero, x: int, y: int) -> None:
     if abs(x - h["x"]) + abs(y - h["y"]) != 1:
         raise Illegal("Stand right next to the trap (not diagonally).")
     if step_edge_blocks(state.get("doors") or {}, h["x"], h["y"], x, y):
         raise Illegal("A wall or a closed door is between you and the trap.")
 
 
-def jump(state: dict[str, Any], quest: dict[str, Any], trap: list[int], to: list[int], hid: str,
+def jump(state: GameState, quest: dict[str, Any], trap: list[int], to: list[int], hid: str,
          fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """Jump over the trap on ``trap`` (next to the hero) to land on ``to`` (next to the trap)."""
     h = state["heroes"][hid]
@@ -333,7 +334,7 @@ def jump(state: dict[str, Any], quest: dict[str, Any], trap: list[int], to: list
     return {"jumped": True, "roll": roll, "at": [lx, ly]}
 
 
-def disarm(state: dict[str, Any], quest: dict[str, Any], trap: list[int], hid: str,
+def disarm(state: GameState, quest: dict[str, Any], trap: list[int], hid: str,
            fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """Disarm a trap the heroes know about (an action). A hero with the ``disarm`` ability (the Dwarf)
     needs no Tool Kit and fails only on a black shield; with a Tool Kit a skull fails."""

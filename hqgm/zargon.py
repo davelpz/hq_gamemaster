@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import deck as deckmod
-from .actions import _quest_number, ensure_quest, now_ms
+from .actions import ensure_quest, now_ms, quest_number
 from .rules import Illegal, items, search, spells
 from .rules import campaign as camp
 from .rules import zargon as rz
@@ -34,7 +34,7 @@ async def _load(store: DocStore) -> tuple[Any, dict[str, Any]]:
     doc = store.get("game/state")
     if doc is None:
         raise Illegal("No game yet: open the board once or ask Dave to restart the quest.")
-    quest = await ensure_quest(store, _quest_number(doc.data))
+    quest = await ensure_quest(store, quest_number(doc.data))
     return store.get("game/state"), quest   # re-read after the await
 
 
@@ -142,7 +142,7 @@ async def cast_spell(store: DocStore, caster: str, spell: str, target: str | Non
         if qmons is not None:
             # Escape: the caster went back into the private quest map at its escape square.
             doc = store.get("game/state")
-            qpath = f"zargon/quest{_quest_number(doc.data)}"
+            qpath = f"zargon/quest{quest_number(doc.data)}"
             await store.merge(qpath, {"monsters": qmons})
         out.update(res)
     return out

@@ -25,17 +25,18 @@ from typing import Any
 
 from .. import dice, roster
 from ..board import cell_key, door_cells, reg
-from . import Illegal, allies, effects, traps
+from . import STATE_SCHEMA, Illegal, allies, effects, traps
 from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
+from .schema import GameState, Hero, PublicBoard
 from .turns import end_turn, finish_action, fresh_turn
 
 # Where the four heroes start on the 2 x 2 stairway, in turn order (same as board.js).
 STAIR_OFFSETS = [(0, 0), (1, 0), (0, 1), (1, 1)]
 
 
-def public_board(quest: dict[str, Any]) -> dict[str, Any]:
+def public_board(quest: dict[str, Any]) -> PublicBoard:
     """The parts of the quest map the browser needs and the players may know.
 
     ``rock`` (squares outside this quest) is public on purpose: the browser still computes reachable
@@ -57,7 +58,7 @@ def parchment_note(quest: dict[str, Any], rev: int, now: int) -> dict[str, Any] 
 
 
 def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None,
-             party: list[str] | None = None) -> dict[str, Any]:
+             party: list[str] | None = None) -> GameState:
     """The starting state for ``quest``: heroes on the stairs, the first hero's turn, the stairway revealed.
 
     ``party``: the hero ids in turn order (the campaign's, hqgm.rules.campaign.party); the default party when
@@ -71,17 +72,17 @@ def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None,
     if not 1 <= len(order) <= len(STAIR_OFFSETS) or len(set(order)) != len(order):
         raise Illegal(f"A party has 1 to {len(STAIR_OFFSETS)} different heroes (the stairway holds four), not {order}.")
     sx, sy = quest["stairs"]["x"], quest["stairs"]["y"]
-    heroes = {}
+    heroes: dict[str, Hero] = {}
     for hid, (ox, oy) in zip(order, STAIR_OFFSETS, strict=False):
         st = roster.hero(hid)
         heroes[hid] = {"x": sx + ox, "y": sy + oy, "body": st["body"], "maxBody": st["body"], "mind": st["mind"],
                        "maxMind": st["mind"], "attack": st["attack"], "defend": st["defend"], "gold": 0,
                        "alive": True, "weapon": st.get("weapon")}
-    state: dict[str, Any] = {
+    state: GameState = {
         "quest": quest["id"], "board": public_board(quest), "round": 1, "phase": "heroes", "order": order,
         "heroes": heroes, "active": order[0], "monsters": {}, "furniture": {}, "blocked": {}, "doors": {},
         "rooms": {}, "seenM": [], "dead": [], "pending": [], "requests": [], "log": [], "dice": None,
-        "zargonDone": False, "rev": prev_rev, "notesTaken": [],
+        "zargonDone": False, "rev": prev_rev, "notesTaken": [], "schemaVersion": STATE_SCHEMA,
     }
     fresh_turn(state, order[0])
     note = parchment_note(quest, prev_rev + 1, now) if now is not None else None
@@ -93,7 +94,7 @@ def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None,
     return state
 
 
-def _active_hero(state: dict[str, Any], hero: str | None, own_turn: bool = True) -> tuple[str, dict[str, Any]]:
+def _active_hero(state: GameState, hero: str | None, own_turn: bool = True) -> tuple[str, Hero]:
     """The hero whose turn it is. ``hero``, when given, must be that hero.
 
     ``own_turn``: the hero is doing something of their own (move, act). Refused once they have rolled to move
@@ -103,7 +104,7 @@ def _active_hero(state: dict[str, Any], hero: str | None, own_turn: bool = True)
         raise Illegal("It is not a hero's turn.")
     if own_turn and state["turn"].get("allyRoll") is not None:
         raise Illegal("Your own turn is over: you are moving your ally now. End the turn when he has moved.")
-    active = state["active"]
+    active = state["active"] or ""
     if hero and hero != active:
         raise Illegal(f"It is the {label(active)}'s turn, not the {label(hero)}'s.")
     h = state["heroes"][active]
@@ -112,17 +113,17 @@ def _active_hero(state: dict[str, Any], hero: str | None, own_turn: bool = True)
     return active, h
 
 
-def monster_in_sight(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> bool:
+def monster_in_sight(state: GameState, quest: dict[str, Any], x: int, y: int) -> bool:
     """Is any monster on the board in line of sight of (x, y)? (Courage ends the moment none is.)"""
     return any(can_see(state, quest, (x, y), (m["x"], m["y"])) for m in (state.get("monsters") or {}).values())
 
 
-def active_hero(state: dict[str, Any], hero: str | None = None) -> tuple[str, dict[str, Any]]:
+def active_hero(state: GameState, hero: str | None = None) -> tuple[str, Hero]:
     """Public name for the turn check, used by the combat intents too."""
     return _active_hero(state, hero)
 
 
-def no_open_defense(state: dict[str, Any]) -> None:
+def no_open_defense(state: GameState) -> None:
     """Refuse a hero action while a defense roll is waiting (a wandering monster on a hero turn) or an attack
     roll waits for the Potion of Battle choice. The board hides the hero buttons then too."""
     if state.get("pending"):
@@ -131,7 +132,7 @@ def no_open_defense(state: dict[str, Any]) -> None:
         raise Illegal("Finish the attack first: keep the roll or drink the Potion of Battle.")
 
 
-def roll_move(state: dict[str, Any], hero: str | None = None) -> list[int]:
+def roll_move(state: GameState, hero: str | None = None) -> list[int]:
     hid, _ = _active_hero(state, hero)
     no_open_defense(state)
     turn = state["turn"]
@@ -158,7 +159,7 @@ def roll_move(state: dict[str, Any], hero: str | None = None) -> list[int]:
     return reds
 
 
-def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int, int],
+def step(state: GameState, quest: dict[str, Any], to: list[int] | tuple[int, int],
          hero: str | None = None, last: bool = False, fx: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Move the active hero one square to ``to`` and look around. Returns monsters revealed.
 
@@ -212,7 +213,7 @@ def step(state: dict[str, Any], quest: dict[str, Any], to: list[int] | tuple[int
     return found
 
 
-def pick_up(state: dict[str, Any], quest: dict[str, Any], furniture: str, hero: str | None = None) -> None:
+def pick_up(state: GameState, quest: dict[str, Any], furniture: str, hero: str | None = None) -> None:
     """Lift a piece the quest lets heroes carry (Quest 4's royal chests): the active hero stands next to it
     (side, front or rear, no wall between). Picking things up is not an action (rulebook p.12). A hero carries
     one at a time and rolls only 1 red die for movement while carrying it."""
@@ -235,7 +236,7 @@ def pick_up(state: dict[str, Any], quest: dict[str, Any], furniture: str, hero: 
     log(state, f"The {label(hid)} picks up a {item}. Carrying it, they roll only 1 red die to move.")
 
 
-def free_hero(state: dict[str, Any], target: str, hero: str | None = None) -> None:
+def free_hero(state: GameState, target: str, hero: str | None = None) -> None:
     """Creeping Grasp: the vine-held hero, or a hero next to them, spends their action to free them."""
     hid, h = _active_hero(state, hero)
     no_open_defense(state)
@@ -251,7 +252,7 @@ def free_hero(state: dict[str, Any], target: str, hero: str | None = None) -> No
     finish_action(state)
 
 
-def undo_move(state: dict[str, Any], hero: str | None = None) -> None:
+def undo_move(state: GameState, hero: str | None = None) -> None:
     hid, h = _active_hero(state, hero)
     turn = state["turn"]
     if turn.get("actionDone") or not turn.get("moved"):
@@ -259,7 +260,7 @@ def undo_move(state: dict[str, Any], hero: str | None = None) -> None:
     if turn.get("noUndo"):
         raise Illegal("A trap was sprung or dice were rolled on this move: it cannot be taken back.")
     h["x"], h["y"] = turn["sx"], turn["sy"]
-    turn["moveLeft"] = turn["moveRoll"]
+    turn["moveLeft"] = turn["moveRoll"] or 0
     turn["moved"] = False
     log(state, f"{label(hid)} takes the move back.")
 
@@ -268,7 +269,7 @@ REQUEST_LABELS = {"treasure": "searches for treasure", "secret": "searches for s
                   "traps": "searches for traps", "spell": "wants to cast a spell", "other": "asks Zargon something"}
 
 
-def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
+def request(state: GameState, kind: str, hero: str | None = None) -> None:
     """Ask Zargon for something only Claude can resolve. Everything but a question uses the action."""
     hid, h = _active_hero(state, hero)
     no_open_defense(state)
@@ -287,7 +288,7 @@ def request(state: dict[str, Any], kind: str, hero: str | None = None) -> None:
         finish_action(state)
 
 
-def hero_end_turn(state: dict[str, Any], hero: str | None = None) -> None:
+def hero_end_turn(state: GameState, hero: str | None = None) -> None:
     hid, _ = _active_hero(state, hero, own_turn=False)
     no_open_defense(state)
     if traps.must_leave_block(state, hid):
@@ -297,7 +298,7 @@ def hero_end_turn(state: dict[str, Any], hero: str | None = None) -> None:
     end_turn(state)
 
 
-def adjust_body(state: dict[str, Any], hero: str, delta: int) -> None:
+def adjust_body(state: GameState, hero: str, delta: int) -> None:
     """A hand fix from the hero popup: +1 or -1 Body, any time. 0 Body fells the hero, more revives them."""
     h = (state.get("heroes") or {}).get(hero)
     if h is None:
@@ -321,7 +322,7 @@ def adjust_body(state: dict[str, Any], hero: str, delta: int) -> None:
         end_turn(state)
 
 
-def open_door(state: dict[str, Any], quest: dict[str, Any], key: str, hero: str | None = None,
+def open_door(state: GameState, quest: dict[str, Any], key: str, hero: str | None = None,
               check_turn: bool = True) -> list[dict[str, Any]]:
     """Open a door and reveal both sides.
 

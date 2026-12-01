@@ -34,18 +34,19 @@ from ..board import cell_key
 from . import Illegal
 from .figures import ally_at, check_step, free_neighbours, hero_at, known_traps, label, on_stairs
 from .reveal import log
+from .schema import Ally, GameState
 from .traps import Victim, spring_square, square_trap
 
 
-def allies(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def allies(state: GameState) -> dict[str, Ally]:
     return state.get("allies") or {}
 
 
-def add_ally(state: dict[str, Any], spec: dict[str, Any], escort: str | None) -> dict[str, Any]:
+def add_ally(state: GameState, spec: dict[str, Any], escort: str | None) -> Ally:
     """Put the ally from a quest note on the board. ``escort``: the hero who moves them (None: Zargon picks)."""
     aid = spec["id"]
     dice_n = int(str(spec.get("move") or "1").split()[0]) if str(spec.get("move") or "1")[0].isdigit() else 1
-    a = {"id": aid, "name": spec.get("name") or aid, "x": int(spec["x"]), "y": int(spec["y"]),
+    a: Ally = {"id": aid, "name": spec.get("name") or aid, "x": int(spec["x"]), "y": int(spec["y"]),
          "body": int(spec.get("body", 2)), "maxBody": int(spec.get("maxBody", spec.get("body", 2))),
          "defend": int(spec.get("defend", 2)), "moveDice": dice_n, "escort": escort, "alive": True}
     state.setdefault("allies", {})[aid] = a
@@ -54,7 +55,7 @@ def add_ally(state: dict[str, Any], spec: dict[str, Any], escort: str | None) ->
     return a
 
 
-def _escorted(state: dict[str, Any], aid: str, hero: str | None) -> tuple[str, dict[str, Any]]:
+def _escorted(state: GameState, aid: str, hero: str | None) -> tuple[str, Ally]:
     """The ally ``aid`` and the active hero, who must be their escort, on a hero turn with no defense waiting."""
     a = allies(state).get(aid)
     if not a:
@@ -77,7 +78,7 @@ def _escorted(state: dict[str, Any], aid: str, hero: str | None) -> tuple[str, d
     return hid, a
 
 
-def roll(state: dict[str, Any], aid: str, hero: str | None = None) -> list[int]:
+def roll(state: GameState, aid: str, hero: str | None = None) -> list[int]:
     """The escort rolls the ally's movement. This ends the escort's own turn (they move him after it)."""
     hid, a = _escorted(state, aid, hero)
     turn = state["turn"]
@@ -91,7 +92,7 @@ def roll(state: dict[str, Any], aid: str, hero: str | None = None) -> list[int]:
     return reds
 
 
-def step(state: dict[str, Any], quest: dict[str, Any], aid: str, to: list[int] | tuple[int, int],
+def step(state: GameState, quest: dict[str, Any], aid: str, to: list[int] | tuple[int, int],
          hero: str | None = None, last: bool = False, fx: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Move the ally one square. He may pass over heroes but not end on one (the stairway excepted), and is
     stopped by walls, closed doors, furniture, rock, monsters and known traps. A hidden trap on the square
@@ -125,7 +126,7 @@ def step(state: dict[str, Any], quest: dict[str, Any], aid: str, to: list[int] |
     return _spring(state, quest, a, hid, fx)
 
 
-def _damage(state: dict[str, Any], a: dict[str, Any], n: int, src: str) -> int:
+def _damage(state: GameState, a: Ally, n: int, src: str) -> int:
     a["body"] = max(0, a["body"] - n)
     if n:
         log(state, f"{src}: {a['name']} loses {n} Body ({a['body']} left).", True)
@@ -134,7 +135,7 @@ def _damage(state: dict[str, Any], a: dict[str, Any], n: int, src: str) -> int:
     return n
 
 
-def _spring(state: dict[str, Any], quest: dict[str, Any], a: dict[str, Any], hid: str,
+def _spring(state: GameState, quest: dict[str, Any], a: Ally, hid: str,
             fx: dict[str, Any] | None) -> dict[str, Any] | None:
     """A hidden trap under the ally springs (known ones he never steps on). His move ends; the escort's turn
     does not (their own turn is already over; they still click End turn)."""
@@ -157,21 +158,21 @@ def _spring(state: dict[str, Any], quest: dict[str, Any], a: dict[str, Any], hid
     return out
 
 
-def must_leave_block(state: dict[str, Any]) -> bool:
+def must_leave_block(state: GameState) -> bool:
     return bool((state.get("turn") or {}).get("allyLeaveBlock"))
 
 
-def target(state: dict[str, Any], tid: str) -> dict[str, Any] | None:
+def target(state: GameState, tid: str) -> Ally | None:
     """A living or fallen ally as a monster's target, or None when ``tid`` is not an ally."""
     return allies(state).get(tid)
 
 
-def fall(state: dict[str, Any], a: dict[str, Any]) -> None:
+def fall(state: GameState, a: Ally) -> None:
     a["alive"] = False
     log(state, f"{a['name']} has fallen! The quest reward is lost.", True)
 
 
-def summary_lines(state: dict[str, Any]) -> list[str]:
+def summary_lines(state: GameState) -> list[str]:
     out = []
     for a in allies(state).values():
         esc = a.get("escort")

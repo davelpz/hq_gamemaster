@@ -39,6 +39,7 @@ from .. import dice
 from ..roster import monster_name
 from .figures import label
 from .reveal import log
+from .schema import Effect, Figure, GameState, Monster
 
 # Effects that stop a hero from taking their turn, and the words for the log.
 DISABLING = {"sleep": "is asleep", "paralyzed": "is paralyzed", "commanded": "is under Zargon's command",
@@ -48,19 +49,19 @@ MIND_BREAK = {"fear", "sleep", "paralyzed", "commanded"}
 MOVE_ONLY = {"passThroughRock", "veilOfMist"}
 
 
-def effects(fig: dict[str, Any]) -> list[dict[str, Any]]:
+def effects(fig: Figure) -> list[Effect]:
     return fig.get("effects") or []
 
 
-def has(fig: dict[str, Any], kind: str) -> bool:
+def has(fig: Figure, kind: str) -> bool:
     return any(e.get("kind") == kind for e in effects(fig))
 
 
-def get(fig: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+def get(fig: Figure, kind: str) -> list[Effect]:
     return [e for e in effects(fig) if e.get("kind") == kind]
 
 
-def add(fig: dict[str, Any], kind: str, src: str, **extra: Any) -> None:
+def add(fig: Figure, kind: str, src: str, **extra: Any) -> None:
     """Add an effect. The same kind from the same card does not stack (casting Rock Skin twice is one)."""
     lst = fig.setdefault("effects", [])
     if any(e.get("kind") == kind and e.get("src") == src for e in lst):
@@ -68,7 +69,7 @@ def add(fig: dict[str, Any], kind: str, src: str, **extra: Any) -> None:
     lst.append({"kind": kind, "src": src, **extra})
 
 
-def remove(fig: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+def remove(fig: Figure, kind: str) -> list[Effect]:
     """Remove every effect of ``kind``; returns what was removed."""
     lst = effects(fig)
     gone = [e for e in lst if e.get("kind") == kind]
@@ -79,7 +80,7 @@ def remove(fig: dict[str, Any], kind: str) -> list[dict[str, Any]]:
     return gone
 
 
-def disabled(fig: dict[str, Any]) -> str | None:
+def disabled(fig: Figure) -> str | None:
     """Why a hero cannot act this turn, or None."""
     for kind, why in DISABLING.items():
         if has(fig, kind):
@@ -87,7 +88,7 @@ def disabled(fig: dict[str, Any]) -> str | None:
     return None
 
 
-def cannot_defend(fig: dict[str, Any]) -> bool:
+def cannot_defend(fig: Figure) -> bool:
     return has(fig, "sleep") or has(fig, "paralyzed")
 
 
@@ -97,7 +98,7 @@ def mind_break_roll(mind: int) -> tuple[list[int], bool]:
     return roll, 6 in roll
 
 
-def try_break(state: dict[str, Any], hid: str, kind: str) -> bool:
+def try_break(state: GameState, hid: str, kind: str) -> bool:
     """One attempt to throw off ``kind``. Logs the roll. Returns True when the effect is gone."""
     h = state["heroes"][hid]
     who = label(hid)
@@ -116,7 +117,7 @@ def try_break(state: dict[str, Any], hid: str, kind: str) -> bool:
     return broken
 
 
-def hero_turn_starts(state: dict[str, Any], hid: str) -> str | None:
+def hero_turn_starts(state: GameState, hid: str) -> str | None:
     """Start-of-turn effects for the hero whose turn begins. Returns why the turn is skipped, or None.
 
     Order: break attempts first (Fear, Sleep, paralysis, Command, Dreadlights), then a missed turn from
@@ -134,7 +135,7 @@ def hero_turn_starts(state: dict[str, Any], hid: str) -> str | None:
     return disabled(h)
 
 
-def monster_wakes(state: dict[str, Any], m: dict[str, Any]) -> bool:
+def monster_wakes(state: GameState, m: Monster) -> bool:
     """Start of Zargon's turn: a sleeping monster tries to wake (6 on 1 red die per Mind Point). True if awake."""
     if not has(m, "sleep"):
         return True
@@ -146,7 +147,7 @@ def monster_wakes(state: dict[str, Any], m: dict[str, Any]) -> bool:
     return broken
 
 
-def hero_damaged(state: dict[str, Any], hid: str, amount: int) -> None:
+def hero_damaged(state: GameState, hid: str, amount: int) -> None:
     """Things that end when a hero loses Body: Rock Skin (and the artifact-era ``rockSkin`` field)."""
     if amount <= 0:
         return
@@ -155,7 +156,7 @@ def hero_damaged(state: dict[str, Any], hid: str, amount: int) -> None:
         log(state, f"The {label(hid)}'s Rock Skin crumbles.", True)
 
 
-def damage_hero(state: dict[str, Any], hid: str, amount: int, why: str) -> int:
+def damage_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     """Take ``amount`` Body from a hero (not below 0), fell them at 0. Returns the damage done."""
     h = state["heroes"][hid]
     dmg = max(0, min(amount, h["body"]))
@@ -170,7 +171,7 @@ def damage_hero(state: dict[str, Any], hid: str, amount: int, why: str) -> int:
     return dmg
 
 
-def damage_monster(state: dict[str, Any], mid: str, amount: int, why: str) -> int:
+def damage_monster(state: GameState, mid: str, amount: int, why: str) -> int:
     """Take ``amount`` Body from a monster; at 0 it is removed and listed in ``dead``."""
     m = state["monsters"][mid]
     dmg = max(0, amount)
@@ -187,7 +188,7 @@ def damage_monster(state: dict[str, Any], mid: str, amount: int, why: str) -> in
     return dmg
 
 
-def heal_hero(state: dict[str, Any], hid: str, amount: int, why: str) -> int:
+def heal_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     """Restore up to ``amount`` Body, not above the starting Body. A fallen hero healed above 0 rises."""
     h = state["heroes"][hid]
     healed = max(0, min(amount, h["maxBody"] - h["body"]))
