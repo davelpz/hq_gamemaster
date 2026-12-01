@@ -1,0 +1,78 @@
+// board/turn.js: Turn flow: moving the hero and the escorted ally along the server's paths, doors, attacks,
+// requests and defense rolls.
+// Split out of the single board.js (issue #8); the modules share state through core.js.
+import { act, K, S, send, T, TOPT, ui } from "./core.js";
+import { pendingReady } from "./fx.js";
+import { render } from "./main.js";
+
+// ---------- Movement ----------
+// S.options.turn.move = {ends: ["x,y"...], prev: {"x,y": "x,y"}}: where the hero can end the move, and the
+// path to each square (follow prev back to the hero). The ally's move (options.turn.ally) has the same shape.
+async function moveAlly(a, target) {
+  if (ui.busy) return;
+  const r = TOPT() && TOPT().ally;
+  if (!r || !r.ends.includes(target)) return;
+  const prev = r.prev;
+  const steps = pathTo(prev, K(a.x,a.y), target);
+  ui.busy = true;
+  for (let i = 0; i < steps.length; i++) {
+    const [x,y] = steps[i].split(",").map(Number);
+    if (!(await act("ally_step", { hero: S.active, ally: a.id, to: [x, y], last: i === steps.length - 1 }))) break;
+    render();
+    if (!(S.turn && S.turn.allyLeft > 0) || S.turn.allyLeaveBlock) break;    // a trap sprang under him
+    await new Promise(r => setTimeout(r, T(110)));
+  }
+  ui.busy = false;
+  render();
+}
+function pathTo(prev, from, to) {
+  const out = []; let k = to;
+  while (k && k !== from) { out.unshift(k); k = prev[k]; }
+  return out;
+}
+
+
+// ---------- Turn flow ----------
+const aliveOrder = () => S.order.filter(id => S.heroes[id].alive);
+function endTurn() { ui.selected = null; return send("end_turn", { hero: S.active }); }
+function rollMove() { return send("roll_move", { hero: S.active }); }
+async function moveHero(target) {
+  if (ui.busy) return;
+  const hid = S.active, h = S.heroes[hid];
+  const r = TOPT() && TOPT().move;
+  if (!r || !r.ends.includes(target)) return;
+  const prev = r.prev;
+  const steps = pathTo(prev, K(h.x,h.y), target);
+  ui.busy = true;
+  // One server step per square: the server moves the hero and reveals what they now see, so rooms and
+  // corridors open up square by square. A step into something hidden is refused and the move stops.
+  // "last" lets the server apply the end-of-move rules (not on another hero; no more moving after acting).
+  for (let i = 0; i < steps.length; i++) {
+    const [x,y] = steps[i].split(",").map(Number);
+    if (!(await act("step", { hero: hid, to: [x, y], last: i === steps.length - 1 }))) break;
+    render();
+    // A trap sprang: the turn ended, the move ended (a pit), or the hero must now pick a square off the rubble.
+    if (S.active !== hid || !S.turn || !(S.turn.moveLeft > 0) || S.turn.leaveBlock) break;
+    await new Promise(r => setTimeout(r, T(110)));
+  }
+  ui.busy = false;
+  render();
+}
+function undoMove() { return send("undo_move", { hero: S.active }); }
+async function openDoor(key) {
+  // The server opens it and reveals both sides (it knows what is behind the door; the board does not).
+  if (ui.busy) return;
+  ui.busy = true;
+  await act("open_door", { hero: S.active, key });
+  ui.busy = false;
+  render();
+}
+function attack(mid) { return send("attack", { hero: S.active, monster: mid }); }
+function request(kind) { return send("request", { hero: S.active, kind }); }
+function defend(pid) {
+  // The Defend button stays locked until this attack's animation has played (pendingReady).
+  if (!(S.pending||[]).length || S.pending[0].id !== pid || !pendingReady(pid)) return;
+  return send("defend", { pid });
+}
+
+export { aliveOrder, attack, defend, endTurn, moveAlly, moveHero, openDoor, pathTo, request, rollMove, undoMove };

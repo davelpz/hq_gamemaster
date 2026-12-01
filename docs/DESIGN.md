@@ -68,7 +68,16 @@ hq_gamemaster/
     index.html  favicon.svg
     css/board.css
     js/hqdb.js              WebSocket client with the artifact db API shape
-    js/board.js             the ported artifact board: renders, animates, sends intents; draws S.options (no rules)
+    js/board/               the board as ES modules (issue #8), loaded with <script type="module" src="js/board/main.js">:
+                              core.js   fixed board, names and colors, shared state (S, ui, options), talking to the server
+                              turn.js   moving along the server's paths, doors, attacks, requests, defense
+                              view.js   dice tray, the board drawing, the side panel and its buttons
+                              cards.js  card images and reveals, the quest note scroll
+                              voice.js  reading aloud and combat call-outs
+                              hero.js   the hero popup (stats, items, spells); armory.js; spells.js (spell picker)
+                              fx.js     combat animation, battle panel, toasts
+                              main.js   render(), restart, Escape, boot
+                            renders, animates, sends intents; draws S.options (no rules)
     cards/<deck>/*.svg      83 card images
   scripts/  run.ps1  smoke_mcp.py
   data/     cards.json  heroes.json  monsters.json  quests/questN.json
@@ -186,7 +195,7 @@ listed there (spells, items, traps, allies, the armory).
 The server checks each one (the same limits the board's disabled buttons used to enforce), rolls with
 `hqgm/dice.py`, writes the result with `rev = old + 1`, `by = "server"` and fx id `s<rev>`, then runs
 `rules.turns.settle` (next round once Zargon is done and no defense waits). The reply carries the new
-public state; every other tab gets it pushed. board.js keeps `Sver` (the store version of its copy) so
+public state; every other tab gets it pushed. The board keeps `Sver` (`ui.Sver`, board/core.js) (the store version of its copy) so
 an older push never replaces a newer reply, and resets it on reconnect.
 
 `step` is checked against the full quest map (a hidden monster or blocked square refuses the step), then
