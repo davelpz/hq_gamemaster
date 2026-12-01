@@ -1,0 +1,803 @@
+// 3D board prototype (phase 1 of the 3D board, issue #22; tracking issue #30). Display only: it draws the live
+// game/state in three.js so Dave can orbit, zoom and judge the look before any of the real board changes. It
+// computes no rules and sends nothing; like the isometric prototype it copies the few fixed-board helpers it
+// needs instead of importing js/board/ (whose core.js boots the full board).
+//
+// World units: one square is 1 unit. Square (x, y) of the board covers world x..x+1 and z = y..y+1, the floor
+// is y = 0 and up is +y. So the board's north (row 0) is world -z.
+//
+// What is drawn: floor tiles (rooms lighter than corridors), walls with posts at the corners, rock masses,
+// doors (closed panels, open ones swung back), furniture as simple models backed against the nearest wall, the
+// stairway, rubble, known traps, and the figures. Only explored squares are drawn (fog of war) unless "Show
+// whole map" is ticked. All textures are drawn on canvases here, so the page needs no image files except the
+// figure pictures.
+//
+// Figures are standees, like the sprites of early Doom: flat pictures that turn about the vertical axis to face
+// the camera. The Barbarian has four pictures (web/figures/barbarian-front|back|left|right.png, cut from Dave's
+// view sheet); which one is shown follows the camera's angle to the way he faces. The "1 view" button shows the
+// front picture only, for comparison. Everyone else is a lettered stand-in.
+
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/OrbitControls.js";
+
+// ---------- The fixed board (same as web/js/board/core.js) ----------
+const W = 26, H = 19;
+const ROOMS = {
+  A:[[1,1,4,3]], B:[[5,1,8,3]], C:[[1,4,4,8]], D:[[5,4,8,8]], E:[[9,1,11,5]],
+  F:[[14,1,16,5]], G:[[17,1,20,4]], H:[[21,1,24,4]], I:[[17,5,20,8]], J:[[21,5,24,8]],
+  K:[[10,7,15,11]],
+  L:[[1,10,4,13]], M:[[5,10,6,12]], N:[[7,10,8,12]], O:[[1,14,4,17]], P:[[5,13,8,17]], Q:[[9,13,11,17]],
+  R:[[14,13,17,17]], S:[[17,10,20,12],[18,13,20,13]], T:[[21,10,24,13]], U:[[18,14,20,17]], V:[[21,14,24,17]]
+};
+const REGION = Array.from({ length: H }, () => Array(W).fill(null));
+for (const [k, rects] of Object.entries(ROOMS)) for (const [x1, y1, x2, y2] of rects)
+  for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) REGION[y][x] = k;
+const inB = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+const reg = (x, y) => (inB(x, y) ? REGION[y][x] : undefined);
+const K = (x, y) => x + "," + y;
+// V:x:y is the edge between (x-1, y) and (x, y); H:x:y the edge between (x, y-1) and (x, y).
+function isWallEdge(d, x, y) {
+  if (d === "V") return x <= 0 || x >= W || reg(x - 1, y) !== reg(x, y);
+  return y <= 0 || y >= H || reg(x, y - 1) !== reg(x, y);
+}
+
+// ---------- Settings ----------
+const WALL_FULL = 0.95, WALL_LOW = 0.3;   // wall heights (a square is 1)
+const WALL_T = 0.16;                      // wall thickness
+const FIG_H = 1.2;                        // a picture standee's height
+const VIEWS = ["front", "right", "back", "left"];
+const FIGURE_VIEWS = { barbarian: VIEWS }; // the pictures we have so far: web/figures/<id>-<view>.png
+
+let S = null, HERO = {}, MON = {};
+const $ = id => document.getElementById(id);
+const opt = { all: false, walls: "cut", torches: true, views4: true };   // walls: cut (cutaway), full, low
+const facing = { barbarian: 2 };          // quarter turns from north: 0 north, 1 east, 2 south, 3 west
+
+// ---------- Renderer, scene, camera ----------
+const canvas = $("view");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#0e0b0a");
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+camera.position.set(13, 16, 30);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(13, 0, 9.5);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.screenSpacePanning = false;      // pan along the floor
+controls.minDistance = 2.5;
+controls.maxDistance = 40;
+controls.minPolarAngle = 0.25;            // never straight down: standees look thin from above
+controls.maxPolarAngle = 1.32;            // never below the floor
+controls.update();
+
+// Lights: a dim cool fill, a warm key light that casts the shadows, and torches in the explored rooms.
+scene.add(new THREE.HemisphereLight("#8a9bb8", "#3a2a1e", 0.9));
+const sun = new THREE.DirectionalLight("#ffe2b8", 1.6);
+sun.position.set(4, 18, 2);
+sun.target.position.set(13, 0, 9.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 14, bottom: -14, near: 1, far: 50 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+
+// Below everything, a dark ground so the unexplored dungeon is a void, not the page background.
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: "#0b0908", roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(13, -0.12, 9.5);
+scene.add(ground);
+
+const dungeon = new THREE.Group();        // rebuilt on every state change
+const figures = new THREE.Group();
+scene.add(dungeon, figures);
+let torches = [];                         // {light, base, phase}
+let standees = [];                        // picture standees to turn every frame
+// Cutaway walls: every wall piece, rock mass and door, so the ones between the camera and the spot it looks at
+// can drop to low walls (updateCutaway, every frame). {im, i, x, z, sx, sz, full, low, h} for instanced pieces,
+// {group, x, z, full, low, h} for doors.
+let cutaway = [];
+
+// ---------- Procedural textures (canvas) ----------
+function rng(seed) {                      // mulberry32: the same stones every time
+  let a = seed >>> 0;
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+  return t;
+}
+// One floor square: four worn flagstones with mortar, and a darker groove at the square's edge so squares can
+// still be counted.
+function flagstones(base, seed) {
+  return canvasTex(256, 256, (g, w, h) => {
+    const r = rng(seed);
+    g.fillStyle = "#2a221d"; g.fillRect(0, 0, w, h);
+    const cut = 128 + (r() - .5) * 30, cutY = 128 + (r() - .5) * 30;
+    const stones = [[6, 6, cut - 4, cutY - 4], [cut + 2, 6, w - 6, cutY + 10], [6, cutY + 2, cut + 12, h - 6], [cut + 16, cutY + 14, w - 6, h - 6]];
+    for (const [x0, y0, x1, y1] of stones) {
+      const c = new THREE.Color(base).offsetHSL(0, 0, (r() - .5) * .08);
+      g.fillStyle = "#" + c.getHexString();
+      g.beginPath(); g.roundRect(x0, y0, x1 - x0, y1 - y0, 10); g.fill();
+      for (let i = 0; i < 260; i++) {
+        g.fillStyle = r() < .5 ? "rgba(0,0,0,.10)" : "rgba(255,255,255,.07)";
+        g.fillRect(x0 + r() * (x1 - x0), y0 + r() * (y1 - y0), 2 + r() * 4, 2 + r() * 4);
+      }
+      if (r() < .5) {                                     // a crack
+        g.strokeStyle = "rgba(20,14,10,.55)"; g.lineWidth = 1.5; g.beginPath();
+        let px = x0 + (x1 - x0) * r(), py = y0 + 4;
+        g.moveTo(px, py);
+        for (let i = 0; i < 5; i++) { px += (r() - .5) * 30; py += (y1 - y0) / 5; g.lineTo(px, py); }
+        g.stroke();
+      }
+    }
+    g.strokeStyle = "rgba(10,8,6,.85)"; g.lineWidth = 6; g.strokeRect(0, 0, w, h);
+  });
+}
+// Stone blocks for the walls: one unit long, half a unit tall (repeated up the wall).
+const brick = canvasTex(256, 128, (g, w, h) => {
+  const r = rng(7);
+  g.fillStyle = "#3a302a"; g.fillRect(0, 0, w, h);
+  const rows = 3, rh = h / rows;
+  for (let i = 0; i < rows; i++) {
+    let x = i % 2 ? -40 : 0;
+    while (x < w) {
+      const bw = 70 + r() * 40;
+      const c = new THREE.Color("#8a7d70").offsetHSL(0, (r() - .5) * .05, (r() - .5) * .12);
+      g.fillStyle = "#" + c.getHexString();
+      g.beginPath(); g.roundRect(x + 2, i * rh + 2, bw - 4, rh - 4, 4); g.fill();
+      for (let j = 0; j < 90; j++) {
+        g.fillStyle = r() < .5 ? "rgba(0,0,0,.12)" : "rgba(255,255,255,.08)";
+        g.fillRect(x + r() * bw, i * rh + r() * rh, 2 + r() * 3, 2 + r() * 3);
+      }
+      x += bw;
+    }
+  }
+}, true);
+const roughRock = canvasTex(128, 128, (g, w, h) => {
+  const r = rng(3);
+  g.fillStyle = "#2c2628"; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 700; i++) {
+    g.fillStyle = r() < .5 ? "rgba(0,0,0,.25)" : "rgba(255,255,255,.06)";
+    g.fillRect(r() * w, r() * h, 2 + r() * 6, 2 + r() * 6);
+  }
+}, true);
+const woodTex = canvasTex(128, 128, (g, w, h) => {
+  const r = rng(11);
+  g.fillStyle = "#6b4426"; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 40; i++) {
+    g.strokeStyle = r() < .5 ? "rgba(30,15,5,.35)" : "rgba(255,220,170,.10)";
+    g.lineWidth = 1 + r() * 2; g.beginPath();
+    const y = r() * h; g.moveTo(0, y); g.bezierCurveTo(w / 3, y + (r() - .5) * 8, 2 * w / 3, y + (r() - .5) * 8, w, y + (r() - .5) * 6);
+    g.stroke();
+  }
+  g.strokeStyle = "rgba(20,10,4,.7)"; g.lineWidth = 3;
+  for (const x of [w / 3, 2 * w / 3]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+}, true);
+
+// ---------- Materials and shared geometry ----------
+const M = {
+  room: new THREE.MeshStandardMaterial({ map: flagstones("#b8a98f", 1), roughness: .92 }),
+  corridor: new THREE.MeshStandardMaterial({ map: flagstones("#7d766c", 2), roughness: .95 }),
+  wall: new THREE.MeshStandardMaterial({ map: brick, roughness: .9 }),
+  wallTop: new THREE.MeshStandardMaterial({ color: "#5d524a", roughness: .95 }),
+  post: new THREE.MeshStandardMaterial({ map: brick, color: "#cfc5bb", roughness: .9 }),
+  rock: new THREE.MeshStandardMaterial({ map: roughRock, roughness: 1 }),
+  wood: new THREE.MeshStandardMaterial({ map: woodTex, roughness: .8 }),
+  darkWood: new THREE.MeshStandardMaterial({ map: woodTex, color: "#7a6a60", roughness: .8 }),
+  iron: new THREE.MeshStandardMaterial({ color: "#3d3d42", roughness: .5, metalness: .7 }),
+  gold: new THREE.MeshStandardMaterial({ color: "#c9a14a", roughness: .35, metalness: .8 }),
+  stone: new THREE.MeshStandardMaterial({ color: "#8d867e", roughness: .9 }),
+  darkStone: new THREE.MeshStandardMaterial({ color: "#5c5650", roughness: .95 }),
+  cloth: new THREE.MeshStandardMaterial({ color: "#4a2f63", roughness: 1 }),
+  red: new THREE.MeshStandardMaterial({ color: "#7a1f24", roughness: .9 }),
+  pit: new THREE.MeshStandardMaterial({ color: "#050403", roughness: 1 }),
+  pitWall: new THREE.MeshStandardMaterial({ map: roughRock, color: "#6a5a50", roughness: 1 }),
+  fire: new THREE.MeshStandardMaterial({ color: "#ff8a2a", emissive: "#ff6a10", emissiveIntensity: 2.2 }),
+  trap: new THREE.MeshBasicMaterial({ color: "#e0602a", transparent: true, opacity: .75, depthWrite: false }),
+  ring: new THREE.MeshBasicMaterial({ color: "#e8c25a", transparent: true, opacity: .95, depthWrite: false }),
+  base: new THREE.MeshStandardMaterial({ color: "#1d1a18", roughness: .6 }),
+};
+const unitBox = new THREE.BoxGeometry(1, 1, 1);
+// A box mesh: size (sx, sy, sz), standing on y0, centered on (x, z).
+function box(mat, sx, sy, sz, x, y0, z, parent, shadow = true) {
+  const m = new THREE.Mesh(unitBox, mat);
+  m.scale.set(sx, sy, sz);
+  m.position.set(x, y0 + sy / 2, z);
+  m.castShadow = shadow; m.receiveShadow = true;
+  (parent || dungeon).add(m);
+  return m;
+}
+function cyl(mat, r, h, x, y0, z, parent, seg = 14) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
+  m.position.set(x, y0 + h / 2, z);
+  m.castShadow = true; m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// ---------- What is known ----------
+function explored() {
+  if (opt.all || !Array.isArray(S.seenCells)) return null;             // null: everything
+  const out = new Set(S.seenCells), rooms = S.rooms || {};
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const r = reg(x, y); if (r && rooms[r]) out.add(K(x, y)); }
+  const st = S.board && S.board.stairs;
+  if (st) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) out.add(K(st.x + dx, st.y + dy));
+  return out;
+}
+
+// ---------- Building the dungeon ----------
+function clear(group) {
+  for (const c of [...group.children]) {
+    group.remove(c);
+    c.traverse(o => { if (o.geometry && o.geometry !== unitBox) o.geometry.dispose(); });
+  }
+}
+
+function build() {
+  clear(dungeon); clear(figures);
+  for (const t of torches) scene.remove(t.light);
+  torches = []; standees = []; cutaway = [];
+  if (!S) return;
+  const WH = opt.walls === "low" ? WALL_LOW : WALL_FULL;
+  M.wall.map.repeat.set(1, WH / 0.5);
+  const known = explored();
+  const isKnown = (x, y) => !known || known.has(K(x, y));
+  const rock = new Set((S.board && S.board.rock) || []);
+  const isRock = (x, y) => rock.has(K(x, y));
+  const open = (x, y) => inB(x, y) && isKnown(x, y) && !isRock(x, y);
+  const doors = S.doors || {};
+  const st = S.board && S.board.stairs;
+  const isStairs = (x, y) => st && x >= st.x && x < st.x + 2 && y >= st.y && y < st.y + 2;
+  const pits = new Set(Object.values(S.traps || {}).filter(t => t.kind === "pit" && t.sprung).map(t => K(t.x, t.y)));
+
+  // Floors: one instanced mesh for room squares, one for corridors.
+  const cells = { room: [], corridor: [] };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+    if (open(x, y) && !isStairs(x, y) && !pits.has(K(x, y))) cells[reg(x, y) ? "room" : "corridor"].push([x, y]);
+  const tile = new THREE.BoxGeometry(1, 0.1, 1);
+  const mtx = new THREE.Matrix4();
+  for (const [kind, list] of Object.entries(cells)) {
+    if (!list.length) continue;
+    const im = new THREE.InstancedMesh(tile, M[kind], list.length);
+    const r = rng(kind === "room" ? 5 : 6);
+    list.forEach(([x, y], i) => {
+      // Turn each tile a random quarter turn so the stones do not repeat.
+      mtx.makeRotationY(Math.floor(r() * 4) * Math.PI / 2).setPosition(x + .5, -0.05, y + .5);
+      im.setMatrixAt(i, mtx);
+    });
+    im.receiveShadow = true;
+    dungeon.add(im);
+  }
+
+  // The stairway (2x2): stone steps going down toward the far side.
+  if (st && isKnown(st.x, st.y)) {
+    for (let i = 0; i < 6; i++) {
+      const h = 0.1 - i * 0.035;
+      const m = box(i % 2 ? M.darkStone : M.stone, 2, 0.1, 1 / 3, st.x + 1, h - 0.1, st.y + (i + .5) / 3);
+      m.castShadow = false;
+    }
+    box(M.darkStone, 2.04, 0.18, 0.06, st.x + 1, -0.04, st.y + 0.03);
+  }
+
+  // Walls: a stone segment on every wall edge next to an open square, and a post on every corner a segment
+  // or a door touches, so joints look solid from every side.
+  const posts = new Set();
+  const edgeSeen = (d, x, y) => {
+    const a = d === "V" ? [x - 1, y] : [x, y - 1];
+    return open(...a) || open(x, y);
+  };
+  const wallMats = [M.wall, M.wall, M.wallTop, M.wallTop, M.wall, M.wall];
+  const segs = [];
+  for (const d of ["V", "H"]) {
+    for (let y = 0; y < H + (d === "H" ? 1 : 0); y++) for (let x = 0; x < W + (d === "V" ? 1 : 0); x++) {
+      const key = `${d}:${x}:${y}`;
+      if (!edgeSeen(d, x, y)) continue;
+      if (key in doors) { addDoor(d, x, y, doors[key], WH); posts.add(K(x, y)); posts.add(d === "V" ? K(x, y + 1) : K(x + 1, y)); continue; }
+      if (!isWallEdge(d, x, y)) continue;
+      segs.push([d, x, y]);
+      posts.add(K(x, y)); posts.add(d === "V" ? K(x, y + 1) : K(x + 1, y));
+    }
+  }
+  if (segs.length) {
+    const im = new THREE.InstancedMesh(unitBox, wallMats, segs.length);
+    const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    segs.forEach(([d, x, y], i) => {
+      if (d === "V") { s.set(WALL_T, WH, 1); p.set(x, WH / 2, y + .5); } else { s.set(1, WH, WALL_T); p.set(x + .5, WH / 2, y); }
+      im.setMatrixAt(i, mtx.compose(p, q, s));
+      cutaway.push({ im, i, x: p.x, z: p.z, sx: s.x, sz: s.z, full: WH, low: WALL_LOW, h: WH });
+    });
+    im.castShadow = true; im.receiveShadow = true;
+    dungeon.add(im);
+  }
+  if (posts.size) {
+    const im = new THREE.InstancedMesh(unitBox, M.post, posts.size);
+    const q = new THREE.Quaternion(), s = new THREE.Vector3(0.24, WH + 0.04, 0.24), p = new THREE.Vector3();
+    [...posts].forEach((k, i) => {
+      const [x, y] = k.split(",").map(Number);
+      im.setMatrixAt(i, mtx.compose(p.set(x, (WH + .04) / 2, y), q, s));
+      cutaway.push({ im, i, x, z: y, sx: .24, sz: .24, full: WH + .04, low: WALL_LOW + .04, h: WH + .04 });
+    });
+    im.castShadow = true; im.receiveShadow = true;
+    dungeon.add(im);
+  }
+
+  // Rock: solid masses, only beside open squares (the rest of the rock is never seen).
+  const near = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([dx, dy]) => open(x + dx, y + dy));
+  const rocks = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isRock(x, y) && near(x, y)) rocks.push([x, y]);
+  if (rocks.length) {
+    const im = new THREE.InstancedMesh(unitBox, M.rock, rocks.length);
+    const q = new THREE.Quaternion(), s = new THREE.Vector3(1, WH - 0.02, 1), p = new THREE.Vector3();
+    rocks.forEach(([x, y], i) => {
+      im.setMatrixAt(i, mtx.compose(p.set(x + .5, (WH - .02) / 2, y + .5), q, s));
+      cutaway.push({ im, i, x: x + .5, z: y + .5, sx: 1, sz: 1, full: WH - .02, low: WALL_LOW - .02, h: WH - .02 });
+    });
+    im.castShadow = true; im.receiveShadow = true;
+    dungeon.add(im);
+  }
+
+  // Furniture, rubble, traps.
+  for (const f of Object.values(S.furniture || {})) if (isKnown(f.x, f.y)) addFurniture(f, open, isRock);
+  for (const b of Object.values(S.blocked || {})) if (isKnown(b.x, b.y)) rubble(b.x, b.y, 0.55, 40 + b.x * 7 + b.y);
+  for (const t of Object.values(S.traps || {})) if (isKnown(t.x, t.y)) addTrap(t);
+
+  // Torches: a warm flickering light over each explored room (at most 8, nearest the camera's target).
+  if (opt.torches) {
+    const seen = Object.keys(ROOMS).filter(k => ROOMS[k].some(([x1, y1, x2, y2]) => isKnown(x1, y1) && isKnown(x2, y2)));
+    const centre = k => { const [x1, y1, x2, y2] = ROOMS[k][0]; return [(x1 + x2 + 1) / 2, (y1 + y2 + 1) / 2]; };
+    const t = controls.target;
+    seen.sort((a, b) => { const [ax, az] = centre(a), [bx, bz] = centre(b); return Math.hypot(ax - t.x, az - t.z) - Math.hypot(bx - t.x, bz - t.z); });
+    seen.slice(0, 8).forEach((k, i) => {
+      const [x, z] = centre(k);
+      const light = new THREE.PointLight("#ffa24a", 6, 7, 1.6);
+      light.position.set(x, 1.5, z);
+      scene.add(light);
+      torches.push({ light, base: 6, phase: i * 1.7 });
+    });
+  }
+
+  addFigures();
+}
+
+// A door on edge (d, x, y): posts each side (from the wall pass), a lintel when walls are tall, and a wooden
+// panel that is closed in the gap or swung open against the wall.
+function addDoor(d, x, y, state, WH) {
+  const g = new THREE.Group();
+  const vert = d === "V";
+  g.position.set(vert ? x : x + .5, 0, vert ? y + .5 : y);
+  if (vert) g.rotation.y = Math.PI / 2;     // local x runs along the edge
+  dungeon.add(g);
+  cutaway.push({ group: g, x: g.position.x, z: g.position.z, full: 1, low: WALL_LOW / WH, h: 1 });
+  const ph = Math.min(WH, 0.85) - 0.02;
+  if (opt.walls !== "low") box(M.darkWood, 1, 0.12, WALL_T + 0.04, 0, WH - 0.12, 0, g);
+  const panel = new THREE.Group();
+  panel.position.set(-0.4, 0, 0);           // the hinge
+  g.add(panel);
+  box(M.wood, 0.78, ph, 0.07, 0.39, 0, 0, panel);
+  box(M.iron, 0.78, 0.05, 0.08, 0.39, ph * 0.2, 0, panel);
+  box(M.iron, 0.78, 0.05, 0.08, 0.39, ph * 0.75, 0, panel);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 6, 12), M.gold);
+  ring.position.set(0.66, ph * 0.5, 0.05);
+  panel.add(ring);
+  if (state === "open") {
+    // Swing into the room side if there is one, else to the south / east.
+    const a = vert ? [x - 1, y] : [x, y - 1];
+    const into = reg(...a) && !reg(x, y) ? -1 : 1;
+    panel.rotation.y = -into * Math.PI / 2 * 0.92;
+  }
+  if (!state) g.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = .35; } });
+}
+
+// Furniture faces away from the wall it stands against: the side of its footprint with the most wall (the long
+// sides only, for long pieces). Models are built along local x (length L) with their back at local -z.
+function addFurniture(f, open, isRock) {
+  const wallish = (d, x, y, ox, oy) => (isWallEdge(d, x, y) || isRock(ox, oy) ? 1 : 0);
+  const score = { n: 0, s: 0, w: 0, e: 0 };
+  for (let x = f.x; x < f.x + f.w; x++) { score.n += wallish("H", x, f.y, x, f.y - 1); score.s += wallish("H", x, f.y + f.h, x, f.y + f.h); }
+  for (let y = f.y; y < f.y + f.h; y++) { score.w += wallish("V", f.x, y, f.x - 1, y); score.e += wallish("V", f.x + f.w, y, f.x + f.w, y); }
+  let sides = f.w > f.h ? ["n", "s"] : f.h > f.w ? ["w", "e"] : ["n", "w", "e", "s"];
+  const back = sides.reduce((a, b) => (score[b] > score[a] ? b : a));
+  const rot = { n: 0, s: Math.PI, w: Math.PI / 2, e: -Math.PI / 2 }[back];
+  const [L, D] = back === "n" || back === "s" ? [f.w, f.h] : [f.h, f.w];
+  const g = new THREE.Group();
+  g.position.set(f.x + f.w / 2, 0, f.y + f.h / 2);
+  g.rotation.y = rot;
+  dungeon.add(g);
+  (MODELS[f.t] || MODELS.generic)(g, L, D);
+}
+
+const MODELS = {
+  generic(g, L, D) { box(M.darkWood, L - .2, .4, D - .2, 0, 0, 0, g); },
+  table(g, L, D, top = M.wood) {
+    box(top, L - .14, .07, D - .14, 0, .42, 0, g);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(M.darkWood, .08, .42, .08, sx * (L / 2 - .16), 0, sz * (D / 2 - .16), g);
+  },
+  sorcerers_table(g, L, D) {
+    MODELS.table(g, L, D, M.cloth);
+    cyl(M.stone, .05, .18, -L / 4, .49, 0, g);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(.08, 12, 10), M.stone);
+    skull.position.set(L / 5, .56, -.05); skull.castShadow = true; g.add(skull);
+  },
+  alchemists_bench(g, L, D) {
+    MODELS.table(g, L, D);
+    const cols = ["#3fa35b", "#4a7fd0", "#c04a3a", "#d0b040"];
+    for (let i = 0; i < 5; i++) {
+      const m = new THREE.MeshStandardMaterial({ color: cols[i % 4], emissive: cols[i % 4], emissiveIntensity: .35, roughness: .2 });
+      cyl(m, .05 + (i % 2) * .02, .14 + (i % 3) * .05, -L / 2 + .3 + i * (L - .6) / 4, .49, -.1 + (i % 2) * .15, g);
+    }
+  },
+  tomb(g, L, D) {
+    box(M.stone, L - .16, .42, D - .2, 0, 0, 0, g);
+    box(M.darkStone, L - .06, .08, D - .1, 0, .42, 0, g);
+    box(M.stone, L * .4, .05, .12, 0, .5, 0, g);
+  },
+  chest(g, L, D) {
+    box(M.wood, .64, .3, .44, 0, 0, 0, g);
+    box(M.darkWood, .66, .1, .46, 0, .3, 0, g);
+    for (const x of [-.22, .22]) box(M.iron, .05, .42, .47, x, 0, 0, g);
+    box(M.gold, .08, .1, .03, 0, .24, .23, g);
+  },
+  fireplace(g, L, D) {
+    const hgt = Math.min(opt.walls === "low" ? .5 : .9, .9);
+    box(M.stone, L - .1, hgt, .5, 0, 0, -D / 2 + .25, g);
+    box(M.pit, L * .5, hgt * .55, .3, 0, 0, -D / 2 + .36, g, false);
+    const fire = box(M.fire, L * .3, .12, .16, 0, 0, -D / 2 + .42, g, false);
+    fire.castShadow = false;
+    box(M.darkStone, L + .02, .08, .58, 0, hgt, -D / 2 + .27, g);
+    const light = new THREE.PointLight("#ff7a2a", 3, 4, 1.6);
+    light.position.set(0, .3, -D / 2 + .7);
+    g.add(light);
+    torches.push({ light, base: 3, phase: 9 });
+  },
+  throne(g, L, D) {
+    box(M.red, .6, .36, .55, 0, 0, 0, g);
+    box(M.gold, .66, 1.0, .1, 0, 0, -.3, g);
+    for (const x of [-.31, .31]) box(M.gold, .06, .55, .5, x, 0, 0, g);
+  },
+  rack(g, L, D) {
+    for (const z of [-.25, .25]) box(M.darkWood, L - .2, .1, .08, 0, .35, z * D, g);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(M.darkWood, .08, .35, .08, sx * (L / 2 - .15), 0, sz * (D / 2 - .2), g);
+    for (const sx of [-1, 1]) { const r = cyl(M.wood, .07, D - .3, sx * (L / 2 - .25), .4, 0, g, 10); r.rotation.x = Math.PI / 2; r.position.y = .47; }
+  },
+  bookcase(g, L, D) {
+    const hgt = opt.walls === "low" ? .6 : 1.05, d = Math.min(D, .4);
+    box(M.darkWood, L - .08, hgt, d, 0, 0, -D / 2 + d / 2, g);
+    const r = rng(21), cols = ["#7a2a22", "#2d4a6b", "#3d5a2a", "#6b5a2a", "#4a2d5a"];
+    const shelves = opt.walls === "low" ? 2 : 4;
+    for (let s = 0; s < shelves; s++) {
+      let x = -L / 2 + .1;
+      while (x < L / 2 - .15) {
+        const bw = .04 + r() * .05;
+        const m = new THREE.MeshStandardMaterial({ color: cols[Math.floor(r() * cols.length)], roughness: .9 });
+        box(m, bw - .01, hgt / shelves * (.6 + r() * .25), .05, x + bw / 2, .04 + s * hgt / shelves, -D / 2 + d + .02, g, false);
+        x += bw;
+      }
+    }
+  },
+  weapons_rack(g, L, D) {
+    box(M.darkWood, L - .2, .08, .14, 0, .15, -D / 2 + .15, g);
+    box(M.darkWood, L - .2, .08, .14, 0, .75, -D / 2 + .15, g);
+    for (let i = 0; i < 4; i++) {
+      const x = -L / 2 + .3 + i * (L - .6) / 3;
+      cyl(M.wood, .02, 1.0, x, 0, -D / 2 + .22, g, 6);
+      box(M.iron, .03, .16, .1, x, .9, -D / 2 + .22, g);
+    }
+  },
+  cupboard(g, L, D) {
+    const hgt = opt.walls === "low" ? .6 : 1.0, d = Math.min(D, .45);
+    box(M.wood, L - .1, hgt, d, 0, 0, -D / 2 + d / 2, g);
+    box(M.darkWood, .02, hgt - .1, .02, 0, .05, -D / 2 + d + .005, g, false);
+    for (const x of [-.06, .06]) box(M.gold, .03, .08, .03, x, hgt / 2, -D / 2 + d + .02, g, false);
+  },
+};
+
+function rubble(x, y, size, seed) {
+  const r = rng(seed);
+  const g = new THREE.Group();
+  g.position.set(x + .5, 0, y + .5);
+  dungeon.add(g);
+  for (let i = 0; i < 9; i++) {
+    const s = (.12 + r() * .2) * size / .55;
+    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), r() < .5 ? M.stone : M.darkStone);
+    m.position.set((r() - .5) * .6, s * .7 + (i > 5 ? .2 : 0), (r() - .5) * .6);
+    m.rotation.set(r() * 3, r() * 3, r() * 3);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+  }
+}
+
+function addTrap(t) {
+  if (t.kind === "pit" && t.sprung) {           // a hole: the floor tile is missing, with rock walls inside
+    const g = new THREE.Group();
+    g.position.set(t.x + .5, 0, t.y + .5);
+    dungeon.add(g);
+    box(M.pit, 1, .02, 1, 0, -.62, 0, g, false);
+    for (const [sx, sz, x, z] of [[1, .06, 0, -.47], [1, .06, 0, .47], [.06, 1, -.47, 0], [.06, 1, .47, 0]]) box(M.pitWall, sx, .6, sz, x, -.6, z, g, false);
+    return;
+  }
+  if (t.kind === "block" && t.sprung) { rubble(t.x, t.y, .7, 90 + t.x * 3 + t.y); return; }
+  // A known, unsprung trap (or a trapped chest): a glowing outline on the floor.
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.3, .38, 4, 1), M.trap);
+  ring.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
+  ring.position.set(t.x + .5, .012, t.y + .5);
+  dungeon.add(ring);
+}
+
+// ---------- Figures ----------
+const loader = new THREE.TextureLoader();
+const texCache = {};
+function pictureTex(url) {
+  if (!texCache[url]) {
+    const t = loader.load(url, () => {});
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    texCache[url] = t;
+  }
+  return texCache[url];
+}
+// A lettered stand-in picture: a round (or square, for allies) token on a post, drawn on a canvas.
+function tokenTex(text, color, square, stroke) {
+  const key = [text, color, square, stroke].join("|");
+  if (!texCache[key]) texCache[key] = canvasTex(128, 192, (g, w, h) => {
+    g.fillStyle = "#2a221d"; g.fillRect(w / 2 - 6, 90, 12, 100);
+    g.fillStyle = color; g.strokeStyle = stroke || "#f2ebdb"; g.lineWidth = 7;
+    g.beginPath();
+    if (square) g.roundRect(14, 4, 100, 100, 16); else g.arc(64, 56, 52, 0, Math.PI * 2);
+    g.fill(); g.stroke();
+    g.fillStyle = "#fff"; g.font = "800 60px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(text, 64, 58);
+  });
+  return texCache[key];
+}
+function labelSprite(name, pips) {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 64;
+  const g = c.getContext("2d");
+  g.font = "700 26px system-ui, sans-serif"; g.textAlign = "center";
+  if (name) { g.lineWidth = 6; g.strokeStyle = "#14100e"; g.strokeText(name, 128, 28); g.fillStyle = "#f2ebdb"; g.fillText(name, 128, 28); }
+  if (pips) for (let i = 0; i < pips[1]; i++) {
+    g.fillStyle = i < pips[0] ? "#6fae6a" : "#4b3f3f";
+    g.fillRect(128 - pips[1] * 9 + i * 18, 40, 14, 10);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
+  s.scale.set(1.2, .3, 1);
+  return s;
+}
+
+// A standee: a picture on an upright plane whose bottom edge stands on the floor, plus a dark base disc. The
+// plane turns about y to face the camera every frame (in animate). Shadows follow the picture's outline.
+function standee(x, z, tex, height, aspect, extra) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  figures.add(g);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: .5, side: THREE.DoubleSide, roughness: .85,
+    emissive: "#ffffff", emissiveMap: tex, emissiveIntensity: .28 });
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.translate(0, .5, 0);
+  const plane = new THREE.Mesh(geo, mat);
+  plane.scale.set(height * aspect, height, 1);
+  plane.rotation.order = "YXZ";             // turn to the camera first, then lean back (updateStandees)
+  plane.castShadow = true;
+  plane.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: .5 });
+  g.add(plane);
+  const base = cyl(M.base, .3, .03, 0, 0, 0, g, 24);
+  base.castShadow = false;
+  standees.push(Object.assign({ group: g, plane, mat, height }, extra));
+  return g;
+}
+
+function addFigures() {
+  for (const m of Object.values(S.monsters || {})) {
+    const mm = MON[m.t] || { abbr: "?" };
+    const g = standee(m.x + .5, m.y + .5, tokenTex(mm.abbr || "?", m.statue ? "#6b6f74" : m.name ? "#1f4d2c" : "#2f6a3c", false, m.statue ? "#c9ced3" : "#0f2416"), .75, 128 / 192);
+    if (m.name || m.maxBody > 1) { const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null); l.position.y = 1.0; g.add(l); }
+  }
+  for (const a of Object.values(S.allies || {})) {
+    if (a.alive === false) { fallenToken(a.x, a.y, a.color || "#8a6d1f"); continue; }
+    const g = standee(a.x + .5, a.y + .5, tokenTex(a.init || (a.name || "A")[0], a.color || "#8a6d1f", true), .75, 128 / 192);
+    const l = labelSprite(a.name, [a.body, a.maxBody]); l.position.y = 1.0; g.add(l);
+  }
+  const placed = {};
+  for (const id of S.order || []) {
+    const h = S.heroes[id], hm = HERO[id] || { color: "#888", init: "?" };
+    if (!h) continue;
+    if (!h.alive) { fallenToken(h.x, h.y, hm.color); continue; }
+    const n = placed[K(h.x, h.y)] = (placed[K(h.x, h.y)] || 0) + 1;
+    const off = [[0, 0], [.22, -.22], [-.22, .22], [.22, .22]][n - 1] || [0, 0];
+    const x = h.x + .5 + off[0], z = h.y + .5 + off[1];
+    let g;
+    if (FIGURE_VIEWS[id]) {
+      const views = Object.fromEntries(FIGURE_VIEWS[id].map(v => [v, pictureTex(`figures/${id}-${v}.png`)]));
+      g = standee(x, z, views.front, FIG_H, .78, { id, views });
+      // An arrow on the floor shows which way he faces (the 4-view pictures depend on it).
+      const arrow = new THREE.Mesh(new THREE.ConeGeometry(.09, .22, 3), M.ring);
+      arrow.rotation.x = Math.PI / 2;
+      arrow.position.set(0, .03, .45);
+      arrow.name = "facing";
+      g.add(arrow);
+    } else {
+      g = standee(x, z, tokenTex(hm.init, hm.color), .8, 128 / 192);
+    }
+    if (S.active === id) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(.36, .43, 32), M.ring);
+      ring.rotation.x = -Math.PI / 2; ring.position.y = .015;
+      g.add(ring);
+    }
+  }
+}
+function fallenToken(x, y, color) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, .06, 24), new THREE.MeshStandardMaterial({ color, roughness: .7, transparent: true, opacity: .75 }));
+  m.position.set(x + .5, .03, y + .5);
+  m.rotation.z = .12;
+  figures.add(m);
+  const s = labelSprite("☠", null);
+  s.position.set(x + .5, .35, y + .5);
+  s.scale.set(.9, .22, 1);
+  figures.add(s);
+}
+
+// Each frame: turn every standee to face the camera (about y only, so it stays upright) and, for 4-view
+// figures, pick the picture from the camera's angle to the figure's facing.
+// Standees also lean back by a third of the camera's elevation, so they do not go paper thin when seen from
+// high up; their feet stay on the floor.
+const camXZ = new THREE.Vector2();
+function updateStandees() {
+  for (const s of standees) {
+    const p = s.group.position;
+    camXZ.set(camera.position.x - p.x, camera.position.z - p.z);
+    s.plane.rotation.y = Math.atan2(camXZ.x, camXZ.y);
+    s.plane.rotation.x = -Math.atan2(camera.position.y, camXZ.length()) / 3;
+    if (!s.views) continue;
+    const f = facing[s.id] || 0;
+    const fwd = [[0, -1], [1, 0], [0, 1], [-1, 0]][f];          // facing as a world (x, z) direction
+    const arrow = s.group.getObjectByName("facing");
+    arrow.visible = opt.views4;
+    arrow.position.set(fwd[0] * .45, .03, fwd[1] * .45);
+    arrow.rotation.set(Math.PI / 2, 0, -Math.atan2(fwd[0], fwd[1]) + Math.PI);
+    let view = "front";
+    if (opt.views4) {
+      // The figure's left is up x forward = (fz, -fx) in (x, z). Front within 45 degrees of facing, back
+      // within 45 degrees of behind, otherwise the side the camera is on.
+      const len = camXZ.length() || 1, cx = camXZ.x / len, cz = camXZ.y / len;
+      const ahead = cx * fwd[0] + cz * fwd[1], left = cx * fwd[1] - cz * fwd[0];
+      view = ahead > Math.SQRT1_2 ? "front" : ahead < -Math.SQRT1_2 ? "back" : left > 0 ? "left" : "right";
+    }
+    const tex = s.views[view];
+    if (s.mat.map !== tex) {
+      s.mat.map = s.mat.emissiveMap = tex;
+      s.plane.customDepthMaterial.map = tex;
+      s.mat.needsUpdate = s.plane.customDepthMaterial.needsUpdate = true;
+    }
+    const img = tex.image;
+    if (img && img.width) s.plane.scale.x = s.height * img.width / img.height;
+    s.view = view;
+  }
+}
+
+// Cutaway: pieces more than a quarter square in front of the camera's target (toward the camera) ease down to low
+// walls, the rest ease back up. Seen from any side, the near walls are low and the far ones full height.
+const cq = new THREE.Quaternion(), cs = new THREE.Vector3(), cp = new THREE.Vector3(), cm = new THREE.Matrix4();
+function updateCutaway() {
+  const t = controls.target;
+  let dx = camera.position.x - t.x, dz = camera.position.z - t.z;
+  const len = Math.hypot(dx, dz) || 1;
+  dx /= len; dz /= len;
+  const dirty = new Set();
+  for (const c of cutaway) {
+    const front = opt.walls === "cut" && (c.x - t.x) * dx + (c.z - t.z) * dz > 0.25;
+    const want = front ? c.low : c.full;
+    if (Math.abs(c.h - want) < 1e-3) continue;
+    c.h += (want - c.h) * 0.2;
+    if (Math.abs(c.h - want) < 2e-3) c.h = want;
+    if (c.group) { c.group.scale.y = c.h; continue; }
+    c.im.setMatrixAt(c.i, cm.compose(cp.set(c.x, c.h / 2, c.z), cq, cs.set(c.sx, c.h, c.sz)));
+    dirty.add(c.im);
+  }
+  for (const im of dirty) im.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- Camera helpers ----------
+let orbitAnim = null;
+function orbit(by) {                       // orbit by `by` radians around the target, eased
+  const off = camera.position.clone().sub(controls.target);
+  orbitAnim = { from: Math.atan2(off.x, off.z), to: Math.atan2(off.x, off.z) + by, t0: performance.now() };
+}
+function focusActive() {
+  const h = S && S.active && S.heroes[S.active];
+  if (!h) return;
+  const to = new THREE.Vector3(h.x + .5, 0, h.y + .5);
+  const shift = to.clone().sub(controls.target);
+  controls.target.add(shift);
+  camera.position.add(shift);
+  const off = camera.position.clone().sub(controls.target);
+  if (off.length() > 9) camera.position.copy(controls.target).add(off.setLength(9));
+}
+function setView(azDeg, polarDeg, dist, tx, tz) {    // for screenshots: window.b3d.setView(...)
+  if (tx != null) controls.target.set(tx, 0, tz);
+  const az = azDeg * Math.PI / 180, po = polarDeg * Math.PI / 180;
+  camera.position.set(controls.target.x + dist * Math.sin(po) * Math.sin(az), dist * Math.cos(po), controls.target.z + dist * Math.sin(po) * Math.cos(az));
+  controls.update();
+}
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+function animate(now) {
+  if (orbitAnim) {
+    const k = Math.min(1, (now - orbitAnim.t0) / 450), e = k * k * (3 - 2 * k);
+    const a = orbitAnim.from + (orbitAnim.to - orbitAnim.from) * e;
+    const off = camera.position.clone().sub(controls.target);
+    const r = Math.hypot(off.x, off.z);
+    camera.position.set(controls.target.x + r * Math.sin(a), camera.position.y, controls.target.z + r * Math.cos(a));
+    if (k >= 1) orbitAnim = null;
+  }
+  // Keep the target over the board.
+  controls.target.x = Math.max(0, Math.min(W, controls.target.x));
+  controls.target.z = Math.max(0, Math.min(H, controls.target.z));
+  controls.target.y = 0;
+  controls.update();
+  for (const t of torches) t.light.intensity = t.base * (0.85 + 0.1 * Math.sin(now / 90 + t.phase) + 0.06 * Math.sin(now / 37 + t.phase * 3));
+  updateStandees();
+  updateCutaway();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+
+// ---------- Boot ----------
+function bindToggle(id, key) { $(id).addEventListener("change", e => { opt[key] = e.target.checked; build(); }); }
+function setViews(four) { opt.views4 = four; $("views4").classList.toggle("on", four); $("views1").classList.toggle("on", !four); }
+
+(async function boot() {
+  const r = await (await fetch("/api/roster")).json();
+  HERO = r.heroes;
+  MON = r.monsters;
+  bindToggle("allBox", "all"); bindToggle("torchBox", "torches");
+  $("wallSel").addEventListener("change", e => { opt.walls = e.target.value; build(); });
+  $("views4").addEventListener("click", () => setViews(true));
+  $("views1").addEventListener("click", () => setViews(false));
+  $("turnFig").addEventListener("click", () => { facing.barbarian = (facing.barbarian + 1) % 4; });
+  $("rotL").addEventListener("click", () => orbit(-Math.PI / 4));
+  $("rotR").addEventListener("click", () => orbit(Math.PI / 4));
+  $("focus").addEventListener("click", focusActive);
+  document.addEventListener("keydown", e => {
+    const k = e.key.toLowerCase();
+    if (k === "q") orbit(-Math.PI / 4);
+    if (k === "e") orbit(Math.PI / 4);
+    if (k === "f") focusActive();
+    if (k === "r") facing.barbarian = (facing.barbarian + 1) % 4;
+  });
+  const db = HQDB.connect({ onStatus: t => ($("status").textContent = t) });
+  let first = true;
+  db.doc("game/state").onSnapshot(snap => {
+    S = snap.exists ? snap.data() : null;
+    $("title").textContent = S && S.board ? `Quest ${S.board.quest}: ${S.board.name}` : "HeroQuest";
+    build();
+    if (first && S) { first = false; focusActive(); }
+  }, err => ($("status").textContent = "Lost connection (" + err.code + ")"));
+  // For screenshots and tests.
+  window.b3d = { state: () => S, camera, controls, setView, facing, setViews, build,
+    views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })) };
+  requestAnimationFrame(animate);
+})();

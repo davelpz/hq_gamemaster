@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HeroQuest Table: 3D prototype</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  /* Phase 1 prototype of the 3D board (issue #22): display only. The real board is index.html. */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e0b0a; color: #e8dbbd;
+               font-family: "Alegreya Sans", system-ui, sans-serif; }
+  .bar { position: fixed; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;
+         padding: 8px 14px; background: rgba(20, 16, 14, .85); font-size: 14px; z-index: 2; }
+  .bar b { font-family: Cinzel, Georgia, serif; letter-spacing: .04em; }
+  .bar label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .bar .muted { opacity: .6; }
+  .bar button { background: #3a2f28; color: #e8dbbd; border: 1px solid #6e5a4b; border-radius: 4px; padding: 3px 9px;
+                cursor: pointer; font: inherit; }
+  .bar button.on { background: #6e5a4b; }
+  .bar select { background: #3a2f28; color: #e8dbbd; border: 1px solid #6e5a4b; border-radius: 4px; font: inherit; }
+  .help { position: fixed; left: 14px; bottom: 10px; font-size: 13px; opacity: .65; pointer-events: none; }
+  canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/" } }
+</script>
+</head>
+<body>
+<div class="bar">
+  <b id="title">HeroQuest</b>
+  <span class="muted">3D prototype, display only</span>
+  <label><input type="checkbox" id="allBox"> Show whole map</label>
+  <label>Walls <select id="wallSel">
+    <option value="cut" selected>Cutaway</option><option value="full">Full height</option><option value="low">Low</option>
+  </select></label>
+  <label><input type="checkbox" id="torchBox" checked> Torchlight</label>
+  <span>Barbarian:
+    <button type="button" id="views4" class="on" title="Four pictures: front, back and the two sides">4 views</button>
+    <button type="button" id="views1" title="The front picture only, always facing you">1 view</button>
+    <button type="button" id="turnFig" title="Turn the Barbarian a quarter turn (R)">Turn him (R)</button>
+  </span>
+  <button type="button" id="rotL" title="Orbit left (Q)">&#x27F2; Q</button>
+  <button type="button" id="rotR" title="Orbit right (E)">E &#x27F3;</button>
+  <button type="button" id="focus" title="Center on the active hero (F)">Focus (F)</button>
+  <span class="muted" id="status">Connecting…</span>
+</div>
+<canvas id="view"></canvas>
+<div class="help">Drag to orbit, right-drag (or Shift-drag) to pan, wheel to zoom. Q / E orbit, F focus, R turns the Barbarian.</div>
+<script>
+  // Show any error in the bar: the page is a prototype and a blank canvas tells nobody anything.
+  const showErr = t => { const el = document.getElementById("status"); el.textContent = "Error: " + t; el.style.color = "#ff8a7a"; el.style.opacity = 1; };
+  window.addEventListener("error", e => showErr(e.message + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : "")));
+  window.addEventListener("unhandledrejection", e => showErr(String(e.reason && e.reason.message || e.reason)));
+  // three.js needs WebGL 2.
+  if (!document.createElement("canvas").getContext("webgl2"))
+    window.addEventListener("DOMContentLoaded", () => showErr("this browser has no WebGL 2 (check that hardware acceleration is on)"));
+</script>
+<script src="js/hqdb.js"></script>
+<script type="module" src="js/board3d/board3d.js"></script>
+</body>
+</html>
