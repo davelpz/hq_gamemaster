@@ -180,7 +180,15 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
 - Saves (third batch): #11 (`schemaVersion` on game/state and the campaign, ordered migration steps in
   `hqgm/migrations.py` with a test each; the old ad hoc patches are steps 1 to 3, the campaign `party` is
   campaign step 1) and #10 (TypedDicts for game/state, heroes, monsters, allies, turn, traps and the campaign
-  in `hqgm/rules/schema.py`; mypy checks the rules and actions against them) done.
+  in `hqgm/rules/schema.py`; mypy checks the rules and actions against them) done. Merged as PR #16.
+- #7 (the board stops computing rules): `hqgm/rules/options.py` works out reachable squares and paths, the
+  escorted ally's move, doors, jumps, disarms, attacks per monster and weapon, spells and usable items, from
+  game/state alone, and the server adds it to the game/state it sends browsers (`options`, not stored).
+  board.js lost `reachable`, `allyReachable`, `jumpLandings`, `disarmable`, `canMelee`, `attackOptions`,
+  `hasToolKit` and its copies of the spell cards, spell targets and usable items. Small gains: a ranged
+  or thrown attack is offered only at a monster in sight (from what the heroes know), and no moves are
+  offered while a defense roll waits. Still on the board: the fog drawing (`exploredSet`) and the armory's
+  list of equippable artifacts.
 
 ## M9. Expansions (after the 2021 base game is complete)
 

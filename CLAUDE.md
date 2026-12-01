@@ -60,6 +60,9 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 - Tests are named by topic (`test_spells.py`, `test_search.py`), not by milestone. Shared helpers for the
   rules tests are in `tests/rigs.py`; the `rig` fixture (scripted dice) is in `tests/conftest.py`.
 - Never send `notes`, deck `remaining` or (from M3) the quest map to a browser. Add a test for every new path.
+- The board computes no rules. What it highlights and enables comes from `S.options` (`hqgm/rules/options.py`,
+  built from game/state alone and added on the way to the browser). A new action or card that the board
+  offers gets its option there, with a test in `tests/test_options.py`.
 - UI: plain HTML/CSS/JS, no bundler, no framework. Keep the artifact look. `SLOW` in board.js and `--slow`
   in board.css change together.
 - MCP SDK is v2: `from mcp.server.mcpserver import MCPServer` (FastMCP was renamed). Check the installed

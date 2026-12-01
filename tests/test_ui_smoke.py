@@ -329,8 +329,8 @@ def test_a_found_trap_on_the_board_jump_squares_and_disarm(page, live_server):
     try:
         page.locator("#actions button", has_text="Roll to move").click()
         page.wait_for_function("S.turn.moveRoll === 2")
-        assert sorted(j["to"] for j in page.evaluate("jumpLandings('dwarf')")) == [[3, 15], [4, 14]]
-        assert page.evaluate("reachable('dwarf').ends.has('3,14') && !reachable('dwarf').ends.has('4,14')")
+        assert sorted(j["to"] for j in page.evaluate("S.options.turn.jumps")) == [[3, 15], [4, 14]]
+        assert page.evaluate("S.options.turn.move.ends.includes('3,14') && !S.options.turn.move.ends.includes('4,14')")
         page.locator("#actions button", has_text="Disarm the pit trap").click()   # a skull is fine for the Dwarf
         page.wait_for_function("S.turn.actionDone === true")
     finally:
@@ -355,7 +355,7 @@ def test_sir_ragnar_is_drawn_and_his_escort_moves_him(page, live_server):
     finally:
         dice.set_rng(previous)
     expect(page.locator("#actions button", has_text="Roll to move")).to_have_count(0)   # own turn over
-    assert page.evaluate("allyReachable(S.allies.ragnar).ends.has('3,15')")
+    assert page.evaluate("S.options.turn.ally.ends.includes('3,15')")
     page.locator('#board rect.ally-reach[x="123"][y="603"]').click()                    # square 3,15
     page.wait_for_function("S.allies.ragnar.y === 15 && S.turn.allyLeft === 0")
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 15]})["ok"]
@@ -480,4 +480,4 @@ def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
         page.wait_for_function("S.turn.moveRoll === 2")
     finally:
         dice.set_rng(previous)
-    assert page.evaluate("[...reachable('barbarian').ends.keys()].every(k => exploredSet().has(k))")
+    assert page.evaluate("S.options.turn.move.ends.every(k => exploredSet().has(k))")
