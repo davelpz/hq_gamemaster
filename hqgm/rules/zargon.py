@@ -17,7 +17,7 @@ hqgm.dice. ``fx`` = {"id", "ts"} and ``now`` (epoch ms) are passed in by the cal
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from .. import dice
 from ..board import cell_key, in_bounds, reg
@@ -30,19 +30,20 @@ from .figures import label, mref, occupied, static_blockers
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach
 from .reveal import log, reveal_all
+from .schema import GameState, Monster
 from .spells import cast_dread_spell
 from .traps import in_pit, monster_dice
 from .turns import settle
 
 
-def _skips(state: dict[str, Any], m: dict[str, Any]) -> bool:
+def _skips(state: GameState, m: Monster) -> bool:
     """Tempest and the like: ``skipRound`` equal to the current round means the monster does nothing."""
     return m.get("skipRound") is not None and m.get("skipRound") == state.get("round")
 
 
 # ----- looking -----
 
-def _note_here(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> dict[str, Any] | None:
+def _note_here(state: GameState, quest: dict[str, Any], x: int, y: int) -> dict[str, Any] | None:
     """The quest note whose letter is in the same room as (x, y), for resolving a search."""
     room = reg(x, y)
     if not room:
@@ -55,7 +56,7 @@ def _note_here(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> 
     return None
 
 
-def monster_options(state: dict[str, Any], quest: dict[str, Any], mid: str) -> dict[str, Any]:
+def monster_options(state: GameState, quest: dict[str, Any], mid: str) -> dict[str, Any]:
     m = (state.get("monsters") or {}).get(mid)
     if not m:
         on_board = ", ".join(state.get("monsters") or {}) or "none"
@@ -72,17 +73,18 @@ def monster_options(state: dict[str, Any], quest: dict[str, Any], mid: str) -> d
     }
 
 
-def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
+def situation(state: GameState, quest: dict[str, Any]) -> dict[str, Any]:
     """Everything Claude needs for a ZT or a resolve, without the full state blob."""
     blockers = static_blockers(quest, state)
     heroes = []
     for hid in state.get("order", []):
         h = state["heroes"][hid]
-        e = {"id": hid, "at": [h["x"], h["y"]], "body": h["body"], "maxBody": h["maxBody"], "mind": h["mind"],
+        e: dict[str, Any] = {"id": hid, "at": [h["x"], h["y"]], "body": h["body"], "maxBody": h["maxBody"], "mind": h["mind"],
              "attack": h["attack"], "defend": h["defend"], "alive": h.get("alive", True), "gold": h.get("gold", 0)}
+        hd = cast(dict[str, Any], h)
         for k in ("bonusAttack", "rockSkin", "armor", "effects", "spellRing", "carrying"):
-            if h.get(k):
-                e[k] = h[k]
+            if hd.get(k):
+                e[k] = hd[k]
         if h.get("alive", True) and in_pit(state, h["x"], h["y"]):
             e["inPit"] = True                   # one fewer combat die to attack and defend
         used = (state.get("spellsUsed") or {}).get(hid)
@@ -118,15 +120,15 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
     lines = [f"Round {state.get('round')}, phase {state.get('phase')}"
              + (f", {label(state['active'])}'s turn" if state.get("active") else "")
              + (", Zargon's turn already done" if state.get("phase") == "zargon" and state.get("zargonDone") else "")]
-    for h in heroes:
-        lines.append(f"{label(h['id'])} at {h['at'][0]},{h['at'][1]}: Body {h['body']}/{h['maxBody']}"
-                     + ("" if h["alive"] else " (fallen)") + (" IN A PIT" if h.get("inPit") else "")
-                     + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in h['effects'])}]" if h.get("effects") else ""))
-    for m in monsters:
+    for hv in heroes:
+        lines.append(f"{label(hv['id'])} at {hv['at'][0]},{hv['at'][1]}: Body {hv['body']}/{hv['maxBody']}"
+                     + ("" if hv["alive"] else " (fallen)") + (" IN A PIT" if hv.get("inPit") else "")
+                     + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in hv['effects'])}]" if hv.get("effects") else ""))
+    for mv in monsters:
         opts = "; ".join(f"can attack {o['hero'] if o.get('ally') else label(o['hero'])} from {o['from'][0]},{o['from'][1]} "
-                         f"({o['steps']} steps)" for o in m["canAttack"])
-        lines.append(f"{m['name']} ({m['id']}) at {m['at'][0]},{m['at'][1]}: Body {m['body']}, Move {m['move']}, "
-                     f"Attack {m['attack']}" + (" SKIPS THIS TURN" if m.get("skipsThisTurn") else "")
+                         f"({o['steps']} steps)" for o in mv["canAttack"])
+        lines.append(f"{mv['name']} ({mv['id']}) at {mv['at'][0]},{mv['at'][1]}: Body {mv['body']}, Move {mv['move']}, "
+                     f"Attack {mv['attack']}" + (" SKIPS THIS TURN" if mv.get("skipsThisTurn") else "")
                      + (f". {opts}" if opts else ". No hero in reach."))
     lines += summary_lines(state)
     known_traps = list((state.get("traps") or {}).values())
@@ -152,7 +154,7 @@ def situation(state: dict[str, Any], quest: dict[str, Any]) -> dict[str, Any]:
 
 # ----- acting -----
 
-def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict[str, Any]],
+def zargon_turn(state: GameState, quest: dict[str, Any], actions: list[dict[str, Any]],
                 narration: str, fx: dict[str, Any]) -> dict[str, Any]:
     """Run Zargon's whole turn. ``actions`` = [{"monster", "to"?: [x, y], "attack"?: hero}], in order.
 
@@ -178,7 +180,7 @@ def zargon_turn(state: dict[str, Any], quest: dict[str, Any], actions: list[dict
     for i, a in enumerate(actions):
         where = f"action {i + 1}"
         mid = a.get("monster") if isinstance(a, dict) else None
-        m = (state.get("monsters") or {}).get(mid)
+        m = (state.get("monsters") or {}).get(str(mid))
         if not m or mid is None:
             on_board = ", ".join(state.get("monsters") or {}) or "none"
             raise Illegal(f"{where}: no monster {mid!r} on the board. On the board: {on_board}.")
@@ -274,7 +276,7 @@ def _card_deck(cards: dict[str, Any], name: str, deck: str | None) -> str:
     raise Illegal(f"No card named {name!r}{' in ' + deck if deck else ''}. Use lookup_card to find the exact name.")
 
 
-def narrate(state: dict[str, Any], text: str, rev: int, now: int, cards: dict[str, Any],
+def narrate(state: GameState, text: str, rev: int, now: int, cards: dict[str, Any],
             note: dict[str, Any] | None = None, card: dict[str, Any] | None = None) -> None:
     """Log line (Zargon voice), plus optionally a parchment note and/or a card shown big on the board.
 
@@ -308,14 +310,14 @@ TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests
 ALLY_FIELDS = {"x": int, "y": int, "body": int, "alive": bool, "escort": str, "safe": bool}
 
 
-def _check_square(state: dict[str, Any], quest: dict[str, Any], x: Any, y: Any, what: str) -> None:
+def _check_square(state: GameState, quest: dict[str, Any], x: Any, y: Any, what: str) -> None:
     if not (isinstance(x, int) and isinstance(y, int) and in_bounds(x, y)):
         raise Illegal(f"{what}: {x},{y} is not on the board.")
     if cell_key(x, y) in static_blockers(quest, state):
         raise Illegal(f"{what}: {x},{y} is rock, a blocked square or furniture.")
 
 
-def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any], reason: str) -> list[str]:
+def gm_adjust(state: GameState, quest: dict[str, Any], patch: dict[str, Any], reason: str) -> list[str]:
     """Apply a GM ruling. Returns what changed. Raises Illegal for unknown ids, fields or bad values.
 
     * ``heroes``: {id: {field: value}} with fields from HERO_FIELDS. Setting body without alive also sets
@@ -365,11 +367,12 @@ def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any
                 raise Illegal(f"Hero {hid}.{k} must be {HERO_FIELDS[k].__name__}.")
         if "x" in fields or "y" in fields:
             _check_square(state, quest, fields.get("x", h["x"]), fields.get("y", h["y"]), f"hero {hid}")
+        hd = cast(dict[str, Any], h)       # field names from the patch, checked against HERO_FIELDS above
         for k, v in fields.items():
             if v is None:
-                h.pop(k, None)
+                hd.pop(k, None)
             else:
-                h[k] = v
+                hd[k] = v
         if "body" in fields:
             h["body"] = max(0, min(h["maxBody"], h["body"]))
             if "alive" not in fields:
@@ -391,11 +394,12 @@ def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any
                 raise Illegal(f"Monster {mid}.{k} must be {MONSTER_FIELDS[k].__name__}.")
         if "x" in fields or "y" in fields:
             _check_square(state, quest, fields.get("x", m["x"]), fields.get("y", m["y"]), f"monster {mid}")
+        md = cast(dict[str, Any], m)       # field names from the patch, checked against MONSTER_FIELDS above
         for k, v in fields.items():
             if v is None:
-                m.pop(k, None)
+                md.pop(k, None)
             else:
-                m[k] = v
+                md[k] = v
         if m["body"] <= 0:
             del state["monsters"][mid]
             state.setdefault("dead", []).append(mid)
@@ -411,14 +415,14 @@ def gm_adjust(state: dict[str, Any], quest: dict[str, Any], patch: dict[str, Any
                     raise Illegal(f'doors: {key!r} must be a door of this quest set to "open" or "closed".')
                 state.setdefault("doors", {})[key] = st
         else:
-            state[k] = v
+            cast(dict[str, Any], state)[k] = v   # one of TOP_FIELDS
         changed.append(f"{k} set")
     log(state, f"Zargon rules: {reason.strip()}", True)
     settle(state)
     return changed
 
 
-def trigger_event(state: dict[str, Any], quest: dict[str, Any], letter: str, rev: int, now: int,
+def trigger_event(state: GameState, quest: dict[str, Any], letter: str, rev: int, now: int,
                   escort: str | None = None) -> dict[str, Any]:
     """Play a quest note of kind "event" (Quest 2: finding Sir Ragnar sounds the alarm): reveal the whole map
     and open every door when the note says so, and show the note as a scroll. An "ally" in the note (Sir
@@ -441,11 +445,11 @@ def trigger_event(state: dict[str, Any], quest: dict[str, Any], letter: str, rev
     if note.get("ally"):
         add_ally(state, note["ally"], escort or (state.get("active") if state.get("phase") == "heroes" else None))
     return {"event": letter, "revealed": [m["id"] for m in found], "doorsOpened": bool(note.get("openAllDoors")),
-            "ally": (state.get("allies") or {}).get((note.get("ally") or {}).get("id"))}
+            "ally": (state.get("allies") or {}).get(str((note.get("ally") or {}).get("id")))}
 
 
-def place_monster(state: dict[str, Any], quest: dict[str, Any], kind: str, at: list[int],
-                  name: str | None = None, mid: str | None = None) -> dict[str, Any]:
+def place_monster(state: GameState, quest: dict[str, Any], kind: str, at: list[int],
+                  name: str | None = None, mid: str | None = None) -> Monster:
     """Put a monster on a free square, with the stats from its card (quest stats if the quest has that type)."""
     if not is_monster_type(kind):
         raise Illegal(f"Unknown monster type {kind!r}. Types: {', '.join(monster_types())}.")

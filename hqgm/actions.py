@@ -14,7 +14,6 @@ What it owns:
   new ``fx`` events a deterministic id ``s<rev>`` plus the server time;
 * running :func:`hqgm.rules.turns.settle` after every write (here and in :func:`zargon_merge`), so the
   next round starts as soon as Zargon is done and the last defense is rolled;
-* :func:`migrate`: bringing saves from before M3 up to date.
 
 What it does not own: the rules themselves (hqgm.rules) and who may call what (server.py, mcp_tools.py).
 """
@@ -27,13 +26,13 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import deck as deckmod
 from .rules import Illegal, allies, combat, fx_rev, intents, items, spells, traps, turns
 from .rules import campaign as camp
-from .rules.allies import add_ally
 from .rules.reveal import log
+from .rules.schema import Campaign, GameState
 from .store import Doc, DocStore
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -54,7 +53,7 @@ async def ensure_quest(store: DocStore, n: int) -> dict[str, Any]:
     return quest
 
 
-def _quest_number(state: dict[str, Any] | None, requested: Any = None) -> int:
+def quest_number(state: dict[str, Any] | None, requested: Any = None) -> int:
     if requested is not None:
         return int(requested)
     return int((state or {}).get("quest") or 1)
@@ -74,7 +73,18 @@ def _xy(args: dict[str, Any], field: str, action: str, what: str = "") -> list[i
     return [int(v[0]), int(v[1])]
 
 
-def _hero_turn(state: dict[str, Any], args: dict[str, Any], check_defense: bool = False) -> str:
+def game_state(doc: Doc) -> GameState:
+    """A private copy of a stored game/state, typed for the rules. The store holds plain JSON dicts; the
+    rules take :class:`hqgm.rules.schema.GameState`, which is the same dict with its keys known to mypy."""
+    return cast(GameState, copy.deepcopy(doc.data))
+
+
+def campaign_of(doc: Doc | None) -> Campaign | None:
+    """A private copy of the stored campaign, typed for the rules (None: no campaign yet)."""
+    return cast(Campaign, copy.deepcopy(doc.data)) if doc else None
+
+
+def _hero_turn(state: GameState, args: dict[str, Any], check_defense: bool = False) -> str:
     """The active hero's id (``args.hero``, when given, must be them). ``check_defense``: also refuse while a
     defense roll or the Potion of Battle choice is waiting."""
     hid, _ = intents.active_hero(state, args.get("hero"))
@@ -86,7 +96,7 @@ def _hero_turn(state: dict[str, Any], args: dict[str, Any], check_defense: bool 
 @dataclass(frozen=True)
 class Ctx:
     """Everything a handler may need for one action. ``state`` is mutated in place."""
-    state: dict[str, Any]
+    state: GameState
     quest: dict[str, Any]
     args: dict[str, Any]
     fx: dict[str, Any]
@@ -237,7 +247,7 @@ REGISTRY: dict[str, Action] = {
 ACTIONS: dict[str, str] = {name: a.help for name, a in REGISTRY.items()}
 
 
-def apply_action(state: dict[str, Any], quest: dict[str, Any], action: str, args: dict[str, Any],
+def apply_action(state: GameState, quest: dict[str, Any], action: str, args: dict[str, Any],
                  fx: dict[str, Any], from_board: bool = True) -> None:
     """Run one action on ``state`` (mutated in place). Pure apart from dice. ``new_game``, ``buy`` and
     ``equip`` are not here (see :class:`Action`).
@@ -265,27 +275,29 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     current = store.get("game/state")
     if action != "new_game" and current is None:
         raise Illegal("No game yet. Start one with new_game.")
-    quest = await ensure_quest(store, _quest_number(current.data if current else None, args.get("quest")))
+    quest = await ensure_quest(store, quest_number(current.data if current else None, args.get("quest")))
     # Re-read after the await above: another write may have landed while the quest loaded.
     current = store.get("game/state")
     prev_rev = int((current.data.get("rev") if current else 0) or 0)
-    fx = {"id": f"s{prev_rev + 1}", "ts": clock if clock is not None else now_ms()}
+    fx: dict[str, Any] = {"id": f"s{prev_rev + 1}", "ts": clock if clock is not None else now_ms()}
 
     if action in ("buy", "equip"):
+        assert current is not None                 # checked above: only new_game runs without a game
         return await _armory(store, quest, current, action, args, prev_rev)
     if action == "new_game":
-        cdoc = store.get("campaign")
-        state = intents.new_game(quest, prev_rev, fx["ts"], camp.party(cdoc.data if cdoc else None))
-        if cdoc:
+        campaign = campaign_of(store.get("campaign"))
+        state = intents.new_game(quest, prev_rev, int(fx["ts"]), camp.party(campaign))
+        if campaign:
             # Restarting a quest mid-campaign: the heroes come in with their campaign kit, not the starter kit.
-            camp.apply_to_state(state, quest, cdoc.data)
+            camp.apply_to_state(state, quest, campaign)
         # A restart is a new attempt: the Treasure deck is shuffled whole again, less the potions the heroes
         # bring in from the campaign (the same deck load_quest deals). Cards drawn in the abandoned attempt
         # are not kept.
-        minus = camp.carried_treasure(cdoc.data) if cdoc else None
+        minus = camp.carried_treasure(campaign) if campaign else None
         await store.set("zargon/deck", deckmod.new_deck(quest["id"], minus))
     else:
-        state = copy.deepcopy(current.data)
+        assert current is not None
+        state = game_state(current)
         apply_action(state, quest, action, args, fx, from_board)
     state["rev"] = prev_rev + 1
     state["by"] = "server"
@@ -301,51 +313,12 @@ async def _armory(store: DocStore, quest: dict[str, Any], current: Doc, action: 
     if hero not in current.data["heroes"]:
         raise Illegal(f"No hero {hero!r}.")
     cdoc = store.get("campaign")
-    campaign = copy.deepcopy(cdoc.data) if cdoc else camp.new_campaign()
+    campaign = campaign_of(cdoc) or camp.new_campaign()
     item = str(args.get("item"))
     line = camp.buy(campaign, hero, item) if action == "buy" else camp.equip(campaign, hero, item)
-    state = copy.deepcopy(current.data)
+    state = game_state(current)
     camp.apply_to_state(state, quest, campaign)
     log(state, line)
     state["rev"], state["by"] = prev_rev + 1, "server"
     await store.set("campaign", campaign, cdoc.version if cdoc else None)
     return await store.set("game/state", state, current.version)
-
-
-async def migrate(store: DocStore) -> bool:
-    """Bring a save from before M3 up to date. Returns True when it changed anything.
-
-    * add ``game/state.board`` (the public part of the quest map the browser used to read from zargon/questN);
-    * drop furniture ``note`` letters, which the old board copied into public state and which tell the
-      players which room holds a quest note.
-    """
-    current = store.get("game/state")
-    if current is None:
-        return False
-    quest = await ensure_quest(store, _quest_number(current.data))
-    current = store.get("game/state")   # re-read after the await
-    state = copy.deepcopy(current.data)
-    changed = False
-    if "board" not in state:
-        state["board"] = intents.public_board(quest)
-        changed = True
-    elif quest.get("parchment") and not state["board"].get("parchment"):
-        state["board"]["parchment"] = quest["parchment"]     # 29 Nov 2026: the board can show it again
-        changed = True
-    for f in (state.get("furniture") or {}).values():
-        if isinstance(f, dict) and "note" in f:
-            del f["note"]
-            changed = True
-    # Playtest, 28 Nov 2026: an event with an ally (Quest 2's X) played before allies were drawn. Put him on
-    # the board where the note says, escorted by the hero whose turn it is (gm_adjust can change both).
-    for letter in state.get("notesTaken") or []:
-        ally = ((quest.get("notes") or {}).get(letter) or {}).get("ally")
-        if ally and ally["id"] not in (state.get("allies") or {}):
-            add_ally(state, ally, state.get("active") if state.get("phase") == "heroes" else None)
-            changed = True
-    if not changed:
-        return False
-    state["rev"] = int(current.data.get("rev") or 0) + 1
-    state["by"] = "server"
-    await store.set("game/state", state, current.version)
-    return True

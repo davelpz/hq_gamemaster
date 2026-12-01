@@ -23,9 +23,10 @@ from typing import Any
 from ..board import cell_key, door_cells, in_bounds
 from .figures import ally_squares, hero_squares, living_allies, monster_squares, static_blockers
 from .geometry import can_melee, step_edge_blocks
+from .schema import GameState
 
 
-def monster_reach(state: dict[str, Any], quest: dict[str, Any], mid: str,
+def monster_reach(state: GameState, quest: dict[str, Any], mid: str,
                   blockers: set[str] | None = None) -> dict[str, int]:
     """Every square monster ``mid`` can end its move on, with the number of steps (0 = stay put)."""
     m = state["monsters"][mid]
@@ -52,7 +53,7 @@ def monster_reach(state: dict[str, Any], quest: dict[str, Any], mid: str,
     return {k: d for k, d in dist.items() if k not in others}
 
 
-def attack_options(state: dict[str, Any], quest: dict[str, Any], mid: str,
+def attack_options(state: GameState, quest: dict[str, Any], mid: str,
                    reach: dict[str, int] | None = None) -> list[dict[str, Any]]:
     """For each living hero the monster can attack this turn: the closest square to attack from.
 
@@ -79,7 +80,7 @@ def attack_options(state: dict[str, Any], quest: dict[str, Any], mid: str,
     return out
 
 
-def doorway_squares(state: dict[str, Any], reach: dict[str, int]) -> list[list[int]]:
+def doorway_squares(state: GameState, reach: dict[str, int]) -> list[list[int]]:
     """Reachable squares right next to an open door: the choke points a monster can hold."""
     out = []
     for key, st in (state.get("doors") or {}).items():

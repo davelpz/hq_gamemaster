@@ -26,12 +26,13 @@ from typing import Any
 from ..board import H, W, cell_key, door_cells, in_bounds, reg
 from ..roster import monster_name
 from .geometry import los
+from .schema import GameState
 
 LOG_MAX = 80
 PUBLIC_FURNITURE_KEYS = ("id", "t", "x", "y", "w", "h")
 
 
-def log(state: dict[str, Any], msg: str, quiet: bool = False) -> None:
+def log(state: GameState, msg: str, quiet: bool = False) -> None:
     """Append a log line the way board.js does (``z`` marks a Zargon-voice line)."""
     entries = state.setdefault("log", [])
     entries.append({"r": state.get("round") or 1, "m": msg, "z": bool(quiet)})
@@ -58,7 +59,7 @@ def rock_set(quest: dict[str, Any]) -> set[str]:
     return set(quest.get("rock", []))
 
 
-def add_monster(state: dict[str, Any], m: dict[str, Any]) -> None:
+def add_monster(state: GameState, m: dict[str, Any]) -> None:
     """Put a quest monster on the board (same fields the board created)."""
     state.setdefault("seenM", []).append(m["id"])
     state.setdefault("monsters", {})[m["id"]] = {
@@ -68,11 +69,11 @@ def add_monster(state: dict[str, Any], m: dict[str, Any]) -> None:
     }
 
 
-def _seen(state: dict[str, Any], mid: str) -> bool:
+def _seen(state: GameState, mid: str) -> bool:
     return mid in (state.get("seenM") or [])
 
 
-def reveal_room(state: dict[str, Any], quest: dict[str, Any], room: str | None) -> list[dict[str, Any]]:
+def reveal_room(state: GameState, quest: dict[str, Any], room: str | None) -> list[dict[str, Any]]:
     """Reveal a whole room once. Returns the monsters found (also logged)."""
     if not room:
         return []
@@ -110,7 +111,7 @@ def reveal_room(state: dict[str, Any], quest: dict[str, Any], room: str | None) 
     return found
 
 
-def visible_corridor(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> set[str]:
+def visible_corridor(state: GameState, quest: dict[str, Any], x: int, y: int) -> set[str]:
     """Corridor squares (not rock) a figure at (x, y) can see, plus its own square."""
     doors = state.get("doors") or {}
     blocked = all_blocked(quest)
@@ -125,7 +126,7 @@ def visible_corridor(state: dict[str, Any], quest: dict[str, Any], x: int, y: in
     return visible
 
 
-def _remember(state: dict[str, Any], keys: Any) -> None:
+def _remember(state: GameState, keys: Any) -> None:
     """Add corridor squares to ``seenCells`` (the fog lifts there for good), in the order first seen."""
     seen = state.setdefault("seenCells", [])
     have = set(seen)
@@ -135,7 +136,7 @@ def _remember(state: dict[str, Any], keys: Any) -> None:
             have.add(k)
 
 
-def reveal_from(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) -> list[dict[str, Any]]:
+def reveal_from(state: GameState, quest: dict[str, Any], x: int, y: int) -> list[dict[str, Any]]:
     """A hero looks around from (x, y). Returns every monster found (room and corridor)."""
     found = reveal_room(state, quest, reg(x, y))
     visible = visible_corridor(state, quest, x, y)
@@ -161,7 +162,7 @@ def reveal_from(state: dict[str, Any], quest: dict[str, Any], x: int, y: int) ->
     return found + spotted
 
 
-def reveal_all(state: dict[str, Any], quest: dict[str, Any], open_doors: bool = False) -> list[dict[str, Any]]:
+def reveal_all(state: GameState, quest: dict[str, Any], open_doors: bool = False) -> list[dict[str, Any]]:
     """Put everything on the board (a quest event such as Quest 2's alarm): every room with its furniture,
     blocked squares and monsters, every corridor monster and blocked square, and every door (opened when
     ``open_doors``). Secret doors stay hidden unless already found. Returns the monsters revealed."""
@@ -195,7 +196,7 @@ def quest_door(quest: dict[str, Any], key: str) -> dict[str, Any] | None:
     return next((d for d in quest.get("doors", []) + quest.get("secretDoors", []) if d["key"] == key), None)
 
 
-def open_door_reveal(state: dict[str, Any], quest: dict[str, Any], key: str,
+def open_door_reveal(state: GameState, quest: dict[str, Any], key: str,
                      viewer: tuple[int, int] | None) -> list[dict[str, Any]]:
     """Open a door, reveal both sides, and let ``viewer`` (the active hero's square) look again."""
     d = quest_door(quest, key)

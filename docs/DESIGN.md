@@ -60,6 +60,7 @@ hq_gamemaster/
     actions.py              runs a rules intent against the store (used by /ws act and MCP tools)
     board.py                the fixed 26 x 19 board: rooms, regions, edge keys, walls
     roster.py               heroes and monster types from data/heroes.json and data/monsters.json
+    migrations.py           save schema versions and the ordered steps that upgrade an old save
     cards.py                card data from data/cards.json: lookups, properties (flag), name normalisation
     rules/                  pure rules (section 7): figures.py and geometry.py at the bottom, then reveal,
                             effects, turns, traps, allies, intents, combat, spells, items, search, zargon
@@ -100,10 +101,16 @@ sections 1 to 3. Summary:
 
 | Path | Owner | Contents |
 |---|---|---|
-| `game/state` | shared | Live game: `quest, board{quest, name, goal, parchment, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone, allies` |
+| `game/state` | shared | Live game (TypedDict `GameState` in `hqgm/rules/schema.py`): `schemaVersion, quest, board{quest, name, goal, parchment, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone, allies` |
 | `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, wandering, secretDoors, traps, notes` (hero character cards are in `data/heroes.json` since issue #1; an old save's `heroStats` is ignored) |
 | `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
-| `campaign` (M7) | server, read by browsers | `party[]` (hero ids in turn order; a save without it plays its `heroes` in stored order), `heroes{id:{name, gold, items[], weapons[], weapon, armor[]}}, completed[], lostArtifacts[], history[]`. Written by `end_quest` and the armory intents; `load_quest` and Restart quest build heroes from it (`rules/campaign.py: hero_stats`). game/state phase `armory` = between quests. |
+| `campaign` (M7) | server, read by browsers | `schemaVersion`, `party[]` (hero ids in turn order; a save without it plays its `heroes` in stored order), `heroes{id:{name, gold, items[], weapons[], weapon, armor[]}}, completed[], lostArtifacts[], history[]`. Written by `end_quest` and the armory intents; `load_quest` and Restart quest build heroes from it (`rules/campaign.py: hero_stats`). game/state phase `armory` = between quests. |
+
+Schema versions (issue #11): game/state and the campaign carry `schemaVersion` (a save without one is
+version 0). On startup `hqgm/migrations.py` runs every step above a document's version, in order, and stamps
+the new version; a document from newer code is left alone with a warning. New documents are born at
+`STATE_SCHEMA` / `CAMPAIGN_SCHEMA` (`hqgm/rules/__init__.py`). The shapes are TypedDicts in
+`hqgm/rules/schema.py` (issue #10): type hints only, the documents stay plain JSON dicts.
 
 Store semantics (`hqgm/store.py`), identical to the artifact db:
 - integer `version` per document, +1 on every write; `if_version` mismatch is a conflict;
@@ -322,8 +329,10 @@ functions over the store.
 
 - Unit: store semantics, deck rules, every rules module (table-driven, e.g. "orc at (14,8) with Move 8
   can reach (9,9) through open door V:16:9").
-- Static checks: `ruff check hqgm tests scripts` and `mypy` (on `hqgm/rules`, lenient until game/state has
-  TypedDicts, issue #10). Both must be clean, like the tests.
+- Static checks: `ruff check hqgm tests scripts` and `mypy` (the rules against the TypedDicts in
+  `hqgm/rules/schema.py`, plus actions, roster, cards, quests and migrations; `actions.game_state` is where the
+  store's plain dicts become typed). Both must be clean, like the tests. `tests/test_schema.py` checks at run
+  time that every key the code writes is declared.
 - Server: TestClient WebSocket tests for access control and push updates.
 - MCP: `scripts/smoke_mcp.py` against a running server; `tests/test_mcp.py` runs the same checks with the SDK
   client against uvicorn on a free port (`live_server` fixture), directly and through the stdio relay.

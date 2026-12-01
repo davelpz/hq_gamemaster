@@ -176,7 +176,11 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   from the quest files, the board reads names and colors from `/api/roster`), #3 (item and spell handler
   registries, card properties `passive`, `rusts`, `atDeath` in cards.json, one apostrophe-safe name match)
   and #13 (tests named by topic) done. 527 pytest tests pass.
-  Left on the board for #7: spell school per card, spell texts and item targets in board.js.
+  Left on the board for #7: spell school per card, spell texts and item targets in board.js. Merged as PR #15.
+- Saves (third batch): #11 (`schemaVersion` on game/state and the campaign, ordered migration steps in
+  `hqgm/migrations.py` with a test each; the old ad hoc patches are steps 1 to 3, the campaign `party` is
+  campaign step 1) and #10 (TypedDicts for game/state, heroes, monsters, allies, turn, traps and the campaign
+  in `hqgm/rules/schema.py`; mypy checks the rules and actions against them) done.
 
 ## M9. Expansions (after the 2021 base game is complete)
 

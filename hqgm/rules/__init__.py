@@ -10,6 +10,12 @@ The functions mutate the ``state`` dict they are given. Callers pass a deep copy
 """
 
 
+# The schemaVersion new documents are born with. Bump one together with a new step in hqgm/migrations.py
+# (tests/test_migrations.py checks they match).
+STATE_SCHEMA = 3       # game/state
+CAMPAIGN_SCHEMA = 1    # campaign
+
+
 def fx_rev(fx: dict) -> int:
     """The game/state rev a write will get, from its fx id: ``s12`` (an intent, hqgm.actions) or ``z12`` (a
     Zargon tool, hqgm.zargon). Card reveals and scrolls use it for their own ids (``r12``)."""

@@ -33,6 +33,7 @@ from ..roster import hero_label
 from . import Illegal
 from .geometry import los, step_edge_blocks
 from .reveal import all_blocked, rock_set
+from .schema import Ally, GameState, Monster, Trap
 
 ORTHOGONAL = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
@@ -44,49 +45,49 @@ def label(hid: str | None) -> str:
     return hero_label(hid)
 
 
-def mref(m: dict[str, Any]) -> dict[str, Any]:
+def mref(m: Monster) -> dict[str, Any]:
     """The reference to a monster that combat animations (game/state.fx) carry."""
     return {"k": "m", "id": m["id"], "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"]}
 
 
 # ----- who stands where -----
 
-def living_allies(state: dict[str, Any]) -> list[dict[str, Any]]:
+def living_allies(state: GameState) -> list[Ally]:
     return [a for a in (state.get("allies") or {}).values() if a.get("alive", True)]
 
 
-def ally_squares(state: dict[str, Any]) -> set[str]:
+def ally_squares(state: GameState) -> set[str]:
     """Squares holding a living ally."""
     return {cell_key(a["x"], a["y"]) for a in living_allies(state)}
 
 
-def ally_at(state: dict[str, Any], x: int, y: int) -> dict[str, Any] | None:
+def ally_at(state: GameState, x: int, y: int) -> Ally | None:
     return next((a for a in living_allies(state) if (a["x"], a["y"]) == (x, y)), None)
 
 
-def hero_squares(state: dict[str, Any], except_hero: str | None = None) -> set[str]:
+def hero_squares(state: GameState, except_hero: str | None = None) -> set[str]:
     """Squares holding a living hero (a fallen hero does not block)."""
     return {cell_key(h["x"], h["y"]) for hid, h in state["heroes"].items() if h.get("alive") and hid != except_hero}
 
 
-def hero_at(state: dict[str, Any], x: int, y: int, except_hero: str | None = None) -> str | None:
+def hero_at(state: GameState, x: int, y: int, except_hero: str | None = None) -> str | None:
     """The id of a living hero on (x, y), other than ``except_hero``, or None."""
     return next((hid for hid, h in state["heroes"].items()
                  if hid != except_hero and h.get("alive") and (h["x"], h["y"]) == (x, y)), None)
 
 
-def monster_squares(state: dict[str, Any], except_monster: str | None = None) -> set[str]:
+def monster_squares(state: GameState, except_monster: str | None = None) -> set[str]:
     """Squares holding a monster on the board."""
     return {cell_key(m["x"], m["y"]) for mid, m in (state.get("monsters") or {}).items() if mid != except_monster}
 
 
-def occupied(state: dict[str, Any]) -> set[str]:
+def occupied(state: GameState) -> set[str]:
     """Squares holding any figure: living heroes, monsters and living allies. Used for line of sight, for
     stepping off rubble and for placing new monsters: an ally (Sir Ragnar) counts like a hero everywhere."""
     return hero_squares(state) | monster_squares(state) | ally_squares(state)
 
 
-def on_stairs(state: dict[str, Any], x: int, y: int) -> bool:
+def on_stairs(state: GameState, x: int, y: int) -> bool:
     """Is (x, y) on the 2 x 2 stairway? Figures may share it (heroes start there together)."""
     st = (state.get("board") or {}).get("stairs")
     if not st:
@@ -96,23 +97,23 @@ def on_stairs(state: dict[str, Any], x: int, y: int) -> bool:
 
 # ----- squares nobody may enter -----
 
-def known_traps(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def known_traps(state: GameState) -> dict[str, Trap]:
     """The traps the heroes know about: game/state.traps, {"x,y": {...}} (hqgm.rules.traps owns them)."""
     return state.get("traps") or {}
 
 
-def rubble(state: dict[str, Any]) -> set[str]:
+def rubble(state: GameState) -> set[str]:
     """Squares under a sprung falling block: blocked for heroes and monsters for the rest of the quest."""
     return {k for k, t in known_traps(state).items() if t.get("kind") == "block" and t.get("sprung")}
 
 
-def furniture_in_place(quest: dict[str, Any], state: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def furniture_in_place(quest: dict[str, Any], state: GameState | None = None) -> list[dict[str, Any]]:
     """The quest's furniture minus pieces carried off (Quest 4's chests: game/state.furnitureGone)."""
     gone = set((state or {}).get("furnitureGone") or [])
     return [f for f in quest.get("furniture", []) if f["id"] not in gone]
 
 
-def static_blockers(quest: dict[str, Any], state: dict[str, Any] | None = None) -> set[str]:
+def static_blockers(quest: dict[str, Any], state: GameState | None = None) -> set[str]:
     """Squares no figure may enter, from the full quest map: rock, blocked squares, rubble and furniture
     still in place (whole footprint). Figures are not included."""
     out = set(rock_set(quest))
@@ -126,7 +127,7 @@ def static_blockers(quest: dict[str, Any], state: dict[str, Any] | None = None) 
     return out
 
 
-def blocker_at(state: dict[str, Any], quest: dict[str, Any], x: int, y: int,
+def blocker_at(state: GameState, quest: dict[str, Any], x: int, y: int,
                through_rock: bool = False, through_monsters: bool = False) -> str | None:
     """What stops a hero or an ally from stepping onto (x, y), using the full quest map; None when free.
 
@@ -157,7 +158,7 @@ def blocker_at(state: dict[str, Any], quest: dict[str, Any], x: int, y: int,
     return None
 
 
-def check_step(state: dict[str, Any], quest: dict[str, Any], frm: tuple[int, int], to: tuple[int, int], *,
+def check_step(state: GameState, quest: dict[str, Any], frm: tuple[int, int], to: tuple[int, int], *,
                through_rock: bool = False, through_monsters: bool = False) -> None:
     """The checks every one-square step shares, for a hero or an ally. Raises :class:`Illegal`.
 
@@ -174,7 +175,7 @@ def check_step(state: dict[str, Any], quest: dict[str, Any], frm: tuple[int, int
         raise Illegal(f"The way is blocked by {blocker}.")
 
 
-def free_neighbours(state: dict[str, Any], x: int, y: int) -> list[tuple[int, int]]:
+def free_neighbours(state: GameState, x: int, y: int) -> list[tuple[int, int]]:
     """Free squares next to (x, y) that the figure standing there may step to: for leaving fallen rubble.
 
     Uses only what the players can see (rock, revealed blocked squares and furniture, rubble, figures), so
@@ -193,14 +194,14 @@ def free_neighbours(state: dict[str, Any], x: int, y: int) -> list[tuple[int, in
 
 # ----- sight and space -----
 
-def can_see(state: dict[str, Any], quest: dict[str, Any], a: tuple[int, int], b: tuple[int, int]) -> bool:
+def can_see(state: GameState, quest: dict[str, Any], a: tuple[int, int], b: tuple[int, int]) -> bool:
     """Line of sight from square ``a`` to square ``b`` (centre to centre): walls, closed doors, blocked
     squares and figures in between (heroes, monsters and allies; Dave, 30 Nov 2026) block it. A square
     always sees itself."""
     return a == b or los(state.get("doors") or {}, all_blocked(quest), a[0], a[1], b[0], b[1], occupied(state))
 
 
-def free_squares_around(state: dict[str, Any], quest: dict[str, Any], x: int, y: int, n: int) -> list[tuple[int, int]]:
+def free_squares_around(state: GameState, quest: dict[str, Any], x: int, y: int, n: int) -> list[tuple[int, int]]:
     """The ``n`` free squares closest to (x, y), walking out through open edges (summoned and wandering
     monsters). Squares with a figure on them, allies included, are skipped."""
     blocked = static_blockers(quest, state) | occupied(state)

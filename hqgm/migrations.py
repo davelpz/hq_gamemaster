@@ -1,0 +1,150 @@
+"""Save schema versions and the ordered steps that bring an old save up to date (issue #11).
+
+Saves outlive the code that wrote them: a session file from last week must still load after the game
+grows. Each document that changes shape carries ``schemaVersion`` (an int; a save written before versions
+existed has none, which counts as 0). On startup :func:`migrate_store` runs, in order, every step above the
+document's version, then stamps the new version. Each step takes the document from version N-1 to N.
+
+What it owns: the step lists (:data:`STATE_STEPS` for game/state, :data:`CAMPAIGN_STEPS` for the campaign),
+running them on a store, and the rule that a document from a newer version of the code is left alone.
+What it does not own: the version numbers new documents are born with (``STATE_SCHEMA`` and
+``CAMPAIGN_SCHEMA`` in hqgm.rules, used by new_game and new_campaign; a test checks they match the number of
+steps here) and the rules the steps call.
+
+Changing the shape of game/state or the campaign:
+1. write a step function here (pure: it changes the dict in place, given the quest map),
+2. append it to the list with a one-line description,
+3. bump ``STATE_SCHEMA`` / ``CAMPAIGN_SCHEMA`` in hqgm/rules/__init__.py,
+4. add a test that an old document comes out right (tests/test_migrations.py).
+A step must not fail on a document that already has the change: saves from before versions existed may
+have had some of the early patches applied by the old ad hoc migration.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, cast
+
+from .actions import ensure_quest, quest_number
+from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, intents
+from .rules.allies import add_ally
+from .rules.schema import GameState
+from .store import DocStore
+
+log = logging.getLogger("hqgm")
+
+
+@dataclass(frozen=True)
+class Step:
+    """One migration: takes a document from version ``to - 1`` to ``to``."""
+    to: int
+    what: str
+    run: Callable[[dict[str, Any], dict[str, Any]], None]   # (document, quest map)
+
+
+# ----- game/state -----
+
+def _m3_public_board(state: dict[str, Any], quest: dict[str, Any]) -> None:
+    """M3: the board stops reading the private quest map. game/state gets ``board`` (the public part of the
+    map), and furniture ``note`` letters, which the old board copied into public state and which tell the
+    players which room holds a quest note, are removed."""
+    if "board" not in state:
+        state["board"] = intents.public_board(quest)
+    for f in (state.get("furniture") or {}).values():
+        if isinstance(f, dict):
+            f.pop("note", None)
+
+
+def _allies_from_events(state: dict[str, Any], quest: dict[str, Any]) -> None:
+    """Playtest, 28 Nov 2026: an event with an ally (Quest 2's X) played before allies were drawn. Put him on
+    the board where the note says, escorted by the hero whose turn it is (gm_adjust can change both)."""
+    for letter in state.get("notesTaken") or []:
+        ally = ((quest.get("notes") or {}).get(letter) or {}).get("ally")
+        if ally and ally["id"] not in (state.get("allies") or {}):
+            add_ally(cast(GameState, state), ally, state.get("active") if state.get("phase") == "heroes" else None)
+
+
+def _parchment(state: dict[str, Any], quest: dict[str, Any]) -> None:
+    """29 Nov 2026: the quest's parchment text joins ``board``, so the board can show it again."""
+    board = state.setdefault("board", intents.public_board(quest))
+    if quest.get("parchment") and not board.get("parchment"):
+        board["parchment"] = quest["parchment"]
+
+
+STATE_STEPS: list[Step] = [
+    Step(1, "public board info added, furniture notes removed (M3)", _m3_public_board),
+    Step(2, "allies placed for ally events already played", _allies_from_events),
+    Step(3, "quest parchment added to the public board", _parchment),
+]
+
+
+# ----- campaign -----
+
+def _party(campaign: dict[str, Any], quest: dict[str, Any]) -> None:
+    """Issue #1: the campaign names who plays and in what order (``party``). Before, the heroes were the four
+    2021 heroes, stored in turn order."""
+    campaign.setdefault("party", list(campaign.get("heroes") or {}))
+
+
+CAMPAIGN_STEPS: list[Step] = [
+    Step(1, "party (who plays, in turn order) added", _party),
+]
+
+
+# ----- running them -----
+
+def upgrade(doc: dict[str, Any], quest: dict[str, Any], steps: list[Step], latest: int) -> list[str]:
+    """Run the steps ``doc`` has not had, in place. Returns what was done (empty: already up to date).
+
+    A document from a newer version of the code is left as it is: guessing what it means could lose data.
+    Raises ValueError for it, so the caller can say so.
+    """
+    have = int(doc.get("schemaVersion") or 0)
+    if have > latest:
+        raise ValueError(f"schemaVersion {have} is newer than this code knows ({latest}); update the code")
+    done = []
+    for step in steps:
+        if step.to > have:
+            step.run(doc, quest)
+            done.append(step.what)
+    doc["schemaVersion"] = latest
+    return done if have < latest else []
+
+
+async def migrate_store(store: DocStore) -> list[str]:
+    """Bring game/state and the campaign in ``store`` up to date. Returns a line per step run, for the log.
+
+    game/state gets ``rev + 1`` and ``by = "server"`` like any server write, so an open board takes it.
+    """
+    out: list[str] = []
+    current = store.get("game/state")
+    if current is not None:
+        quest = await ensure_quest(store, quest_number(current.data))
+        current = store.get("game/state")   # re-read after the await
+        if current is not None:
+            state = copy.deepcopy(current.data)
+            try:
+                done = upgrade(state, quest, STATE_STEPS, STATE_SCHEMA)
+            except ValueError as e:
+                log.warning("game/state not migrated: %s", e)
+                done = []
+            if done:
+                state["rev"] = int(current.data.get("rev") or 0) + 1
+                state["by"] = "server"
+                await store.set("game/state", state, current.version)
+                out += [f"game/state: {d}" for d in done]
+    cdoc = store.get("campaign")
+    if cdoc is not None:
+        campaign = copy.deepcopy(cdoc.data)
+        try:
+            done = upgrade(campaign, {}, CAMPAIGN_STEPS, CAMPAIGN_SCHEMA)
+        except ValueError as e:
+            log.warning("campaign not migrated: %s", e)
+            done = []
+        if done:
+            await store.set("campaign", campaign, cdoc.version)
+            out += [f"campaign: {d}" for d in done]
+    return out

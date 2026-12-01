@@ -40,12 +40,13 @@ from . import effects as fx_
 from .figures import can_see, label
 from .geometry import can_melee
 from .reveal import log
+from .schema import GameState, Hero
 from .turns import finish_action
 
 WORN_SLOTS = ("weapon", "armor", "shield", "helmet", "bracers")
 
 
-def _spend(state: dict[str, Any], hero: str, item: str) -> None:
+def _spend(state: GameState, hero: str, item: str) -> None:
     """Move one copy of ``item`` from the hero's items to itemsUsed."""
     items = state.setdefault("items", {}).setdefault(hero, [])
     items.remove(item)
@@ -61,7 +62,7 @@ def _deck_of(item: str) -> str:
 class ItemUse:
     """One use of an item, handed to its handler. A handler changes ``state``, may add to ``caption`` (the card
     reveal's line) and ``result`` (returned to the caller), and raises Illegal when the card says no."""
-    state: dict[str, Any]
+    state: GameState
     quest: dict[str, Any]
     hero: str
     item: str
@@ -72,7 +73,7 @@ class ItemUse:
     result: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def h(self) -> dict[str, Any]:
+    def h(self) -> Hero:
         return self.state["heroes"][self.hero]
 
     @property
@@ -112,7 +113,7 @@ def item(*names: str, fallen: bool = False) -> Callable[[Handler], Handler]:
     return deco
 
 
-def use_item(state: dict[str, Any], quest: dict[str, Any], hero: str, item: str, target: str | None,
+def use_item(state: GameState, quest: dict[str, Any], hero: str, item: str, target: str | None,
              rev: int, now: int) -> dict[str, Any]:
     """Use (drink, invoke) an item the hero carries, as its card says. Returns what happened, or
     ``{"needs_ruling": ...}`` for a card with no handler (Claude applies it with gm_adjust)."""
@@ -260,7 +261,7 @@ def _rod_of_telekinesis(c: ItemUse) -> None:
 
 # ----- handing items over -----
 
-def give_item(state: dict[str, Any], giver: str, to: str, item: str) -> None:
+def give_item(state: GameState, giver: str, to: str, item: str) -> None:
     """Hand an item to another hero. Only on the giver's turn; it does not use the action."""
     if state.get("phase") != "heroes" or state.get("active") != giver:
         raise Illegal(f"Items are given on the giver's own turn (it is not the {label(giver)}'s turn).")

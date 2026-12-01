@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from hqgm import actions, dice
+from hqgm import actions, dice, migrations
 from hqgm.rules import Illegal, allies, combat
 from hqgm.rules import zargon as rz
 from hqgm.rules.intents import hero_end_turn, new_game, roll_move, step
@@ -169,12 +169,13 @@ def test_zargon_can_hand_him_to_a_new_escort():
 def test_a_save_from_before_allies_gets_sir_ragnar_on_load():
     s = found_ragnar("dwarf")
     del s["allies"]
+    s["schemaVersion"] = 1          # saved before step 2
     store = DocStore()
 
     async def go():
         await store.set("game/state", s)
         await store.set("zargon/quest2", Q2)
-        assert await actions.migrate(store) is True
+        assert await migrations.migrate_store(store)
         return store.get("game/state").data
     data = asyncio.run(go())
     ragnar = data["allies"]["ragnar"]
