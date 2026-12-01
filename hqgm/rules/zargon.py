@@ -20,7 +20,8 @@ from __future__ import annotations
 from typing import Any
 
 from .. import dice
-from ..board import MONSTER_NAMES, MONSTER_STATS, cell_key, in_bounds, monster_name, reg
+from ..board import cell_key, in_bounds, reg
+from ..roster import is_monster_type, monster_name, monster_types, new_monster
 from . import Illegal
 from . import effects as fx_
 from .allies import add_ally, summary_lines
@@ -446,8 +447,8 @@ def trigger_event(state: dict[str, Any], quest: dict[str, Any], letter: str, rev
 def place_monster(state: dict[str, Any], quest: dict[str, Any], kind: str, at: list[int],
                   name: str | None = None, mid: str | None = None) -> dict[str, Any]:
     """Put a monster on a free square, with the stats from its card (quest stats if the quest has that type)."""
-    if kind not in MONSTER_STATS:
-        raise Illegal(f"Unknown monster type {kind!r}. Types: {', '.join(MONSTER_STATS)}.")
+    if not is_monster_type(kind):
+        raise Illegal(f"Unknown monster type {kind!r}. Types: {', '.join(monster_types())}.")
     if not (isinstance(at, (list, tuple)) and len(at) == 2):
         raise Illegal('"at" must be [x, y].')
     x, y = int(at[0]), int(at[1])
@@ -462,10 +463,8 @@ def place_monster(state: dict[str, Any], quest: dict[str, Any], kind: str, at: l
         mid = f"wm{n}"
     elif mid in used:
         raise Illegal(f"Monster id {mid!r} is already used.")
-    st = MONSTER_STATS[kind]
-    m = {"id": mid, "t": kind, "x": x, "y": y, "name": name, "body": st["body"], "maxBody": st["body"],
-         "attack": st["attack"], "defend": st["defend"], "move": st["move"], "mind": st["mind"]}
+    m = new_monster(kind, mid, x, y, name)
     state.setdefault("monsters", {})[mid] = m
     state.setdefault("seenM", []).append(mid)
-    log(state, f"{name or MONSTER_NAMES[kind]} appears!", True)
+    log(state, f"{monster_name(m)} appears!", True)
     return m

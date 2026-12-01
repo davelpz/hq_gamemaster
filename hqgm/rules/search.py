@@ -25,7 +25,8 @@ from typing import Any
 
 from .. import cards, dice
 from .. import deck as deckmod
-from ..board import MONSTER_STATS, cell_key, door_cells, monster_name, reg
+from ..board import cell_key, door_cells, reg
+from ..roster import is_monster_type, monster_name, new_monster
 from . import Illegal
 from . import effects as fx_
 from .combat import hero_weapons
@@ -174,7 +175,7 @@ def resolve_request(state: dict[str, Any], quest: dict[str, Any], deck: dict[str
 def _wandering(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[str, Any]) -> dict[str, Any]:
     """The quest's wandering monster appears next to the searcher and attacks at once."""
     kind = quest.get("wandering")
-    if kind not in MONSTER_STATS:
+    if not is_monster_type(kind):
         return {"needs_ruling": f"The quest's wandering monster ({kind!r}) has no stat card here; place it with place_monster."}
     h = state["heroes"][hid]
     squares = free_squares_around(state, quest, h["x"], h["y"], 1)
@@ -186,9 +187,7 @@ def _wandering(state: dict[str, Any], quest: dict[str, Any], hid: str, fx: dict[
     while f"wm{n}" in used:
         n += 1
     mid = f"wm{n}"
-    st = MONSTER_STATS[kind]
-    m = {"id": mid, "t": kind, "x": x, "y": y, "name": None, "body": st["body"], "maxBody": st["body"],
-         "attack": st["attack"], "defend": st["defend"], "move": st["move"], "mind": st["mind"]}
+    m = new_monster(str(kind), mid, x, y)
     state.setdefault("monsters", {})[mid] = m
     state.setdefault("seenM", []).append(mid)
     adjacent = abs(x - h["x"]) + abs(y - h["y"]) == 1

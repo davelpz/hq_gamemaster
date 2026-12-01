@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import cards, dice
-from ..board import monster_name
+from ..roster import monster_name
 from . import Illegal, fx_rev
 from . import effects as fx_
 from .allies import fall as ally_fall

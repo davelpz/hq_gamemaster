@@ -1,0 +1,136 @@
+"""Hero spells (Spell cards), each checked against its card text with fixed dice."""
+
+from __future__ import annotations
+
+import pytest
+from rigs import FX, QUEST, orc, turn_of
+
+from hqgm.rules import Illegal, combat, effects
+from hqgm.rules.intents import roll_move, step
+from hqgm.rules.spells import cast_hero_spell
+
+
+def test_spell_school_turn_and_once_per_quest(rig):
+    rig()
+    s = turn_of("wizard", orc("or9", 4, 17))
+    with pytest.raises(Illegal, match="does not know Earth"):
+        cast_hero_spell(s, QUEST, "wizard", "Rock Skin", "wizard", FX)
+    with pytest.raises(Illegal, match="own turn"):
+        cast_hero_spell(s, QUEST, "elf", "Rock Skin", "elf", FX)
+    cast_hero_spell(s, QUEST, "wizard", "Courage", "barbarian", FX)
+    assert s["spellsUsed"]["wizard"] == ["Courage"] and s["turn"]["actionDone"]
+    assert s["reveal"]["card"] == "Courage" and s["reveal"]["deck"] == "spells"
+    s["turn"]["actionDone"] = False
+    with pytest.raises(Illegal, match="already cast Courage"):
+        cast_hero_spell(s, QUEST, "wizard", "Courage", "barbarian", FX)
+
+
+def test_line_of_sight_is_needed(rig):
+    rig()
+    s = turn_of("wizard", orc("or9", 3, 18))           # outside room O, the door H:3:18 is closed
+    with pytest.raises(Illegal, match="cannot see"):
+        cast_hero_spell(s, QUEST, "wizard", "Fire of Wrath", "or9", FX)
+
+
+def test_ball_of_flame_and_fire_of_wrath(rig):
+    rig(reds=(5, 2))                                    # one save: Ball of Flame does 1 of 2
+    s = turn_of("wizard", orc("or9", 4, 17, body=3, maxBody=3))
+    out = cast_hero_spell(s, QUEST, "wizard", "Ball of Flame", "or9", FX)
+    assert out["damage"] == 1 and s["monsters"]["or9"]["body"] == 2
+    rig(reds=(6,))
+    s = turn_of("wizard", orc("or9", 4, 17))
+    assert cast_hero_spell(s, QUEST, "wizard", "Fire of Wrath", "or9", FX)["damage"] == 0
+    rig(reds=(3,))
+    s = turn_of("wizard", orc("or9", 4, 17))
+    cast_hero_spell(s, QUEST, "wizard", "Fire of Wrath", "or9", FX)
+    assert "or9" in s["dead"] and "or9" not in s["monsters"]
+
+
+def test_genie_attack_and_door(rig):
+    rig(faces=("skull",))                               # 5 skulls; the orc defends with 2 skulls, no black shields
+    s = turn_of("wizard", orc("or9", 4, 17))
+    out = cast_hero_spell(s, QUEST, "wizard", "Genie", "or9", FX)
+    assert out["damage"] == 5 and "or9" in s["dead"] and s["fx"]["ev"][0]["a"]["id"] == "wizard"
+    s = turn_of("wizard")
+    cast_hero_spell(s, QUEST, "wizard", "Genie", None, FX, door="H:3:18")
+    assert s["doors"]["H:3:18"] == "open"
+
+
+def test_sleep_and_tempest_on_monsters(rig):
+    rig(reds=(1, 1))                                    # the orc (Mind 2) fails to resist
+    s = turn_of("wizard", orc("or9", 4, 17), {"id": "sk9", "t": "skeleton", "x": 4, "y": 16, "name": None,
+                                              "body": 1, "maxBody": 1, "attack": 2, "defend": 2, "move": 6, "mind": 0})
+    cast_hero_spell(s, QUEST, "wizard", "Sleep", "or9", FX)
+    assert effects.has(s["monsters"]["or9"], "sleep")
+    s = turn_of("wizard", {"id": "sk9", "t": "skeleton", "x": 4, "y": 16, "name": None, "body": 1, "maxBody": 1,
+                           "attack": 2, "defend": 2, "move": 6, "mind": 0})
+    with pytest.raises(Illegal, match="mummies, zombies or skeletons"):
+        cast_hero_spell(s, QUEST, "wizard", "Sleep", "sk9", FX)
+    s = turn_of("wizard", orc("or9", 4, 17))
+    cast_hero_spell(s, QUEST, "wizard", "Tempest", "or9", FX)
+    assert s["monsters"]["or9"]["skipRound"] == 1
+
+
+def test_courage_adds_two_dice_once_and_rock_skin_adds_one_until_hurt(rig):
+    rig(faces=("white",))
+    s = turn_of("barbarian", orc("or9", 1, 13 + 0))     # placeholder position, moved next to the barbarian below
+    s["monsters"]["or9"].update(x=1, y=16)
+    s["heroes"]["barbarian"].update(x=1, y=17)
+    effects.add(s["heroes"]["barbarian"], "attackDice", "Courage", n=2, breakNoLos=True)
+    combat.attack(s, "barbarian", "or9", FX)
+    assert len(s["fx"]["ev"][0]["atk"]) == 5 and not effects.has(s["heroes"]["barbarian"], "attackDice")
+    # Rock Skin: one more defense die, broken by the first lost Body Point.
+    s = turn_of("barbarian")
+    effects.add(s["heroes"]["dwarf"], "rockSkin", "Rock Skin", n=1)
+    s["pending"] = [{"id": "p1", "mid": "x", "hero": "dwarf", "hits": 3}]
+    rig(faces=("skull",))
+    combat.defend(s, "p1", FX)
+    assert len(s["fx"]["ev"][0]["def"]) == 3 and not effects.has(s["heroes"]["dwarf"], "rockSkin")
+
+
+def test_swift_wind_doubles_the_movement_dice(rig):
+    rig(reds=(2,))
+    s = turn_of("elf")
+    effects.add(s["heroes"]["elf"], "moveDice", "Swift Wind", mult=2)
+    assert roll_move(s) == [2, 2, 2, 2] and s["turn"]["moveLeft"] == 8
+    assert not effects.has(s["heroes"]["elf"], "moveDice")
+
+
+def test_pass_through_rock_and_veil_of_mist(rig):
+    s = turn_of("barbarian", moves=3)
+    s["heroes"]["barbarian"].update(x=3, y=17)
+    effects.add(s["heroes"]["barbarian"], "passThroughRock", "Pass Through Rock")
+    step(s, QUEST, (3, 18), last=True)                  # through the closed door H:3:18 (a wall for this move)
+    assert (s["heroes"]["barbarian"]["x"], s["heroes"]["barbarian"]["y"]) == (3, 18)
+    assert not effects.has(s["heroes"]["barbarian"], "passThroughRock")
+    s = turn_of("barbarian", orc("or9", 3, 16), moves=3)
+    s["heroes"]["barbarian"].update(x=3, y=15)
+    with pytest.raises(Illegal, match="monster"):
+        step(s, QUEST, (3, 16))
+    effects.add(s["heroes"]["barbarian"], "veilOfMist", "Veil of Mist")
+    with pytest.raises(Illegal, match="monster"):
+        step(s, QUEST, (3, 16), last=True)              # may pass, not stop
+    step(s, QUEST, (3, 16))
+    step(s, QUEST, (3, 17), last=True)
+
+
+def test_healing_at_the_moment_of_death(rig):
+    s = turn_of("wizard")
+    s["heroes"]["elf"].update(body=0, alive=False)
+    with pytest.raises(Illegal, match="moment of death"):
+        cast_hero_spell(s, QUEST, "wizard", "Water of Healing", "elf", FX)
+    s["phase"], s["active"] = "zargon", None
+    cast_hero_spell(s, QUEST, "wizard", "Water of Healing", "elf", FX, at_death=True)
+    assert s["heroes"]["elf"]["alive"] and s["heroes"]["elf"]["body"] == 4 and s["heroes"]["wizard"]["mind"] == 5
+
+
+def test_wand_of_magic_allows_two_different_spells(rig):
+    rig(reds=(6,))
+    s = turn_of("wizard", orc("or9", 4, 17, body=3, maxBody=3))
+    s["items"] = {"wizard": ["Wand of Magic"]}
+    cast_hero_spell(s, QUEST, "wizard", "Courage", "barbarian", FX)
+    assert not s["turn"]["actionDone"]
+    with pytest.raises(Illegal, match="already cast"):
+        cast_hero_spell(s, QUEST, "wizard", "Courage", "dwarf", FX)
+    cast_hero_spell(s, QUEST, "wizard", "Fire of Wrath", "or9", FX)
+    assert s["turn"]["actionDone"]

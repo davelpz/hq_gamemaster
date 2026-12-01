@@ -28,7 +28,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..board import HERO_LABELS, cell_key, in_bounds
+from ..board import cell_key, in_bounds
+from ..roster import hero_label
 from . import Illegal
 from .geometry import los, step_edge_blocks
 from .reveal import all_blocked, rock_set
@@ -40,7 +41,7 @@ ORTHOGONAL = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
 def label(hid: str | None) -> str:
     """A hero's display name for log lines and messages ("Barbarian"); an unknown id comes back as is."""
-    return HERO_LABELS.get(hid or "", hid or "")
+    return hero_label(hid)
 
 
 def mref(m: dict[str, Any]) -> dict[str, Any]:

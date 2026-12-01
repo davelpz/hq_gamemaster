@@ -1,4 +1,5 @@
-"""Server-side intents: new game, one hero step, opening a door. Pure functions over dicts."""
+"""The hero actions (hqgm.rules.intents): new game, stepping, doors, and what every other action refuses.
+Pure functions over dicts."""
 
 from __future__ import annotations
 
@@ -8,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from hqgm.rules import Illegal
+from hqgm import roster
+from hqgm.rules import Illegal, combat, turns
 from hqgm.rules.figures import blocker_at as hidden_blocker
-from hqgm.rules.intents import new_game, open_door, step
+from hqgm.rules.intents import adjust_body, hero_end_turn, new_game, open_door, request, roll_move, step, undo_move
 
 QUEST = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
 
@@ -28,7 +30,7 @@ def test_new_game_matches_the_old_board_start():
     st = QUEST["stairs"]
     assert [(h["x"], h["y"]) for h in s["heroes"].values()] == [
         (st["x"], st["y"]), (st["x"] + 1, st["y"]), (st["x"], st["y"] + 1), (st["x"] + 1, st["y"] + 1)]
-    assert s["heroes"]["wizard"]["body"] == QUEST["heroStats"]["wizard"]["body"] == s["heroes"]["wizard"]["maxBody"]
+    assert s["heroes"]["wizard"]["body"] == roster.hero("wizard")["body"] == s["heroes"]["wizard"]["maxBody"]
     assert s["rev"] == 12 and s["round"] == 1 and s["turn"]["hero"] == "barbarian"
     assert s["rooms"] == {"O": True} and s["notesTaken"] == []
     assert s["log"][0]["m"].startswith("Quest 1: The Trial.")
@@ -107,9 +109,6 @@ def test_zargon_can_open_any_door_without_turn_checks():
 # ----- M4: the rest of the hero actions. The golden game (test_golden_game.py) checks what they do;
 # these check what they refuse, which a bot that only makes legal moves never tries. -----
 
-from hqgm.rules import combat, turns  # noqa: E402
-from hqgm.rules.intents import adjust_body, hero_end_turn, request, roll_move, undo_move  # noqa: E402
-
 FX = {"id": "s1", "ts": 0}
 
 
@@ -131,7 +130,7 @@ def test_request_rules():
     s = game(at=(0, 18))                                 # corridor, not a room
     with pytest.raises(Illegal, match="inside a room"):
         request(s, "treasure")
-    with pytest.raises(Illegal, match="Elf and the Wizard"):
+    with pytest.raises(Illegal, match="casts no spells"):
         request(s, "spell")
     with pytest.raises(Illegal, match="Unknown request"):
         request(s, "dance")

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from hqgm import roster
 from hqgm.rules import Illegal
 from hqgm.rules import campaign as camp
 from hqgm.rules.geometry import can_melee_diagonal
@@ -28,10 +29,10 @@ def played_state(**heroes) -> dict:
 # ----- equipment stats -----
 
 def test_starting_kit_matches_the_character_cards():
-    c = camp.new_campaign(QUEST)
+    c = camp.new_campaign()
     for hid in ("barbarian", "dwarf", "elf", "wizard"):
-        st = camp.hero_stats(QUEST, hid, c["heroes"][hid])
-        base = QUEST["heroStats"][hid]
+        st = camp.hero_stats(hid, c["heroes"][hid])
+        base = roster.hero(hid)
         assert (st["attack"], st["defend"], st["body"], st["mind"], st["weapon"]) == \
                (base["attack"], base["defend"], base["body"], base["mind"], base["weapon"])
 
@@ -39,14 +40,14 @@ def test_starting_kit_matches_the_character_cards():
 def test_armor_artifacts_plate_mail_and_long_weapons():
     ch = {"weapons": ["Broadsword", "Staff"], "weapon": "Broadsword", "armor": ["Plate Mail", "Helmet", "Shield"],
           "items": ["Ring of Fortitude", "Talisman of Lore"], "gold": 0}
-    st = camp.hero_stats(QUEST, "barbarian", ch)
+    st = camp.hero_stats("barbarian", ch)
     assert st["defend"] == 2 + 2 + 1 + 1 and st["body"] == 9 and st["mind"] == 3 and st["moveDice"] == 1
     ch["weapon"] = "Staff"                                  # no shield with the Staff; the Staff reaches diagonally
-    st = camp.hero_stats(QUEST, "barbarian", ch)
+    st = camp.hero_stats("barbarian", ch)
     assert st["attack"] == 1 and st["defend"] == 5 and st["diagonal"] is True
     ch["weapon"] = None                                     # Rust took the sword: 1 die
-    assert camp.hero_stats(QUEST, "barbarian", ch)["attack"] == 1
-    assert camp.hero_stats(QUEST, "wizard", {"weapon": "Dagger", "weapons": ["Dagger"], "armor": [],
+    assert camp.hero_stats("barbarian", ch)["attack"] == 1
+    assert camp.hero_stats("wizard", {"weapon": "Dagger", "weapons": ["Dagger"], "armor": [],
                                              "items": ["Wizard’s Cloak"]})["defend"] == 3
 
 
@@ -58,7 +59,7 @@ def test_diagonal_reach_respects_the_corner_rule():
 # ----- the armory -----
 
 def test_buying_checks_gold_hero_and_slot():
-    c = camp.new_campaign(QUEST)
+    c = camp.new_campaign()
     c["heroes"]["barbarian"]["gold"] = 300
     assert "buys Helmet for 125 gold (175 left)" in camp.buy(c, "barbarian", "Helmet")
     with pytest.raises(Illegal, match="already wears"):
@@ -78,7 +79,7 @@ def test_buying_checks_gold_hero_and_slot():
 # ----- end of quest -----
 
 def test_gold_and_treasure_carry_over_and_spells_reset():
-    c = camp.new_campaign(QUEST)
+    c = camp.new_campaign()
     s = played_state(dwarf={"gold": 170}, elf={"gold": 84})
     s["items"] = {"barbarian": ["Potion of Healing"]}
     s["itemsUsed"] = {"elf": ["Potion of Strength"]}
@@ -95,25 +96,25 @@ def test_gold_and_treasure_carry_over_and_spells_reset():
 
 
 def test_a_dead_heros_things_go_to_a_friend_or_to_the_monsters():
-    c = camp.new_campaign(QUEST)
+    c = camp.new_campaign()
     s = played_state(elf={"alive": False, "body": 0, "gold": 84}, wizard={"alive": False, "body": 0, "gold": 10})
     s["items"] = {"elf": ["Potion of Healing"], "wizard": ["Wand of Magic"]}
     out = camp.end_quest(c, s, QUEST, "won", give={"elf": "dwarf"})
     assert c["heroes"]["dwarf"]["gold"] == 84 and "Shortsword" in c["heroes"]["dwarf"]["items"]
     assert "Potion of Healing" in c["heroes"]["dwarf"]["items"]
-    assert c["heroes"]["elf"] == camp.fresh_hero(QUEST, "elf") and c["heroes"]["wizard"]["gold"] == 0
+    assert c["heroes"]["elf"] == camp.fresh_hero("elf") and c["heroes"]["wizard"]["gold"] == 0
     assert c["lostArtifacts"] == ["Wand of Magic"] and out["heroes"]["wizard"]["artifactsToReturn"] == ["Wand of Magic"]
     with pytest.raises(Illegal, match="not a living hero"):
-        camp.end_quest(camp.new_campaign(QUEST), played_state(elf={"alive": False}), QUEST, "won", give={"elf": "elf"})
+        camp.end_quest(camp.new_campaign(), played_state(elf={"alive": False}), QUEST, "won", give={"elf": "elf"})
 
 
 def test_rusted_sword_stays_gone():
-    c = camp.new_campaign(QUEST)
+    c = camp.new_campaign()
     s = played_state(dwarf={"weapon": None, "attack": 1})
     s["lostItems"] = {"dwarf": ["Shortsword"]}
     camp.end_quest(c, s, QUEST, "abandoned")
     assert c["heroes"]["dwarf"]["weapons"] == [] and c["heroes"]["dwarf"]["weapon"] is None
-    assert camp.hero_stats(QUEST, "dwarf", c["heroes"]["dwarf"])["attack"] == 1 and c["completed"] == []
+    assert camp.hero_stats("dwarf", c["heroes"]["dwarf"])["attack"] == 1 and c["completed"] == []
 
 
 # ----- the whole loop over the server -----
@@ -147,7 +148,7 @@ def test_end_quest_armory_and_next_quest_over_the_server(tmp_path):
 
 def test_armory_sells_only_the_2021_base_game():
     """Expansion cards (2022 and later) wait for M9."""
-    c = camp.new_campaign(QUEST)
+    c = camp.new_campaign()
     c["heroes"]["barbarian"]["gold"] = 1000
     for later in ("Caltrops", "Smoke Bomb", "Reagent Kit", "Bandolier"):
         with pytest.raises(Illegal, match="no"):
@@ -180,7 +181,7 @@ def test_restarting_a_quest_reshuffles_the_treasure_deck():
             {"card": "Potion of Healing", "hero": "elf", "round": 2}]})
         assert (await act(store, "new_game", {"quest": 1})).data["round"] == 1
         assert store.get("zargon/deck").data == deckmod.new_deck(1)
-        c = camp.new_campaign(QUEST)
+        c = camp.new_campaign()
         c["heroes"]["elf"]["items"] = ["Potion of Healing"]
         await store.set("campaign", c)
         await act(store, "new_game", {"quest": 1})

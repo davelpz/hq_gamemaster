@@ -1,0 +1,92 @@
+"""Heroes and monsters as data (issues #1 and #2): data/heroes.json, data/monsters.json, hqgm.roster.
+
+Adding a hero or a monster type must be a data change. These tests pin down what the rules read from the
+two files and that a party other than the four 2021 heroes plays.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from hqgm import roster
+from hqgm.rules import Illegal
+from hqgm.rules import campaign as camp
+from hqgm.rules.intents import new_game, request
+from hqgm.server import create_app
+
+ROOT = Path(__file__).resolve().parent.parent
+Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+
+
+def test_default_party_is_the_four_2021_heroes_in_turn_order():
+    assert roster.default_party() == ["barbarian", "dwarf", "elf", "wizard"]
+    assert roster.hero("wizard")["body"] == 4 and roster.hero("barbarian")["weapon"] == "Broadsword"
+
+
+def test_labels_schools_and_abilities_come_from_the_hero_cards():
+    assert roster.hero_label("dread") == "dread"           # not a hero (an ally id): as is
+    assert roster.hero_label("elf") == "Elf"
+    assert roster.spell_schools("wizard") == ["Fire", "Water", "Air"]
+    assert roster.spell_schools("elf") == ["Earth"] and roster.spell_schools("barbarian") == []
+    assert roster.has_ability("dwarf", "disarm") and not roster.has_ability("elf", "disarm")
+
+
+def test_monster_cards_names_and_tags():
+    assert roster.monster_stats("orc") == {"move": 8, "attack": 3, "defend": 2, "body": 1, "mind": 2}
+    assert roster.monster_name({"t": "dread_warrior"}) == "Dread Warrior"
+    assert roster.monster_name({"t": "gargoyle", "name": "Verag"}) == "Verag"
+    assert {t for t in roster.monster_types() if roster.has_tag(t, "undead")} == {"skeleton", "zombie", "mummy"}
+    m = roster.new_monster("mummy", "wm1", 3, 4)
+    assert m == {"id": "wm1", "t": "mummy", "x": 3, "y": 4, "name": None, "body": 2, "maxBody": 2,
+                 "attack": 3, "defend": 4, "move": 4, "mind": 0}
+
+
+def test_every_quest_monster_is_a_known_type():
+    for f in sorted((ROOT / "data" / "quests").glob("quest*.json")):
+        q = json.loads(f.read_text(encoding="utf-8"))
+        assert "heroStats" not in q, f            # hero cards live in data/heroes.json only
+        assert roster.is_monster_type(q["wandering"]), f
+        for m in q["monsters"]:
+            assert roster.is_monster_type(m["t"]), (f, m)
+
+
+def test_a_smaller_party_plays_in_its_own_order():
+    s = new_game(Q1, party=["wizard", "dwarf"])
+    assert s["order"] == ["wizard", "dwarf"] and list(s["heroes"]) == ["wizard", "dwarf"]
+    assert s["active"] == "wizard" and s["turn"]["hero"] == "wizard"
+    assert s["log"][-1]["m"].startswith("Wizard's turn")
+
+
+def test_a_party_must_fit_on_the_stairway():
+    with pytest.raises(Illegal, match="1 to 4 different heroes"):
+        new_game(Q1, party=["barbarian", "dwarf", "elf", "wizard", "barbarian"])
+    with pytest.raises(Illegal, match="1 to 4 different heroes"):
+        new_game(Q1, party=["elf", "elf"])
+    with pytest.raises(Illegal, match="1 to 4 different heroes"):
+        new_game(Q1, party=[])
+
+
+def test_only_heroes_with_spell_schools_may_ask_for_a_spell():
+    s = new_game(Q1)
+    with pytest.raises(Illegal, match="casts no spells .spellcasters: Elf, Wizard"):
+        request(s, "spell")
+
+
+def test_campaign_party_and_old_saves_without_one():
+    c = camp.new_campaign()
+    assert c["party"] == roster.default_party() and list(c["heroes"]) == c["party"]
+    assert camp.party(None) == roster.default_party()
+    old = {"heroes": {"elf": camp.fresh_hero("elf"), "dwarf": camp.fresh_hero("dwarf")}}
+    assert camp.party(old) == ["elf", "dwarf"]           # saved before "party": the stored order
+
+
+def test_board_gets_display_data_but_no_stat_numbers(tmp_path):
+    with TestClient(create_app(tmp_path / "session.json")) as c:
+        r = c.get("/api/roster").json()
+    assert r["heroes"]["dwarf"]["abilities"] == ["disarm"] and r["heroes"]["elf"]["color"]
+    assert r["monsters"]["dread_warrior"] == {"name": "Dread Warrior", "abbr": "DW"}
+    assert "body" not in r["heroes"]["wizard"] and "move" not in str(r["monsters"])

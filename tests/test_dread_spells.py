@@ -1,0 +1,103 @@
+"""Dread spells cast by Zargon's monsters, and casting during Zargon's turn."""
+
+from __future__ import annotations
+
+import pytest
+from rigs import FX, QUEST, orc, zturn
+
+from hqgm.actions import apply_action
+from hqgm.rules import Illegal, effects
+from hqgm.rules import zargon as rz
+from hqgm.rules.spells import cast_dread_spell
+
+
+def test_dread_fear_sleep_and_turn_start_breaks(rig):
+    rig(reds=(1,))
+    s = zturn(orc("or9", 4, 17))
+    cast_dread_spell(s, QUEST, "or9", "Fear", "wizard", FX)      # (the Wizard stands between the orc and the Barbarian)
+    with pytest.raises(Illegal, match="already cast a spell"):
+        cast_dread_spell(s, QUEST, "or9", "Sleep", "dwarf", FX)
+    with pytest.raises(Illegal, match="instead of attacking"):
+        rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [3, 15], "attack": "wizard"}], "", FX)
+    rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [3, 15]}], "", FX)   # moving is fine; the round starts
+    assert effects.has(s["heroes"]["wizard"], "fear")
+    # Round 2 reaches the Wizard: rolling 1s on 6 Mind dice does not break Fear, and Fear does not skip the turn.
+    for _ in range(3):
+        apply_action(s, QUEST, "end_turn", {}, FX)
+    assert s["active"] == "wizard" and effects.has(s["heroes"]["wizard"], "fear")
+    assert any("tries to break Fear" in e["m"] for e in s["log"])
+
+
+def test_dread_sleep_skips_the_hero_turn_until_broken(rig):
+    rig(reds=(2,))
+    s = zturn(orc("or9", 4, 17))
+    cast_dread_spell(s, QUEST, "or9", "Sleep", "wizard", FX)
+    rz.zargon_turn(s, QUEST, [], "", FX)
+    for _ in range(3):
+        apply_action(s, QUEST, "end_turn", {}, FX)
+    # The Wizard is the last hero: asleep, the turn passes on to Zargon.
+    assert s["phase"] == "zargon" and any("Wizard is asleep" in e["m"] for e in s["log"])
+
+
+def test_firestorm_hits_everyone_in_the_room_but_the_caster(rig):
+    rig(reds=(1,))
+    s = zturn(orc("or9", 4, 17), orc("or8", 4, 16))
+    out = cast_dread_spell(s, QUEST, "or9", "Firestorm", None, FX)
+    assert {v.get("hero") or v.get("monster") for v in out["victims"]} == {"barbarian", "dwarf", "elf", "wizard", "or8"}
+    assert s["heroes"]["wizard"]["body"] == 1 and "or9" in s["monsters"] and "or8" in s["dead"]
+
+
+def test_summon_orcs_places_them_around_the_caster(rig):
+    rig(reds=(6,))
+    s = zturn(orc("or9", 4, 17))
+    out = cast_dread_spell(s, QUEST, "or9", "Summon Orcs", None, FX)
+    assert len(out["placed"]) == 6 and all(s["monsters"][m]["t"] == "orc" for m in out["placed"])
+
+
+def test_lightning_bolt_runs_until_a_wall(rig):
+    s = zturn(orc("or9", 4, 14))
+    out = cast_dread_spell(s, QUEST, "or9", "Lightning Bolt", None, FX, direction="W")
+    assert out["path"] == [[3, 14], [2, 14], [1, 14]]
+    assert s["heroes"]["dwarf"]["body"] == 5 and s["heroes"]["barbarian"]["body"] == 6
+
+
+def test_dread_spells_that_need_a_ruling_change_nothing(rig):
+    s = zturn(orc("or9", 4, 17))
+    for spell in ("Escape", "Summon Specters"):           # Quest 1 has no escapeTo; no Specter card yet
+        assert "needs_ruling" in cast_dread_spell(s, QUEST, "or9", spell, "barbarian", FX)
+    assert "dreadUsed" not in s
+
+
+def test_rust_destroys_a_metal_sword_or_a_helmet_but_not_artifacts():
+    s = zturn(orc("or9", 4, 17))
+    with pytest.raises(Illegal, match="no metal sword or helmet"):       # the Wizard carries a Dagger
+        cast_dread_spell(s, QUEST, "or9", "Rust", "wizard", FX)
+    out = cast_dread_spell(zturn(orc("or9", 3, 15)), QUEST, "or9", "Rust", "dwarf", FX)
+    assert out["destroyed"] == "Shortsword"
+    s = zturn(orc("or9", 3, 15))
+    cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)
+    assert s["heroes"]["dwarf"]["weapon"] is None and s["heroes"]["dwarf"]["attack"] == 1
+    assert s["lostItems"]["dwarf"] == ["Shortsword"]
+    s = zturn(orc("or9", 3, 15))
+    s["heroes"]["dwarf"].update(armor="Helmet", defend=3, weapon="Spirit Blade")
+    out = cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)
+    dwarf = s["heroes"]["dwarf"]
+    assert out["destroyed"] == "Helmet" and dwarf["defend"] == 2 and dwarf["weapon"] == "Spirit Blade"
+
+
+def test_escape_hides_the_caster_at_the_quests_escape_square():
+    quest = dict(QUEST, escapeTo=[12, 18])
+    s = zturn(orc("or9", 4, 17))
+    out = cast_dread_spell(s, quest, "or9", "Escape", None, FX)
+    assert "or9" not in s["monsters"] and "or9" not in s["seenM"]
+    hidden = next(m for m in out["questMonsters"] if m["id"] == "or9")
+    assert (hidden["x"], hidden["y"]) == (12, 18)
+
+
+def test_zargon_turn_move_then_cast():
+    s = zturn(orc("or9", 4, 17))
+    out = rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [3, 16], "cast": {"spell": "Fear", "target": "wizard"}}], "", FX)
+    assert out["results"][0]["cast"]["spell"] == "Fear" and effects.has(s["heroes"]["wizard"], "fear")
+    with pytest.raises(Illegal, match="not both"):
+        rz.zargon_turn(zturn(orc("or9", 4, 17)), QUEST,
+                       [{"monster": "or9", "attack": "wizard", "cast": {"spell": "Fear", "target": "wizard"}}], "", FX)

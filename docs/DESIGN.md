@@ -59,6 +59,8 @@ hq_gamemaster/
     relay.py                stdio MCP relay to /mcp for Claude Desktop without Node
     actions.py              runs a rules intent against the store (used by /ws act and MCP tools)
     board.py                the fixed 26 x 19 board: rooms, regions, edge keys, walls
+    roster.py               heroes and monster types from data/heroes.json and data/monsters.json
+    cards.py                card data from data/cards.json: lookups, properties (flag), name normalisation
     rules/                  pure rules (section 7): figures.py and geometry.py at the bottom, then reveal,
                             effects, turns, traps, allies, intents, combat, spells, items, search, zargon
   web/
@@ -68,8 +70,9 @@ hq_gamemaster/
     js/board.js             the ported artifact board: renders, animates, sends intents (no rules that change state)
     cards/<deck>/*.svg      83 card images
   scripts/  run.ps1  smoke_mcp.py
-  tests/    conftest.py (live_server fixture)  test_store.py  test_deck.py  test_server.py
-            test_backups.py  test_mcp.py  test_ui_smoke.py
+  data/     cards.json  heroes.json  monsters.json  quests/questN.json
+  tests/    named by topic (test_spells.py, test_search.py, test_hero_actions.py, ...); conftest.py
+            (live_server and rig fixtures), rigs.py (shared rules-test helpers), golden/
   saves/    session.json, history/ (git-ignored)
 ```
 
@@ -98,9 +101,9 @@ sections 1 to 3. Summary:
 | Path | Owner | Contents |
 |---|---|---|
 | `game/state` | shared | Live game: `quest, board{quest, name, goal, parchment, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone, allies` |
-| `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, heroStats, wandering, secretDoors, traps, notes` |
+| `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, wandering, secretDoors, traps, notes` (hero character cards are in `data/heroes.json` since issue #1; an old save's `heroStats` is ignored) |
 | `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
-| `campaign` (M7) | server, read by browsers | `heroes{id:{name, gold, items[], weapons[], weapon, armor[]}}, completed[], lostArtifacts[], history[]`. Written by `end_quest` and the armory intents; `load_quest` and Restart quest build heroes from it (`rules/campaign.py: hero_stats`). game/state phase `armory` = between quests. |
+| `campaign` (M7) | server, read by browsers | `party[]` (hero ids in turn order; a save without it plays its `heroes` in stored order), `heroes{id:{name, gold, items[], weapons[], weapon, armor[]}}, completed[], lostArtifacts[], history[]`. Written by `end_quest` and the armory intents; `load_quest` and Restart quest build heroes from it (`rules/campaign.py: hero_stats`). game/state phase `armory` = between quests. |
 
 Store semantics (`hqgm/store.py`), identical to the artifact db:
 - integer `version` per document, +1 on every write; `if_version` mismatch is a conflict;
@@ -253,6 +256,7 @@ recorded by running the original board.js code in Node on every square of Quest 
 | Module | Contents (board.js source) |
 |---|---|
 | `hqgm/board.py` (M3, done) | `W=26, H=19`, `ROOMS`, region map, `edge_between`, `is_wall_edge`, door keys `V:x:y`/`H:x:y` (board.js: "Fixed gameboard" and "Geometry helpers" sections) |
+| `hqgm/roster.py` (refactor, issues #1 and #2) | heroes and monster types as data: hero cards (stats, starting weapon, `spellSchools`, `abilities` such as `disarm`, token color), `default_party()` (heroes whose year is in play), monster stat cards with `tags` (`undead`), `new_monster`. `/api/roster` gives the board the display part (`public_catalog`) |
 | `rules/figures.py` (refactor, issue #4) | the shared lower layer: `label`, `mref`, occupancy (`occupied`, `hero_at`, `ally_at`, `on_stairs`), `static_blockers` and `blocker_at` (full quest map), `check_step` (the step checks heroes and allies share), `free_neighbours` (stepping off rubble), `can_see`, `free_squares_around`. Imports only board, geometry and reveal, so every rules module imports it at the top |
 | `rules/geometry.py` (M3, done) | `edge_blocks`, `can_melee`, `los` (centre-to-centre, corners allowed, figures block) |
 | `rules/movement.py` (M5, done) | monster BFS (blocked by walls, closed doors, furniture, blocked squares, rock, monsters and living heroes), attack squares per hero, doorways. Hero reachable squares are still computed in board.js for display; the server checks each step |
@@ -265,8 +269,8 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `rules/allies.py` (playtest) | figures on the heroes' side that are not heroes (Quest 2's Sir Ragnar), in `game/state.allies`: added by an event note's `ally`, moved by their `escort` after that hero's own turn (`ally_roll`, `ally_step` intents; `turn.allyRoll`, `turn.allyLeft`), block monsters, monster attack targets (pending entries with `ally: true`) |
 | `rules/traps.py` (M7) | traps on the map: springing on a step, jump and disarm intents, one fewer die in a pit. `spring_square` is what a trap does to any figure (heroes and Sir Ragnar share it); `spring` adds the hero's turn rules. `game/state.traps` holds only the traps the heroes know (found or sprung), `trapsGone` the spent squares; hidden traps stay in the quest |
 | `rules/effects.py` (M6, done) | the effects list, break rolls, start-of-turn effects, damage and healing helpers |
-| `rules/items.py` (M6, done) | potions, usable artifacts, giving an item |
-| `rules/spells.py` (M6, done) | all 12 hero spells and 16 Dread spells (Summon Specters, and Escape without `escapeTo`, return needs_ruling) |
+| `rules/items.py` (M6, done) | potions, usable artifacts, giving an item. One handler per card in `ITEMS` (`@item`); passive cards are marked in cards.json |
+| `rules/spells.py` (M6, done) | all 12 hero spells and 16 Dread spells, one handler per card in `HERO_SPELLS` / `DREAD_SPELLS` (Summon Specters, and Escape without `escapeTo`, return needs_ruling) |
 
 Migration of the browser (done in M4): board.js keeps rendering, but its mutating functions (`moveHero`,
 `openDoor`, `attack`, `defend`, `request`, `endTurn`, `rollMove`, `undoMove`, `adjustBody`) are now `act`
@@ -333,7 +337,7 @@ functions over the store.
   and records every action with the state after it. The Python rules replay the same actions and dice
   (`dice.set_rng`, tests only) and must match after every action. A deliberate bug in a rule makes the test
   name the exact action where the states split.
-- Golden reveals (M3, `tests/test_rules_reveal.py`): the same idea for line of sight and reveals.
+- Golden reveals (M3, `tests/test_reveal.py`): the same idea for line of sight and reveals.
 
 ## 13. Known gaps carried over from the artifact
 

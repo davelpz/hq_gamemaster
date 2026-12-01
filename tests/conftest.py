@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 import uvicorn
+from rigs import Dice
 
+from hqgm import dice
 from hqgm.server import create_app
 
 
@@ -51,3 +53,14 @@ def live_server(tmp_path: Path) -> Iterator[LiveServer]:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.fixture
+def rig():
+    """rig(faces=..., reds=...) fixes the dice for one test (tests/rigs.py: Dice)."""
+    prev = dice._rng
+
+    def set_(faces=("skull",), reds=(1,)):
+        dice.set_rng(Dice(faces, reds))
+    yield set_
+    dice.set_rng(prev)

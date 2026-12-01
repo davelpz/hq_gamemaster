@@ -18,10 +18,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from .board import MONSTER_STATS, ROOMS, H, W, cell_key, door_cells, in_bounds, is_wall_edge, parse_edge, reg
+from .board import ROOMS, H, W, cell_key, door_cells, in_bounds, is_wall_edge, parse_edge, reg
+from .roster import is_monster_type, monster_types
 
 REQUIRED = ("id", "name", "goal", "stairs", "rock", "doors", "blocked", "furniture", "monsters", "letters",
-            "heroStats", "wandering", "notes")
+            "wandering", "notes")
 NOTE_KINDS = {"treasure", "search", "monster", "trap", "secret", "event", "carry"}   # event: a scripted moment (Sir Ragnar found)
 FURNITURE = {"tomb", "chest", "table", "sorcerers_table", "fireplace", "throne", "rack", "bookcase",
              "alchemists_bench", "weapons_rack", "cupboard"}
@@ -108,8 +109,8 @@ def validate(q: dict[str, Any]) -> list[str]:
     for m in q["monsters"]:
         unique("monster", m["id"])
         where = f"monster {m['id']} ({m.get('t')})"
-        if m.get("t") not in MONSTER_STATS:
-            out.append(f"{where}: unknown type (known: {', '.join(MONSTER_STATS)})")
+        if not is_monster_type(m.get("t")):
+            out.append(f"{where}: unknown type (known: {', '.join(monster_types())})")
         for k in ("move", "attack", "defend", "body", "mind"):
             if not isinstance(m.get(k), int):
                 out.append(f"{where}: {k} must be a number")
@@ -142,11 +143,8 @@ def validate(q: dict[str, Any]) -> list[str]:
     if q.get("escapeTo") is not None:
         e = q["escapeTo"]
         square("escapeTo", e[0], e[1])
-    if q["wandering"] not in MONSTER_STATS:
+    if not is_monster_type(q["wandering"]):
         out.append(f"wandering monster {q['wandering']!r} is not a known type")
-    for hid in ("barbarian", "dwarf", "elf", "wizard"):
-        if hid not in q["heroStats"]:
-            out.append(f"heroStats: missing {hid}")
     return out
 
 

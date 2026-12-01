@@ -49,6 +49,13 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
   Import at the top of the module; a function-level import means a cycle, so fix the layering instead.
   Never import another module's `_private` name: make it public if it is shared.
 - A new action is one handler and one line in `REGISTRY` (`hqgm/actions.py`).
+- Content is data. Heroes (`data/heroes.json`) and monster types (`data/monsters.json`) are read through
+  `hqgm/roster.py`; rules code never names a hero or monster id (ask `roster.has_ability`, `spell_schools`,
+  `has_tag`). Card properties live in `data/cards.json` (`cards.flag`); a card's behaviour is one handler
+  registered by name (`@item` in `rules/items.py`, `@hero_spell` / `@dread_spell` in `rules/spells.py`).
+  Compare card names with `cards.norm` (curly or straight apostrophes).
+- Tests are named by topic (`test_spells.py`, `test_search.py`), not by milestone. Shared helpers for the
+  rules tests are in `tests/rigs.py`; the `rig` fixture (scripted dice) is in `tests/conftest.py`.
 - Never send `notes`, deck `remaining` or (from M3) the quest map to a browser. Add a test for every new path.
 - UI: plain HTML/CSS/JS, no bundler, no framework. Keep the artifact look. `SLOW` in board.js and `--slow`
   in board.css change together.

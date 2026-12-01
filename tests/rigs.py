@@ -1,0 +1,68 @@
+"""Shared test helpers for the rules tests: Quest 1, scripted dice, a hero's or Zargon's turn with given
+monsters. The ``rig`` fixture that installs scripted dice is in conftest.py."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from hqgm.rules.intents import new_game
+
+ROOT = Path(__file__).resolve().parent.parent
+QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+FX = {"id": "s5", "ts": 0}
+# Room O (the stairway) holds all four heroes at the start: barbarian 1,14  dwarf 2,14  elf 1,15  wizard 2,15.
+
+
+class Dice:
+    """Scripted dice. ``faces`` for combat dice (cycled), ``reds`` for red dice (cycled)."""
+
+    def __init__(self, faces=("skull",), reds=(1,)):
+        self.faces, self.reds, self.i, self.j = list(faces), list(reds), 0, 0
+
+    def choice(self, seq):
+        f = self.faces[self.i % len(self.faces)]
+        self.i += 1
+        return f
+
+    def randint(self, a, b):
+        r = self.reds[self.j % len(self.reds)]
+        self.j += 1
+        return r
+
+
+def orc(mid, x, y, **kw):
+    return {"id": mid, "t": "orc", "x": x, "y": y, "name": None, "body": 1, "maxBody": 1, "attack": 3, "defend": 2,
+            "move": 8, "mind": 2, **kw}
+
+
+def turn_of(hero: str, *monsters, moves: int = 0) -> dict:
+    s = new_game(QUEST)
+    s["active"] = hero
+    s["turn"].update(hero=hero, moveLeft=moves, moveRoll=moves or None)
+    s["monsters"] = {m["id"]: m for m in monsters}
+    s["seenM"] = [m["id"] for m in monsters]
+    return s
+
+
+def zturn(*monsters) -> dict:
+    s = new_game(QUEST)
+    s.update(phase="zargon", active=None, turn=None, zargonDone=False)
+    s["monsters"] = {m["id"]: m for m in monsters}
+    s["seenM"] = [m["id"] for m in monsters]
+    return s
+
+
+def search_state(hero: str, x: int, y: int, kind: str = "treasure") -> dict:
+    s = turn_of(hero)
+    s["heroes"][hero].update(x=x, y=y)
+    s["requests"] = [{"hero": hero, "kind": kind, "round": 1, "x": x, "y": y}]
+    return s
+
+
+def ranged_state(hero: str, hx: int, hy: int, *monsters, weapons=None) -> dict:
+    s = turn_of(hero, *monsters)
+    s["heroes"][hero].update(x=hx, y=hy)
+    if weapons is not None:
+        s["heroes"][hero]["weapons"] = weapons
+    return s
