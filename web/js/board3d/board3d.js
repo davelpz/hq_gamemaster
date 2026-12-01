@@ -54,21 +54,26 @@ const WALL_T = 0.16;                      // wall thickness
 const FIG_H = 1.2;                        // a picture standee's height
 const VIEWS = ["front", "right", "back", "left"];
 const FIGURE_VIEWS = { barbarian: VIEWS }; // the pictures we have so far: web/figures/<id>-<view>.png
-// The 3D models we have so far, each with its height in squares (base to the top of the model). Each model
-// was made on its own, at its own scale, so neither its size in the file nor its base says how big it should
-// be next to the others: the height is set by eye here (the Dwarf a head shorter than the rest).
+// The 3D models we have so far, keyed by hero id or monster type (data/monsters.json), each with its height
+// in squares (base to the top of the model). Each model was made on its own, at its own scale, so neither
+// its size in the file nor its base says how big it should be next to the others: the height is set by eye
+// here (the Dwarf a head shorter than the rest).
 const FIGURE_MODELS = {
   barbarian: { url: "models/barbarian.glb", height: 1.0 },
   dwarf: { url: "models/dwarf.glb", height: 0.8 },
   elf: { url: "models/elf.glb", height: 1.05 },
   wizard: { url: "models/wizard.glb", height: 1.02 },
+  skeleton: { url: "models/skeleton.glb", height: 1.0 },
+  goblin: { url: "models/goblin.glb", height: 0.75 },
+  orc: { url: "models/orc.glb", height: 1.05 },
 };
 const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
 
 let S = null, HERO = {}, MON = {};
 const $ = id => document.getElementById(id);
 // walls: cut (cutaway), full, low. fig: how the heroes are drawn: model, views4 or views1.
-const opt = { all: false, walls: "cut", torches: true, fig: "model" };
+// demo: add made-up monsters to the heroes' rooms (demoMonsters), to see how a busy board looks.
+const opt = { all: false, walls: "cut", torches: true, fig: "model", demo: false };
 // Each hero's facing, in quarter turns from north: 0 north, 1 east, 2 south, 3 west.
 const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
 
@@ -621,9 +626,52 @@ function standee(x, z, tex, height, aspect, extra) {
   return g;
 }
 
+// Made-up monsters for the "Demo monsters" box: up to four in each room a living hero stands in, on free
+// squares (no figure, furniture, stairs or open pit), preferring squares at least two away from the heroes.
+// They exist only in this page: nothing is sent to the server and the game is not changed. Placement is
+// seeded by the room, so the same squares come up every time.
+const DEMO_TYPES = ["skeleton", "goblin", "orc"];
+function demoMonsters() {
+  const taken = new Set(), heroes = Object.values(S.heroes || {}).filter(h => h.alive);
+  for (const h of heroes) taken.add(K(h.x, h.y));
+  for (const m of Object.values(S.monsters || {})) taken.add(K(m.x, m.y));
+  for (const f of Object.values(S.furniture || {}))
+    for (let y = f.y; y < f.y + (f.h || 1); y++) for (let x = f.x; x < f.x + (f.w || 1); x++) taken.add(K(x, y));
+  const st = S.board && S.board.stairs;
+  if (st) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) taken.add(K(st.x + dx, st.y + dy));
+  for (const t of Object.values(S.traps || {})) if (t.kind === "pit" && t.sprung) taken.add(K(t.x, t.y));
+  const rooms = [...new Set(heroes.map(h => reg(h.x, h.y)).filter(Boolean))];
+  const out = [];
+  for (const room of rooms) {
+    const r = rng(room.charCodeAt(0) * 7919);
+    const near = (x, y) => Math.min(...heroes.map(h => Math.max(Math.abs(h.x - x), Math.abs(h.y - y))));
+    const free = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+      if (reg(x, y) === room && !taken.has(K(x, y))) free.push({ x, y, k: (near(x, y) >= 2 ? 0 : 1) + r() });
+    free.sort((a, b) => a.k - b.k);
+    // The types take turns, so a room of three or more has one of each.
+    free.slice(0, Math.min(4, Math.floor(free.length / 3))).forEach((sq, i) => {
+      const t = DEMO_TYPES[i % DEMO_TYPES.length], mm = MON[t] || {};
+      out.push({ id: "demo" + out.length, t, x: sq.x, y: sq.y, body: mm.body || 1, maxBody: mm.body || 1, name: null });
+    });
+  }
+  return out;
+}
+
 function addFigures() {
-  for (const m of Object.values(S.monsters || {})) {
+  const mons = [...Object.values(S.monsters || {}), ...(opt.demo ? demoMonsters() : [])];
+  for (const m of mons) {
     const mm = MON[m.t] || { abbr: "?" };
+    if (opt.fig === "model" && models[m.t]) {
+      // A monster has no facing in game/state: it turns to the nearest living hero.
+      const g = modelFigure(m.t, m.x + .5, m.y + .5, null);
+      g.getObjectByName("model").rotation.y = towardNearestHero(m.x, m.y);
+      if (m.name || m.maxBody > 1) {
+        const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null);
+        l.position.y = FIGURE_MODELS[m.t].height + .2; g.add(l);
+      }
+      continue;
+    }
     const g = standee(m.x + .5, m.y + .5, tokenTex(mm.abbr || "?", m.statue ? "#6b6f74" : m.name ? "#1f4d2c" : "#2f6a3c", false, m.statue ? "#c9ced3" : "#0f2416"), .75, 128 / 192);
     if (m.name || m.maxBody > 1) { const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null); l.position.y = 1.0; g.add(l); }
   }
@@ -642,13 +690,7 @@ function addFigures() {
     const x = h.x + .5 + off[0], z = h.y + .5 + off[1];
     let g;
     if (opt.fig === "model" && models[id]) {
-      g = new THREE.Group();
-      g.position.set(x, 0, z);
-      const m = models[id].clone();
-      m.name = "model";
-      g.add(m);
-      figures.add(g);
-      modelFigs.push({ group: g, id });
+      g = modelFigure(id, x, z, id, manual[id] ? null : towardNearestMonster(h.x, h.y, mons));
       g.add(facingArrow());
     } else if (FIGURE_VIEWS[id]) {
       const views = Object.fromEntries(FIGURE_VIEWS[id].map(v => [v, pictureTex(`figures/${id}-${v}.png`)]));
@@ -670,12 +712,51 @@ function facingArrow() {
   arrow.name = "facing";
   return arrow;
 }
-function placeArrow(group, f) {
-  const fwd = [[0, -1], [1, 0], [0, 1], [-1, 0]][f];
+function placeArrow(group, f) { return placeArrowAt(group, QUARTER[f]); }
+// The arrow for a facing given as a rotation about y (0 is south, as a model is made).
+function placeArrowAt(group, a) {
   const arrow = group.getObjectByName("facing");
-  arrow.position.set(fwd[0] * .45, .03, fwd[1] * .45);
-  arrow.rotation.set(Math.PI / 2, 0, -Math.atan2(fwd[0], fwd[1]) + Math.PI);
+  arrow.position.set(Math.sin(a) * .45, .03, Math.cos(a) * .45);
+  arrow.rotation.set(Math.PI / 2, 0, Math.PI - a);
   return arrow;
+}
+const QUARTER = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];   // facing north, east, south, west as a rotation
+
+// A model figure at world (x, z). With an id it is a hero: updateModels turns it to facing[id] every frame.
+// aim: the rotation to face a monster (towardNearestMonster), or null to use facing[id].
+function modelFigure(type, x, z, id, aim = null) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  const m = models[type].clone();
+  m.name = "model";
+  g.add(m);
+  figures.add(g);
+  if (id) modelFigs.push({ group: g, id, aim });
+  return g;
+}
+// A hero model turns to face the nearest monster in its own room (or corridor square's neighbours), else
+// the nearest within three squares; null if there is none, and the hero keeps its facing. R turns a hero by
+// hand and stops this for that hero (manual) until the page is reloaded.
+const manual = {};
+function towardNearestMonster(x, y, mons) {
+  const room = reg(x, y);
+  let best = null, bd = Infinity;
+  for (const m of mons) {
+    const d = (m.x - x) ** 2 + (m.y - y) ** 2;
+    const ok = (room && reg(m.x, m.y) === room) || d <= 9;
+    if (ok && d < bd) { bd = d; best = m; }
+  }
+  return best ? Math.atan2(best.x - x, best.y - y) : null;
+}
+// The model rotation (about y) that turns a figure on square (x, y) to the nearest living hero; south if none.
+function towardNearestHero(x, y) {
+  let best = null, bd = Infinity;
+  for (const h of Object.values(S.heroes || {})) {
+    if (!h.alive) continue;
+    const d = (h.x - x) ** 2 + (h.y - y) ** 2;
+    if (d < bd) { bd = d; best = h; }
+  }
+  return best ? Math.atan2(best.x - x, best.y - y) : 0;   // a model faces +z (south) as made
 }
 
 // The 3D models, loaded once: each is scaled to its height in FIGURE_MODELS, with its lowest point on the
@@ -735,12 +816,12 @@ function fallenToken(x, y, color) {
 // Standees also lean back by a third of the camera's elevation, so they do not go paper thin when seen from
 // high up; their feet stay on the floor.
 const camXZ = new THREE.Vector2();
-// A model faces +z (south) as made; turn it to its facing: north, east, south, west.
+// A model faces +z (south) as made; turn it to the monster it faces, else to its facing: north, east, south, west.
 function updateModels() {
   for (const m of modelFigs) {
-    const f = facing[m.id] || 0;
-    m.group.getObjectByName("model").rotation.y = [Math.PI, Math.PI / 2, 0, -Math.PI / 2][f];
-    placeArrow(m.group, f);
+    const a = m.aim ?? QUARTER[facing[m.id] || 0];
+    m.group.getObjectByName("model").rotation.y = a;
+    placeArrowAt(m.group, a);
   }
 }
 function updateStandees() {
@@ -854,7 +935,12 @@ function bindToggle(id, key) { $(id).addEventListener("change", e => { opt[key] 
 // Turn the hero whose turn it is a quarter turn clockwise (the Barbarian when no hero is active).
 function turnActive() {
   const id = S && facing[S.active] !== undefined ? S.active : "barbarian";
+  // The first press after facing a monster keeps the quarter turn nearest that way, then turns from there.
+  const fig = modelFigs.find(m => m.id === id);
+  if (!manual[id] && fig && fig.aim != null) facing[id] = ((Math.round((Math.PI - fig.aim) / (Math.PI / 2)) % 4) + 4) % 4;
   facing[id] = (facing[id] + 1) % 4;
+  manual[id] = true;
+  build();
 }
 function setFig(mode) {
   opt.fig = mode;
@@ -866,7 +952,7 @@ function setFig(mode) {
   const r = await (await fetch("/api/roster")).json();
   HERO = r.heroes;
   MON = r.monsters;
-  bindToggle("allBox", "all"); bindToggle("torchBox", "torches");
+  bindToggle("allBox", "all"); bindToggle("torchBox", "torches"); bindToggle("demoBox", "demo");
   $("wallSel").addEventListener("change", e => { opt.walls = e.target.value; build(); });
   for (const k of ["model", "views4", "views1"]) $("fig_" + k).addEventListener("click", () => setFig(k));
   $("turnFig").addEventListener("click", turnActive);
