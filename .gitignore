@@ -6,3 +6,6 @@ saves/
 .pytest_cache/
 .idea/
 docs/*.pdf
+
+# Source 3D models as exported (tens of MB). The board uses the simplified copies in web/models/.
+data/*.glb

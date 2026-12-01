@@ -28,11 +28,13 @@ def test_board_page_and_cards_are_served(tmp_path):
 
 
 def test_3d_prototype_page_and_three_js_are_served(tmp_path):
-    """Phase 1 of the 3D board (issue #22): the page, its script, three.js (stored in the repo) and the figures."""
+    """Phase 1 of the 3D board (issue #22): page, script, three.js (stored in the repo), figure pictures and models."""
     c = TestClient(create_app(tmp_path / "session.json"))
     for path in ("/board3d.html", "/js/board3d/board3d.js", "/vendor/three/three.module.js", "/vendor/three/three.core.js",
                  "/vendor/three/OrbitControls.js", "/figures/barbarian-front.png", "/figures/barbarian-back.png",
-                 "/figures/barbarian-left.png", "/figures/barbarian-right.png"):
+                 "/figures/barbarian-left.png", "/figures/barbarian-right.png", "/models/barbarian.glb",
+                 "/vendor/three/loaders/GLTFLoader.js", "/vendor/three/utils/BufferGeometryUtils.js",
+                 "/vendor/three/utils/SkeletonUtils.js"):
         assert c.get(path).status_code == 200, path
 
 

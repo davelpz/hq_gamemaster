@@ -7,6 +7,9 @@ Files, copied unchanged from the npm package:
 
 - `three.module.js` and `three.core.js` (from `build/`): the library as ES modules.
 - `OrbitControls.js` (from `examples/jsm/controls/`): the orbit, zoom and pan camera.
+- `loaders/GLTFLoader.js` (from `examples/jsm/loaders/`): loads the figure models (`web/models/*.glb`). It
+  imports `utils/BufferGeometryUtils.js` and `utils/SkeletonUtils.js` (from `examples/jsm/utils/`), kept at the
+  same relative paths.
 
 Pages load them with an import map, so `import * as THREE from "three"` works in our modules:
 

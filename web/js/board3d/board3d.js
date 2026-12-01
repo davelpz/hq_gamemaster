@@ -16,9 +16,15 @@
 // the camera. The Barbarian has four pictures (web/figures/barbarian-front|back|left|right.png, cut from Dave's
 // view sheet); which one is shown follows the camera's angle to the way he faces. The "1 view" button shows the
 // front picture only, for comparison. Everyone else is a lettered stand-in.
+//
+// A figure can instead be a real 3D model (web/models/<id>.glb, FIGURE_MODELS): it is scaled so its base is
+// about a square wide, stands on the floor and turns to its facing. The Barbarian's model came from Dave
+// (made with an image-to-3D tool, then simplified from about 1.9 million to about 26,000 triangles with
+// gltf-transform). The "3D model" button switches him between the model and the pictures.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 // ---------- The fixed board (same as web/js/board/core.js) ----------
 const W = 26, H = 19;
@@ -47,10 +53,13 @@ const WALL_T = 0.16;                      // wall thickness
 const FIG_H = 1.2;                        // a picture standee's height
 const VIEWS = ["front", "right", "back", "left"];
 const FIGURE_VIEWS = { barbarian: VIEWS }; // the pictures we have so far: web/figures/<id>-<view>.png
+const FIGURE_MODELS = { barbarian: "models/barbarian.glb" };   // the 3D models we have so far
+const MODEL_BASE = 0.86;                  // a model's base width in squares
 
 let S = null, HERO = {}, MON = {};
 const $ = id => document.getElementById(id);
-const opt = { all: false, walls: "cut", torches: true, views4: true };   // walls: cut (cutaway), full, low
+// walls: cut (cutaway), full, low. fig: how the Barbarian is drawn: model, views4 or views1.
+const opt = { all: false, walls: "cut", torches: true, fig: "model" };
 const facing = { barbarian: 2 };          // quarter turns from north: 0 north, 1 east, 2 south, 3 west
 
 // ---------- Renderer, scene, camera ----------
@@ -243,14 +252,14 @@ function explored() {
 function clear(group) {
   for (const c of [...group.children]) {
     group.remove(c);
-    c.traverse(o => { if (o.geometry && o.geometry !== unitBox) o.geometry.dispose(); });
+    c.traverse(o => { if (o.geometry && o.geometry !== unitBox && !o.userData.shared) o.geometry.dispose(); });
   }
 }
 
 function build() {
   clear(dungeon); clear(figures);
   for (const t of torches) scene.remove(t.light);
-  torches = []; standees = []; cutaway = [];
+  torches = []; standees = []; cutaway = []; modelFigs = [];
   if (!S) return;
   const WH = opt.walls === "low" ? WALL_LOW : WALL_FULL;
   M.wall.map.repeat.set(1, WH / 0.5);
@@ -622,15 +631,19 @@ function addFigures() {
     const off = [[0, 0], [.22, -.22], [-.22, .22], [.22, .22]][n - 1] || [0, 0];
     const x = h.x + .5 + off[0], z = h.y + .5 + off[1];
     let g;
-    if (FIGURE_VIEWS[id]) {
+    if (opt.fig === "model" && models[id]) {
+      g = new THREE.Group();
+      g.position.set(x, 0, z);
+      const m = models[id].clone();
+      m.name = "model";
+      g.add(m);
+      figures.add(g);
+      modelFigs.push({ group: g, id });
+      g.add(facingArrow());
+    } else if (FIGURE_VIEWS[id]) {
       const views = Object.fromEntries(FIGURE_VIEWS[id].map(v => [v, pictureTex(`figures/${id}-${v}.png`)]));
       g = standee(x, z, views.front, FIG_H, .78, { id, views });
-      // An arrow on the floor shows which way he faces (the 4-view pictures depend on it).
-      const arrow = new THREE.Mesh(new THREE.ConeGeometry(.09, .22, 3), M.ring);
-      arrow.rotation.x = Math.PI / 2;
-      arrow.position.set(0, .03, .45);
-      arrow.name = "facing";
-      g.add(arrow);
+      g.add(facingArrow());
     } else {
       g = standee(x, z, tokenTex(hm.init, hm.color), .8, 128 / 192);
     }
@@ -641,6 +654,42 @@ function addFigures() {
     }
   }
 }
+// An arrow on the floor shows which way a figure faces (4-view pictures and models depend on it).
+function facingArrow() {
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(.09, .22, 3), M.ring);
+  arrow.name = "facing";
+  return arrow;
+}
+function placeArrow(group, f) {
+  const fwd = [[0, -1], [1, 0], [0, 1], [-1, 0]][f];
+  const arrow = group.getObjectByName("facing");
+  arrow.position.set(fwd[0] * .45, .03, fwd[1] * .45);
+  arrow.rotation.set(Math.PI / 2, 0, -Math.atan2(fwd[0], fwd[1]) + Math.PI);
+  return arrow;
+}
+
+// The 3D models, loaded once: each is scaled so its base is MODEL_BASE wide, centered, with its lowest point
+// on the floor. Clones share the geometry and textures (userData.shared keeps clear() from disposing them).
+const models = {};
+let modelFigs = [];                       // {group, id}: model figures to turn to their facing every frame
+function loadModels() {
+  const loader = new GLTFLoader();
+  for (const [id, url] of Object.entries(FIGURE_MODELS)) {
+    loader.load(url, gltf => {
+      const root = gltf.scene;
+      const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3());
+      const k = MODEL_BASE / Math.max(size.x, size.z);
+      const wrap = new THREE.Group();
+      root.scale.setScalar(k);
+      root.position.set(-(box.min.x + box.max.x) / 2 * k, -box.min.y * k, -(box.min.z + box.max.z) / 2 * k);
+      root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
+      wrap.add(root);
+      models[id] = wrap;
+      build();
+    }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
+  }
+}
+
 function fallenToken(x, y, color) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, .06, 24), new THREE.MeshStandardMaterial({ color, roughness: .7, transparent: true, opacity: .75 }));
   m.position.set(x + .5, .03, y + .5);
@@ -657,6 +706,14 @@ function fallenToken(x, y, color) {
 // Standees also lean back by a third of the camera's elevation, so they do not go paper thin when seen from
 // high up; their feet stay on the floor.
 const camXZ = new THREE.Vector2();
+// A model faces +z (south) as made; turn it to its facing: north, east, south, west.
+function updateModels() {
+  for (const m of modelFigs) {
+    const f = facing[m.id] || 0;
+    m.group.getObjectByName("model").rotation.y = [Math.PI, Math.PI / 2, 0, -Math.PI / 2][f];
+    placeArrow(m.group, f);
+  }
+}
 function updateStandees() {
   for (const s of standees) {
     const p = s.group.position;
@@ -666,12 +723,9 @@ function updateStandees() {
     if (!s.views) continue;
     const f = facing[s.id] || 0;
     const fwd = [[0, -1], [1, 0], [0, 1], [-1, 0]][f];          // facing as a world (x, z) direction
-    const arrow = s.group.getObjectByName("facing");
-    arrow.visible = opt.views4;
-    arrow.position.set(fwd[0] * .45, .03, fwd[1] * .45);
-    arrow.rotation.set(Math.PI / 2, 0, -Math.atan2(fwd[0], fwd[1]) + Math.PI);
+    placeArrow(s.group, f).visible = opt.fig === "views4";
     let view = "front";
-    if (opt.views4) {
+    if (opt.fig === "views4") {
       // The figure's left is up x forward = (fz, -fx) in (x, z). Front within 45 degrees of facing, back
       // within 45 degrees of behind, otherwise the side the camera is on.
       const len = camXZ.length() || 1, cx = camXZ.x / len, cz = camXZ.y / len;
@@ -729,9 +783,9 @@ function focusActive() {
   if (off.length() > 9) camera.position.copy(controls.target).add(off.setLength(9));
 }
 function setView(azDeg, polarDeg, dist, tx, tz) {    // for screenshots: window.b3d.setView(...)
-  if (tx != null) controls.target.set(tx, 0, tz);
+  if (tx != null) controls.target.set(tx, 0.3, tz);
   const az = azDeg * Math.PI / 180, po = polarDeg * Math.PI / 180;
-  camera.position.set(controls.target.x + dist * Math.sin(po) * Math.sin(az), dist * Math.cos(po), controls.target.z + dist * Math.sin(po) * Math.cos(az));
+  camera.position.set(controls.target.x + dist * Math.sin(po) * Math.sin(az), controls.target.y + dist * Math.cos(po), controls.target.z + dist * Math.sin(po) * Math.cos(az));
   controls.update();
 }
 
@@ -756,10 +810,11 @@ function animate(now) {
   // Keep the target over the board.
   controls.target.x = Math.max(0, Math.min(W, controls.target.x));
   controls.target.z = Math.max(0, Math.min(H, controls.target.z));
-  controls.target.y = 0;
+  controls.target.y = 0.3;                 // orbit about waist height, so close-ups frame the figures
   controls.update();
   for (const t of torches) t.light.intensity = t.base * (0.85 + 0.1 * Math.sin(now / 90 + t.phase) + 0.06 * Math.sin(now / 37 + t.phase * 3));
   updateStandees();
+  updateModels();
   updateCutaway();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
@@ -767,7 +822,11 @@ function animate(now) {
 
 // ---------- Boot ----------
 function bindToggle(id, key) { $(id).addEventListener("change", e => { opt[key] = e.target.checked; build(); }); }
-function setViews(four) { opt.views4 = four; $("views4").classList.toggle("on", four); $("views1").classList.toggle("on", !four); }
+function setFig(mode) {
+  opt.fig = mode;
+  for (const k of ["model", "views4", "views1"]) $("fig_" + k).classList.toggle("on", k === mode);
+  build();
+}
 
 (async function boot() {
   const r = await (await fetch("/api/roster")).json();
@@ -775,8 +834,7 @@ function setViews(four) { opt.views4 = four; $("views4").classList.toggle("on", 
   MON = r.monsters;
   bindToggle("allBox", "all"); bindToggle("torchBox", "torches");
   $("wallSel").addEventListener("change", e => { opt.walls = e.target.value; build(); });
-  $("views4").addEventListener("click", () => setViews(true));
-  $("views1").addEventListener("click", () => setViews(false));
+  for (const k of ["model", "views4", "views1"]) $("fig_" + k).addEventListener("click", () => setFig(k));
   $("turnFig").addEventListener("click", () => { facing.barbarian = (facing.barbarian + 1) % 4; });
   $("rotL").addEventListener("click", () => orbit(-Math.PI / 4));
   $("rotR").addEventListener("click", () => orbit(Math.PI / 4));
@@ -797,7 +855,8 @@ function setViews(four) { opt.views4 = four; $("views4").classList.toggle("on", 
     if (first && S) { first = false; focusActive(); }
   }, err => ($("status").textContent = "Lost connection (" + err.code + ")"));
   // For screenshots and tests.
-  window.b3d = { state: () => S, camera, controls, setView, facing, setViews, build,
+  window.b3d = { state: () => S, camera, controls, setView, facing, setFig, build, models: () => Object.keys(models),
     views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })) };
+  loadModels();
   requestAnimationFrame(animate);
 })();
