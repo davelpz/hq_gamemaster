@@ -8,6 +8,9 @@ Claude act as the game master. Read these first, in order:
 3. `docs/MILESTONES.md` (M1 is done; start at the first milestone not marked DONE)
 4. `docs/reference/heroquest-gm-reference.md` (the artifact-era schema and GM procedures; the data model
    still follows it)
+5. `docs/reference/questbook.md` when working on a quest: the text of all 14 quests (parchment, notes,
+   special monsters, wandering monster) transcribed from the Quest Book, with the PDF page of each map. Use it
+   instead of re-reading the PDF; the maps are transcribed into `data/quests/questN.json` one quest at a time.
 
 ## Run
 
