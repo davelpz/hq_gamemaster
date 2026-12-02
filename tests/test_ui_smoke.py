@@ -82,7 +82,8 @@ def page(live_server):
         browser = None
         for kw in ({}, {"channel": "msedge"}, {"channel": "chrome"}):
             try:
-                browser = p.chromium.launch(**kw)
+                # SwiftShader gives headless Chromium WebGL, for the 3D view.
+                browser = p.chromium.launch(args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"], **kw)
                 break
             except Exception:
                 continue
@@ -481,3 +482,29 @@ def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
     finally:
         dice.set_rng(previous)
     assert page.evaluate("S.options.turn.move.ends.every(k => exploredSet().has(k))")
+
+
+def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
+    """Phase 2 of the 3D board (issue #23): the 2D / 3D switch draws the same game in three.js, follows state
+    pushes, remembers the choice in this browser, and goes back to the SVG board."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
+        pytest.skip("no WebGL 2 in this headless browser")
+    assert page.evaluate("window.b3d") is None                      # three.js is not loaded until 3D is chosen
+    page.locator("#view3dBtn").click()
+    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=30000)
+    expect(page.locator("#board")).to_be_hidden()
+    expect(page.locator("#view3dBox canvas")).to_be_visible()
+    assert page.evaluate("b3d.stats().running") is True
+    assert page.evaluate("localStorage.getItem('hq.boardView')") == "3d"
+
+    # A change made by Claude reaches the 3D view (the figures layer follows every push).
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 16}}})
+    page.wait_for_function("b3d.state().heroes.barbarian.y === 16")
+
+    page.locator("#view2dBtn").click()
+    expect(page.locator("#board")).to_be_visible()
+    expect(page.locator("#view3dBox")).to_be_hidden()
+    assert page.evaluate("b3d.stats().running") is False            # no frame loop while hidden
+    assert page.evaluate("localStorage.getItem('hq.boardView')") == "2d"

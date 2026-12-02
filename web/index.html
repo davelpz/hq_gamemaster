@@ -9,15 +9,29 @@
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/board.css">
+<!-- three.js for the 3D view (web/vendor/three, stored in the repo); only loaded when 3D is chosen. -->
+<script type="importmap">
+  { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/" } }
+</script>
 </head>
 <body>
 <div class="app">
   <div class="board-wrap">
     <svg id="board" viewBox="0 0 1040 760" role="img" aria-label="HeroQuest gameboard"></svg>
+    <div class="view3d-box" id="view3dBox" hidden></div>
     <div class="overlay-msg" id="msg" hidden></div>
     <svg id="fxsvg" viewBox="0 0 1040 760" aria-hidden="true"></svg>
     <div class="cbx" id="cbx" hidden role="status" aria-live="polite"></div>
     <div class="toast" id="toast" aria-live="assertive"><div class="big"></div><div class="small"></div></div>
+    <div class="viewbar" role="group" aria-label="Board view">
+      <button type="button" id="view2dBtn" aria-pressed="true" title="The flat board">2D</button>
+      <button type="button" id="view3dBtn" aria-pressed="false" title="The 3D board: drag to orbit, right-drag to pan, wheel to zoom">3D</button>
+      <span class="v3">
+        <button type="button" id="orbitL" title="Orbit left (Q)">&#x27F2;</button>
+        <button type="button" id="orbitR" title="Orbit right (E)">&#x27F3;</button>
+        <button type="button" id="focus3d" title="Center on the active hero (F). R turns the active hero.">Focus</button>
+      </span>
+    </div>
   </div>
   <aside class="side">
     <div class="quest"><h1 id="qname">HeroQuest</h1><span class="qright"><small id="round"></small><button type="button" class="voice-btn" id="voiceBtn" aria-pressed="false" title="Voice off: click to hear call-outs" aria-label="Voice off"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="on-w" d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/><path class="off-x" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button></span></div>

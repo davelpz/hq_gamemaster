@@ -77,7 +77,15 @@ hq_gamemaster/
                               hero.js   the hero popup (stats, items, spells); armory.js; spells.js (spell picker)
                               fx.js     combat animation, battle panel, toasts
                               main.js   render(), restart, Escape, boot
+                              view3d.js the 2D / 3D switch over the map (section 3.1)
                             renders, animates, sends intents; draws S.options (no rules)
+    js/board3d/             the 3D view (section 3.1): board3d.js (scene, camera, frame loop, update(state)),
+                            page.js (board3d.html, the 3D view with every drawing option)
+    board3d.html            the 3D page: every option of the 3D view, display only
+    vendor/three/           three.js r187 and the add-ons it needs, stored in the repo (README.md there)
+    models/                 3D models (.glb): heroes, monster types and named characters; furniture/ and
+                            board/ (doors, stairway, traps, wall torch). Made by Dave (image to 3D), then
+                            simplified to 3 to 5 MB each; the full-size sources stay in data/ (git-ignored)
     cards/<deck>/*.svg      83 card images
   scripts/  run.ps1  smoke_mcp.py
   data/     cards.json  heroes.json  monsters.json  quests/questN.json
@@ -94,12 +102,35 @@ hq_gamemaster/
 | Web server | FastAPI + uvicorn[standard] | WebSocket and static files in one asyncio loop |
 | MCP | `mcp` SDK 2.x, `MCPServer` | Tools from type hints. Note: v2 renamed FastMCP to `mcp.server.mcpserver.MCPServer` |
 | UI | Plain HTML/CSS/JS, SVG board | Ported from the artifact as is, no build step |
+| 3D view | three.js r187, stored in the repo, loaded with an import map | Real 3D (orbit, walls, models) with no bundler; works offline |
 | Persistence | One JSON file, atomic replace | Tiny state, human-readable, easy to hand-edit or diff |
 | Dice | `random.SystemRandom` | Not seedable or predictable |
 | Tests | pytest, FastAPI TestClient, Playwright for UI smoke | All run headless |
 
 One process, one event loop: the MCP Streamable HTTP route is lifted into the FastAPI router and its
 session manager runs inside the app lifespan (`server.py`). No threads, no extra locks.
+
+### 3.1 The view layer: 2D and 3D
+
+The map has two views over the same `game/state` (tracking issue #30). Both are drawing only: the rules, the
+options (`S.options`) and every intent stay on the server, as for the SVG board.
+
+- **2D**: the SVG board (`js/board/view.js`), the default and the fallback.
+- **3D**: `js/board3d/board3d.js`, a three.js scene. A 2D / 3D switch over the map (`js/board/view3d.js`)
+  swaps the SVG for its canvas; the side panel, dice, cards, scrolls and pop-ups stay as they are.
+  `render()` hands each new state to it (`update(state)`) while 3D is on screen.
+  - Loaded on demand: three.js and the models load the first time 3D is chosen (a dynamic import), so 2D
+    starts as fast as before.
+  - Layers: the dungeon (floor, walls, doors, furniture, traps, torches) is rebuilt only when what it draws
+    from changes (the fog, doors, furniture, traps, options); the figures on every update.
+  - Frame loop: every frame while something moves (the camera, cutaway walls), about 11 a second otherwise
+    (torch flicker), none while hidden.
+  - Remembered per browser (`localStorage`): the 2D or 3D choice (`hq.boardView`) and the camera
+    (`hq.camera3d`).
+  - Phase 2 (issue #23) is display only: moves, doors and attacks are made from 2D or by Claude, and the 3D
+    view shows them. Playing from 3D is phase 3 (issue #24).
+- `board3d.html` is the same 3D view with every drawing option as a button (walls, torches, demo monsters,
+  figure pictures), for judging the look.
 
 ## 4. Data model
 
