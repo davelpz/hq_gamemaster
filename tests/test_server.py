@@ -39,6 +39,9 @@ def test_3d_prototype_page_and_three_js_are_served(tmp_path):
                  *(f"/models/furniture/{t}.glb" for t in ("chest", "table", "bookcase", "cupboard", "fireplace", "throne",
                                                            "rack", "weapons_rack", "tomb", "alchemists_bench",
                                                            "sorcerers_table")),
+                 *(f"/models/{t}.glb" for t in ("ulag", "grak", "balur", "witch_lord", "ragnar", "dread_sorcerer")),
+                 *(f"/models/board/{t}.glb" for t in ("door", "door_frame", "stairs", "remains", "torch", "pit",
+                                                       "falling_block", "secret_door")),
                  "/vendor/three/loaders/GLTFLoader.js", "/vendor/three/utils/BufferGeometryUtils.js",
                  "/vendor/three/utils/SkeletonUtils.js"):
         assert c.get(path).status_code == 200, path

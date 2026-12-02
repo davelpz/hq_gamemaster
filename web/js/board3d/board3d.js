@@ -54,7 +54,10 @@ function isWallEdge(d, x, y) {
 // ---------- Settings ----------
 const WALL_FULL = 0.95, WALL_LOW = 0.3;   // wall heights (a square is 1)
 const WALL_T = 0.16;                      // wall thickness
-const FIG_H = 1.2;                        // a picture standee's height
+const FIG_H = 1.2;
+const STAIRS_DEPTH = .35;                 // how far the stairway model goes below the floor
+const PIT_DEPTH = .3;
+const SCONCE_Y = .4;                      // the bottom of a wall torch, above the floor                     // the same for the pit model                        // a picture standee's height
 const VIEWS = ["front", "right", "back", "left"];
 const FIGURE_VIEWS = { barbarian: VIEWS }; // the pictures we have so far: web/figures/<id>-<view>.png
 // The 3D models we have so far, keyed by hero id or monster type (data/monsters.json), each with its height
@@ -74,6 +77,13 @@ const FIGURE_MODELS = {
   dread_warrior: { url: "models/dread_warrior.glb", height: 1.15 },
   gargoyle: { url: "models/gargoyle.glb", height: 1.3 },
   abomination: { url: "models/abomination.glb", height: 1.05 },
+  // Named characters: a monster whose name matches (see figureKey), or an ally by id.
+  ulag: { url: "models/ulag.glb", height: 1.2 },
+  grak: { url: "models/grak.glb", height: 1.1 },
+  balur: { url: "models/balur.glb", height: 1.05 },
+  witch_lord: { url: "models/witch_lord.glb", height: 1.25 },
+  ragnar: { url: "models/ragnar.glb", height: 1.05 },
+  dread_sorcerer: { url: "models/dread_sorcerer.glb", height: 1.02 },
 };
 // The furniture models (web/models/furniture/<type>.glb). Each was made facing +z with its length along x, but
 // at its own proportions: a table scaled to fill its 3x2 squares would stand taller than the heroes. So each is
@@ -94,7 +104,11 @@ const FURNITURE_MODELS = {
   alchemists_bench: { height: .95 },
   sorcerers_table: { height: .9 },
 };
-const FURN_PAD = .1;                      // room left around a furniture model inside its squares
+const FURN_PAD = .1;
+// The other board pieces made as models (web/models/board/<name>.glb), each made facing +z. Until one loads,
+// or without it, the simple version drawn here is used. secret_door is loaded for later: a found secret door
+// is a plain door in game/state, so the board cannot tell it apart (and must not, before it is found).
+const BOARD_PIECES = ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"];                      // room left around a furniture model inside its squares
 const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
 const TORCH_GAP = 5;                      // corridor torches are at least this many squares apart
 
@@ -337,7 +351,12 @@ function build() {
   }
 
   // The stairway (2x2): stone steps going down toward the far side.
-  if (st && isKnown(st.x, st.y)) {
+  if (st && isKnown(st.x, st.y) && pieces.stairs) {
+    // The model, sunk so its rim is level with the floor (it is the way down, and figures stand on it).
+    const m = piece("stairs", 2, STAIRS_DEPTH, 2);
+    m.position.add(new THREE.Vector3(st.x + 1, -STAIRS_DEPTH + .02, st.y + 1));
+    dungeon.add(m);
+  } else if (st && isKnown(st.x, st.y)) {
     for (let i = 0; i < 6; i++) {
       const h = 0.1 - i * 0.035;
       const m = box(i % 2 ? M.darkStone : M.stone, 2, 0.1, 1 / 3, st.x + 1, h - 0.1, st.y + (i + .5) / 3);
@@ -420,10 +439,23 @@ function build() {
       scene.add(light);
       torches.push({ light, base, phase: (i++) * 1.7 });
     };
+    // A torch you can see goes on a wall of each lit room (the north wall's middle first, then outward and round
+    // the other walls, never over a door or furniture) and beside each corridor light. The light itself stays
+    // where it was, high in the middle, so rooms stay evenly lit.
+    const under = new Set();
+    for (const f of Object.values(S.furniture || {})) for (let y = f.y; y < f.y + (f.h || 1); y++) for (let x = f.x; x < f.x + (f.w || 1); x++) under.add(K(x, y));
+    const walls = (x, y) => [                 // the four sides of square (x, y): edge, spot on the wall face, turn
+      ["H", x, y, x + .5, y + WALL_T / 2, 0, x, y - 1], ["V", x, y, x + WALL_T / 2, y + .5, Math.PI / 2, x - 1, y],
+      ["V", x + 1, y, x + 1 - WALL_T / 2, y + .5, -Math.PI / 2, x + 1, y], ["H", x, y + 1, x + .5, y + 1 - WALL_T / 2, Math.PI, x, y + 1]];
+    const solid = ([d, ex, ey, , , , ox, oy]) => !(`${d}:${ex}:${ey}` in doors) && (isWallEdge(d, ex, ey) || isRock(ox, oy) || !inB(ox, oy));
+    const sconceOn = (x, y, sides) => { const w = walls(x, y).find((e, j) => sides.includes(j) && solid(e)); if (w) sconce(w[3], w[4], w[5]); return !!w; };
     for (const [k, rects] of Object.entries(ROOMS)) {
       if (!rects.some(([x1, y1, x2, y2]) => isKnown(x1, y1) && isKnown(x2, y2))) continue;
       const [x1, y1, x2, y2] = rects[0], w = x2 - x1 + 1, h = y2 - y1 + 1;
       torch((x1 + x2 + 1) / 2, (y1 + y2 + 1) / 2, 6, Math.max(7, Math.hypot(w, h) + 3));
+      const mid = (a, b) => [...Array(b - a + 1).keys()].map(i => a + i).sort((p, q) => Math.abs(p - (a + b) / 2) - Math.abs(q - (a + b) / 2));
+      const tries = [...mid(x1, x2).map(x => [x, y1, 0]), ...mid(y1, y2).map(y => [x1, y, 1]), ...mid(y1, y2).map(y => [x2, y, 2]), ...mid(x1, x2).map(x => [x, y2, 3])];
+      tries.some(([x, y, side]) => !under.has(K(x, y)) && sconceOn(x, y, [side]));
     }
     const lit = [];
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -431,6 +463,7 @@ function build() {
       if (lit.some(([lx, ly]) => Math.max(Math.abs(lx - x), Math.abs(ly - y)) < TORCH_GAP)) continue;
       lit.push([x, y]);
       torch(x + .5, y + .5, 3, 6);
+      sconceOn(x, y, [0, 1, 2, 3]);
     }
   }
 
@@ -447,16 +480,18 @@ function addDoor(d, x, y, state, WH) {
   dungeon.add(g);
   cutaway.push({ group: g, x: g.position.x, z: g.position.z, full: 1, low: WALL_LOW / WH, h: 1 });
   const ph = Math.min(WH, 0.85) - 0.02;
-  if (opt.walls !== "low") box(M.darkWood, 1, 0.12, WALL_T + 0.04, 0, WH - 0.12, 0, g);
+  if (opt.walls !== "low") {
+    if (pieces.door_frame) g.add(piece("door_frame", 1.08, WH, WALL_T + 0.06));
+    else box(M.darkWood, 1, 0.12, WALL_T + 0.04, 0, WH - 0.12, 0, g);
+  }
   const panel = new THREE.Group();
   panel.position.set(-0.4, 0, 0);           // the hinge
   g.add(panel);
-  box(M.wood, 0.78, ph, 0.07, 0.39, 0, 0, panel);
-  box(M.iron, 0.78, 0.05, 0.08, 0.39, ph * 0.2, 0, panel);
-  box(M.iron, 0.78, 0.05, 0.08, 0.39, ph * 0.75, 0, panel);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 6, 12), M.gold);
-  ring.position.set(0.66, ph * 0.5, 0.05);
-  panel.add(ring);
+  if (pieces.door) {
+    const m = piece("door", 0.78, ph, 0.08);
+    m.position.x += 0.39;
+    panel.add(m);
+  } else doorPanel(panel, ph);
   if (state === "open") {
     // Swing into the room side if there is one, else to the south / east.
     const a = vert ? [x - 1, y] : [x, y - 1];
@@ -464,6 +499,29 @@ function addDoor(d, x, y, state, WH) {
     panel.rotation.y = -into * Math.PI / 2 * 0.92;
   }
   if (!state) g.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = .35; } });
+}
+// A wall torch (the torch model) with its back on a wall face at (x, z), turned by rot (0 faces south). It hides
+// while the cutaway has lowered the wall in front of the camera, and with low walls, so it never floats.
+function sconce(x, z, rot) {
+  if (!pieces.torch || opt.walls === "low") return;
+  const g = new THREE.Group();
+  g.position.set(x, SCONCE_Y, z);
+  g.rotation.y = rot;
+  const m = piece("torch", .36, .36, .36, true);
+  m.position.z += pieces.torch.size.z * m.scale.z / 2;     // back against the wall
+  g.add(m);
+  dungeon.add(g);
+  cutaway.push({ hide: g, x, z, full: 1, low: 0, h: 1 });
+}
+
+// The plank door drawn here, until the door model loads.
+function doorPanel(panel, ph) {
+  box(M.wood, 0.78, ph, 0.07, 0.39, 0, 0, panel);
+  box(M.iron, 0.78, 0.05, 0.08, 0.39, ph * 0.2, 0, panel);
+  box(M.iron, 0.78, 0.05, 0.08, 0.39, ph * 0.75, 0, panel);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 6, 12), M.gold);
+  ring.position.set(0.66, ph * 0.5, 0.05);
+  panel.add(ring);
 }
 
 // Furniture faces away from the wall it stands against: the side of its footprint with the most wall (the long
@@ -599,6 +657,11 @@ function rubble(x, y, size, seed) {
   const g = new THREE.Group();
   g.position.set(x + .5, 0, y + .5);
   dungeon.add(g);
+  if (pieces.falling_block) {
+    g.rotation.y = Math.floor(r() * 4) * Math.PI / 2;
+    g.add(piece("falling_block", .96, size, .96, true));
+    return;
+  }
   for (let i = 0; i < 9; i++) {
     const s = (.12 + r() * .2) * size / .55;
     const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), r() < .5 ? M.stone : M.darkStone);
@@ -614,6 +677,12 @@ function addTrap(t) {
     const g = new THREE.Group();
     g.position.set(t.x + .5, 0, t.y + .5);
     dungeon.add(g);
+    if (pieces.pit) {
+      const m = piece("pit", 1, PIT_DEPTH, 1);
+      m.position.y += -PIT_DEPTH + .02;
+      g.add(m);
+      return;
+    }
     box(M.pit, 1, .02, 1, 0, -.62, 0, g, false);
     for (const [sx, sz, x, z] of [[1, .06, 0, -.47], [1, .06, 0, .47], [.06, 1, -.47, 0], [.06, 1, .47, 0]]) box(M.pitWall, sx, .6, sz, x, -.6, z, g, false);
     return;
@@ -723,17 +792,24 @@ function demoMonsters() {
   return out;
 }
 
+// Which model a monster uses: its own if its name has one (Ulag, the Witch Lord), else its type's.
+function figureKey(m) {
+  const named = m.name && m.name.toLowerCase().replace(/[^a-z]+/g, "_");
+  return named && models[named] ? named : m.t;
+}
+
 function addFigures() {
   const mons = [...Object.values(S.monsters || {}), ...(opt.demo ? demoMonsters() : [])];
   for (const m of mons) {
     const mm = MON[m.t] || { abbr: "?" };
-    if (opt.fig === "model" && models[m.t]) {
+    const key = figureKey(m);
+    if (opt.fig === "model" && models[key]) {
       // A monster has no facing in game/state: it turns to the nearest living hero.
-      const g = modelFigure(m.t, m.x + .5, m.y + .5, null);
+      const g = modelFigure(key, m.x + .5, m.y + .5, null);
       g.getObjectByName("model").rotation.y = towardNearestHero(m.x, m.y);
       if (m.name || m.maxBody > 1) {
         const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null);
-        l.position.y = FIGURE_MODELS[m.t].height + .2; g.add(l);
+        l.position.y = FIGURE_MODELS[key].height + .2; g.add(l);
       }
       continue;
     }
@@ -742,6 +818,12 @@ function addFigures() {
   }
   for (const a of Object.values(S.allies || {})) {
     if (a.alive === false) { fallenToken(a.x, a.y, a.color || "#8a6d1f"); continue; }
+    if (opt.fig === "model" && models[a.id]) {
+      const g = modelFigure(a.id, a.x + .5, a.y + .5, null);
+      g.getObjectByName("model").rotation.y = towardNearestMonster(a.x, a.y, mons) ?? 0;
+      const l = labelSprite(a.name, [a.body, a.maxBody]); l.position.y = FIGURE_MODELS[a.id].height + .2; g.add(l);
+      continue;
+    }
     const g = standee(a.x + .5, a.y + .5, tokenTex(a.init || (a.name || "A")[0], a.color || "#8a6d1f", true), .75, 128 / 192);
     const l = labelSprite(a.name, [a.body, a.maxBody]); l.position.y = 1.0; g.add(l);
   }
@@ -830,7 +912,8 @@ function towardNearestHero(x, y) {
 // off center.
 // Clones share the geometry and textures (userData.shared keeps clear() from disposing them).
 const models = {};
-const furnModels = {};                    // type -> {root, size, center}: furniture models, before fitting
+const furnModels = {};
+const pieces = {};                        // name -> {root, size, center}: board pieces (BOARD_PIECES)                    // type -> {root, size, center}: furniture models, before fitting
 let modelFigs = [];                       // {group, id}: model figures to turn to their facing every frame
 function loadModels() {
   const loader = new GLTFLoader();
@@ -861,6 +944,29 @@ function loadModels() {
       build();
     }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
   }
+  for (const t of BOARD_PIECES) {
+    const url = "models/board/" + t + ".glb";
+    loader.load(url, gltf => {
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root, true);
+      root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
+      pieces[t] = { root, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()) };
+      build();
+    }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
+  }
+}
+
+// A copy of a board piece sized to sx by sy by sz (x, height, z), centred on the origin with its bottom at y 0.
+// keep: keep the model's proportions, as large as fits in that box.
+function piece(t, sx, sy, sz, keep = false) {
+  const { root, size, center } = pieces[t];
+  let kx = sx / size.x, ky = sy / size.y, kz = sz / size.z;
+  if (keep) kx = ky = kz = Math.min(kx, ky, kz);
+  const m = root.clone();
+  m.scale.set(kx, ky, kz);
+  m.position.set(-center.x * kx, -(center.y - size.y / 2) * ky, -center.z * kz);
+  return m;
 }
 
 // The box around every vertex below height yCut: the model's base.
@@ -878,6 +984,14 @@ function baseBox(root, yCut) {
 }
 
 function fallenToken(x, y, color) {
+  if (pieces.remains) {
+    const g = new THREE.Group();
+    g.position.set(x + .5, 0, y + .5);
+    g.rotation.y = rng(x * 31 + y)() * Math.PI * 2;
+    g.add(piece("remains", .85, .3, .85, true));
+    figures.add(g);
+    return;
+  }
   const m = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, .06, 24), new THREE.MeshStandardMaterial({ color, roughness: .7, transparent: true, opacity: .75 }));
   m.position.set(x + .5, .03, y + .5);
   m.rotation.z = .12;
@@ -946,6 +1060,7 @@ function updateCutaway() {
     if (Math.abs(c.h - want) < 1e-3) continue;
     c.h += (want - c.h) * 0.2;
     if (Math.abs(c.h - want) < 2e-3) c.h = want;
+    if (c.hide) { c.hide.visible = c.h > .9; continue; }
     if (c.group) { c.group.scale.y = c.h; continue; }
     c.im.setMatrixAt(c.i, cm.compose(cp.set(c.x, c.h / 2, c.z), cq, cs.set(c.sx, c.h, c.sz)));
     dirty.add(c.im);
@@ -1052,7 +1167,7 @@ function setFig(mode) {
     if (first && S) { first = false; focusActive(); }
   }, err => ($("status").textContent = "Lost connection (" + err.code + ")"));
   // For screenshots and tests.
-  window.b3d = { state: () => S, camera, controls, setView, facing, setFig, build, models: () => Object.keys(models), furniture: () => Object.keys(furnModels),
+  window.b3d = { state: () => S, camera, controls, setView, facing, setFig, build, models: () => Object.keys(models), furniture: () => Object.keys(furnModels), pieces: () => Object.keys(pieces),
     views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })) };
   loadModels();
   requestAnimationFrame(animate);
