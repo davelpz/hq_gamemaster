@@ -27,6 +27,26 @@ def test_board_page_and_cards_are_served(tmp_path):
         assert c.get("/api/health").json()["docs"]["zargon/quest1"] == 1
 
 
+def test_3d_prototype_page_and_three_js_are_served(tmp_path):
+    """Phase 1 of the 3D board (issue #22): page, script, three.js (stored in the repo), pictures and models."""
+    c = TestClient(create_app(tmp_path / "session.json"))
+    for path in ("/board3d.html", "/js/board3d/board3d.js", "/vendor/three/three.module.js", "/vendor/three/three.core.js",
+                 "/vendor/three/OrbitControls.js", "/figures/barbarian-front.png", "/figures/barbarian-back.png",
+                 "/figures/barbarian-left.png", "/figures/barbarian-right.png", "/models/barbarian.glb", "/models/dwarf.glb",
+                 "/models/elf.glb", "/models/wizard.glb", "/models/skeleton.glb", "/models/goblin.glb",
+                 "/models/orc.glb", "/models/zombie.glb", "/models/mummy.glb", "/models/dread_warrior.glb",
+                 "/models/gargoyle.glb", "/models/abomination.glb",
+                 *(f"/models/furniture/{t}.glb" for t in ("chest", "table", "bookcase", "cupboard", "fireplace", "throne",
+                                                           "rack", "weapons_rack", "tomb", "alchemists_bench",
+                                                           "sorcerers_table")),
+                 *(f"/models/{t}.glb" for t in ("ulag", "grak", "balur", "witch_lord", "ragnar", "dread_sorcerer")),
+                 *(f"/models/board/{t}.glb" for t in ("door", "door_frame", "stairs", "remains", "torch", "pit",
+                                                       "falling_block", "secret_door")),
+                 "/vendor/three/loaders/GLTFLoader.js", "/vendor/three/utils/BufferGeometryUtils.js",
+                 "/vendor/three/utils/SkeletonUtils.js"):
+        assert c.get(path).status_code == 200, path
+
+
 def test_board_files_are_revalidated_so_updates_show_on_reload(tmp_path):
     """Playtest (29 Nov 2026): a cached board.css hid a style fix until the cache was cleared."""
     c = TestClient(create_app(tmp_path / "session.json"))
