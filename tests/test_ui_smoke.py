@@ -508,3 +508,60 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     expect(page.locator("#view3dBox")).to_be_hidden()
     assert page.evaluate("b3d.stats().running") is False            # no frame loop while hidden
     assert page.evaluate("localStorage.getItem('hq.boardView')") == "2d"
+
+
+# ---------- Playing from the 3D view (phase 3, issue #24) ----------
+# These click the 3D canvas with the real mouse, at the screen point of a square, door or figure
+# (b3d.screenOf), so the picking is tested as a player uses it.
+
+def go_3d(page) -> None:
+    sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
+        pytest.skip("no WebGL 2 in this headless browser")
+    page.locator("#view3dBtn").click()
+    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=30000)
+
+
+def click_3d(page, x: float, z: float, y: float = 0) -> None:
+    """Click the 3D view where board point (x, z) at height y is on screen (squares are 1 unit, y up)."""
+    page.wait_for_timeout(300)                                       # let the camera settle after a rebuild
+    pt = page.evaluate(f"b3d.screenOf({x}, {z}, {y})")
+    page.mouse.click(pt["x"], pt["y"])
+
+
+def test_a_hero_turn_and_a_door_from_the_3d_view(page, live_server):
+    """Move highlights from S.options as gold tiles; clicking one walks the hero there step by step; the
+    glowing door opens when clicked. The same intents as the 2D board."""
+    go_3d(page)
+    assert page.evaluate("b3d.stats().reach") == 0                    # nothing to click before the roll
+    mcp_merge(live_server.mcp_url, {"turn": {"moveRoll": 8, "moveLeft": 8}})
+    page.wait_for_function("b3d.stats().reach > 0")
+    assert page.evaluate("b3d.stats().reach") == page.evaluate("S.options.turn.move.ends.length")
+    hover = page.evaluate("b3d.screenOf(3.5, 17.5)")
+    page.mouse.move(hover["x"], hover["y"])
+    sync_api.expect(page.locator(".hover3d")).to_contain_text("Move here")
+    click_3d(page, 3.5, 17.5)
+    page.wait_for_function("S.heroes.barbarian.x === 3 && S.heroes.barbarian.y === 17 && !ui.busy")
+    assert page.evaluate("S.turn.moveLeft") == 3
+    assert page.evaluate("S.options.turn.doors").count("H:3:18") == 1
+    click_3d(page, 3.5, 18, 0.45)                                    # the door in the wall south of him
+    page.wait_for_function("S.doors['H:3:18'] === 'open'")
+
+
+def test_selecting_and_attacking_a_monster_from_the_3d_view(page, live_server):
+    """A monster in reach gets a red ring; clicking its figure selects it for the side panel's attack button."""
+    go_3d(page)
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 15}}})
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [3, 14]})["ok"]
+    page.wait_for_function("b3d.state().monsters && b3d.state().monsters.wm1")
+    assert page.evaluate("S.options.turn.near").count("wm1") == 1     # next to the Barbarian
+    page.wait_for_function("b3d.stats().marks > 0")                  # its red ring
+    click_3d(page, 3.5, 14.5, 0.5)
+    page.wait_for_function("ui.selected === 'wm1'")
+    previous = dice.set_rng(AllSkulls())
+    try:
+        page.locator("#actions button", has_text="Attack Orc").click()
+        page.wait_for_function("S.turn.actionDone === true")
+    finally:
+        dice.set_rng(previous)
+    assert page.evaluate("S.monsters.wm1") is None                    # three skulls, no shields: the orc falls
