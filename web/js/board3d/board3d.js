@@ -7,7 +7,7 @@
 // is y = 0 and up is +y. So the board's north (row 0) is world -z.
 //
 // What is drawn: floor tiles (rooms lighter than corridors), walls with posts at the corners, rock masses,
-// doors (closed panels, open ones swung back), furniture as simple models backed against the nearest wall, the
+// doors (closed panels, open ones swung back), furniture backed against the nearest wall, the
 // stairway, rubble, known traps, and the figures. Only explored squares are drawn (fog of war) unless "Show
 // whole map" is ticked. All textures are drawn on canvases here, so the page needs no image files except the
 // figure pictures.
@@ -22,6 +22,9 @@
 // (made with an image-to-3D tool, then simplified from 2 to 5 million triangles to about 80,000 each with
 // gltf-transform weld and simplify). The "3D model" button switches the heroes between the models and the
 // pictures (only the Barbarian has pictures; the others then show as lettered stand-ins).
+//
+// Furniture is a 3D model too where we have one (web/models/furniture/<type>.glb, FURNITURE_MODELS), fitted to
+// its squares; until it loads, or for a type with no model, it is the simple box model drawn here.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
@@ -72,6 +75,26 @@ const FIGURE_MODELS = {
   gargoyle: { url: "models/gargoyle.glb", height: 1.3 },
   abomination: { url: "models/abomination.glb", height: 1.05 },
 };
+// The furniture models (web/models/furniture/<type>.glb). Each was made facing +z with its length along x, but
+// at its own proportions: a table scaled to fill its 3x2 squares would stand taller than the heroes. So each is
+// fitted to its footprint and then held to `height` (squares): pressed down to it, or with `shrink`, scaled down
+// evenly (small pieces, where a squashed look would show). `repeat` puts that many copies side by side (a row of
+// bookcases, not one bookcase stretched three squares). `wall`: the back stands against the wall. `fill`: stretch
+// to the whole footprint instead of keeping the model's width-to-depth ratio.
+const FURNITURE_MODELS = {
+  chest: { height: .55, shrink: true },
+  table: { height: .55 },
+  bookcase: { height: 1.25, repeat: 3, wall: true },
+  cupboard: { height: 1.2, repeat: 3, wall: true },
+  fireplace: { height: 1.3, wall: true, fill: true },
+  throne: { height: 1.25, shrink: true },
+  rack: { height: .55 },
+  weapons_rack: { height: 1.15, repeat: 2, wall: true },
+  tomb: { height: .65 },
+  alchemists_bench: { height: .95 },
+  sorcerers_table: { height: .9 },
+};
+const FURN_PAD = .1;                      // room left around a furniture model inside its squares
 const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
 const TORCH_GAP = 5;                      // corridor torches are at least this many squares apart
 
@@ -458,7 +481,35 @@ function addFurniture(f, open, isRock) {
   g.position.set(f.x + f.w / 2, 0, f.y + f.h / 2);
   g.rotation.y = rot;
   dungeon.add(g);
-  (MODELS[f.t] || MODELS.generic)(g, L, D);
+  if (furnModels[f.t]) furnitureModel(g, f.t, L, D);
+  else (MODELS[f.t] || MODELS.generic)(g, L, D);
+}
+
+// A fireplace's glow, flickering with the torches (box model or 3D model alike).
+function fireLight(g, D) {
+  const light = new THREE.PointLight("#ff7a2a", 3, 4, 1.6);
+  light.position.set(0, .3, -D / 2 + .7);
+  g.add(light);
+  torches.push({ light, base: 3, phase: 9 });
+}
+
+// A furniture 3D model fitted to its squares (see FURNITURE_MODELS). g is the piece's group: length L along local
+// x, depth D along z, back at -z.
+function furnitureModel(g, t, L, D) {
+  const { root, size, center } = furnModels[t], cfg = FURNITURE_MODELS[t], n = cfg.repeat || 1;
+  const Ls = (L - FURN_PAD) / n, Ds = D - FURN_PAD;
+  let k = Math.min(Ls / size.x, Ds / size.z);
+  let kx = cfg.fill ? Ls / size.x : k, kz = cfg.fill ? Ds / size.z : k, ky = k;
+  if (cfg.shrink) { k = Math.min(k, cfg.height / size.y); kx = ky = kz = k; }
+  else ky = Math.min(ky, cfg.height / size.y);
+  const z = cfg.wall ? -D / 2 + FURN_PAD / 2 + size.z * kz / 2 : 0;
+  for (let i = 0; i < n; i++) {
+    const m = root.clone();
+    m.scale.set(kx, ky, kz);
+    m.position.set(-L / 2 + FURN_PAD / 2 + Ls * (i + .5) - center.x * kx, -center.y * ky + size.y * ky / 2, z - center.z * kz);
+    g.add(m);
+  }
+  if (t === "fireplace") fireLight(g, D);
 }
 
 const MODELS = {
@@ -499,10 +550,7 @@ const MODELS = {
     const fire = box(M.fire, L * .3, .12, .16, 0, 0, -D / 2 + .42, g, false);
     fire.castShadow = false;
     box(M.darkStone, L + .02, .08, .58, 0, hgt, -D / 2 + .27, g);
-    const light = new THREE.PointLight("#ff7a2a", 3, 4, 1.6);
-    light.position.set(0, .3, -D / 2 + .7);
-    g.add(light);
-    torches.push({ light, base: 3, phase: 9 });
+    fireLight(g, D);
   },
   throne(g, L, D) {
     box(M.red, .6, .36, .55, 0, 0, 0, g);
@@ -782,6 +830,7 @@ function towardNearestHero(x, y) {
 // off center.
 // Clones share the geometry and textures (userData.shared keeps clear() from disposing them).
 const models = {};
+const furnModels = {};                    // type -> {root, size, center}: furniture models, before fitting
 let modelFigs = [];                       // {group, id}: model figures to turn to their facing every frame
 function loadModels() {
   const loader = new GLTFLoader();
@@ -798,6 +847,17 @@ function loadModels() {
       root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
       wrap.add(root);
       models[id] = wrap;
+      build();
+    }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
+  }
+  for (const t of Object.keys(FURNITURE_MODELS)) {
+    const url = "models/furniture/" + t + ".glb";
+    loader.load(url, gltf => {
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root, true);
+      root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
+      furnModels[t] = { root, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()) };
       build();
     }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
   }
@@ -992,7 +1052,7 @@ function setFig(mode) {
     if (first && S) { first = false; focusActive(); }
   }, err => ($("status").textContent = "Lost connection (" + err.code + ")"));
   // For screenshots and tests.
-  window.b3d = { state: () => S, camera, controls, setView, facing, setFig, build, models: () => Object.keys(models),
+  window.b3d = { state: () => S, camera, controls, setView, facing, setFig, build, models: () => Object.keys(models), furniture: () => Object.keys(furnModels),
     views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })) };
   loadModels();
   requestAnimationFrame(animate);

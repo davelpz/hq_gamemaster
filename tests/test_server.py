@@ -28,7 +28,7 @@ def test_board_page_and_cards_are_served(tmp_path):
 
 
 def test_3d_prototype_page_and_three_js_are_served(tmp_path):
-    """Phase 1 of the 3D board (issue #22): page, script, three.js (stored in the repo), figure pictures and models."""
+    """Phase 1 of the 3D board (issue #22): page, script, three.js (stored in the repo), pictures and models."""
     c = TestClient(create_app(tmp_path / "session.json"))
     for path in ("/board3d.html", "/js/board3d/board3d.js", "/vendor/three/three.module.js", "/vendor/three/three.core.js",
                  "/vendor/three/OrbitControls.js", "/figures/barbarian-front.png", "/figures/barbarian-back.png",
@@ -36,6 +36,9 @@ def test_3d_prototype_page_and_three_js_are_served(tmp_path):
                  "/models/elf.glb", "/models/wizard.glb", "/models/skeleton.glb", "/models/goblin.glb",
                  "/models/orc.glb", "/models/zombie.glb", "/models/mummy.glb", "/models/dread_warrior.glb",
                  "/models/gargoyle.glb", "/models/abomination.glb",
+                 *(f"/models/furniture/{t}.glb" for t in ("chest", "table", "bookcase", "cupboard", "fireplace", "throne",
+                                                           "rack", "weapons_rack", "tomb", "alchemists_bench",
+                                                           "sorcerers_table")),
                  "/vendor/three/loaders/GLTFLoader.js", "/vendor/three/utils/BufferGeometryUtils.js",
                  "/vendor/three/utils/SkeletonUtils.js"):
         assert c.get(path).status_code == 200, path
