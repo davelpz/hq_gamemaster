@@ -35,8 +35,14 @@ body.is3d #board, body.is3d #fxsvg { display: none; }
 .viewbar button { padding: 3px 9px; font-size: 13px; background: rgba(51,44,60,.88); }
 .viewbar button[aria-pressed="true"] { background: var(--brass); color: #231a08; border-color: #e7c573; }
 .viewbar .v3 { display: none; gap: 4px; margin-left: 6px; }
-.viewbar select { font: 700 13px var(--f-body); color: var(--ink); background: rgba(51,44,60,.88); border: 1px solid #4a4155; border-radius: 6px; padding: 2px 6px; }
 body.is3d .viewbar .v3 { display: flex; }
+/* The 3D settings panel, under the view bar (only while 3D is on screen). */
+.set3d { position: absolute; top: 50px; left: 16px; z-index: 6; display: grid; gap: 8px; min-width: 220px; padding: 12px 14px; background: rgba(23,20,28,.95); border: 1px solid #4a4155; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); font-size: 14px; }
+.set3d label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.set3d label.chk { justify-content: flex-start; gap: 8px; cursor: pointer; }
+.set3d select { font: 700 13px var(--f-body); color: var(--ink); background: var(--stone-3); border: 1px solid #4a4155; border-radius: 6px; padding: 2px 6px; }
+.set3d small { color: var(--ink-dim); }
+.set3d[hidden], body:not(.is3d) .set3d { display: none; }
 .side > * { flex-shrink: 0; }
 .side > .log { flex: 1 1 0; min-height: 90px; }
 .side { background: var(--stone-2); border-left: 1px solid #3a3242; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; min-height: 0; overflow-y: auto; }

@@ -210,6 +210,16 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   every top-level name exported and imported where used, the state several modules change on `ui`
   (core.js). The board looks and plays the same.
 
+## 3D board (tracking issue #30, 1 to 2 Dec 2026)
+
+A real 3D view of the board (three.js), the default since phase 8; the 2D board stays one click away.
+- Status: phase 1 prototype and every model (PR #31); phase 2, the 2D / 3D switch (PR #32); phase 3, playing
+  from 3D (PR #33); phase 5, movement and combat animation (PR #34); phase 4, reveals (PR #35); phase 8, 3D by
+  default with a fallback to 2D, the Settings panel, models as data (`web/models/models.json`,
+  `scripts/shrink_model.py`), the prototype page removed. Phases 6 and 7 (figures, environment art) were
+  done with the models in PR #31; their leftovers are optional (own models for Gulthor and Verag, painted
+  floor and wall textures, a stone look for found secret doors, dressing props).
+
 ## M9. Expansions (after the 2021 base game is complete)
 
 Dave's plan (24 Nov 2026): play and finish the 2021 base game first, then add expansions one at a time.

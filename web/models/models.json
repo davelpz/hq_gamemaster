@@ -1,0 +1,37 @@
+{
+  "_comment": "The 3D models the 3D board loads (js/board3d/board3d.js; how to add one: CLAUDE.md, 'Adding a 3D model'). figures: web/models/<id>.glb, keyed by hero id, monster type, ally id, or a named monster's name in lower case with _ for spaces (Ulag; the Witch Lord is witch_lord); height in squares, base to top, set by eye (a hero is about 1). furniture: web/models/furniture/<type>.glb, keyed by the furniture type in the quest files, made facing +z with its length along x; it is fitted to its squares and held to height (squares). repeat: that many copies side by side (a row of bookcases); wall: its back stands against the wall; fill: stretch to the whole footprint instead of keeping its proportions; shrink: scale down evenly to the height instead of pressing it flat. board: web/models/board/<name>.glb, the fixed board pieces, made facing +z; a missing one is drawn simply in code.",
+  "figures": {
+    "barbarian": {"height": 1.0},
+    "dwarf": {"height": 0.8},
+    "elf": {"height": 1.05},
+    "wizard": {"height": 1.02},
+    "skeleton": {"height": 1.0},
+    "goblin": {"height": 0.75},
+    "orc": {"height": 1.05},
+    "zombie": {"height": 1.0},
+    "mummy": {"height": 1.05},
+    "dread_warrior": {"height": 1.15},
+    "gargoyle": {"height": 1.3},
+    "abomination": {"height": 1.05},
+    "ulag": {"height": 1.2},
+    "grak": {"height": 1.1},
+    "balur": {"height": 1.05},
+    "witch_lord": {"height": 1.25},
+    "ragnar": {"height": 1.05},
+    "dread_sorcerer": {"height": 1.02}
+  },
+  "furniture": {
+    "chest": {"height": 0.55, "shrink": true},
+    "table": {"height": 0.55},
+    "bookcase": {"height": 1.25, "repeat": 3, "wall": true},
+    "cupboard": {"height": 1.2, "repeat": 3, "wall": true},
+    "fireplace": {"height": 1.3, "wall": true, "fill": true},
+    "throne": {"height": 1.25, "shrink": true},
+    "rack": {"height": 0.55},
+    "weapons_rack": {"height": 1.15, "repeat": 2, "wall": true},
+    "tomb": {"height": 0.65},
+    "alchemists_bench": {"height": 0.95},
+    "sorcerers_table": {"height": 0.9}
+  },
+  "board": ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"]
+}
