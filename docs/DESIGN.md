@@ -127,8 +127,12 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     (torch flicker), none while hidden.
   - Remembered per browser (`localStorage`): the 2D or 3D choice (`hq.boardView`) and the camera
     (`hq.camera3d`).
-  - Phase 2 (issue #23) is display only: moves, doors and attacks are made from 2D or by Claude, and the 3D
-    view shows them. Playing from 3D is phase 3 (issue #24).
+  - Playing from 3D (phase 3, issue #24): with `update(state, {interactive, selected})` the 3D view draws what
+    `S.options.turn` offers (gold move tiles with the path on hover, blue jump landings, a glow on doors that
+    can be opened, a red ring under monsters in reach, a gold ring under the selected one) and reports clicks
+    to the page (`onPick`). `view3d.js` answers with the same calls the 2D board makes (`moveHero`,
+    `moveAlly`, the `jump` intent, `openDoor`, selecting a monster for the attack buttons). Clicks are tested
+    against invisible proxies (a cylinder per figure, the tiles, a box per openable door), not the models.
 - `board3d.html` is the same 3D view with every drawing option as a button (walls, torches, demo monsters,
   figure pictures), for judging the look.
 
