@@ -30,10 +30,18 @@
         <button type="button" id="orbitL" title="Orbit left (Q)">&#x27F2;</button>
         <button type="button" id="orbitR" title="Orbit right (E)">&#x27F3;</button>
         <button type="button" id="focus3d" title="Center on the active hero (F). R turns the active hero; + and - zoom.">Focus</button>
-        <select id="gfx3d" title="Graphics: Light is smoother on slower computers (fewer pixels, smaller shadows, only the nearest torches)">
-          <option value="full">Full graphics</option><option value="light">Light graphics</option>
-        </select>
+        <button type="button" id="set3dBtn" aria-expanded="false" aria-controls="set3d" title="3D settings">&#x2699; Settings</button>
       </span>
+    </div>
+    <div class="set3d" id="set3d" hidden role="dialog" aria-label="3D settings">
+      <label>Graphics <select id="gfx3d" title="Light is smoother on slower computers: fewer pixels, smaller shadows, only the nearest torches">
+        <option value="full">Full</option><option value="light">Light</option></select></label>
+      <label>Walls <select id="walls3d" title="Cutaway lowers the walls between you and the spot you look at">
+        <option value="cut">Cutaway</option><option value="full">Full height</option><option value="low">Low</option></select></label>
+      <label>Camera speed <select id="cam3d" title="How fast dragging and the wheel turn and zoom the camera">
+        <option value="0.6">Slow</option><option value="1">Normal</option><option value="1.6">Fast</option></select></label>
+      <label class="chk"><input type="checkbox" id="torch3d" checked> Torchlight</label>
+      <small>Saved in this browser. The 2D / 3D choice is remembered too.</small>
     </div>
   </div>
   <aside class="side">

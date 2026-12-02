@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 
 from hqgm.server import create_app
 
-QUEST = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+ROOT = Path(__file__).resolve().parent.parent
+QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
 SECRET_KEYS = {"notes", "letters", "heroStats", "secretDoors", "traps", "wandering", "_comment"}
 
 
@@ -27,24 +28,35 @@ def test_board_page_and_cards_are_served(tmp_path):
         assert c.get("/api/health").json()["docs"]["zargon/quest1"] == 1
 
 
-def test_3d_prototype_page_and_three_js_are_served(tmp_path):
-    """Phase 1 of the 3D board (issue #22): page, script, three.js (stored in the repo), pictures and models."""
+def test_the_3d_view_three_js_and_every_listed_model_are_served(tmp_path):
+    """The 3D board (issue #30): script, three.js (stored in the repo), the Barbarian's pictures, the models list
+    (web/models/models.json, phase 8) and every model it names."""
     c = TestClient(create_app(tmp_path / "session.json"))
-    for path in ("/board3d.html", "/js/board3d/board3d.js", "/vendor/three/three.module.js", "/vendor/three/three.core.js",
-                 "/vendor/three/OrbitControls.js", "/figures/barbarian-front.png", "/figures/barbarian-back.png",
-                 "/figures/barbarian-left.png", "/figures/barbarian-right.png", "/models/barbarian.glb", "/models/dwarf.glb",
-                 "/models/elf.glb", "/models/wizard.glb", "/models/skeleton.glb", "/models/goblin.glb",
-                 "/models/orc.glb", "/models/zombie.glb", "/models/mummy.glb", "/models/dread_warrior.glb",
-                 "/models/gargoyle.glb", "/models/abomination.glb",
-                 *(f"/models/furniture/{t}.glb" for t in ("chest", "table", "bookcase", "cupboard", "fireplace", "throne",
-                                                           "rack", "weapons_rack", "tomb", "alchemists_bench",
-                                                           "sorcerers_table")),
-                 *(f"/models/{t}.glb" for t in ("ulag", "grak", "balur", "witch_lord", "ragnar", "dread_sorcerer")),
-                 *(f"/models/board/{t}.glb" for t in ("door", "door_frame", "stairs", "remains", "torch", "pit",
-                                                       "falling_block", "secret_door")),
-                 "/vendor/three/loaders/GLTFLoader.js", "/vendor/three/utils/BufferGeometryUtils.js",
-                 "/vendor/three/utils/SkeletonUtils.js"):
+    listed = c.get("/models/models.json").json()
+    paths = ["/js/board3d/board3d.js", "/js/board/view3d.js", "/vendor/three/three.module.js",
+             "/vendor/three/three.core.js", "/vendor/three/OrbitControls.js", "/vendor/three/loaders/GLTFLoader.js",
+             "/vendor/three/utils/BufferGeometryUtils.js", "/vendor/three/utils/SkeletonUtils.js",
+             *(f"/figures/barbarian-{v}.png" for v in ("front", "back", "left", "right")),
+             *(f"/models/{k}.glb" for k in listed["figures"]),
+             *(f"/models/furniture/{k}.glb" for k in listed["furniture"]),
+             *(f"/models/board/{k}.glb" for k in listed["board"])]
+    for path in paths:
         assert c.get(path).status_code == 200, path
+    assert c.get("/board3d.html").status_code == 404        # the phase 1 prototype page is gone (phase 8)
+
+
+def test_every_hero_monster_and_furniture_type_has_a_3d_model():
+    """Adding a hero, a monster type or a furniture type to the data needs its model too (CLAUDE.md, "Adding a 3D
+    model"); without one the 3D board falls back to a lettered stand-in or a plain box."""
+    listed = json.loads((ROOT / "web" / "models" / "models.json").read_text(encoding="utf-8"))
+    heroes = [h["id"] for h in json.loads((ROOT / "data" / "heroes.json").read_text(encoding="utf-8"))["heroes"]]
+    monsters = [m["id"] for m in json.loads((ROOT / "data" / "monsters.json").read_text(encoding="utf-8"))["monsters"]]
+    assert [k for k in heroes + monsters if k not in listed["figures"]] == []
+    furniture = {f["t"] for q in sorted((ROOT / "data" / "quests").glob("quest*.json"))
+                 for f in json.loads(q.read_text(encoding="utf-8"))["furniture"]}
+    assert sorted(furniture - set(listed["furniture"])) == []
+    for k in listed["figures"]:
+        assert (ROOT / "web" / "models" / f"{k}.glb").is_file(), k
 
 
 def test_board_files_are_revalidated_so_updates_show_on_reload(tmp_path):

@@ -6,42 +6,69 @@
 // module answers them with the same calls the 2D board makes (moveHero, moveAlly, the jump intent, openDoor,
 // selecting a monster for the side panel's attack buttons). No rules here either.
 //
-// three.js and the models (about 130 MB) are loaded only the first time 3D is chosen (a dynamic import), so the
-// 2D board starts as fast as before.
+// three.js and the models (about 130 MB) are loaded only when 3D is on screen (a dynamic import), so a 2D board
+// starts as fast as before.
+//
+// Phase 8 (issue #29): 3D is the default view where the browser has WebGL 2 (2D when it does not, or when the 3D
+// view fails to start). The Settings panel (graphics, walls, camera speed, torchlight) is remembered per browser
+// with the 2D / 3D choice and the camera.
 import { $, S, send, setStatus, T, TOPT, ui } from "./core.js";
-import { held } from "./fx.js";
+import { held, toast } from "./fx.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
 import { render } from "./main.js";
 
-const MODE_KEY = "hq.boardView", CAMERA_KEY = "hq.camera3d", GFX_KEY = "hq.graphics3d";
-let graphics = "full";
-try { if (localStorage.getItem(GFX_KEY) === "light") graphics = "light"; } catch (e) { /* private mode */ }
+const MODE_KEY = "hq.boardView", CAMERA_KEY = "hq.camera3d", SETTINGS_KEY = "hq.settings3d";
+const OLD_GFX_KEY = "hq.graphics3d";      // before phase 8 the graphics choice was saved on its own
+const DEFAULTS = { gfx: "full", walls: "cut", camSpeed: 1, torches: true };
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },      // private mode: nothing kept
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+};
+function loadSettings() {
+  let saved = {};
+  try { saved = JSON.parse(store.get(SETTINGS_KEY) || "{}") || {}; } catch (e) { saved = {}; }
+  if (!saved.gfx && store.get(OLD_GFX_KEY) === "light") saved.gfx = "light";
+  const out = { ...DEFAULTS };
+  if (saved.gfx === "light") out.gfx = "light";
+  if (["cut", "full", "low"].includes(saved.walls)) out.walls = saved.walls;
+  if ([0.6, 1, 1.6].includes(Number(saved.camSpeed))) out.camSpeed = Number(saved.camSpeed);
+  if (saved.torches === false) out.torches = false;
+  return out;
+}
+const settings = loadSettings();
 const hasWebGL2 = (() => { try { return !!document.createElement("canvas").getContext("webgl2"); } catch (e) { return false; } })();
-let mode = "2d", view = null, loading = null;
-try { if (hasWebGL2 && localStorage.getItem(MODE_KEY) === "3d") mode = "3d"; } catch (e) { /* private mode */ }
+let view = null, loading = null;
+let mode = hasWebGL2 && store.get(MODE_KEY) !== "2d" ? "3d" : "2d";
 
 function load() {
   if (!loading) {
     loading = import("../board3d/board3d.js").then(m => {
+      m.init({ container: $("view3dBox"), cameraKey: CAMERA_KEY, onStatus: setStatus, onPick: picked, pace: T,
+               graphics: settings.gfx });
+      for (const k of ["walls", "torches", "camSpeed"]) if (settings[k] !== DEFAULTS[k]) m.setOption(k, settings[k]);
       view = m;
-      m.init({ container: $("view3dBox"), cameraKey: CAMERA_KEY, onStatus: setStatus, onPick: picked, pace: T, graphics });
       window.b3d = m.debug;               // for the console and tests/test_ui_smoke.py
       if (S) m.update(S, context());
       m.setRunning(mode === "3d");
       return m;
-    }, err => {
-      loading = null;
-      setStatus("3D view failed to load: " + (err.message || err));
-      setMode("2d");
+    }).catch(err => {
+      // No 3D on this computer after all (the WebGL context was refused, a file failed): back to the flat board,
+      // for this visit only, so a passing problem does not turn 3D off for good.
+      view = null; loading = null;
+      const why = String(err.message || err);
+      toast("The 3D view could not start", "Showing the 2D board. " + why);
+      $("view3dBtn").title = "3D could not start (" + why + "). Click to try again.";
+      setMode("2d", false);
     });
   }
   return loading;
 }
 
-function setMode(m) {
+function setMode(m, remember = true) {
   mode = m;
-  try { localStorage.setItem(MODE_KEY, m); } catch (e) { /* private mode */ }
+  if (remember) store.set(MODE_KEY, m);
   const is3d = m === "3d";
+  if (!is3d) showSettings(false);
   document.body.classList.toggle("is3d", is3d);
   $("view3dBox").hidden = !is3d;
   $("view2dBtn").setAttribute("aria-pressed", String(!is3d));
@@ -106,14 +133,35 @@ $("view3dBtn").addEventListener("click", () => setMode("3d"));
 $("orbitL").addEventListener("click", () => view && view.orbitBy(-Math.PI / 4));
 $("orbitR").addEventListener("click", () => view && view.orbitBy(Math.PI / 4));
 $("focus3d").addEventListener("click", () => view && view.focus());
-// Full or light graphics (light: fewer pixels, smaller shadows, only the nearest torches), remembered per browser.
-$("gfx3d").value = graphics;
-$("gfx3d").addEventListener("change", e => {
-  graphics = e.target.value;
-  try { localStorage.setItem(GFX_KEY, graphics); } catch (err) { /* private mode */ }
-  if (view) view.setGraphics(graphics);
+// ---------- Settings (the panel under the view bar) ----------
+// Graphics: full or light (light: fewer pixels, smaller shadows, only the nearest torches). Walls: cutaway, full
+// height or low. Camera speed: drag and wheel. Torchlight: the flickering lights (off: the fill light only).
+function showSettings(on) {
+  $("set3d").hidden = !on;
+  $("set3dBtn").setAttribute("aria-expanded", String(on));
+}
+function saveSetting(key, value) {
+  settings[key] = value;
+  store.set(SETTINGS_KEY, JSON.stringify(settings));
+  if (!view) return;
+  if (key === "gfx") view.setGraphics(value); else view.setOption(key, value);
+}
+$("gfx3d").value = settings.gfx;
+$("walls3d").value = settings.walls;
+$("cam3d").value = String(settings.camSpeed);
+$("torch3d").checked = settings.torches;
+$("gfx3d").addEventListener("change", e => saveSetting("gfx", e.target.value));
+$("walls3d").addEventListener("change", e => saveSetting("walls", e.target.value));
+$("cam3d").addEventListener("change", e => saveSetting("camSpeed", Number(e.target.value)));
+$("torch3d").addEventListener("change", e => saveSetting("torches", e.target.checked));
+$("set3dBtn").addEventListener("click", () => showSettings($("set3d").hidden));
+// Closed by Escape or a click anywhere else.
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("set3d").hidden) showSettings(false); });
+document.addEventListener("pointerdown", e => {
+  if (!$("set3d").hidden && !e.target.closest("#set3d, #set3dBtn")) showSettings(false);
 });
+
 if (!hasWebGL2) { $("view3dBtn").disabled = true; $("view3dBtn").title = "This browser has no WebGL 2 (check that hardware acceleration is on)"; }
-setMode(mode);
+setMode(mode, false);
 
 export { fx3d, render3d };

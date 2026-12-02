@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -90,6 +91,9 @@ def page(live_server):
         if browser is None:
             pytest.skip("no Chromium, Edge or Chrome available to Playwright")
         ctx = browser.new_context(reduced_motion="reduce", viewport={"width": 1400, "height": 900})
+        # 3D is the default view (phase 8); most tests click the 2D board, so a fresh browser starts there here.
+        # (Only when nothing is saved yet: a test that picks 3D and reloads keeps it.)
+        ctx.add_init_script("if (localStorage.getItem('hq.boardView') === null) localStorage.setItem('hq.boardView', '2d')")
         pg = ctx.new_page()
         errors: list[str] = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -615,15 +619,67 @@ def test_a_zargon_turn_plays_in_the_3d_view(page, live_server):
     assert page.evaluate("[b3d.state().monsters.wm1.x, b3d.state().monsters.wm1.y]") == [3, 15]
 
 
-def test_light_graphics_in_the_3d_view(page, live_server):
-    """Full or light graphics (Dave's laptop: 10 frames a second in full). Light keeps only the nearest torches,
-    and the choice is remembered in this browser."""
+SETTINGS_NOW = "[b3d.opt.gfx, b3d.opt.walls, b3d.opt.torches, b3d.controls.rotateSpeed]"
+
+
+def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
+    """Phase 8 (issue #29): the Settings panel. Light graphics keep only the nearest torches (Dave's laptop: 10
+    frames a second in full); walls, camera speed and torchlight go to the 3D view; all of it, and 3D itself,
+    survives a reload."""
+    expect = sync_api.expect
     go_3d(page)
+    expect(page.locator("#set3d")).to_be_hidden()
+    page.locator("#set3dBtn").click()
+    expect(page.locator("#set3d")).to_be_visible()
     page.select_option("#gfx3d", "light")
     page.wait_for_function("b3d.stats().lightsUsed <= 10 && b3d.stats().lights <= 12")
-    assert page.evaluate("localStorage.getItem('hq.graphics3d')") == "light"
-    page.select_option("#gfx3d", "full")
-    assert page.evaluate("localStorage.getItem('hq.graphics3d')") == "full"
+    page.select_option("#walls3d", "low")
+    page.select_option("#cam3d", "1.6")
+    page.locator("#torch3d").uncheck()
+    assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6]
+    assert page.evaluate("b3d.stats().torches") == 0
+    page.keyboard.press("Escape")
+    expect(page.locator("#set3d")).to_be_hidden()
+
+    page.reload()
+    page.locator("#qnote").click()                                   # the parchment again
+    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=30000)
+    expect(page.locator("#board")).to_be_hidden()                    # still 3D
+    assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6]
+    page.locator("#set3dBtn").click()
+    expect(page.locator("#walls3d")).to_have_value("low")
+    expect(page.locator("#torch3d")).not_to_be_checked()
+    page.mouse.click(700, 500)                                       # a click elsewhere closes the panel
+    expect(page.locator("#set3d")).to_be_hidden()
+
+
+def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(page, live_server):
+    """Phase 8 (issue #29): 3D is the default view. If the 3D view cannot start (here its script is blocked), the
+    board shows the 2D view with a note, and does not remember 2D, so 3D is tried again next time."""
+    expect = sync_api.expect
+    if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
+        pytest.skip("no WebGL 2 in this headless browser")
+    browser = page.context.browser
+    for broken in (False, True):
+        ctx = browser.new_context(reduced_motion="reduce", viewport={"width": 1400, "height": 900})
+        try:
+            pg = ctx.new_page()
+            if broken:
+                pg.route("**/js/board3d/board3d.js", lambda route: route.abort())
+            pg.goto(live_server.url)
+            expect(pg.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+            if not broken:
+                pg.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=30000)
+                expect(pg.locator("#board")).to_be_hidden()
+                expect(pg.locator("#view3dBtn")).to_have_attribute("aria-pressed", "true")
+            else:
+                expect(pg.locator("#board")).to_be_visible(timeout=15000)
+                expect(pg.locator("#view2dBtn")).to_have_attribute("aria-pressed", "true")
+                expect(pg.locator("#toast .big")).to_have_text("The 3D view could not start")
+                expect(pg.locator("#view3dBtn")).to_have_attribute("title", re.compile("3D could not start"))
+                assert pg.evaluate("localStorage.getItem('hq.boardView')") is None
+        finally:
+            ctx.close()
 
 
 def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):

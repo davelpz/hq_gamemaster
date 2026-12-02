@@ -79,15 +79,14 @@ hq_gamemaster/
                               main.js   render(), restart, Escape, boot
                               view3d.js the 2D / 3D switch over the map (section 3.1)
                             renders, animates, sends intents; draws S.options (no rules)
-    js/board3d/             the 3D view (section 3.1): board3d.js (scene, camera, frame loop, update(state)),
-                            page.js (board3d.html, the 3D view with every drawing option)
-    board3d.html            the 3D page: every option of the 3D view, display only
+    js/board3d/             the 3D view (section 3.1): board3d.js (scene, camera, frame loop, update(state))
     vendor/three/           three.js r187 and the add-ons it needs, stored in the repo (README.md there)
     models/                 3D models (.glb): heroes, monster types and named characters; furniture/ and
                             board/ (doors, stairway, traps, wall torch). Made by Dave (image to 3D), then
-                            simplified to 3 to 5 MB each; the full-size sources stay in data/ (git-ignored)
+                            simplified to 3 to 5 MB each; the full-size sources stay in data/ (git-ignored).
+                            models.json lists them with their sizes (the 3D view reads it)
     cards/<deck>/*.svg      83 card images
-  scripts/  run.ps1  smoke_mcp.py
+  scripts/  run.ps1  smoke_mcp.py  shrink_model.py (a source model to web/models/ and models.json)
   data/     cards.json  heroes.json  monsters.json  quests/questN.json
   tests/    named by topic (test_spells.py, test_search.py, test_hero_actions.py, ...); conftest.py
             (live_server and rig fixtures), rigs.py (shared rules-test helpers), golden/
@@ -115,18 +114,32 @@ session manager runs inside the app lifespan (`server.py`). No threads, no extra
 The map has two views over the same `game/state` (tracking issue #30). Both are drawing only: the rules, the
 options (`S.options`) and every intent stay on the server, as for the SVG board.
 
-- **2D**: the SVG board (`js/board/view.js`), the default and the fallback.
-- **3D**: `js/board3d/board3d.js`, a three.js scene. A 2D / 3D switch over the map (`js/board/view3d.js`)
-  swaps the SVG for its canvas; the side panel, dice, cards, scrolls and pop-ups stay as they are.
-  `render()` hands each new state to it (`update(state)`) while 3D is on screen.
-  - Loaded on demand: three.js and the models load the first time 3D is chosen (a dynamic import), so 2D
-    starts as fast as before.
+- **3D**: `js/board3d/board3d.js`, a three.js scene, the default view (phase 8, issue #29). A 2D / 3D switch
+  over the map (`js/board/view3d.js`) swaps the SVG for its canvas; the side panel, dice, cards, scrolls and
+  pop-ups stay as they are. `render()` hands each new state to it (`update(state)`) while 3D is on screen.
+- **2D**: the SVG board (`js/board/view.js`): one click away, and the fallback. A browser without WebGL 2
+  starts in 2D with the 3D button off; if the 3D view fails to start (its script, or the WebGL context), the
+  board shows 2D with a toast for that visit only, so 3D is tried again next time.
+  - Loaded on demand: three.js and the models load only when 3D is on screen (a dynamic import), so a 2D
+    board starts as fast as before.
   - Layers: the dungeon (floor, walls, doors, furniture, traps, torches) is rebuilt only when what it draws
     from changes (the fog, doors, furniture, traps, options); the figures on every update.
   - Frame loop: every frame while something moves (the camera, cutaway walls), about 11 a second otherwise
     (torch flicker), none while hidden.
-  - Remembered per browser (`localStorage`): the 2D or 3D choice (`hq.boardView`) and the camera
-    (`hq.camera3d`).
+  - Remembered per browser (`localStorage`): the 2D or 3D choice (`hq.boardView`, 3D when unset), the
+    camera (`hq.camera3d`) and the settings (`hq.settings3d`).
+  - Settings (phase 8): a panel under the view bar (the Settings button, 3D only). Graphics (below), walls
+    (cutaway, full height, low), camera speed (slow, normal, fast: the orbit, zoom and pan speeds) and
+    torchlight on or off. Each applies at once (`setGraphics`, `setOption`).
+  - Models are data: `web/models/models.json` lists every figure model (by hero id, monster type, ally id or
+    a named monster's name, with its height in squares), every furniture model (height and how it fits its
+    squares) and the board pieces. The 3D view reads it at start; anything without a model is drawn simply
+    in code (a lettered stand-in, a box). `scripts/shrink_model.py` turns a source model into a game-ready
+    one and lists it (CLAUDE.md, "Adding a 3D model"); `tests/test_server.py` checks every hero, monster
+    type and quest furniture type has one.
+  - Asset licences: three.js is MIT (`web/vendor/three/LICENSE`). Every model and the Barbarian's pictures
+    were made by Dave (image-to-3D, from his own prompts and pictures), not copied from the game's
+    miniatures or artwork. Textures for floor and walls are drawn in code.
   - Playing from 3D (phase 3, issue #24): with `update(state, {interactive, selected})` the 3D view draws what
     `S.options.turn` offers (gold move tiles with the path on hover, blue jump landings, a glow on doors that
     can be opened, a red ring under monsters in reach, a gold ring under the selected one) and reports clicks
@@ -145,13 +158,14 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     fade in a wave from the active hero (slower for a big reveal such as Quest 2's alarm); a newly revealed
     room's torch warms up as its veil lifts. Where explored floor meets unexplored open floor with no wall
     between, the floor shades off into the dark. Unexplored squares are never drawn. Reduced motion: no veils.
-  - Graphics: Full or Light (the select by the 3D buttons, remembered as `hq.graphics3d`). Light draws at the
+  - Graphics: Full or Light (in Settings; the older `hq.graphics3d` key is still read). Light draws at the
     screen's normal pixel count, uses a 1024 shadow map, lets the models cast no shadows (the walls still do),
     and lights only the 10 torches nearest the camera's target, with more fill light. Point lights come from a
     pool that only grows, so a reveal never changes the number of lights (which made three.js recompile every
     shader and froze the picture).
-- `board3d.html` is the same 3D view with every drawing option as a button (walls, torches, demo monsters,
-  figure pictures), for judging the look.
+- The phase 1 prototype page (`board3d.html`, with demo monsters) is gone (phase 8). Options it had that the
+  board does not offer are console calls: `b3d.setOption("all", true)` (whole map), `b3d.setOption("fig",
+  "views4")` (picture standees; only the Barbarian has pictures). `b3d.benchmark()` measures frames a second.
 
 ## 4. Data model
 

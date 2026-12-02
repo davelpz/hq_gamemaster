@@ -80,8 +80,31 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 - Rules questions: Dave's rulebook and quest book win over general HeroQuest knowledge. If something is
   missing (card text, a stat), leave a TODO and ask Dave rather than inventing it.
 
+## Adding a 3D model
+
+The 3D board (DESIGN.md section 3.1) draws each figure, furniture piece and board piece from a model listed in
+`web/models/models.json`. A new hero, monster type, named character or furniture type needs one
+(`tests/test_server.py` checks heroes, monster types and the quests' furniture); without it the 3D board
+draws a lettered stand-in or a box.
+
+1. Dave makes the model (image-to-3D, Tripo): the whole figure on its base, facing the front, in the same
+   painted style as the rest; furniture and board pieces facing +z with their length left to right. Our own
+   art only, never a copy of the official miniatures. The source GLB goes in `data/` (git ignores `*.glb`
+   there).
+2. Shrink and list it (needs Node.js; the first run downloads gltf-transform with npx):
+   ```
+   .venv\Scripts\python scripts\shrink_model.py "data\<file>.glb" <id> --kind figure --height 1.0
+   .venv\Scripts\python scripts\shrink_model.py "data\<file>.glb" <type> --kind furniture --height 0.6 [--repeat N] [--wall] [--fill] [--shrink]
+   .venv\Scripts\python scripts\shrink_model.py "data\<file>.glb" <piece> --kind board
+   ```
+   `<id>` is the hero id, monster type, ally id, or a named monster's name in lower case with `_` for spaces
+   (`witch_lord`). It writes `web/models/...` (aim for 3 to 5 MB; `--ratio` keeps more or fewer triangles)
+   and adds or updates the line in `models.json`, whose `_comment` explains the fields.
+3. Ctrl+F5 and look at it in 3D next to the others; adjust `height` in `models.json` by eye.
+4. A new board piece also needs its drawing code in `board3d.js` (look for `pieces.`).
+
 ## Definition of done for a milestone
 
 Tests green, `ruff check` and `mypy` clean, smoke test passes, the board still plays a full hero turn and a
-Zargon turn, docs updated
+Zargon turn in both views (2D and 3D; `tests/test_ui_smoke.py` covers both), docs updated
 (MILESTONES.md status line, DESIGN.md if the design changed, ZARGON_PROJECT_INSTRUCTIONS.md if tools changed).

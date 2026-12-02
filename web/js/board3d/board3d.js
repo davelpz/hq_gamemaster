@@ -1,8 +1,8 @@
 // board3d/board3d.js: the 3D view of the board (three.js; tracking issue #30). It draws game/state as a dungeon
-// you can orbit, and computes no rules and sends nothing. Two pages use it: the real board (index.html, behind
-// its 2D / 3D switch, js/board/view3d.js; phase 2, issue #23) and the 3D page (board3d.html, js/board3d/page.js),
-// which shows every drawing option. It owns the scene, the camera and the frame loop; the page owns its
-// buttons and the connection, and calls update(state) with every new game/state. It copies the few fixed-board
+// you can orbit, and computes no rules and sends nothing. The board (index.html) shows it behind its 2D / 3D
+// switch (js/board/view3d.js; phase 2, issue #23; the default view since phase 8, issue #29). It owns the scene,
+// the camera and the frame loop; the page owns its buttons, the settings and the connection, and calls
+// update(state) with every new game/state. It copies the few fixed-board
 // helpers it needs instead of importing js/board/ (whose core.js boots the full board).
 //
 // Layers: the dungeon (floor, walls, doors, furniture, traps, torches) is rebuilt only when what it shows
@@ -38,23 +38,25 @@
 //
 // What is drawn: floor tiles (rooms lighter than corridors), walls with posts at the corners, rock masses,
 // doors (closed panels, open ones swung back), furniture backed against the nearest wall, the
-// stairway, rubble, known traps, and the figures. Only explored squares are drawn (fog of war) unless "Show
-// whole map" is ticked. All textures are drawn on canvases here, so the page needs no image files except the
+// stairway, rubble, known traps, and the figures. Only explored squares are drawn (fog of war) unless opt.all is
+// set (from the console: b3d.setOption("all", true)). All textures are drawn on canvases here, so the page needs no image files except the
 // figure pictures.
 //
 // Figures are standees, like the sprites of early Doom: flat pictures that turn about the vertical axis to face
 // the camera. The Barbarian has four pictures (web/figures/barbarian-front|back|left|right.png, cut from Dave's
-// view sheet); which one is shown follows the camera's angle to the way he faces. The "1 view" button shows the
-// front picture only, for comparison. Everyone else is a lettered stand-in.
+// view sheet); which one is shown follows the camera's angle to the way he faces; opt.fig "views1" shows the front
+// picture only. Everyone else is a lettered stand-in. Since every figure has a 3D model the pictures are only a
+// fallback (b3d.setOption("fig", "views4") from the console).
 //
-// A figure can instead be a real 3D model (web/models/<id>.glb, FIGURE_MODELS): it is scaled to that hero's
-// height, stands on the floor and turns to its facing. The four heroes' models came from Dave
-// (made with an image-to-3D tool, then simplified from 2 to 5 million triangles to about 80,000 each with
-// gltf-transform weld and simplify). The "3D model" button switches the heroes between the models and the
-// pictures (only the Barbarian has pictures; the others then show as lettered stand-ins).
+// A figure is a real 3D model (web/models/<id>.glb, FIGURE_MODELS): it is scaled to its height, stands on the
+// floor and turns to its facing. The models came from Dave (made with an image-to-3D tool, then simplified from
+// millions of triangles with scripts/shrink_model.py).
 //
 // Furniture is a 3D model too where we have one (web/models/furniture/<type>.glb, FURNITURE_MODELS), fitted to
 // its squares; until it loads, or for a type with no model, it is the simple box model drawn here.
+//
+// Which models exist, and their sizes, is data: web/models/models.json, read by init. Adding a model is a file and
+// a line there (CLAUDE.md, "Adding a 3D model").
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
@@ -94,65 +96,35 @@ const SCONCE_Y = .4;                      // the bottom of a wall torch, above t
 const SCONCE_TURN = -Math.PI / 2 + 25 * Math.PI / 180;
 const VIEWS = ["front", "right", "back", "left"];
 const FIGURE_VIEWS = { barbarian: VIEWS }; // the pictures we have so far: web/figures/<id>-<view>.png
-// The 3D models we have so far, keyed by hero id or monster type (data/monsters.json), each with its height
-// in squares (base to the top of the model). Each model was made on its own, at its own scale, so neither
+// The figure models, keyed by hero id, monster type (data/monsters.json), ally id or a named monster's name, each
+// with its height in squares (base to the top of the model). Each model was made on its own, at its own scale, so neither
 // its size in the file nor its base says how big it should be next to the others: the height is set by eye
 // here (the Dwarf a head shorter than the rest).
-const FIGURE_MODELS = {
-  barbarian: { url: "models/barbarian.glb", height: 1.0 },
-  dwarf: { url: "models/dwarf.glb", height: 0.8 },
-  elf: { url: "models/elf.glb", height: 1.05 },
-  wizard: { url: "models/wizard.glb", height: 1.02 },
-  skeleton: { url: "models/skeleton.glb", height: 1.0 },
-  goblin: { url: "models/goblin.glb", height: 0.75 },
-  orc: { url: "models/orc.glb", height: 1.05 },
-  zombie: { url: "models/zombie.glb", height: 1.0 },
-  mummy: { url: "models/mummy.glb", height: 1.05 },
-  dread_warrior: { url: "models/dread_warrior.glb", height: 1.15 },
-  gargoyle: { url: "models/gargoyle.glb", height: 1.3 },
-  abomination: { url: "models/abomination.glb", height: 1.05 },
-  // Named characters: a monster whose name matches (see figureKey), or an ally by id.
-  ulag: { url: "models/ulag.glb", height: 1.2 },
-  grak: { url: "models/grak.glb", height: 1.1 },
-  balur: { url: "models/balur.glb", height: 1.05 },
-  witch_lord: { url: "models/witch_lord.glb", height: 1.25 },
-  ragnar: { url: "models/ragnar.glb", height: 1.05 },
-  dread_sorcerer: { url: "models/dread_sorcerer.glb", height: 1.02 },
-};
+const FIGURE_MODELS = {};                 // id -> {height}: models.json "figures" (filled by init)
 // The furniture models (web/models/furniture/<type>.glb). Each was made facing +z with its length along x, but
 // at its own proportions: a table scaled to fill its 3x2 squares would stand taller than the heroes. So each is
 // fitted to its footprint and then held to `height` (squares): pressed down to it, or with `shrink`, scaled down
 // evenly (small pieces, where a squashed look would show). `repeat` puts that many copies side by side (a row of
 // bookcases, not one bookcase stretched three squares). `wall`: the back stands against the wall. `fill`: stretch
 // to the whole footprint instead of keeping the model's width-to-depth ratio.
-const FURNITURE_MODELS = {
-  chest: { height: .55, shrink: true },
-  table: { height: .55 },
-  bookcase: { height: 1.25, repeat: 3, wall: true },
-  cupboard: { height: 1.2, repeat: 3, wall: true },
-  fireplace: { height: 1.3, wall: true, fill: true },
-  throne: { height: 1.25, shrink: true },
-  rack: { height: .55 },
-  weapons_rack: { height: 1.15, repeat: 2, wall: true },
-  tomb: { height: .65 },
-  alchemists_bench: { height: .95 },
-  sorcerers_table: { height: .9 },
-};
+const FURNITURE_MODELS = {};              // type -> {height, repeat, wall, fill, shrink}: models.json "furniture"
 const FURN_PAD = .1;                      // room left around a furniture model inside its squares
 // The other board pieces made as models (web/models/board/<name>.glb), each made facing +z. Until one loads,
 // or without it, the simple version drawn here is used. secret_door is loaded for later: a found secret door
 // is a plain door in game/state, so the board cannot tell it apart (and must not, before it is found).
-const BOARD_PIECES = ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"];
+const BOARD_PIECES = [];                  // models.json "board": door, door_frame, stairs, remains, torch, pit, ...
 const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
 const TORCH_GAP = 5;                      // corridor torches are at least this many squares apart
 
 let S = null, HERO = {}, MON = {};
 let report = () => {};                    // where load errors go (init's onStatus)
-// walls: cut (cutaway), full, low. fig: how the heroes are drawn: model, views4 or views1.
-// demo: add made-up monsters to the heroes' rooms (demoMonsters), to see how a busy board looks.
+// The settings (the board's Settings panel, js/board/view3d.js, through setOption and setGraphics):
+// walls: cut (cutaway), full, low. torches: torchlight on or off. camSpeed: how fast dragging and the wheel turn
+// and zoom the camera (1 normal). all: draw the whole map, fog or not (console only). fig: how the figures are
+// drawn: model, views4 or views1 (console only, see above).
 // gfx: "full" or "light" (setGraphics): light draws fewer pixels, smaller shadows, no shadows from the models and
 // only the torches nearest the spot looked at, for slower graphics chips (Dave's laptop drew 10 a second in full).
-const opt = { all: false, walls: "cut", torches: true, fig: "model", demo: false, gfx: "full" };
+const opt = { all: false, walls: "cut", torches: true, fig: "model", gfx: "full", camSpeed: 1 };
 // Each hero's facing, in quarter turns from north: 0 north, 1 east, 2 south, 3 west.
 const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
 
@@ -881,38 +853,6 @@ function standee(x, z, tex, height, aspect, extra) {
   return g;
 }
 
-// Made-up monsters for the "Demo monsters" box: up to four in each room a living hero stands in, on free
-// squares (no figure, furniture, stairs or open pit), preferring squares at least two away from the heroes.
-// They exist only in this page: nothing is sent to the server and the game is not changed. Placement is
-// seeded by the room, so the same squares come up every time.
-const DEMO_TYPES = ["skeleton", "goblin", "orc"];
-function demoMonsters() {
-  const taken = new Set(), heroes = Object.values(S.heroes || {}).filter(h => h.alive);
-  for (const h of heroes) taken.add(K(h.x, h.y));
-  for (const m of Object.values(S.monsters || {})) taken.add(K(m.x, m.y));
-  for (const f of Object.values(S.furniture || {}))
-    for (let y = f.y; y < f.y + (f.h || 1); y++) for (let x = f.x; x < f.x + (f.w || 1); x++) taken.add(K(x, y));
-  const st = S.board && S.board.stairs;
-  if (st) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) taken.add(K(st.x + dx, st.y + dy));
-  for (const t of Object.values(S.traps || {})) if (t.kind === "pit" && t.sprung) taken.add(K(t.x, t.y));
-  const rooms = [...new Set(heroes.map(h => reg(h.x, h.y)).filter(Boolean))];
-  const out = [];
-  for (const room of rooms) {
-    const r = rng(room.charCodeAt(0) * 7919);
-    const near = (x, y) => Math.min(...heroes.map(h => Math.max(Math.abs(h.x - x), Math.abs(h.y - y))));
-    const free = [];
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
-      if (reg(x, y) === room && !taken.has(K(x, y))) free.push({ x, y, k: (near(x, y) >= 2 ? 0 : 1) + r() });
-    free.sort((a, b) => a.k - b.k);
-    // The types take turns, so a room of three or more has one of each.
-    free.slice(0, Math.min(4, Math.floor(free.length / 3))).forEach((sq, i) => {
-      const t = DEMO_TYPES[i % DEMO_TYPES.length], mm = MON[t] || {};
-      out.push({ id: "demo" + out.length, t, x: sq.x, y: sq.y, body: mm.body || 1, maxBody: mm.body || 1, name: null });
-    });
-  }
-  return out;
-}
-
 // Which model a monster uses: its own if its name has one (Ulag, the Witch Lord), else its type's.
 function figureKey(m) {
   const named = m.name && m.name.toLowerCase().replace(/[^a-z]+/g, "_");
@@ -924,7 +864,7 @@ function addFigures() {
   // A killed monster stays standing until its burst plays (held.ghosts, from fx.js).
   const ghosts = Object.values(held.ghosts || {}).filter(g => !(S.monsters || {})[g.id])
     .map(g => ({ id: g.id, t: g.t, name: g.name, x: g.x, y: g.y, body: 0, maxBody: 1, ghost: true }));
-  const mons = [...Object.values(S.monsters || {}), ...(opt.demo ? demoMonsters() : []), ...ghosts];
+  const mons = [...Object.values(S.monsters || {}), ...ghosts];
   for (const m0 of mons) {
     // A monster whose move has not played yet stays on its old square (held.moves, from fx.js).
     const hold = (held.moves || {})[m0.id];
@@ -1062,7 +1002,8 @@ const pieces = {};                        // name -> {root, size, center}: board
 let modelFigs = [];                       // {group, id}: model figures to turn to their facing every frame
 function loadModels() {
   const loader = new GLTFLoader();
-  for (const [id, { url, height }] of Object.entries(FIGURE_MODELS)) {
+  for (const [id, { height }] of Object.entries(FIGURE_MODELS)) {
+    const url = "models/" + id + ".glb";
     loader.load(url, gltf => {
       const root = gltf.scene;
       root.updateMatrixWorld(true);
@@ -1617,7 +1558,7 @@ function pickProxy(g, height, info) {
   pickables.push(m);
 }
 function monsterProxy(g, m, height) {
-  if (!(S.monsters || {})[m.id]) return;  // a demo monster (board3d.html): nothing to select
+  if (!(S.monsters || {})[m.id]) return;  // a killed one still standing for its burst: nothing to select
   const name = m.name || (MON[m.t] || {}).name || m.t;
   const body = m.body ?? m.maxBody;
   pickProxy(g, height, { kind: "monster", id: m.id,
@@ -1773,7 +1714,13 @@ function init({ container, onStatus, onPick: pick = null, cameraKey: key = null,
   cameraKey = key;
   framed = !!key && loadCamera();
   if (container) mount(container);
-  ready = fetch("/api/roster").then(r => r.json()).then(r => { HERO = r.heroes; MON = r.monsters; loadModels(); });
+  const json = url => fetch(url).then(r => { if (!r.ok) throw new Error(url + ": " + r.status); return r.json(); });
+  ready = Promise.all([json("/api/roster"), json("models/models.json")]).then(([r, m]) => {
+    HERO = r.heroes; MON = r.monsters;
+    Object.assign(FIGURE_MODELS, m.figures || {}); Object.assign(FURNITURE_MODELS, m.furniture || {});
+    BOARD_PIECES.push(...(m.board || []));
+    loadModels();
+  }, err => report("Could not load the models list: " + (err.message || err)));
   return ready;
 }
 function mount(container) { container.appendChild(canvas); container.appendChild(hoverEl); resize(); }
@@ -1792,7 +1739,11 @@ function setRunning(on) {
   running = on;
   if (on) { resize(); wake(); if (!rafId) rafId = requestAnimationFrame(frame); }
 }
-function setOption(key, value) { opt[key] = value; build(); }
+function setOption(key, value) {
+  opt[key] = value;
+  if (key === "camSpeed") { controls.rotateSpeed = controls.zoomSpeed = controls.panSpeed = value; return; }
+  build();
+}
 function orbitBy(by) { orbit(by); wake(); }
 function focus() { focusActive(); saveCamera(); wake(); }
 // Zoom in (k < 1) or out (k > 1), keeping the point looked at.
@@ -1804,7 +1755,7 @@ function zoomBy(k) {
 }
 // For screenshots, the console and the Playwright tests.
 const debug = {
-  state: () => S, camera, controls, setView: (...a) => { setView(...a); wake(); }, facing, build,
+  state: () => S, camera, controls, opt, setOption, setView: (...a) => { setView(...a); wake(); }, facing, build,
   models: () => Object.keys(models), furniture: () => Object.keys(furnModels), pieces: () => Object.keys(pieces),
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
