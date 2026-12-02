@@ -32,6 +32,24 @@ LOG_MAX = 80
 PUBLIC_FURNITURE_KEYS = ("id", "t", "x", "y", "w", "h")
 
 
+
+def explored(state: GameState) -> set[str] | None:
+    """Fog of war: the squares the heroes have explored (revealed rooms, corridor squares seen, the stairway).
+    None for a game saved before the fog (no ``seenCells``): then nothing is fogged."""
+    if not isinstance(state.get("seenCells"), list):
+        return None
+    out = set(state.get("seenCells") or [])
+    rooms = state.get("rooms") or {}
+    for y in range(H):
+        for x in range(W):
+            r = reg(x, y)
+            if r and rooms.get(r):
+                out.add(cell_key(x, y))
+    st = (state.get("board") or {}).get("stairs")
+    if st:
+        out |= {cell_key(st["x"] + dx, st["y"] + dy) for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1))}
+    return out
+
 def log(state: GameState, msg: str, quiet: bool = False) -> None:
     """Append a log line the way board.js does (``z`` marks a Zargon-voice line)."""
     entries = state.setdefault("log", [])

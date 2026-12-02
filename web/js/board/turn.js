@@ -6,6 +6,9 @@ import { pendingReady } from "./fx.js";
 import { render } from "./main.js";
 
 // ---------- Movement ----------
+// The pause between one square and the next as a hero or ally walks (Dave, 2 Dec 2026: 25% slower than the
+// first 110 ms). The 3D view's glide per square (STEP_MS in js/board3d/board3d.js) matches it.
+const STEP_PAUSE = 140;
 // S.options.turn.move = {ends: ["x,y"...], prev: {"x,y": "x,y"}}: where the hero can end the move, and the
 // path to each square (follow prev back to the hero). The ally's move (options.turn.ally) has the same shape.
 async function moveAlly(a, target) {
@@ -20,7 +23,7 @@ async function moveAlly(a, target) {
     if (!(await act("ally_step", { hero: S.active, ally: a.id, to: [x, y], last: i === steps.length - 1 }))) break;
     render();
     if (!(S.turn && S.turn.allyLeft > 0) || S.turn.allyLeaveBlock) break;    // a trap sprang under him
-    await new Promise(r => setTimeout(r, T(110)));
+    await new Promise(r => setTimeout(r, T(STEP_PAUSE)));
   }
   ui.busy = false;
   render();
@@ -53,7 +56,7 @@ async function moveHero(target) {
     render();
     // A trap sprang: the turn ended, the move ended (a pit), or the hero must now pick a square off the rubble.
     if (S.active !== hid || !S.turn || !(S.turn.moveLeft > 0) || S.turn.leaveBlock) break;
-    await new Promise(r => setTimeout(r, T(110)));
+    await new Promise(r => setTimeout(r, T(STEP_PAUSE)));
   }
   ui.busy = false;
   render();

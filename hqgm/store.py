@@ -23,12 +23,15 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import os
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger("hqgm.store")
 
 DELETE = "__delete__"
 
@@ -74,13 +77,28 @@ def deep_merge(dst: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return dst
 
 
+REPLACE_TRIES = 12              # about half a second of retries (REPLACE_WAIT each)
+REPLACE_WAIT = 0.04
+
+
 def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     """Write JSON to ``path`` through a temp file and an atomic rename, so a crash mid-write
-    never leaves a half-written save behind."""
+    never leaves a half-written save behind.
+
+    On Windows the rename is refused (PermissionError) while another program has the save file open: an
+    antivirus scan of the file just written, the search indexer, an editor. That lasts a moment, so the rename
+    is retried for about half a second before the error is raised (playtest, 2 Dec 2026)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)   # atomic on Windows and POSIX
+    for attempt in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, path)   # atomic on Windows and POSIX
+            return
+        except PermissionError:
+            if attempt == REPLACE_TRIES - 1:
+                raise
+            time.sleep(REPLACE_WAIT)
 
 
 def _strip_deletes(value: Any) -> Any:
@@ -125,9 +143,17 @@ class DocStore:
         }
 
     def _save(self) -> None:
+        """Write the store to the save file. A save that still fails after the retries is logged, not raised:
+        the write has already happened in memory, which is the game's real state, so the action must still
+        succeed and every board must still hear about it (before 2 Dec 2026 the error failed the action after
+        the change was made, so a hero's move stopped halfway and the boards never got the update). The next
+        write saves everything again."""
         if not self._save_path:
             return
-        write_json_atomic(self._save_path, self.snapshot())
+        try:
+            write_json_atomic(self._save_path, self.snapshot())
+        except OSError as e:
+            log.warning("Could not save %s (will try again on the next change): %s", self._save_path, e)
 
     # ----- listeners -----
 

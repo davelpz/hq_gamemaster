@@ -4,13 +4,21 @@ import { $, CS, esc, figMeta, H, HERO_META, MON_META, S, T } from "./core.js";
 import { defend } from "./turn.js";
 import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
 import { combatLine, say } from "./voice.js";
+import { fx3d } from "./view3d.js";
 
 // ---------- Combat FX ----------
 // state.fx = { id, ts, ev: [event...] }. Every open board plays a new id once. Events:
 //  attack  (hero hits monster): a, d, atk[], def[], hits, dmg, kill, left
 //  mattack (monster hits hero, written by Zargon): a, d, atk[], hits
 //  defend  (hero defends): a (monster or null), d, hits, def[], dmg, fell, left
+//  move    (a monster moves on Zargon's turn): a (where it started), to, path? (the squares it stepped through,
+//          sent only over explored squares). No battle panel; the 3D view walks the monster along it.
 // a / d = { k: "h"|"m", id, t?, name?, x, y }
+//
+// The 3D view (view3d.js fx3d) gets the same board effects at the same moments: lunge, flash, float, burst, a shot
+// for a ranged attack, and the moves. held: what the 3D view should still show as it was until its effect plays:
+// a monster on its old square until its move plays (moves), a slain monster until its burst (ghosts).
+const held = { moves: {}, ghosts: {} };
 let lastFxId, fxQ = [], fxBusy = false, fxSkip = null; const lunges = {};
 function lungeOf(key) {
   const l = lunges[key]; if (!l) return null;
@@ -29,6 +37,10 @@ function checkFx() {
   lastFxId = f.id;
   if (Date.now() - (f.ts || 0) > (first ? 15000 : 60000)) return;
   const evs = (f.ev || []).map(e => ({ ...e, fx: f.id }));
+  for (const e of evs) {
+    if (e.type === "move" && e.a) held.moves[e.a.id] = [e.a.x, e.a.y];
+    if (e.type === "attack" && e.kill && e.d) held.ghosts[e.d.id] = e.d;
+  }
   // Tie each Zargon attack to its pending defense, so the next attack waits until that defense is rolled.
   const claimed = new Set();
   for (const e of evs) if (e.type === "mattack" && (e.hits ?? 0) > 0) {
@@ -66,6 +78,7 @@ function showAttack(pid) {
   const box = $("cbx");
   if (!box.hidden && box.classList.contains("show")) return;
   fxQ.length = 0; defWaiter = null; fxBusy = false;
+  held.moves = {}; held.ghosts = {};
   resumedPids.delete(pid); fxUnplayed.delete(pid);
   maybeResume();
 }
@@ -132,16 +145,20 @@ async function tumbleDice(holder, faces, mark, glow, skipped) {
 }
 function fxSvg(tag, attrs, parent) { return el(tag, attrs, parent || $("fxsvg")); }
 function fxFloat(x, y, text, color) {
+  fx3d.float(x, y, text, color);
   const t = fxSvg("text", { x: (x+.5)*CS, y: (y+.5)*CS - 20, "text-anchor": "middle", "font-size": 22, fill: color, class: "fx-float" }); t.textContent = text;
   setTimeout(() => t.remove(), T(1500));
 }
 function fxFlash(x, y, color) {
+  fx3d.flash(x, y, color);
   // Everything is drawn around a local origin inside a translated group, so scale/rotate pivot on the square's centre.
   const g = fxSvg("g", { transform: `translate(${(x+.5)*CS},${(y+.5)*CS})` });
   fxSvg("circle", { cx: 0, cy: 0, r: 17, fill: "none", stroke: color, "stroke-width": 5, class: "fx-flash" }, g);
   setTimeout(() => g.remove(), T(700));
 }
 function fxBurst(w) {
+  delete held.ghosts[w.id];
+  fx3d.burst(w);
   const who = fxWho(w);
   const g = fxSvg("g", { transform: `translate(${(w.x+.5)*CS},${(w.y+.5)*CS})` });
   const crack = fxSvg("g", { class: "fx-crack" }, g);
@@ -156,12 +173,19 @@ function fxBurst(w) {
   setTimeout(() => g.remove(), T(1200));
 }
 function fxLunge(a, d) {
+  if (a && d && a.ranged) fx3d.shot(a, d);
   if (!a || !d || a.ranged) return;      // shooting or throwing: nobody steps forward
+  fx3d.lunge(a, d);
   const dx = Math.sign(d.x - a.x) * CS * .38, dy = Math.sign(d.y - a.y) * CS * .38;
   lunges[(a.k === "h" ? "h:" : "m:") + a.id] = { dx, dy, t: performance.now() };
   renderBoard(); setTimeout(() => { if (S) renderBoard(); }, T(560));
 }
 async function playFx(e) {
+  if (e.type === "move") {               // no battle panel: the monster walks in 3D (2D shows it there already)
+    delete held.moves[e.a.id];
+    await fx3d.move(e);
+    return;
+  }
   const box = $("cbx"); let skipped = false; const isSkipped = () => skipped;
   box.onclick = () => { skipped = true; if (fxSkip) fxSkip(); };
   const A = fxWho(e.a), D = fxWho(e.d);
@@ -265,4 +289,4 @@ function checkHeroFx() {
   return events;
 }
 
-export { checkFx, checkHeroFx, defWaiter, dieSpan, FX_MS, fxBurst, fxBusy, fxFlash, fxFloat, fxLunge, fxQ, fxSkip, fxSvg, fxUnplayed, fxWait, fxWho, heroFxActive, lastFxId, lungeOf, maybeResume, nextFx, nextToast, overlayUp, pendingReady, playFx, prevAlive, resumedPids, showAttack, toast, toastBusy, toastQ, toastTimer, tumbleDice, waitDefense, waitOverlays, waitPending };
+export { checkFx, checkHeroFx, defWaiter, held, dieSpan, FX_MS, fxBurst, fxBusy, fxFlash, fxFloat, fxLunge, fxQ, fxSkip, fxSvg, fxUnplayed, fxWait, fxWho, heroFxActive, lastFxId, lungeOf, maybeResume, nextFx, nextToast, overlayUp, pendingReady, playFx, prevAlive, resumedPids, showAttack, toast, toastBusy, toastQ, toastTimer, tumbleDice, waitDefense, waitOverlays, waitPending };
