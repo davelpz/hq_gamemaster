@@ -1,7 +1,14 @@
-// 3D board prototype (phase 1 of the 3D board, issue #22; tracking issue #30). Display only: it draws the live
-// game/state in three.js so Dave can orbit, zoom and judge the look before any of the real board changes. It
-// computes no rules and sends nothing; like the isometric prototype it copies the few fixed-board helpers it
-// needs instead of importing js/board/ (whose core.js boots the full board).
+// board3d/board3d.js: the 3D view of the board (three.js; tracking issue #30). It draws game/state as a dungeon
+// you can orbit, and computes no rules and sends nothing. Two pages use it: the real board (index.html, behind
+// its 2D / 3D switch, js/board/view3d.js; phase 2, issue #23) and the 3D page (board3d.html, js/board3d/page.js),
+// which shows every drawing option. It owns the scene, the camera and the frame loop; the page owns its
+// buttons and the connection, and calls update(state) with every new game/state. It copies the few fixed-board
+// helpers it needs instead of importing js/board/ (whose core.js boots the full board).
+//
+// Layers: the dungeon (floor, walls, doors, furniture, traps, torches) is rebuilt only when what it shows
+// changes (dungeonKey: the fog, the doors, the furniture, the traps, the options); the figures on every update.
+// The frame loop draws every frame while anything moves (the camera, a cutaway wall, an eased orbit) and only
+// about 11 times a second otherwise, for the torch flicker; nothing at all while the view is hidden.
 //
 // World units: one square is 1 unit. Square (x, y) of the board covers world x..x+1 and z = y..y+1, the floor
 // is y = 0 and up is +y. So the board's north (row 0) is world -z.
@@ -54,10 +61,10 @@ function isWallEdge(d, x, y) {
 // ---------- Settings ----------
 const WALL_FULL = 0.95, WALL_LOW = 0.3;   // wall heights (a square is 1)
 const WALL_T = 0.16;                      // wall thickness
-const FIG_H = 1.2;
-const STAIRS_DEPTH = .35;                 // how far the stairway model goes below the floor
-const PIT_DEPTH = .3;
-const SCONCE_Y = .4;                      // the bottom of a wall torch, above the floor                     // the same for the pit model                        // a picture standee's height
+const FIG_H = 1.2;                        // a picture standee's height
+const STAIRS_DEPTH = .18;                 // how far the stairway model goes below the floor
+const PIT_DEPTH = .3;                     // the same for the pit model
+const SCONCE_Y = .4;                      // the bottom of a wall torch, above the floor
 const VIEWS = ["front", "right", "back", "left"];
 const FIGURE_VIEWS = { barbarian: VIEWS }; // the pictures we have so far: web/figures/<id>-<view>.png
 // The 3D models we have so far, keyed by hero id or monster type (data/monsters.json), each with its height
@@ -104,16 +111,16 @@ const FURNITURE_MODELS = {
   alchemists_bench: { height: .95 },
   sorcerers_table: { height: .9 },
 };
-const FURN_PAD = .1;
+const FURN_PAD = .1;                      // room left around a furniture model inside its squares
 // The other board pieces made as models (web/models/board/<name>.glb), each made facing +z. Until one loads,
 // or without it, the simple version drawn here is used. secret_door is loaded for later: a found secret door
 // is a plain door in game/state, so the board cannot tell it apart (and must not, before it is found).
-const BOARD_PIECES = ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"];                      // room left around a furniture model inside its squares
+const BOARD_PIECES = ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"];
 const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
 const TORCH_GAP = 5;                      // corridor torches are at least this many squares apart
 
 let S = null, HERO = {}, MON = {};
-const $ = id => document.getElementById(id);
+let report = () => {};                    // where load errors go (init's onStatus)
 // walls: cut (cutaway), full, low. fig: how the heroes are drawn: model, views4 or views1.
 // demo: add made-up monsters to the heroes' rooms (demoMonsters), to see how a busy board looks.
 const opt = { all: false, walls: "cut", torches: true, fig: "model", demo: false };
@@ -121,7 +128,8 @@ const opt = { all: false, walls: "cut", torches: true, fig: "model", demo: false
 const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
 
 // ---------- Renderer, scene, camera ----------
-const canvas = $("view");
+const canvas = document.createElement("canvas");   // the page puts it where it wants it (mount)
+canvas.className = "view3d";
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
@@ -314,10 +322,26 @@ function clear(group) {
   }
 }
 
-function build() {
-  clear(dungeon); clear(figures);
+// Rebuild what changed: the dungeon when its key changed (or force), the figures always.
+let dungeonSig = null;
+function build(force = true) {
+  const sig = S ? dungeonKey() : null;
+  if (force || sig !== dungeonSig) { dungeonSig = sig; buildDungeon(); }
+  clear(figures);
+  standees = []; modelFigs = [];
+  if (S) addFigures();
+  wake();
+}
+// Everything the dungeon layer draws from: when none of it changes, a state push only moves figures.
+function dungeonKey() {
+  return JSON.stringify([S.board, S.seenCells, S.rooms, S.doors, S.furniture, S.traps, S.blocked, opt.all, opt.walls,
+    opt.torches, Object.keys(furnModels).length, Object.keys(pieces).length]);
+}
+
+function buildDungeon() {
+  clear(dungeon);
   for (const t of torches) scene.remove(t.light);
-  torches = []; standees = []; cutaway = []; modelFigs = [];
+  torches = []; cutaway = [];
   if (!S) return;
   const WH = opt.walls === "low" ? WALL_LOW : WALL_FULL;
   M.wall.map.repeat.set(1, WH / 0.5);
@@ -467,7 +491,6 @@ function build() {
     }
   }
 
-  addFigures();
 }
 
 // A door on edge (d, x, y): posts each side (from the wall pass), a lintel when walls are tall, and a wooden
@@ -931,7 +954,7 @@ function loadModels() {
       wrap.add(root);
       models[id] = wrap;
       build();
-    }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
+    }, undefined, err => { report("Could not load " + url + ": " + (err.message || err)); });
   }
   for (const t of Object.keys(FURNITURE_MODELS)) {
     const url = "models/furniture/" + t + ".glb";
@@ -942,7 +965,7 @@ function loadModels() {
       root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
       furnModels[t] = { root, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()) };
       build();
-    }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
+    }, undefined, err => { report("Could not load " + url + ": " + (err.message || err)); });
   }
   for (const t of BOARD_PIECES) {
     const url = "models/board/" + t + ".glb";
@@ -953,7 +976,7 @@ function loadModels() {
       root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
       pieces[t] = { root, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()) };
       build();
-    }, undefined, err => { $("status").textContent = "Could not load " + url + ": " + (err.message || err); });
+    }, undefined, err => { report("Could not load " + url + ": " + (err.message || err)); });
   }
 }
 
@@ -1047,6 +1070,7 @@ function updateStandees() {
 
 // Cutaway: pieces more than a quarter square in front of the camera's target (toward the camera) ease down to low
 // walls, the rest ease back up. Seen from any side, the near walls are low and the far ones full height.
+// Returns whether anything is still moving.
 const cq = new THREE.Quaternion(), cs = new THREE.Vector3(), cp = new THREE.Vector3(), cm = new THREE.Matrix4();
 function updateCutaway() {
   const t = controls.target;
@@ -1054,18 +1078,21 @@ function updateCutaway() {
   const len = Math.hypot(dx, dz) || 1;
   dx /= len; dz /= len;
   const dirty = new Set();
+  let moved = false;
   for (const c of cutaway) {
     const front = opt.walls === "cut" && (c.x - t.x) * dx + (c.z - t.z) * dz > 0.25;
     const want = front ? c.low : c.full;
     if (Math.abs(c.h - want) < 1e-3) continue;
     c.h += (want - c.h) * 0.2;
     if (Math.abs(c.h - want) < 2e-3) c.h = want;
+    moved = true;
     if (c.hide) { c.hide.visible = c.h > .9; continue; }
     if (c.group) { c.group.scale.y = c.h; continue; }
     c.im.setMatrixAt(c.i, cm.compose(cp.set(c.x, c.h / 2, c.z), cq, cs.set(c.sx, c.h, c.sz)));
     dirty.add(c.im);
   }
   for (const im of dirty) im.instanceMatrix.needsUpdate = true;
+  return moved;
 }
 
 // ---------- Camera helpers ----------
@@ -1091,39 +1118,68 @@ function setView(azDeg, polarDeg, dist, tx, tz) {    // for screenshots: window.
   controls.update();
 }
 
+// Size the drawing buffer to the canvas's box on the page (and the screen's pixel ratio, at most 2).
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  wake();
 }
-window.addEventListener("resize", resize);
-resize();
+new ResizeObserver(resize).observe(canvas);
 
-function animate(now) {
+// The frame loop. draw() runs every frame while something moves (wake() asks for that for a while) and every
+// IDLE_MS otherwise, for the torch flicker (not at all when the torches are off).
+const IDLE_MS = 90;
+let running = false, activeUntil = 0, lastDraw = 0, rafId = 0;
+function wake(ms = 400) { activeUntil = Math.max(activeUntil, performance.now() + ms); }
+function frame(now) {
+  rafId = 0;
+  if (!running) return;
+  if (now < activeUntil || orbitAnim || (opt.torches && now - lastDraw >= IDLE_MS)) { draw(now); lastDraw = now; }
+  rafId = requestAnimationFrame(frame);
+}
+function draw(now) {
   if (orbitAnim) {
     const k = Math.min(1, (now - orbitAnim.t0) / 450), e = k * k * (3 - 2 * k);
     const a = orbitAnim.from + (orbitAnim.to - orbitAnim.from) * e;
     const off = camera.position.clone().sub(controls.target);
     const r = Math.hypot(off.x, off.z);
     camera.position.set(controls.target.x + r * Math.sin(a), camera.position.y, controls.target.z + r * Math.cos(a));
-    if (k >= 1) orbitAnim = null;
+    if (k >= 1) { orbitAnim = null; saveCamera(); }
   }
   // Keep the target over the board.
   controls.target.x = Math.max(0, Math.min(W, controls.target.x));
   controls.target.z = Math.max(0, Math.min(H, controls.target.z));
   controls.target.y = 0.3;                 // orbit about waist height, so close-ups frame the figures
-  controls.update();
+  if (controls.update()) wake(200);        // still easing (damping)
   for (const t of torches) t.light.intensity = t.base * (0.85 + 0.1 * Math.sin(now / 90 + t.phase) + 0.06 * Math.sin(now / 37 + t.phase * 3));
   updateStandees();
   updateModels();
-  updateCutaway();
+  if (updateCutaway()) wake(100);
   renderer.render(scene, camera);
-  requestAnimationFrame(animate);
+}
+controls.addEventListener("change", () => wake());
+controls.addEventListener("end", () => saveCamera());
+
+// The camera is remembered per browser (localStorage, under the key init was given).
+let cameraKey = null;
+function saveCamera() {
+  if (!cameraKey) return;
+  const p = camera.position, t = controls.target;
+  try { localStorage.setItem(cameraKey, JSON.stringify({ p: [p.x, p.y, p.z], t: [t.x, t.y, t.z] })); } catch (e) { /* private mode */ }
+}
+function loadCamera() {
+  try {
+    const c = JSON.parse(localStorage.getItem(cameraKey) || "null");
+    if (!c || c.p.length !== 3 || c.t.length !== 3) return false;
+    camera.position.set(...c.p); controls.target.set(...c.t); controls.update();
+    return true;
+  } catch (e) { return false; }
 }
 
-// ---------- Boot ----------
-function bindToggle(id, key) { $(id).addEventListener("change", e => { opt[key] = e.target.checked; build(); }); }
 // Turn the hero whose turn it is a quarter turn clockwise (the Barbarian when no hero is active).
 function turnActive() {
   const id = S && facing[S.active] !== undefined ? S.active : "barbarian";
@@ -1132,43 +1188,42 @@ function turnActive() {
   if (!manual[id] && fig && fig.aim != null) facing[id] = ((Math.round((Math.PI - fig.aim) / (Math.PI / 2)) % 4) + 4) % 4;
   facing[id] = (facing[id] + 1) % 4;
   manual[id] = true;
-  build();
-}
-function setFig(mode) {
-  opt.fig = mode;
-  for (const k of ["model", "views4", "views1"]) $("fig_" + k).classList.toggle("on", k === mode);
-  build();
+  build(false);
 }
 
-(async function boot() {
-  const r = await (await fetch("/api/roster")).json();
-  HERO = r.heroes;
-  MON = r.monsters;
-  bindToggle("allBox", "all"); bindToggle("torchBox", "torches"); bindToggle("demoBox", "demo");
-  $("wallSel").addEventListener("change", e => { opt.walls = e.target.value; build(); });
-  for (const k of ["model", "views4", "views1"]) $("fig_" + k).addEventListener("click", () => setFig(k));
-  $("turnFig").addEventListener("click", turnActive);
-  $("rotL").addEventListener("click", () => orbit(-Math.PI / 4));
-  $("rotR").addEventListener("click", () => orbit(Math.PI / 4));
-  $("focus").addEventListener("click", focusActive);
-  document.addEventListener("keydown", e => {
-    const k = e.key.toLowerCase();
-    if (k === "q") orbit(-Math.PI / 4);
-    if (k === "e") orbit(Math.PI / 4);
-    if (k === "f") focusActive();
-    if (k === "r") turnActive();
-  });
-  const db = HQDB.connect({ onStatus: t => ($("status").textContent = t) });
-  let first = true;
-  db.doc("game/state").onSnapshot(snap => {
-    S = snap.exists ? snap.data() : null;
-    $("title").textContent = S && S.board ? `Quest ${S.board.quest}: ${S.board.name}` : "HeroQuest";
-    build();
-    if (first && S) { first = false; focusActive(); }
-  }, err => ($("status").textContent = "Lost connection (" + err.code + ")"));
-  // For screenshots and tests.
-  window.b3d = { state: () => S, camera, controls, setView, facing, setFig, build, models: () => Object.keys(models), furniture: () => Object.keys(furnModels), pieces: () => Object.keys(pieces),
-    views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })) };
-  loadModels();
-  requestAnimationFrame(animate);
-})();
+// ---------- What the pages call ----------
+let ready = null, framed = false;
+// Load the roster and the models; container gets the canvas. cameraKey: where to remember the camera.
+function init({ container, onStatus, cameraKey: key = null } = {}) {
+  if (ready) return ready;
+  if (onStatus) report = onStatus;
+  cameraKey = key;
+  framed = !!key && loadCamera();
+  if (container) mount(container);
+  ready = fetch("/api/roster").then(r => r.json()).then(r => { HERO = r.heroes; MON = r.monsters; loadModels(); });
+  return ready;
+}
+function mount(container) { container.appendChild(canvas); resize(); }
+// A new game/state. The first one frames the active hero, unless a remembered camera was restored.
+function update(state) {
+  S = state;
+  build(false);
+  if (!framed && S) { framed = true; focusActive(); saveCamera(); }
+}
+// Run the frame loop while the view is on screen; stop it when hidden.
+function setRunning(on) {
+  running = on;
+  if (on) { resize(); wake(); if (!rafId) rafId = requestAnimationFrame(frame); }
+}
+function setOption(key, value) { opt[key] = value; build(); }
+function orbitBy(by) { orbit(by); wake(); }
+function focus() { focusActive(); saveCamera(); wake(); }
+// For screenshots, the console and the Playwright tests.
+const debug = {
+  state: () => S, camera, controls, setView: (...a) => { setView(...a); wake(); }, facing, build,
+  models: () => Object.keys(models), furniture: () => Object.keys(furnModels), pieces: () => Object.keys(pieces),
+  views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
+  stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length }),
+};
+
+export { canvas, debug, focus, init, opt, orbitBy, setOption, setRunning, turnActive, update };
