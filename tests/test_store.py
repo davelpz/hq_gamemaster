@@ -51,3 +51,52 @@ def test_listeners_fire_after_write(tmp_path):
     store.add_listener(listener)
     run(store.set("game/state", {}))
     assert seen == [("game/state", 1)]
+
+
+def test_a_save_file_held_open_for_a_moment_is_retried(tmp_path, monkeypatch):
+    """Playtest (2 Dec 2026): on Windows the rename into the save file is refused while another program (an
+    antivirus scan, the indexer) has it open. A short refusal is waited out."""
+    import hqgm.store as st
+    real, calls = st.os.replace, []
+
+    def flaky(src, dst):
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError(13, "Access is denied")
+        real(src, dst)
+
+    monkeypatch.setattr(st.os, "replace", flaky)
+    monkeypatch.setattr(st, "REPLACE_WAIT", 0)
+    store = DocStore(tmp_path / "s.json")
+    run(store.set("game/state", {"rev": 7}))
+    assert len(calls) == 3
+    fresh = DocStore(tmp_path / "s.json")
+    assert fresh.load() and fresh.get("game/state").data == {"rev": 7}
+
+
+def test_a_save_that_keeps_failing_does_not_fail_the_write(tmp_path, monkeypatch, caplog):
+    """The change is made in memory first; a save that still fails is logged, the write succeeds, listeners
+    hear about it (so every board gets the move), and the next write saves everything."""
+    import hqgm.store as st
+    real, broken = st.os.replace, [True]
+
+    def replace(src, dst):
+        if broken[0]:
+            raise PermissionError(13, "Access is denied")
+        real(src, dst)
+
+    monkeypatch.setattr(st.os, "replace", replace)
+    monkeypatch.setattr(st, "REPLACE_WAIT", 0)
+    store, heard = DocStore(tmp_path / "s.json"), []
+
+    async def listener(path, doc):
+        heard.append(doc.data)
+
+    store.add_listener(listener)
+    doc = run(store.merge("game/state", {"heroes": {"elf": {"x": 3}}}))
+    assert doc.data == {"heroes": {"elf": {"x": 3}}} and heard == [doc.data]
+    assert "Could not save" in caplog.text
+    broken[0] = False
+    run(store.merge("game/state", {"round": 2}))
+    fresh = DocStore(tmp_path / "s.json")
+    assert fresh.load() and fresh.get("game/state").data == {"heroes": {"elf": {"x": 3}}, "round": 2}
