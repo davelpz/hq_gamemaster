@@ -141,6 +141,10 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     (`view3d.js fx3d`) at the same moments, plus a bolt for ranged attacks; a monster is held on its old
     square until its move plays and a slain one stays until its burst. Heroes topple when they fall and stand
     when they rise. Durations follow `SLOW` (core.js `T`); reduced motion turns the movement off.
+  - Reveals (phase 4, issue #25): squares newly explored since the last build start under black veils that
+    fade in a wave from the active hero (slower for a big reveal such as Quest 2's alarm); a newly revealed
+    room's torch warms up as its veil lifts. Where explored floor meets unexplored open floor with no wall
+    between, the floor shades off into the dark. Unexplored squares are never drawn. Reduced motion: no veils.
   - Graphics: Full or Light (the select by the 3D buttons, remembered as `hq.graphics3d`). Light draws at the
     screen's normal pixel count, uses a 1024 shadow map, lets the models cast no shadows (the walls still do),
     and lights only the 10 torches nearest the camera's target, with more fill light. Point lights come from a

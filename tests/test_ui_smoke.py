@@ -598,3 +598,17 @@ def test_light_graphics_in_the_3d_view(page, live_server):
     assert page.evaluate("localStorage.getItem('hq.graphics3d')") == "light"
     page.select_option("#gfx3d", "full")
     assert page.evaluate("localStorage.getItem('hq.graphics3d')") == "full"
+
+
+def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):
+    """Phase 4 (issue #25): opening the door reveals the corridor beyond under veils that fade away (with motion
+    on), and the corridor's open ends shade off into the dark. Nothing unexplored is drawn."""
+    go_3d(page)
+    page.emulate_media(reduced_motion="no-preference")              # the fixture turns motion off; reveals need it
+    assert page.evaluate("b3d.stats().fogEdges") == 0                # room O is closed all round
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 17}}, "turn": {"moveRoll": 6, "moveLeft": 6}})
+    page.wait_for_function("S.heroes.barbarian.y === 17")
+    page.evaluate("async () => { await openDoor('H:3:18'); }")
+    page.wait_for_function("b3d.stats().effects > 0")               # the veils over the new squares
+    page.wait_for_function("b3d.stats().effects === 0", timeout=10000)
+    assert page.evaluate("b3d.stats().fogEdges") > 0                 # the corridor runs on into the dark
