@@ -27,6 +27,12 @@
 // its burst (context.held). Durations go through the page's pace (core.js T, SLOW); prefers-reduced-motion
 // turns the movement off and keeps the flashes and numbers.
 //
+// Reveals (phase 4, issue #25): squares that became explored since the last build start under a black veil that
+// fades away, in a wave from the active hero (a corridor lights up square by square, a room opens out from the
+// door; a big reveal such as Quest 2's alarm spreads slower across the board). A newly revealed room's torch
+// warms up as its veil lifts. Where an explored square meets unexplored open floor with no wall between them, the
+// floor fades into the dark instead of stopping at a hard edge. Unexplored squares are still never drawn.
+//
 // World units: one square is 1 unit. Square (x, y) of the board covers world x..x+1 and z = y..y+1, the floor
 // is y = 0 and up is +y. So the board's north (row 0) is world -z.
 //
@@ -382,6 +388,8 @@ function buildDungeon() {
   const st = S.board && S.board.stairs;
   const isStairs = (x, y) => st && x >= st.x && x < st.x + 2 && y >= st.y && y < st.y + 2;
   const pits = new Set(Object.values(S.traps || {}).filter(t => t.kind === "pit" && t.sprung).map(t => K(t.x, t.y)));
+  fresh = freshCells(isKnown);
+  fogEdges(isKnown, isRock);
 
   // Floors: one instanced mesh for room squares, one for corridors.
   const cells = { room: [], corridor: [] };
@@ -485,7 +493,7 @@ function buildDungeon() {
   // lights without shadows are cheap; a full board is about 22 rooms and 15 corridor torches.
   if (opt.torches) {
     let i = 0;
-    const torch = (x, z, base, dist) => spots.push({ x, y: 1.5, z, color: "#ffa24a", base, dist, phase: (i++) * 1.7 });
+    const torch = (x, z, base, dist) => spots.push({ x, y: 1.5, z, color: "#ffa24a", base, dist, phase: (i++) * 1.7, t0: warmAt(x, z) });
     // A torch you can see goes on a wall of each lit room (the north wall's middle first, then outward and round
     // the other walls, never over a door or furniture) and beside each corridor light. The light itself stays
     // where it was, high in the middle, so rooms stay evenly lit.
@@ -514,6 +522,7 @@ function buildDungeon() {
     }
   }
   assignLights();
+  if (fresh) liftVeils(fresh);
 }
 
 // A door on edge (d, x, y): posts each side (from the wall pass), a lintel when walls are tall, and a wooden
@@ -599,7 +608,7 @@ function addFurniture(f, open, isRock) {
 function fireLight(g, D) {
   g.updateMatrixWorld(true);
   const p = g.localToWorld(new THREE.Vector3(0, .3, -D / 2 + .7));
-  spots.push({ x: p.x, y: p.y, z: p.z, color: "#ff7a2a", base: 3, dist: 4, phase: 9 });
+  spots.push({ x: p.x, y: p.y, z: p.z, color: "#ff7a2a", base: 3, dist: 4, phase: 9, t0: warmAt(p.x, p.z) });
 }
 
 // Where the torches burn ({x, y, z, color, base, dist, phase}), gathered by buildDungeon. Full graphics give every
@@ -620,7 +629,7 @@ function assignLights() {
     const l = poolLight(sp.color, sp.base, sp.dist);
     if (!l) break;
     l.position.set(sp.x, sp.y, sp.z);
-    torches.push({ light: l, base: sp.base, phase: sp.phase });
+    torches.push({ light: l, base: sp.base, phase: sp.phase, t0: sp.t0 || 0 });
   }
 }
 
@@ -1271,7 +1280,11 @@ function draw(now) {
   controls.target.y = 0.3;                 // orbit about waist height, so close-ups frame the figures
   if (controls.update()) wake(200);        // still easing (damping)
   if (opt.gfx === "light" && assignedAt && assignedAt.distanceTo(controls.target) > 1) assignLights();
-  for (const t of torches) t.light.intensity = t.base * (0.85 + 0.1 * Math.sin(now / 90 + t.phase) + 0.06 * Math.sin(now / 37 + t.phase * 3));
+  for (const t of torches) {
+    const warm = t.t0 && now < t.t0 + pace(700) ? Math.max(0, Math.min(1, (now - t.t0) / pace(700))) : 1;
+    t.light.intensity = warm * t.base * (0.85 + 0.1 * Math.sin(now / 90 + t.phase) + 0.06 * Math.sin(now / 37 + t.phase * 3));
+    if (warm < 1) wake(60);
+  }
   updateStandees();
   updateModels();
   if (applyAnims(now)) wake(60);
@@ -1309,9 +1322,83 @@ function turnActive() {
   build(false);
 }
 
+// ---------- Reveals (phase 4) ----------
+let prevKnown = null, prevQuest = null, prevAll = false;
+let fresh = null;                         // Map "x,y" -> when its veil starts lifting, for this build's new squares
+let fogEdgeCount = 0;
+
+// The squares explored now but not at the last build: none on the first build, a new quest, "Show whole map"
+// switched, or when the explored set shrank (a restart). The time each starts to clear: a wave from the active
+// hero (or the middle of what is new), slower for a big reveal.
+function freshCells(isKnown) {
+  const now = new Set();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isKnown(x, y)) now.add(K(x, y));
+  const quest = S.board && S.board.quest;
+  const grew = prevKnown && prevQuest === quest && prevAll === opt.all && [...prevKnown].every(k => now.has(k));
+  const added = grew ? [...now].filter(k => !prevKnown.has(k)) : [];
+  prevKnown = now; prevQuest = quest; prevAll = opt.all;
+  if (!added.length || reducedMotion()) return null;
+  const h = (S.heroes || {})[S.active] || Object.values(S.heroes || {}).find(x => x.alive);
+  const pts = added.map(k => k.split(",").map(Number));
+  const ox = h ? h.x : pts.reduce((a, p) => a + p[0], 0) / pts.length, oy = h ? h.y : pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  const big = added.length > 40, step = pace(big ? 30 : 45), t0 = performance.now();
+  const out = new Map();
+  for (const [x, y] of pts) out.set(K(x, y), t0 + Math.hypot(x - ox, y - oy) * step);
+  out.big = big;
+  return out;
+}
+// When the torch at (x, z) should start warming up: as its square's veil lifts, or 0 (already lit).
+function warmAt(x, z) { return (fresh && fresh.get(K(Math.floor(x), Math.floor(z)))) || 0; }
+
+// A black veil over each new square that fades away from its start time (shared box geometry, own material).
+function liftVeils(cells) {
+  const dur = pace(cells.big ? 700 : 450), start = performance.now();
+  let last = start;
+  for (const t of cells.values()) last = Math.max(last, t);
+  for (const [k, t] of cells) {
+    const [x, y] = k.split(",").map(Number);
+    const mat = new THREE.MeshBasicMaterial({ color: "#060504", transparent: true, opacity: 1, depthWrite: false });
+    const v = new THREE.Mesh(unitBox, mat);
+    v.scale.set(1.02, 1.5, 1.02);
+    v.position.set(x + .5, .74, y + .5);
+    v.renderOrder = 6;
+    v.userData.shared = true;             // unitBox is shared: the effect cleanup must not dispose it
+    const delay = t - start, total = delay + dur;
+    effect(v, total, k => { const ms = k * total; mat.opacity = ms < delay ? 1 : Math.max(0, 1 - (ms - delay) / dur); });
+  }
+}
+
+// The soft edge of the dark: on an explored square, the half next to unexplored open floor (not rock, no wall or
+// door between) shades off into black. Nothing beyond the edge is drawn.
+const fogTex = canvasTex(4, 64, (g, w, h) => {
+  const gr = g.createLinearGradient(0, h, 0, 0);
+  gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,0.9)");
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+const fogMat = new THREE.MeshBasicMaterial({ map: fogTex, color: "#000000", transparent: true, depthWrite: false });
+const fogGeo = new THREE.PlaneGeometry(1, .5).rotateX(-Math.PI / 2);       // dark along its -z edge
+function fogEdges(isKnown, isRock) {
+  fogEdgeCount = 0;
+  const sides = [[0, -1, "H", 0, 0, 0], [0, 1, "H", 0, 1, Math.PI], [-1, 0, "V", 0, 0, Math.PI / 2], [1, 0, "V", 1, 0, -Math.PI / 2]];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!isKnown(x, y) || isRock(x, y)) continue;
+    for (const [dx, dy, d, ex, ey, rot] of sides) {
+      const ux = x + dx, uy = y + dy;
+      if (!inB(ux, uy) || isKnown(ux, uy) || isRock(ux, uy) || isWallEdge(d, x + ex, y + ey)) continue;
+      const m = new THREE.Mesh(fogGeo, fogMat);
+      m.position.set(x + .5 + dx * .25, .014, y + .5 + dy * .25);
+      m.rotation.y = rot;
+      m.renderOrder = 1;
+      m.userData.shared = true;
+      dungeon.add(m);
+      fogEdgeCount++;
+    }
+  }
+}
+
 // ---------- Animation (phase 5) ----------
 let pace = ms => ms;                      // the page's pace (init: core.js T, which follows SLOW)
-const reduced = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } })();
+const reducedMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
 const anims = new Map();                  // figure key ("h:barbarian", "m:or1", "a:ragnar") -> a moving figure
 let figGroups = new Map();                // figure key -> its group in the last build
 const lastPos = new Map();                // figure key -> where it was drawn last time (world x, z)
@@ -1357,7 +1444,7 @@ function startGlides() {
     lastPos.set(key, to);
     const a = anims.get(key);
     if (a && (a.kind === "route" || a.kind === "fall" || a.kind === "rise") && now - a.t0 < a.dur) continue;
-    if (!from || reduced || Math.hypot(to[0] - from[0], to[1] - from[1]) < .01) continue;
+    if (!from || reducedMotion() || Math.hypot(to[0] - from[0], to[1] - from[1]) < .01) continue;
     const at = a && now - a.t0 < a.dur && a.pts ? animPoint(a, now) : null;
     const start = at ? [at.x, at.z] : from;
     if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 1.05) {
@@ -1374,7 +1461,7 @@ function startGlides() {
 function checkFalls() {
   const now = {};
   for (const [id, h] of Object.entries((S && S.heroes) || {})) now[id] = !!h.alive;
-  if (prevAlive && !reduced) for (const id of Object.keys(now)) {
+  if (prevAlive && !reducedMotion()) for (const id of Object.keys(now)) {
     if (prevAlive[id] === true && now[id] === false) {
       falls.set(id, performance.now());
       anims.set("h:" + id, { kind: "fall", t0: performance.now(), dur: pace(1300) });
@@ -1428,7 +1515,7 @@ function effect(obj, dur, step) { scene.add(obj); effects.push({ obj, t0: perfor
 const refKey = w => (w.k === "h" ? "h:" : w.k === "a" ? "a:" : "m:") + w.id;
 // The attacker steps toward the defender and back (a shot or a throw has no lunge: see shot).
 function lunge(a, d) {
-  if (!a || !d || a.ranged || reduced) return;
+  if (!a || !d || a.ranged || reducedMotion()) return;
   const dx = d.x - a.x, dy = d.y - a.y, len = Math.hypot(dx, dy) || 1;
   anims.set(refKey(a), { kind: "lunge", dir: [dx / len, dy / len], t0: performance.now(), dur: pace(520) });
   wake();
@@ -1486,7 +1573,7 @@ function burst(w) {
 }
 // A monster's move on Zargon's turn: along the recorded route (a hop if there is none). Returns how long it takes.
 function move(e) {
-  if (!e || !e.a || reduced) return 0;
+  if (!e || !e.a || reducedMotion()) return 0;
   const pts = (e.path || [[e.a.x, e.a.y], e.to]).map(([x, y]) => [x + .5, y + .5]);
   const route = !!e.path && pts.length > 1;
   const a = route ? moving("route", pts, 150) : moving("hop", pts, 0, { dur: pace(420), lift: .55 });
@@ -1722,7 +1809,7 @@ const debug = {
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
     reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
-    lights: lightPool.length, lightsUsed, buildMs }),
+    lights: lightPool.length, lightsUsed, buildMs, fogEdges: fogEdgeCount }),
   screenOf, pickAt,
   // How many frames a second this computer manages: keeps the view busy for ms and counts what is drawn. (When
   // nothing moves the view only draws about 11 a second on purpose, so counting idle frames says nothing.)

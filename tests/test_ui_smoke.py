@@ -567,6 +567,32 @@ def test_selecting_and_attacking_a_monster_from_the_3d_view(page, live_server):
     assert page.evaluate("S.monsters.wm1") is None                    # three skulls, no shields: the orc falls
 
 
+def test_a_hero_who_falls_to_a_monster_gets_no_rises_banner(page, live_server):
+    """Playtest (Dave, 2 Dec 2026): the Elf fell, the board said "has fallen!" and then "rises!". The fall comes
+    while the attack is still playing, and the rise banner was the else of the wrong if."""
+    expect = sync_api.expect
+    page.evaluate("""() => { window.toasts = [];
+      new MutationObserver(() => toasts.push(document.querySelector('#toast .big').textContent))
+        .observe(document.querySelector('#toast .big'), {childList: true, characterData: true, subtree: true}); }""")
+    mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"body": 1}}})
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [1, 16]})["ok"]
+    for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "Type ZT in Claude"):
+        end_turn_and_expect(page, nxt)
+    previous = dice.set_rng(AllSkulls())
+    try:
+        res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "elf"}]})
+        assert res["ok"], res
+        page.locator("#cbx button.cbbtn").click(timeout=15000)
+        expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+    finally:
+        dice.set_rng(previous)
+    assert page.evaluate("S.heroes.elf.alive") is False
+    # Toasts queue one after another; the round's toast is queued after the fall's, so wait for it.
+    page.wait_for_function("toasts.includes(\"Zargon's turn is over\")", timeout=20000)
+    toasts = page.evaluate("toasts")
+    assert "The Elf has fallen!" in toasts and not [t for t in toasts if "rises" in t], toasts
+
+
 def test_a_zargon_turn_plays_in_the_3d_view(page, live_server):
     """Phase 5 (issue #26): Zargon's move comes with its route (an fx "move" event); the board plays it, then the
     attack, holds for the Defend roll, and starts round 2, with the 3D view on screen. (The page runs with reduced
@@ -598,3 +624,17 @@ def test_light_graphics_in_the_3d_view(page, live_server):
     assert page.evaluate("localStorage.getItem('hq.graphics3d')") == "light"
     page.select_option("#gfx3d", "full")
     assert page.evaluate("localStorage.getItem('hq.graphics3d')") == "full"
+
+
+def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):
+    """Phase 4 (issue #25): opening the door reveals the corridor beyond under veils that fade away (with motion
+    on), and the corridor's open ends shade off into the dark. Nothing unexplored is drawn."""
+    go_3d(page)
+    page.emulate_media(reduced_motion="no-preference")              # the fixture turns motion off; reveals need it
+    assert page.evaluate("b3d.stats().fogEdges") == 0                # room O is closed all round
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 17}}, "turn": {"moveRoll": 6, "moveLeft": 6}})
+    page.wait_for_function("S.heroes.barbarian.y === 17")
+    page.evaluate("async () => { await openDoor('H:3:18'); }")
+    page.wait_for_function("b3d.stats().effects > 0")               # the veils over the new squares
+    page.wait_for_function("b3d.stats().effects === 0", timeout=10000)
+    assert page.evaluate("b3d.stats().fogEdges") > 0                 # the corridor runs on into the dark

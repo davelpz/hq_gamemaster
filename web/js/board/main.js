@@ -25,9 +25,10 @@ function render() {
   renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote();
   for (const [type, id] of fx) {
     const lbl = HERO_META[id].label;
-    if (type === "fall") toast(`The ${lbl} has fallen!`, "Only healing magic or a potion can save them now", "fall");
-    if (type === "fall" && !fxBusy && !fxQ.length) say(`The ${lbl} has fallen!`);
-    else toast(`The ${lbl} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
+    if (type === "fall") {
+      toast(`The ${lbl} has fallen!`, "Only healing magic or a potion can save them now", "fall");
+      if (!fxBusy && !fxQ.length) say(`The ${lbl} has fallen!`);    // otherwise the battle panel's voice says it
+    } else toast(`The ${lbl} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
   }
   if (ui.lastRound !== null && S.phase === "heroes" && (S.round||1) > ui.lastRound)
     toast("Zargon's turn is over", `Round ${S.round} · ${HERO_META[S.active].label}'s turn`);
