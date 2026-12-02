@@ -133,6 +133,19 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     to the page (`onPick`). `view3d.js` answers with the same calls the 2D board makes (`moveHero`,
     `moveAlly`, the `jump` intent, `openDoor`, selecting a monster for the attack buttons). Clicks are tested
     against invisible proxies (a cylinder per figure, the tiles, a box per openable door), not the models.
+  - Animation (phase 5, issue #26): a figure whose square changed glides there (a hop for longer jumps).
+    `zargon_turn` records each monster's move as an fx `move` event (`a`, `to`, and `path`, the squares it
+    stepped through, sent only when every square is explored, so the route gives nothing of the hidden map
+    away). `js/board/fx.js` plays fx events in order: a move walks the monster in 3D (no battle panel), then
+    its attack. The 2D board effects (lunge, flash, floating number, burst) call their 3D versions
+    (`view3d.js fx3d`) at the same moments, plus a bolt for ranged attacks; a monster is held on its old
+    square until its move plays and a slain one stays until its burst. Heroes topple when they fall and stand
+    when they rise. Durations follow `SLOW` (core.js `T`); reduced motion turns the movement off.
+  - Graphics: Full or Light (the select by the 3D buttons, remembered as `hq.graphics3d`). Light draws at the
+    screen's normal pixel count, uses a 1024 shadow map, lets the models cast no shadows (the walls still do),
+    and lights only the 10 torches nearest the camera's target, with more fill light. Point lights come from a
+    pool that only grows, so a reveal never changes the number of lights (which made three.js recompile every
+    shader and froze the picture).
 - `board3d.html` is the same 3D view with every drawing option as a button (walls, torches, demo monsters,
   figure pictures), for judging the look.
 

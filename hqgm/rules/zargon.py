@@ -28,8 +28,8 @@ from .allies import summary_lines
 from .allies import target as ally_target
 from .figures import label, mref, occupied, static_blockers
 from .geometry import can_melee
-from .movement import attack_options, doorway_squares, monster_reach
-from .reveal import log
+from .movement import attack_options, doorway_squares, monster_reach, monster_route
+from .reveal import explored, log
 from .schema import GameState, Monster
 from .spells import cast_dread_spell
 from .traps import in_pit, monster_dice
@@ -209,7 +209,16 @@ def zargon_turn(state: GameState, quest: dict[str, Any], actions: list[dict[str,
                 raise Illegal(f"{where}: cannot reach {to[0]},{to[1]} with Move {m['move']} (walls, closed doors, "
                               f"furniture and figures block). Call monster_options('{mid}') for the squares it can reach.")
             steps = reach[k]
+            # The way it went, for the board to animate (3D board, phase 5). Only over squares the heroes have
+            # explored, so the route gives nothing of the hidden map away; otherwise the board just hops it.
+            route = monster_route(state, quest, mid, (int(to[0]), int(to[1])), blockers)
+            known = explored(state)
+            move_ev: dict[str, Any] = {"type": "move", "a": mref(m)}
+            if route and (known is None or all(cell_key(x, y) in known for x, y in route)):
+                move_ev["path"] = route
             m["x"], m["y"] = int(to[0]), int(to[1])
+            move_ev["to"] = [m["x"], m["y"]]
+            events.append(move_ev)
         res = {"monster": mid, "to": [m["x"], m["y"]], "steps": steps}
         if m.get("statue") == "awake" and (steps or target or cast):
             del m["statue"]       # it has moved or attacked: from now on it can be harmed (Quests 5 and 11)

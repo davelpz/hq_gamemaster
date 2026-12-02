@@ -29,13 +29,37 @@ from .schema import GameState
 def monster_reach(state: GameState, quest: dict[str, Any], mid: str,
                   blockers: set[str] | None = None) -> dict[str, int]:
     """Every square monster ``mid`` can end its move on, with the number of steps (0 = stay put)."""
+    dist, _ = _monster_bfs(state, quest, mid, blockers)
+    return {k: d for k, d in dist.items() if k not in monster_squares(state, mid)}
+
+
+def monster_route(state: GameState, quest: dict[str, Any], mid: str, to: tuple[int, int],
+                  blockers: set[str] | None = None) -> list[list[int]]:
+    """The squares monster ``mid`` steps through to reach ``to`` (a shortest way, from its square to ``to``,
+    both included), for the board to animate the move. Empty if ``to`` is out of reach."""
+    _, prev = _monster_bfs(state, quest, mid, blockers)
+    m = state["monsters"][mid]
+    start, k = cell_key(m["x"], m["y"]), cell_key(*to)
+    if k != start and k not in prev:
+        return []
+    out = [list(to)]
+    while k != start:
+        k = prev[k]
+        x, y = k.split(",")
+        out.append([int(x), int(y)])
+    return out[::-1]
+
+
+def _monster_bfs(state: GameState, quest: dict[str, Any], mid: str,
+                 blockers: set[str] | None) -> tuple[dict[str, int], dict[str, str]]:
+    """Steps from monster ``mid``'s square to every square within its Move, and the square each was reached
+    from. Other monsters' squares are passed through (monster_reach leaves them out as places to stop)."""
     m = state["monsters"][mid]
     doors = state.get("doors") or {}
     heroes = hero_squares(state) | ally_squares(state)    # an ally (Sir Ragnar) blocks monsters like a hero
-    others = monster_squares(state, mid)                  # other monsters: pass through, never stop on
     blocked = (blockers if blockers is not None else static_blockers(quest, state)) | heroes
     start = (m["x"], m["y"])
-    dist = {cell_key(*start): 0}
+    dist, prev = {cell_key(*start): 0}, {}
     queue = deque([start])
     while queue:
         x, y = queue.popleft()
@@ -48,9 +72,9 @@ def monster_reach(state: GameState, quest: dict[str, Any], mid: str,
                 continue
             if step_edge_blocks(doors, x, y, nx, ny):
                 continue
-            dist[k] = d + 1
+            dist[k], prev[k] = d + 1, cell_key(x, y)
             queue.append((nx, ny))
-    return {k: d for k, d in dist.items() if k not in others}
+    return dist, prev
 
 
 def attack_options(state: GameState, quest: dict[str, Any], mid: str,

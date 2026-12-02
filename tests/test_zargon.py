@@ -97,11 +97,22 @@ def test_zargon_turn_moves_attacks_and_queues_defenses(skulls):
     out = rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [3, 15], "attack": "wizard"}], "The orc charges!", FX)
     assert (s["monsters"]["or9"]["x"], s["monsters"]["or9"]["y"]) == (3, 15)
     assert s["pending"] == [{"id": "z9_1", "mid": "or9", "hero": "wizard", "hits": 3}]
-    ev = s["fx"]["ev"][0]
+    move, ev = s["fx"]["ev"]
+    # The move comes first, with the way it went (3D board, phase 5): from its square to the new one.
+    assert move["type"] == "move" and move["a"]["id"] == "or9" and (move["a"]["x"], move["a"]["y"]) == (4, 16)
+    assert move["to"] == [3, 15] and move["path"][0] == [4, 16] and move["path"][-1] == [3, 15] and len(move["path"]) == 3
     assert ev["type"] == "mattack" and ev["pid"] == "z9_1" and ev["a"]["x"] == 3 and ev["d"]["id"] == "wizard"
     assert s["zargonDone"] and not out["nextRoundStarted"]
     assert [e["m"] for e in s["log"][-2:]] == ["The orc charges!", "Orc attacks the Wizard: 3 skulls."]
     assert out["defensesWaiting"] == [{"id": "z9_1", "hero": "wizard", "hits": 3}]
+
+
+def test_a_route_through_unexplored_squares_is_not_sent(blanks):
+    """The route only goes to the board over squares the heroes have explored; the hidden map stays hidden."""
+    s = zstate(orc("or9", 0, 14))                              # in the corridor, which nobody has seen yet
+    rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [0, 16]}], "", FX)
+    move = s["fx"]["ev"][0]
+    assert move["type"] == "move" and move["to"] == [0, 16] and "path" not in move
 
 
 def test_all_misses_start_the_next_round(blanks):

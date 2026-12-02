@@ -565,3 +565,36 @@ def test_selecting_and_attacking_a_monster_from_the_3d_view(page, live_server):
     finally:
         dice.set_rng(previous)
     assert page.evaluate("S.monsters.wm1") is None                    # three skulls, no shields: the orc falls
+
+
+def test_a_zargon_turn_plays_in_the_3d_view(page, live_server):
+    """Phase 5 (issue #26): Zargon's move comes with its route (an fx "move" event); the board plays it, then the
+    attack, holds for the Defend roll, and starts round 2, with the 3D view on screen. (The page runs with reduced
+    motion, so the walking itself is off; the order of events and the end state are what is checked.)"""
+    go_3d(page)
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]
+    for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "Type ZT in Claude"):
+        end_turn_and_expect(page, nxt)
+    previous = dice.set_rng(AllSkulls())
+    try:
+        res = mcp_call(live_server.mcp_url, "zargon_turn", {
+            "actions": [{"monster": "wm1", "to": [3, 15], "attack": "wizard"}], "narration": "An orc charges!"})
+        assert res["ok"], res
+        assert page.evaluate("S.fx.ev.map(e => e.type)") == ["move", "mattack"]
+        assert page.evaluate("S.fx.ev[0].path.length") == 4                  # three steps: start, two between, end
+        page.locator("#cbx button.cbbtn").click(timeout=15000)
+        sync_api.expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+    finally:
+        dice.set_rng(previous)
+    assert page.evaluate("[b3d.state().monsters.wm1.x, b3d.state().monsters.wm1.y]") == [3, 15]
+
+
+def test_light_graphics_in_the_3d_view(page, live_server):
+    """Full or light graphics (Dave's laptop: 10 frames a second in full). Light keeps only the nearest torches,
+    and the choice is remembered in this browser."""
+    go_3d(page)
+    page.select_option("#gfx3d", "light")
+    page.wait_for_function("b3d.stats().lightsUsed <= 10 && b3d.stats().lights <= 12")
+    assert page.evaluate("localStorage.getItem('hq.graphics3d')") == "light"
+    page.select_option("#gfx3d", "full")
+    assert page.evaluate("localStorage.getItem('hq.graphics3d')") == "full"

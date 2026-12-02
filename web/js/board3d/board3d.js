@@ -18,6 +18,15 @@
 // simple invisible shapes (pickables: a cylinder per figure, the tiles, a box per openable door), not the
 // detailed models, so hovering stays cheap. Hovering shows a label and, over a move tile, the path there.
 //
+// Animation (phase 5, issue #26): figures glide square by square when their square changes between updates (a
+// hop for longer jumps), monsters follow the route Zargon's turn recorded (fx "move" events, played in order by
+// js/board/fx.js through the page's fx calls), and the combat effects of the 2D board have 3D versions (lunge,
+// flash, floating number, burst, a bolt for ranged attacks), fired by fx.js at the same moments as the 2D ones,
+// so the battle panel, dice and voice stay in step. Heroes topple when they fall and stand up when they rise.
+// The page can hold a monster on its old square until its move plays, and keep a killed monster standing until
+// its burst (context.held). Durations go through the page's pace (core.js T, SLOW); prefers-reduced-motion
+// turns the movement off and keeps the flashes and numbers.
+//
 // World units: one square is 1 unit. Square (x, y) of the board covers world x..x+1 and z = y..y+1, the floor
 // is y = 0 and up is +y. So the board's north (row 0) is world -z.
 //
@@ -73,6 +82,10 @@ const FIG_H = 1.2;                        // a picture standee's height
 const STAIRS_DEPTH = .18;                 // how far the stairway model goes below the floor
 const PIT_DEPTH = .3;                     // the same for the pit model
 const SCONCE_Y = .4;                      // the bottom of a wall torch, above the floor
+// Turns the torch model, made side-on (plate at -x, arm along +x but about 25 degrees off square), so its arm
+// and torch stand straight out from the wall: a quarter turn less those 25 degrees (15 measured from the model's
+// vertices, then 10 more by eye: Dave, 2 Dec 2026).
+const SCONCE_TURN = -Math.PI / 2 + 25 * Math.PI / 180;
 const VIEWS = ["front", "right", "back", "left"];
 const FIGURE_VIEWS = { barbarian: VIEWS }; // the pictures we have so far: web/figures/<id>-<view>.png
 // The 3D models we have so far, keyed by hero id or monster type (data/monsters.json), each with its height
@@ -131,7 +144,9 @@ let S = null, HERO = {}, MON = {};
 let report = () => {};                    // where load errors go (init's onStatus)
 // walls: cut (cutaway), full, low. fig: how the heroes are drawn: model, views4 or views1.
 // demo: add made-up monsters to the heroes' rooms (demoMonsters), to see how a busy board looks.
-const opt = { all: false, walls: "cut", torches: true, fig: "model", demo: false };
+// gfx: "full" or "light" (setGraphics): light draws fewer pixels, smaller shadows, no shadows from the models and
+// only the torches nearest the spot looked at, for slower graphics chips (Dave's laptop drew 10 a second in full).
+const opt = { all: false, walls: "cut", torches: true, fig: "model", demo: false, gfx: "full" };
 // Each hero's facing, in quarter turns from north: 0 north, 1 east, 2 south, 3 west.
 const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
 
@@ -139,7 +154,7 @@ const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
 const canvas = document.createElement("canvas");   // the page puts it where it wants it (mount)
 canvas.className = "view3d";
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(pixelRatio());
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -160,7 +175,8 @@ controls.maxPolarAngle = 1.32;            // never below the floor
 controls.update();
 
 // Lights: a dim cool fill, a warm key light that casts the shadows, and torches in the explored rooms and corridors.
-scene.add(new THREE.HemisphereLight("#8a9bb8", "#3a2a1e", 0.9));
+const fill = new THREE.HemisphereLight("#8a9bb8", "#3a2a1e", 0.9);
+scene.add(fill);
 const sun = new THREE.DirectionalLight("#ffe2b8", 1.6);
 sun.position.set(4, 18, 2);
 sun.target.position.set(13, 0, 9.5);
@@ -331,13 +347,15 @@ function clear(group) {
 }
 
 // Rebuild what changed: the dungeon when its key changed (or force), the figures always.
-let dungeonSig = null;
+let dungeonSig = null, buildMs = 0;       // buildMs: how long the last dungeon rebuild took (debug.stats)
 function build(force = true) {
   const sig = S ? dungeonKey() : null;
-  if (force || sig !== dungeonSig) { dungeonSig = sig; buildDungeon(); }
+  if (force || sig !== dungeonSig) { const t = performance.now(); dungeonSig = sig; buildDungeon(); buildMs = Math.round(performance.now() - t); }
   clear(figures);
   standees = []; modelFigs = []; pickables = [];
+  figGroups = new Map();
   if (S) addFigures();
+  startGlides();
   buildMarks();
   wake();
 }
@@ -349,8 +367,9 @@ function dungeonKey() {
 
 function buildDungeon() {
   clear(dungeon);
-  for (const t of torches) scene.remove(t.light);
-  torches = []; cutaway = [];
+  for (const t of torches) t.light.intensity = 0;
+  lightsUsed = 0;
+  torches = []; cutaway = []; spots = [];
   if (!S) return;
   const WH = opt.walls === "low" ? WALL_LOW : WALL_FULL;
   M.wall.map.repeat.set(1, WH / 0.5);
@@ -466,12 +485,7 @@ function buildDungeon() {
   // lights without shadows are cheap; a full board is about 22 rooms and 15 corridor torches.
   if (opt.torches) {
     let i = 0;
-    const torch = (x, z, base, dist) => {
-      const light = new THREE.PointLight("#ffa24a", base, dist, 1.6);
-      light.position.set(x, 1.5, z);
-      scene.add(light);
-      torches.push({ light, base, phase: (i++) * 1.7 });
-    };
+    const torch = (x, z, base, dist) => spots.push({ x, y: 1.5, z, color: "#ffa24a", base, dist, phase: (i++) * 1.7 });
     // A torch you can see goes on a wall of each lit room (the north wall's middle first, then outward and round
     // the other walls, never over a door or furniture) and beside each corridor light. The light itself stays
     // where it was, high in the middle, so rooms stay evenly lit.
@@ -495,11 +509,11 @@ function buildDungeon() {
       if (reg(x, y) || !open(x, y) || isStairs(x, y)) continue;
       if (lit.some(([lx, ly]) => Math.max(Math.abs(lx - x), Math.abs(ly - y)) < TORCH_GAP)) continue;
       lit.push([x, y]);
-      torch(x + .5, y + .5, 3, 6);
+      if (opt.gfx !== "light") torch(x + .5, y + .5, 3, 6);    // light graphics: corridors take the fill light
       sconceOn(x, y, [0, 1, 2, 3]);
     }
   }
-
+  assignLights();
 }
 
 // A door on edge (d, x, y): posts each side (from the wall pass), a lintel when walls are tall, and a wooden
@@ -539,9 +553,15 @@ function sconce(x, z, rot) {
   const g = new THREE.Group();
   g.position.set(x, SCONCE_Y, z);
   g.rotation.y = rot;
-  const m = piece("torch", .36, .36, .36, true);
-  m.position.z += pieces.torch.size.z * m.scale.z / 2;     // back against the wall
-  g.add(m);
+  // The torch model was made side-on: its wall plate is at its -x end, the arm along +x. SCONCE_TURN puts the
+  // arm out into the room (playtest, 2 Dec 2026: unturned it ran along the wall; a full quarter turn left it
+  // angled). Then it moves out until its rearmost point just touches the wall.
+  const m = piece("torch", .36, .36, .36, true), turn = new THREE.Group();
+  turn.rotation.y = SCONCE_TURN;
+  turn.add(m);
+  const hx = pieces.torch.size.x * m.scale.x / 2, hz = pieces.torch.size.z * m.scale.z / 2;
+  turn.position.z = hx * Math.abs(Math.sin(SCONCE_TURN)) + hz * Math.abs(Math.cos(SCONCE_TURN));
+  g.add(turn);
   dungeon.add(g);
   cutaway.push({ hide: g, x, z, full: 1, low: 0, h: 1 });
 }
@@ -577,10 +597,70 @@ function addFurniture(f, open, isRock) {
 
 // A fireplace's glow, flickering with the torches (box model or 3D model alike).
 function fireLight(g, D) {
-  const light = new THREE.PointLight("#ff7a2a", 3, 4, 1.6);
-  light.position.set(0, .3, -D / 2 + .7);
-  g.add(light);
-  torches.push({ light, base: 3, phase: 9 });
+  g.updateMatrixWorld(true);
+  const p = g.localToWorld(new THREE.Vector3(0, .3, -D / 2 + .7));
+  spots.push({ x: p.x, y: p.y, z: p.z, color: "#ff7a2a", base: 3, dist: 4, phase: 9 });
+}
+
+// Where the torches burn ({x, y, z, color, base, dist, phase}), gathered by buildDungeon. Full graphics give every
+// spot a light; light graphics only the LIGHT_NEAR nearest the camera's target, handed out again as the camera
+// moves (draw). Either way the pool keeps the number of lights fixed, so nothing is recompiled on the way.
+let spots = [], assignedAt = null;
+const LIGHT_NEAR = 10;
+function assignLights() {
+  for (const t of torches) t.light.intensity = 0;
+  lightsUsed = 0; torches = [];
+  let list = spots;
+  if (opt.gfx === "light") {
+    const t = controls.target, d = sp => (sp.x - t.x) ** 2 + (sp.z - t.z) ** 2;
+    list = [...spots].sort((a, b) => d(a) - d(b)).slice(0, LIGHT_NEAR);
+    assignedAt = t.clone();
+  }
+  for (const sp of list) {
+    const l = poolLight(sp.color, sp.base, sp.dist);
+    if (!l) break;
+    l.position.set(sp.x, sp.y, sp.z);
+    torches.push({ light: l, base: sp.base, phase: sp.phase });
+  }
+}
+
+// Full or light graphics (see opt.gfx). The pool is emptied so it regrows to what this mode needs (one recompile).
+function pixelRatio() { return opt.gfx === "light" ? 1 : Math.min(window.devicePixelRatio, 2); }
+function setGraphics(mode) {
+  opt.gfx = mode === "light" ? "light" : "full";
+  for (const l of lightPool) scene.remove(l);
+  lightPool.length = 0; lightsUsed = 0; torches = [];
+  const size = opt.gfx === "light" ? 1024 : 4096;
+  sun.shadow.mapSize.set(size, size);
+  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  fill.intensity = opt.gfx === "light" ? 1.35 : 0.9;       // the far rooms have no torch of their own then
+  // Light graphics: the detailed models (about 75,000 triangles each) cast no shadows, which halves the work
+  // of drawing them; the walls still do. Copies take this from their source model at the next build.
+  for (const src of [...Object.values(models), ...Object.values(furnModels).map(f => f.root), ...Object.values(pieces).map(f => f.root)])
+    src.traverse(o => { if (o.isMesh) o.castShadow = opt.gfx !== "light"; });
+  resize();
+  build();
+}
+
+// Point lights come from a pool that only grows. three.js rebuilds every material's shader when the number of
+// lights in the scene changes, which froze the picture for a moment on every reveal (a walking hero seemed to
+// jump: playtest, 2 Dec 2026). Unused lights stay in the scene at intensity 0, so a reveal changes no count;
+// the pool grows LIGHT_CHUNK at a time, a handful of times a quest at most. Over LIGHT_MAX, a torch is left out.
+const LIGHT_CHUNK = 12, LIGHT_MAX = 72;
+const lightPool = [];
+let lightsUsed = 0;
+function poolLight(color, intensity, distance) {
+  if (lightsUsed >= lightPool.length) {
+    if (lightPool.length >= LIGHT_MAX) return null;
+    for (let i = 0; i < LIGHT_CHUNK; i++) {
+      const l = new THREE.PointLight("#ffa24a", 0, 6, 1.6);
+      scene.add(l);
+      lightPool.push(l);
+    }
+  }
+  const l = lightPool[lightsUsed++];
+  l.color.set(color); l.intensity = intensity; l.distance = distance; l.decay = 1.6;
+  return l;
 }
 
 // A furniture 3D model fitted to its squares (see FURNITURE_MODELS). g is the piece's group: length L along local
@@ -831,14 +911,23 @@ function figureKey(m) {
 }
 
 function addFigures() {
-  const mons = [...Object.values(S.monsters || {}), ...(opt.demo ? demoMonsters() : [])];
-  for (const m of mons) {
+  const held = ctx.held || {};
+  // A killed monster stays standing until its burst plays (held.ghosts, from fx.js).
+  const ghosts = Object.values(held.ghosts || {}).filter(g => !(S.monsters || {})[g.id])
+    .map(g => ({ id: g.id, t: g.t, name: g.name, x: g.x, y: g.y, body: 0, maxBody: 1, ghost: true }));
+  const mons = [...Object.values(S.monsters || {}), ...(opt.demo ? demoMonsters() : []), ...ghosts];
+  for (const m0 of mons) {
+    // A monster whose move has not played yet stays on its old square (held.moves, from fx.js).
+    const hold = (held.moves || {})[m0.id];
+    const m = hold ? { ...m0, x: hold[0], y: hold[1] } : m0;
     const mm = MON[m.t] || { abbr: "?" };
     const key = figureKey(m);
     if (opt.fig === "model" && models[key]) {
       // A monster has no facing in game/state: it turns to the nearest living hero.
       const g = modelFigure(key, m.x + .5, m.y + .5, null);
       g.getObjectByName("model").rotation.y = towardNearestHero(m.x, m.y);
+      track("m:" + m.id, g);
+      if (m.ghost) continue;
       if (m.name || m.maxBody > 1) {
         const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null);
         l.position.y = FIGURE_MODELS[key].height + .2; g.add(l);
@@ -847,6 +936,8 @@ function addFigures() {
       continue;
     }
     const g = standee(m.x + .5, m.y + .5, tokenTex(mm.abbr || "?", m.statue ? "#6b6f74" : m.name ? "#1f4d2c" : "#2f6a3c", false, m.statue ? "#c9ced3" : "#0f2416"), .75, 128 / 192);
+    track("m:" + m.id, g);
+    if (m.ghost) continue;
     if (m.name || m.maxBody > 1) { const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null); l.position.y = 1.0; g.add(l); }
     monsterProxy(g, m, .9);
   }
@@ -855,11 +946,13 @@ function addFigures() {
     if (opt.fig === "model" && models[a.id]) {
       const g = modelFigure(a.id, a.x + .5, a.y + .5, null);
       g.getObjectByName("model").rotation.y = towardNearestMonster(a.x, a.y, mons) ?? 0;
+      track("a:" + a.id, g);
       const l = labelSprite(a.name, [a.body, a.maxBody]); l.position.y = FIGURE_MODELS[a.id].height + .2; g.add(l);
       pickProxy(g, FIGURE_MODELS[a.id].height, { kind: "figure", label: `${a.name}: Body ${a.body}/${a.maxBody}` });
       continue;
     }
     const g = standee(a.x + .5, a.y + .5, tokenTex(a.init || (a.name || "A")[0], a.color || "#8a6d1f", true), .75, 128 / 192);
+    track("a:" + a.id, g);
     const l = labelSprite(a.name, [a.body, a.maxBody]); l.position.y = 1.0; g.add(l);
     pickProxy(g, .9, { kind: "figure", label: `${a.name}: Body ${a.body}/${a.maxBody}` });
   }
@@ -867,6 +960,11 @@ function addFigures() {
   for (const id of S.order || []) {
     const h = S.heroes[id], hm = HERO[id] || { color: "#888", init: "?" };
     if (!h) continue;
+    if (!h.alive && toppling(id) && opt.fig === "model" && models[id]) {
+      // Just fell: the model topples over (fall anim), then the remains take its place.
+      track("h:" + id, modelFigure(id, h.x + .5, h.y + .5, null, QUARTER[facing[id] || 0]));
+      continue;
+    }
     if (!h.alive) { fallenToken(h.x, h.y, hm.color); continue; }
     const n = placed[K(h.x, h.y)] = (placed[K(h.x, h.y)] || 0) + 1;
     const off = [[0, 0], [.22, -.22], [-.22, .22], [.22, .22]][n - 1] || [0, 0];
@@ -888,6 +986,7 @@ function addFigures() {
       g.add(ring);
     }
     pickProxy(g, (FIGURE_MODELS[id] || { height: 1 }).height, { kind: "figure", label: `${hm.label || id}: Body ${h.body}` });
+    track("h:" + id, g);
   }
 }
 // An arrow on the floor shows which way a figure faces (4-view pictures and models depend on it).
@@ -964,7 +1063,7 @@ function loadModels() {
       const wrap = new THREE.Group();
       root.scale.setScalar(k);
       root.position.set(-(foot.min.x + foot.max.x) / 2 * k, -box.min.y * k, -(foot.min.z + foot.max.z) / 2 * k);
-      root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
+      root.traverse(o => { if (o.isMesh) { o.castShadow = opt.gfx !== "light"; o.receiveShadow = true; o.userData.shared = true; } });
       wrap.add(root);
       models[id] = wrap;
       build();
@@ -976,7 +1075,7 @@ function loadModels() {
       const root = gltf.scene;
       root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root, true);
-      root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
+      root.traverse(o => { if (o.isMesh) { o.castShadow = opt.gfx !== "light"; o.receiveShadow = true; o.userData.shared = true; } });
       furnModels[t] = { root, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()) };
       build();
     }, undefined, err => { report("Could not load " + url + ": " + (err.message || err)); });
@@ -987,7 +1086,7 @@ function loadModels() {
       const root = gltf.scene;
       root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root, true);
-      root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; } });
+      root.traverse(o => { if (o.isMesh) { o.castShadow = opt.gfx !== "light"; o.receiveShadow = true; o.userData.shared = true; } });
       pieces[t] = { root, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()) };
       build();
     }, undefined, err => { report("Could not load " + url + ": " + (err.message || err)); });
@@ -1136,7 +1235,7 @@ function setView(azDeg, polarDeg, dist, tx, tz) {    // for screenshots: window.
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(pixelRatio());
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -1155,7 +1254,9 @@ function frame(now) {
   if (now < activeUntil || orbitAnim || (opt.torches && now - lastDraw >= IDLE_MS)) { draw(now); lastDraw = now; }
   rafId = requestAnimationFrame(frame);
 }
+let drawn = 0;                            // frames drawn so far (debug.benchmark counts them)
 function draw(now) {
+  drawn++;
   if (orbitAnim) {
     const k = Math.min(1, (now - orbitAnim.t0) / 450), e = k * k * (3 - 2 * k);
     const a = orbitAnim.from + (orbitAnim.to - orbitAnim.from) * e;
@@ -1169,9 +1270,11 @@ function draw(now) {
   controls.target.z = Math.max(0, Math.min(H, controls.target.z));
   controls.target.y = 0.3;                 // orbit about waist height, so close-ups frame the figures
   if (controls.update()) wake(200);        // still easing (damping)
+  if (opt.gfx === "light" && assignedAt && assignedAt.distanceTo(controls.target) > 1) assignLights();
   for (const t of torches) t.light.intensity = t.base * (0.85 + 0.1 * Math.sin(now / 90 + t.phase) + 0.06 * Math.sin(now / 37 + t.phase * 3));
   updateStandees();
   updateModels();
+  if (applyAnims(now)) wake(60);
   if (updateCutaway()) wake(100);
   hover();
   renderer.render(scene, camera);
@@ -1204,6 +1307,194 @@ function turnActive() {
   facing[id] = (facing[id] + 1) % 4;
   manual[id] = true;
   build(false);
+}
+
+// ---------- Animation (phase 5) ----------
+let pace = ms => ms;                      // the page's pace (init: core.js T, which follows SLOW)
+const reduced = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } })();
+const anims = new Map();                  // figure key ("h:barbarian", "m:or1", "a:ragnar") -> a moving figure
+let figGroups = new Map();                // figure key -> its group in the last build
+const lastPos = new Map();                // figure key -> where it was drawn last time (world x, z)
+const effects = [];                       // short-lived meshes: {obj, t0, dur, step(k, obj)}
+const falls = new Map();                  // hero id -> when they fell (the topple plays for a while)
+let prevAlive = null;
+
+// A figure group from this build, with the spot it stands on (anims move it from there and back).
+function track(key, g) {
+  g.userData.base = g.position.clone();
+  const m = g.getObjectByName("model");
+  g.userData.rot0 = m ? m.rotation.y : 0;
+  figGroups.set(key, g);
+}
+const toppling = id => falls.has(id) && performance.now() - falls.get(id) < pace(1300);
+
+// A moving figure: through points pts at an even speed (cum: the distance walked at each point).
+const STEP_MS = 145;                      // per square, about the board's own step (STEP_PAUSE in js/board/turn.js
+                                          // and the trip to the server), so a walking hero keeps up, not behind
+function moving(kind, pts, msPerSquare, extra = {}) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const total = cum[cum.length - 1] || 1;
+  return { kind, pts, cum, total, t0: performance.now(), dur: Math.max(pace(90), pace(msPerSquare) * total), lift: 0, ...extra };
+}
+// Where it is now, with a hop's lift (k: how far through, u: how far through this leg).
+function animPoint(a, now) {
+  const k = Math.min(1, Math.max(0, (now - a.t0) / a.dur)), d = k * a.total;
+  let i = 0;
+  while (i < a.pts.length - 2 && a.cum[i + 1] < d) i++;
+  const leg = (a.cum[i + 1] - a.cum[i]) || 1, u = Math.min(1, (d - a.cum[i]) / leg);
+  const [x0, z0] = a.pts[i], [x1, z1] = a.pts[i + 1];
+  return { x: x0 + (x1 - x0) * u, z: z0 + (z1 - z0) * u, k, dx: x1 - x0, dz: z1 - z0, u };
+}
+
+// After a build: every figure that stands somewhere new since the last build glides there (one square) or hops
+// (a jump of more than a square, such as a move taken back). A glide still under way carries on from where the
+// figure is, through the square it was heading for (no corner cutting); a route from Zargon's turn is kept.
+function startGlides() {
+  const now = performance.now();
+  for (const [key, g] of figGroups) {
+    const to = [g.userData.base.x, g.userData.base.z], from = lastPos.get(key);
+    lastPos.set(key, to);
+    const a = anims.get(key);
+    if (a && (a.kind === "route" || a.kind === "fall" || a.kind === "rise") && now - a.t0 < a.dur) continue;
+    if (!from || reduced || Math.hypot(to[0] - from[0], to[1] - from[1]) < .01) continue;
+    const at = a && now - a.t0 < a.dur && a.pts ? animPoint(a, now) : null;
+    const start = at ? [at.x, at.z] : from;
+    if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 1.05) {
+      anims.set(key, moving("hop", [start, to], 0, { dur: pace(420), lift: .55 }));
+    } else {
+      const behind = at && Math.hypot(at.x - from[0], at.z - from[1]) > .01;
+      anims.set(key, moving("glide", behind ? [start, from, to] : [from, to], STEP_MS));
+    }
+  }
+  for (const key of [...lastPos.keys()]) if (!figGroups.has(key)) lastPos.delete(key);
+}
+
+// Heroes who fell or rose since the last update (compared like js/board/fx.js checkHeroFx).
+function checkFalls() {
+  const now = {};
+  for (const [id, h] of Object.entries((S && S.heroes) || {})) now[id] = !!h.alive;
+  if (prevAlive && !reduced) for (const id of Object.keys(now)) {
+    if (prevAlive[id] === true && now[id] === false) {
+      falls.set(id, performance.now());
+      anims.set("h:" + id, { kind: "fall", t0: performance.now(), dur: pace(1300) });
+      setTimeout(() => build(false), pace(1300) + 50);          // then the remains
+    } else if (prevAlive[id] === false && now[id] === true) {
+      falls.delete(id);
+      anims.set("h:" + id, { kind: "rise", t0: performance.now(), dur: pace(900) });
+      const h = S.heroes[id];
+      setTimeout(() => flash(h.x, h.y, "#5fbf73"), 0);
+    }
+  }
+  prevAlive = now;
+}
+
+// Each frame: move every animated figure (after updateModels, so a moving model faces the way it goes).
+function applyAnims(now) {
+  for (const [key, a] of anims) {
+    const g = figGroups.get(key), k = (now - a.t0) / a.dur;
+    if (k >= 1 || !g) {
+      if (g) { g.position.copy(g.userData.base); g.rotation.set(0, 0, 0); const m = g.getObjectByName("model"); if (m && key[0] !== "h") m.rotation.y = g.userData.rot0; }
+      if (k >= 1) anims.delete(key);
+      continue;
+    }
+    const base = g.userData.base, model = g.getObjectByName("model");
+    if (a.kind === "lunge") {
+      const o = Math.sin(Math.PI * k) * .38;
+      g.position.set(base.x + a.dir[0] * o, 0, base.z + a.dir[1] * o);
+    } else if (a.kind === "fall") {
+      const e = Math.min(1, k * 1.6);
+      g.rotation.x = -Math.PI / 2 * e * e;                       // tips over, faster as it goes
+      g.position.set(base.x, -.05 * e, base.z);
+    } else if (a.kind === "rise") {
+      g.rotation.x = -Math.PI / 2 * (1 - k) * (1 - k);
+    } else {
+      const p = animPoint(a, now);
+      const bob = a.lift ? Math.sin(Math.PI * p.k) * a.lift : Math.abs(Math.sin(Math.PI * p.u)) * .05;
+      g.position.set(p.x, bob, p.z);
+      if (model && (p.dx || p.dz)) model.rotation.y = Math.atan2(p.dx, p.dz);
+    }
+  }
+  for (let i = effects.length - 1; i >= 0; i--) {
+    const e = effects[i], k = (now - e.t0) / e.dur;
+    if (k >= 1) { scene.remove(e.obj); e.obj.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); }); effects.splice(i, 1); continue; }
+    e.step(Math.max(0, k), e.obj);
+  }
+  return anims.size > 0 || effects.length > 0;
+}
+function effect(obj, dur, step) { scene.add(obj); effects.push({ obj, t0: performance.now(), dur, step }); wake(); }
+
+// ---- The combat effects (fx.js calls these through the page, at the same moments as its 2D ones) ----
+const refKey = w => (w.k === "h" ? "h:" : w.k === "a" ? "a:" : "m:") + w.id;
+// The attacker steps toward the defender and back (a shot or a throw has no lunge: see shot).
+function lunge(a, d) {
+  if (!a || !d || a.ranged || reduced) return;
+  const dx = d.x - a.x, dy = d.y - a.y, len = Math.hypot(dx, dy) || 1;
+  anims.set(refKey(a), { kind: "lunge", dir: [dx / len, dy / len], t0: performance.now(), dur: pace(520) });
+  wake();
+}
+// A bolt or a thrown blade flies from the attacker to the defender.
+function shot(a, d) {
+  if (!a || !d) return;
+  const from = new THREE.Vector3(a.x + .5, .7, a.y + .5), to = new THREE.Vector3(d.x + .5, .6, d.y + .5);
+  const bolt = new THREE.Mesh(new THREE.BoxGeometry(.04, .04, .42), new THREE.MeshBasicMaterial({ color: "#f4e2b0" }));
+  bolt.lookAt(to.clone().sub(from));
+  effect(bolt, pace(320), k => bolt.position.lerpVectors(from, to, k));
+}
+// A ring on the floor that grows and fades (red hit, green block, gold kill).
+function flash(x, y, color) {
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.28, .42, 40).rotateX(-Math.PI / 2), mat);
+  ring.position.set(x + .5, .05, y + .5);
+  ring.renderOrder = 4;
+  effect(ring, pace(700), k => { ring.scale.setScalar(1 + k * .9); mat.opacity = 1 - k; });
+}
+// A number or word that floats up from the figure and fades ("-2", "BLOCKED", "MISS").
+function float(x, y, text, color) {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 96;
+  const g = c.getContext("2d");
+  g.font = "800 64px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineWidth = 10; g.strokeStyle = "#14100e"; g.strokeText(text, 128, 48); g.fillStyle = color; g.fillText(text, 128, 48);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true });
+  const sp = new THREE.Sprite(mat);
+  sp.scale.set(1.1, .41, 1);
+  sp.renderOrder = 5;
+  effect(sp, pace(1500), k => { sp.position.set(x + .5, 1.35 + k * .7, y + .5); mat.opacity = k < .7 ? 1 : 1 - (k - .7) / .3; });
+}
+// A slain monster: its model sinks and tips into the floor while fragments fly out.
+function burst(w) {
+  if (!w) return;
+  const key = figureKey(w), g = new THREE.Group();
+  g.position.set(w.x + .5, 0, w.y + .5);
+  if (models[key]) { const m = models[key].clone(); m.rotation.y = towardNearestHero(w.x, w.y); g.add(m); }
+  const h = (FIGURE_MODELS[key] || { height: 1 }).height;
+  effect(g, pace(1000), k => { const e = k * k; g.position.y = -h * .9 * e; g.rotation.z = .5 * e; });
+  const fragMat = new THREE.MeshStandardMaterial({ color: "#5a4a40", roughness: .8 });
+  for (let i = 0; i < 14; i++) {
+    const a = i / 14 * Math.PI * 2 + Math.random() * .4, sp = .9 + Math.random() * .9, up = 1.2 + Math.random() * 1.2;
+    const f = new THREE.Mesh(new THREE.BoxGeometry(.07, .07, .07), i % 3 ? fragMat : M.ring);
+    f.userData.shared = false;
+    effect(f, pace(900), k => {
+      const t = k * .9;
+      f.position.set(w.x + .5 + Math.cos(a) * sp * t, Math.max(.04, .5 + up * t - 3.2 * t * t), w.y + .5 + Math.sin(a) * sp * t);
+      f.rotation.set(t * 9, t * 7, 0);
+    });
+  }
+}
+// A monster's move on Zargon's turn: along the recorded route (a hop if there is none). Returns how long it takes.
+function move(e) {
+  if (!e || !e.a || reduced) return 0;
+  const pts = (e.path || [[e.a.x, e.a.y], e.to]).map(([x, y]) => [x + .5, y + .5]);
+  const route = !!e.path && pts.length > 1;
+  const a = route ? moving("route", pts, 150) : moving("hop", pts, 0, { dur: pace(420), lift: .55 });
+  anims.set("m:" + e.a.id, a);
+  const dur = a.dur;
+  lastPos.set("m:" + e.a.id, [pts[pts.length - 1][0], pts[pts.length - 1][1]]);
+  wake();
+  return dur;
 }
 
 // ---------- Marks, picking and hover (phase 3) ----------
@@ -1386,8 +1677,10 @@ function screenOf(x, z, y = 0) {
 // ---------- What the pages call ----------
 let ready = null, framed = false;
 // Load the roster and the models; container gets the canvas. cameraKey: where to remember the camera.
-function init({ container, onStatus, onPick: pick = null, cameraKey: key = null } = {}) {
+function init({ container, onStatus, onPick: pick = null, cameraKey: key = null, pace: p = null, graphics = null } = {}) {
   if (ready) return ready;
+  if (p) pace = p;
+  if (graphics) setGraphics(graphics);
   if (onStatus) report = onStatus;
   onPick = pick;
   cameraKey = key;
@@ -1401,8 +1694,9 @@ function mount(container) { container.appendChild(canvas); container.appendChild
 // context: {interactive: the player may click now (their turn, nothing moving), selected: the monster picked}.
 function update(state, context = {}) {
   S = state;
-  ctx = { interactive: !!context.interactive, selected: context.selected || null };
+  ctx = { interactive: !!context.interactive, selected: context.selected || null, held: context.held || null };
   hoverKey = null;
+  checkFalls();
   build(false);
   if (!framed && S) { framed = true; focusActive(); saveCamera(); }
 }
@@ -1427,8 +1721,20 @@ const debug = {
   models: () => Object.keys(models), furniture: () => Object.keys(furnModels), pieces: () => Object.keys(pieces),
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
-    reach: reach.size, marks: marks.children.length }),
+    reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
+    lights: lightPool.length, lightsUsed, buildMs }),
   screenOf, pickAt,
+  // How many frames a second this computer manages: keeps the view busy for ms and counts what is drawn. (When
+  // nothing moves the view only draws about 11 a second on purpose, so counting idle frames says nothing.)
+  benchmark: (ms = 2000) => new Promise(res => {
+    const n0 = drawn, t0 = performance.now();
+    wake(ms + 100);
+    setTimeout(() => res(Math.round((drawn - n0) * 1000 / (performance.now() - t0))), ms);
+  }),
+  figPos: key => { const g = figGroups.get(key); return g ? { x: g.position.x, y: g.position.y, z: g.position.z } : null; },
 };
 
-export { canvas, debug, focus, init, opt, orbitBy, setOption, setRunning, turnActive, update, zoomBy };
+// The combat and movement effects, for the page's fx (js/board/fx.js through view3d.js).
+const fx = { burst, flash, float, lunge, move, shot };
+
+export { canvas, debug, focus, fx, init, opt, orbitBy, setGraphics, setOption, setRunning, turnActive, update, zoomBy };

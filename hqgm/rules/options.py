@@ -36,12 +36,13 @@ from collections import deque
 from typing import Any
 
 from .. import cards, roster
-from ..board import H, W, cell_key, door_cells, in_bounds, parse_edge, reg
+from ..board import cell_key, door_cells, in_bounds, parse_edge, reg
 from . import effects as fx_
 from .combat import FISTS, hero_weapons
 from .figures import ORTHOGONAL, ally_at, hero_at, known_traps, living_allies, monster_squares, on_stairs, rubble
 from .geometry import can_melee, can_melee_diagonal, los, step_edge_blocks
 from .items import ITEMS, WORN_SLOTS
+from .reveal import explored
 from .schema import GameState, Hero, Monster
 
 # ----- what the heroes can see of the map -----
@@ -65,23 +66,6 @@ def _trap_stops(state: GameState) -> set[str]:
     return {k for k, t in known_traps(state).items()
             if t.get("kind") != "chest" and not (t.get("kind") == "block" and t.get("sprung"))}
 
-
-def explored(state: GameState) -> set[str] | None:
-    """Fog of war: the squares the heroes have explored (revealed rooms, corridor squares seen, the stairway).
-    None for a game saved before the fog (no ``seenCells``): then nothing is fogged."""
-    if not isinstance(state.get("seenCells"), list):
-        return None
-    out = set(state.get("seenCells") or [])
-    rooms = state.get("rooms") or {}
-    for y in range(H):
-        for x in range(W):
-            r = reg(x, y)
-            if r and rooms.get(r):
-                out.add(cell_key(x, y))
-    st = (state.get("board") or {}).get("stairs")
-    if st:
-        out |= {cell_key(st["x"] + dx, st["y"] + dy) for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1))}
-    return out
 
 
 def _bfs(state: GameState, x0: int, y0: int, left: int, passable: Any) -> tuple[dict[str, int], dict[str, str]]:

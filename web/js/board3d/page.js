@@ -13,6 +13,7 @@ function setFig(mode) {
 const bind = (id, key) => $(id).addEventListener("change", e => view.setOption(key, e.target.checked));
 bind("allBox", "all"); bind("torchBox", "torches"); bind("demoBox", "demo");
 $("wallSel").addEventListener("change", e => view.setOption("walls", e.target.value));
+$("gfxSel").addEventListener("change", e => view.setGraphics(e.target.value));
 for (const k of ["model", "views4", "views1"]) $("fig_" + k).addEventListener("click", () => setFig(k));
 $("turnFig").addEventListener("click", view.turnActive);
 $("rotL").addEventListener("click", () => view.orbitBy(-Math.PI / 4));
