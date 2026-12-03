@@ -31,6 +31,8 @@ from typing import Any, cast
 from . import deck as deckmod
 from .rules import Illegal, allies, combat, events, fx_rev, intents, items, spells, traps, turns
 from .rules import campaign as camp
+from .rules import effects as fx_
+from .rules.figures import label
 from .rules.reveal import log
 from .rules.schema import Campaign, GameState
 from .store import Doc, DocStore
@@ -154,14 +156,34 @@ def _adjust_body(c: Ctx) -> None:
 
 
 def _cast_spell(c: Ctx) -> None:
-    hid = _hero_turn(c.state, c.args)
+    if c.args.get("at_death"):
+        # The moment of death (the board's "save them" choice): not the caster's turn, and only while the
+        # target is still dying (effects.fall), so a hero who fell earlier is not saved on a later turn.
+        target = c.args.get("target")
+        if target not in fx_.dying(c.state):
+            raise Illegal(f"The moment of the {label(str(target))}'s death has passed.")
+        hid = str(c.hero)
+    else:
+        hid = _hero_turn(c.state, c.args)
     res = spells.cast_hero_spell(c.state, c.quest, hid, str(c.args.get("spell")), c.args.get("target"), c.fx,
-                                 door=c.args.get("door"))
+                                 door=c.args.get("door"), at_death=bool(c.args.get("at_death")))
     if res.get("needs_ruling"):
         raise Illegal(res["needs_ruling"])
 
 
+def _let_fall(c: Ctx) -> None:
+    hid = str(c.hero)
+    if hid not in fx_.dying(c.state):
+        raise Illegal(f"The {label(hid)} is not at the moment of death.")
+    c.state["dying"] = [h for h in c.state.get("dying") or [] if h != hid]
+    log(c.state, f"No one can save the {label(hid)}. They stay where they fell.")
+
+
 def _use_item(c: Ctx) -> None:
+    who = str(c.hero or c.state.get("active"))
+    fallen = who in c.state["heroes"] and not c.state["heroes"][who].get("alive")
+    if c.from_board and fallen and who not in fx_.dying(c.state):
+        raise Illegal(f"The moment of the {label(who)}'s death has passed.")
     res = items.use_item(c.state, c.quest, str(c.hero or c.state.get("active")), str(c.args.get("item")),
                          c.args.get("target"), fx_rev(c.fx), c.fx["ts"])
     if res.get("needs_ruling"):
@@ -229,6 +251,7 @@ REGISTRY: dict[str, Action] = {
     "end_turn": Action("", _end_turn),
     "adjust_body": Action('"hero" and "delta": +1 or -1', _adjust_body),
     "cast_spell": Action('"spell", "target" (hero or monster id), or "door" for Genie opening a door', _cast_spell),
+    "let_fall": Action('"hero": a hero at the moment of death (game/state.dying) who is not saved', _let_fall),
     "use_item": Action('"item", optional "target" (Holy Water, Elixir of Life, Rod of Telekinesis)', _use_item),
     "give_item": Action('"item" and "to" (another hero), on the giver\'s turn', _give_item),
     "free_hero": Action('"target": the hero held by vines (yourself or a hero next to you)', _free_hero),

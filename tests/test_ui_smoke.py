@@ -143,7 +143,7 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
 
     # A search request waits for Claude, then disappears when Claude clears it.
     page.locator("#actions button", has_text="Search doors").click()
-    expect(page.locator("#requests")).to_contain_text("Type resolve in Claude")
+    expect(page.locator("#requests")).to_contain_text("Type go in Claude")
     sk = next(m for m in QUEST1["monsters"] if m["id"] == "sk1")
     mcp_merge(live_server.mcp_url, {
         "requests": [],
@@ -157,7 +157,7 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     end_turn_and_expect(page, "Dwarf's turn")
     end_turn_and_expect(page, "Elf's turn")
     end_turn_and_expect(page, "Wizard's turn")
-    end_turn_and_expect(page, "Type ZT in Claude")
+    end_turn_and_expect(page, "Type go in Claude")
 
     # Zargon's turn, the M5 way: one zargon_turn call. The skeleton walks up the corridor and attacks.
     # The test server runs in this process, so the dice can be fixed: every die is a skull.
@@ -324,6 +324,33 @@ def test_the_ending_scroll_shows_when_claude_ends_the_quest(page, live_server):
     expect(page.locator("#qnLines li")).to_have_count(1)
 
 
+def test_a_fallen_hero_is_offered_a_save_at_the_moment_of_death(page, live_server):
+    """Dave, 3 Dec 2026: the Wizard fell and nobody was offered his own Water of Healing. Now the board asks:
+    one button per way to save the hero, and Let them fall."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"wizard": {"body": 0}}},
+                                                       "reason": "Verag's claws."})["ok"]
+    expect(page.locator("#dyingModal")).to_be_visible(timeout=10000)
+    expect(page.locator("#dyingTitle")).to_have_text("The Wizard has fallen!")
+    page.locator("#dyingModal button", has_text="Cast Water of Healing on themself").click()
+    expect(page.locator("#dyingModal")).to_be_hidden()
+    page.wait_for_function("S.heroes.wizard.alive === true && S.heroes.wizard.body === 4")
+    # The Dwarf has no way to save himself, but the Wizard's Water of Healing is spent: nothing to ask.
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"dwarf": {"body": 0}}},
+                                                       "reason": "A spear."})["ok"]
+    page.wait_for_function("S.heroes.dwarf.alive === false")
+    page.wait_for_timeout(800)
+    expect(page.locator("#dyingModal")).to_be_hidden()
+    # The Elf can still cast her own Heal Body: asked, and let fall this time.
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"elf": {"body": 0}}},
+                                                       "reason": "An arrow."})["ok"]
+    expect(page.locator("#dyingModal button", has_text="Cast Heal Body on themself")).to_be_visible(timeout=10000)
+    page.locator("#dyingModal button", has_text="Let the Elf fall").click()
+    expect(page.locator("#dyingModal")).to_be_hidden()
+    page.wait_for_function("(S.options.dying || []).length === 0 && S.heroes.elf.alive === false")
+
+
 def test_the_hero_panel_shows_a_title_the_hero_earned(page, live_server):
     """Issue #39: Quest 14 names the surviving heroes Champion; the campaign keeps it and the hero popup shows it."""
     expect = sync_api.expect
@@ -412,7 +439,7 @@ def test_sir_ragnar_is_drawn_and_his_escort_moves_him(page, live_server):
     end_turn_and_expect(page, "Dwarf's turn")
     end_turn_and_expect(page, "Elf's turn")
     end_turn_and_expect(page, "Wizard's turn")
-    end_turn_and_expect(page, "Type ZT in Claude")
+    end_turn_and_expect(page, "Type go in Claude")
     # The orc attacks him; he rolls his own 2 Defend dice from the battle panel, and falls (all skulls).
     previous = dice.set_rng(AllSkulls())
     try:
@@ -491,7 +518,7 @@ def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(pag
     end_turn_and_expect(page, "Dwarf's turn")
     end_turn_and_expect(page, "Elf's turn")
     end_turn_and_expect(page, "Wizard's turn")
-    end_turn_and_expect(page, "Type ZT in Claude")
+    end_turn_and_expect(page, "Type go in Claude")
     previous = dice.set_rng(AllSkulls())
     try:
         res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "dwarf"}]})
@@ -625,7 +652,7 @@ def test_a_hero_who_falls_to_a_monster_gets_no_rises_banner(page, live_server):
         .observe(document.querySelector('#toast .big'), {childList: true, characterData: true, subtree: true}); }""")
     mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"body": 1}}})
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [1, 16]})["ok"]
-    for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "Type ZT in Claude"):
+    for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "Type go in Claude"):
         end_turn_and_expect(page, nxt)
     previous = dice.set_rng(AllSkulls())
     try:
@@ -648,7 +675,7 @@ def test_a_zargon_turn_plays_in_the_3d_view(page, live_server):
     motion, so the walking itself is off; the order of events and the end state are what is checked.)"""
     go_3d(page)
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]
-    for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "Type ZT in Claude"):
+    for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "Type go in Claude"):
         end_turn_and_expect(page, nxt)
     previous = dice.set_rng(AllSkulls())
     try:

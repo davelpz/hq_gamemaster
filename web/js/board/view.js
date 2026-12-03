@@ -268,7 +268,7 @@ function renderSide() {
     const n = (S.pending||[]).length;
     b.innerHTML = S.zargonDone
       ? `<div class="eyebrow">Monsters have moved</div><div class="who">Zargon's turn: defend!</div><div class="what">Roll defense for the ${n === 1 ? "attack" : n + " attacks"} below. Zargon's turn ends after the last defense.</div>`
-      : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Zargon's turn. Type ZT in Claude. The board updates when the monsters move.</div>`;
+      : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Zargon's turn. Type go in Claude. The board updates when the monsters move.</div>`;
   } else if (S.phase === "armory") {
     b.className = "banner";
     b.innerHTML = `<div class="eyebrow">Between quests</div><div class="who">The armory is open</div><div class="what">Spend your gold on weapons and armor. Ask Claude to load the next quest when everyone is ready.</div>`;
@@ -293,7 +293,7 @@ function renderSide() {
   $("requests").innerHTML = reqs.length ? `<div class="requests">
       <div class="eyebrow">Waiting for Zargon</div>
       ${reqs.map(r => `<div class="t">${esc((HERO_META[r.hero] || { label: r.hero }).label)} ${esc(REQ_LABEL[r.kind] || r.kind)}.</div>`).join("")}
-      <div class="pnote">Type resolve in Claude.</div></div>` : "";
+      <div class="pnote">Type go in Claude.</div></div>` : "";
   // actions
   const a = $("actions"); a.innerHTML = ""; let hint = "";
   if (S.phase === "armory") {

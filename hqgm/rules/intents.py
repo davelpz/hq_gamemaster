@@ -301,7 +301,7 @@ def request(state: GameState, kind: str, hero: str | None = None, quest: dict[st
     if kind == "treasure" and no_treasure_here(quest, h["x"], h["y"]):
         raise Illegal("Heroes cannot search for treasure in this room.")
     state.setdefault("requests", []).append({"hero": hid, "kind": kind, "round": state.get("round"), "x": h["x"], "y": h["y"]})
-    log(state, f"{label(hid)} {REQUEST_LABELS[kind]}. Type resolve in Claude.")
+    log(state, f"{label(hid)} {REQUEST_LABELS[kind]}. Type go in Claude.")
     if kind != "other":
         finish_action(state)
 
@@ -329,7 +329,7 @@ def adjust_body(state: GameState, hero: str, delta: int) -> None:
     h["body"] = nb
     who = label(hero)
     if nb == 0 and h.get("alive"):
-        h["alive"] = False
+        effects.fall(state, hero)
         log(state, f"{who}'s Body set to 0 by hand. {who} has fallen.")
     elif nb > 0 and not h.get("alive"):
         h["alive"] = True

@@ -156,6 +156,22 @@ def hero_damaged(state: GameState, hid: str, amount: int) -> None:
         log(state, f"The {label(hid)}'s Rock Skin crumbles.", True)
 
 
+def fall(state: GameState, hid: str) -> None:
+    """A hero drops to 0 Body: they fall, and the moment of death begins. They join ``dying`` until they are
+    saved (a Potion of Healing, their own healing spell, the Wizard's Water of Healing: hqgm.rules.options
+    lists the ways, and the board asks the players) or the players let them fall (the ``let_fall`` action).
+    A hero who rises by any means is no longer dying (the list is read with ``alive``, see :func:`dying`)."""
+    state["heroes"][hid]["alive"] = False
+    d = state.setdefault("dying", [])
+    if hid not in d:
+        d.append(hid)
+
+
+def dying(state: GameState) -> list[str]:
+    """The heroes at the moment of death: fallen, and neither saved nor let fall yet."""
+    return [h for h in state.get("dying") or [] if h in state["heroes"] and not state["heroes"][h].get("alive")]
+
+
 def damage_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     """Take ``amount`` Body from a hero (not below 0), fell them at 0. Returns the damage done."""
     h = state["heroes"][hid]
@@ -165,7 +181,7 @@ def damage_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     who = label(hid)
     msg = f"{why}: the {who} loses {dmg} Body ({h['body']} left)." if dmg else f"{why}: the {who} takes no damage."
     if h["body"] <= 0 and h.get("alive"):
-        h["alive"] = False
+        fall(state, hid)
         msg += f" The {who} has fallen!"
     log(state, msg, True)
     return dmg

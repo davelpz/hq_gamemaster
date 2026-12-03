@@ -284,7 +284,7 @@ def defend(state: GameState, pid: str | None, fx: dict[str, Any]) -> None:
     msg = f"{label(hero)} blocks {min(blocks, p['hits'])} of {p['hits']}"
     msg += f" and loses {dmg} Body ({h['body']} left)." if dmg else " and takes no damage."
     if h["body"] <= 0:
-        h["alive"] = False
+        fx_.fall(state, hero)
         msg += f" {label(hero)} has fallen!"
     log(state, msg)
     state["pending"] = [x for x in pending if x["id"] != p["id"]]

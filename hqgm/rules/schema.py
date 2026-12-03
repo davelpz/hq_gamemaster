@@ -150,6 +150,7 @@ class GameState(TypedDict, total=False):
     seenCells: list[str]
     seenM: list[str]
     dead: list[str]
+    dying: list[str]          # heroes at the moment of death (effects.fall): saved, or let fall (let_fall)
     killedBy: dict[str, str]  # monster id -> the hero who destroyed it (a prize for the killer)
     killedType: dict[str, str]  # monster id -> its type, for those in killedBy (a bounty by type, Quest 11)
     pending: list[dict[str, Any]]    # defenses waiting to be rolled
