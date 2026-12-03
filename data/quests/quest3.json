@@ -6,7 +6,12 @@
  "reward": {
   "gold": 180,
   "split": true,
-  "condition": "Ulag is destroyed"
+  "condition": "Ulag is destroyed",
+  "when": {
+   "killed": [
+    "ulag"
+   ]
+  }
  },
  "stairs": {
   "x": 9,

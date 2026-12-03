@@ -189,13 +189,14 @@ def cast_hero_spell(state: GameState, quest: dict[str, Any], caster: str, spell:
         return {"needs_ruling": f"{spell} is not handled by the server yet. Apply it with gm_adjust."}
     c = HeroCast(state, quest, caster, spell, target, fx, door, at_death,
                  caption=f"The {label(caster)} casts {spell}", result={"spell": spell, "caster": caster})
+    mark = _log_mark(state)
     early = handler(c)
     if early is not None:
         return early
 
     state.setdefault("spellsUsed", {}).setdefault(caster, []).append(spell)
     _reveal(state, fx_rev(fx), fx["ts"], spell, "spells", caster, c.caption)
-    log(state, f"{c.caption}.")
+    log_before(state, mark, f"{c.caption}.")
     if not at_death:
         turn = state["turn"]
         turn["spellsCast"] = (turn.get("spellsCast") or []) + [spell]
@@ -396,6 +397,7 @@ def cast_dread_spell(state: GameState, quest: dict[str, Any], caster: str, spell
         return {"needs_ruling": f"{spell} is not handled by the server yet. Apply it with gm_adjust."}
     c = DreadCast(state, quest, caster, m, spell, card, target, direction, adjacent_casters, item,
                   caption=f"{monster_name(m)} casts {spell}", result={"spell": spell, "caster": caster})
+    mark = _log_mark(state)
     early = handler(c)
     if early is not None:
         return early
@@ -404,11 +406,30 @@ def cast_dread_spell(state: GameState, quest: dict[str, Any], caster: str, spell
     if caster in (state.get("monsters") or {}):
         state["monsters"][caster]["castRound"] = state.get("round")
     _reveal(state, fx_rev(fx), fx["ts"], spell, "dreadSpells", None, c.caption)
-    log(state, f"{c.caption}.", True)
+    log_before(state, mark, f"{c.caption}.", True)
     # A hero who fell during the hero phase (not possible for Dread spells today, kept for safety).
     if state.get("phase") == "heroes" and state.get("active") and not state["heroes"][state["active"] or ""].get("alive"):
         end_turn(state)
     return c.result
+
+
+def _log_mark(state: GameState) -> dict[str, Any] | None:
+    """The last log entry before a spell's handler runs (see :func:`log_before`)."""
+    entries = state.get("log") or []
+    return entries[-1] if entries else None
+
+
+def log_before(state: GameState, mark: dict[str, Any] | None, msg: str, quiet: bool = False) -> None:
+    """Log ``msg`` (the "casts" line) just after ``mark``, so it comes before the lines the spell's handler
+    logged as it ran (the damage, the resist roll). Dave, 3 Dec 2026: the result of a Ball of Flame was above
+    "The Wizard casts Ball of Flame" in the log, so the cast looked as if it had done nothing. The caption is
+    only known once the handler has run (it adds the target), hence logging it afterwards and moving it up."""
+    log(state, msg, quiet)
+    entries = state["log"]
+    at = next((i for i in range(len(entries) - 2, -1, -1) if entries[i] is mark), None) if mark is not None else -1
+    if at is None:                         # the mark was trimmed off the front (a very long log): leave it last
+        return
+    entries.insert(at + 1, entries.pop())
 
 
 def _dread_effect(kind: str, break_at_once: bool = False) -> DreadHandler:

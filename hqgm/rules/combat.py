@@ -222,9 +222,7 @@ def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: di
         msg += f", {name} blocks {blocks}"
     if dmg and m["body"] <= 0:
         msg += f". {name} is destroyed!"
-        del state["monsters"][mid]
-        state.setdefault("dead", []).append(mid)
-        state.setdefault("killedBy", {})[mid] = hid
+        fx_.record_kill(state, mid, m, hid)
     elif dmg:
         msg += f". {name} takes {dmg} damage ({m['body']} Body left)."
     else:

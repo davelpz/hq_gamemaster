@@ -12,6 +12,16 @@ Rulebook (2021), "What happens between quests?" (p.22) and "A Trip to the Armory
   the next quest);
 * a quest's final reward is split among the heroes.
 
+The quest's rewards are data (issue #39), paid by :func:`end_quest` to the heroes still alive:
+    "reward": {"gold": 180, "split": true, "when": {"killed": ["ulag"]}, "condition": "Ulag is destroyed"}
+or a list of them. ``gold`` goes to each surviving hero, or with ``split`` is divided evenly among them
+(rounded down); ``title`` gives each of them a title instead (Quest 14: "Champion"). ``when`` says when it is
+earned: "won" (the default: the quest's goal done, as end_quest's outcome says; Quests 2, 4, 7, 12) or
+{"killed": [monster ids]} (all of them destroyed, whatever the outcome; Quests 3, 8). ``condition`` is the
+Quest Book's wording, for Claude. ``"bounty": {"goblin": 10, "orc": 20}`` (Quest 11) pays the hero who
+destroyed each monster of those types (game/state ``killedBy`` and ``killedType``), if they survive. A
+monster Zargon removes by hand has no killer and earns no bounty.
+
 The ``campaign`` document:
     {"party": [hero ids in turn order],
      "heroes": {id: {"name", "gold", "items": [...], "weapons": [...], "weapon": <in use>, "armor": [...]}},
@@ -51,6 +61,48 @@ def _card(name: str) -> dict[str, Any]:
     if not c:
         raise Illegal(f"No armory or artifact card named {name!r}.")
     return c
+
+
+def quest_rewards(state: GameState, quest: dict[str, Any], outcome: str) -> dict[str, Any]:
+    """What the quest file's ``reward`` and ``bounty`` (see the module docstring) pay at its end: ``gold``
+    {hero: coins}, ``titles`` {hero: [titles]} and ``lines`` (what to tell the players), for the heroes still
+    alive. Pure: :func:`end_quest` applies it."""
+    alive = [h for h in state["heroes"] if state["heroes"][h].get("alive")]
+    gold: dict[str, int] = {}
+    titles: dict[str, list[str]] = {}
+    lines: list[str] = []
+    raw = quest.get("reward") or []
+    dead = set(state.get("dead") or [])
+    for r in raw if isinstance(raw, list) else [raw]:
+        when = r.get("when", "won")
+        met = outcome == "won" if when == "won" else all(m in dead for m in when.get("killed", []))
+        why = f" ({r['condition']})" if r.get("condition") else ""
+        if not met or not alive:
+            if r.get("gold") or r.get("title"):
+                lines.append(f"No reward{why}: not earned.")
+            continue
+        if r.get("gold"):
+            each = int(r["gold"]) // len(alive) if r.get("split") else int(r["gold"])
+            for h in alive:
+                gold[h] = gold.get(h, 0) + each
+            lines.append(f"Reward{why}: {each} gold to each hero" + (f" ({r['gold']} shared)" if r.get("split") else "") + ".")
+        if r.get("title"):
+            for h in alive:
+                titles.setdefault(h, []).append(str(r["title"]))
+            lines.append(f"Every surviving hero is named {r['title']}{why}.")
+    bounty = quest.get("bounty") or {}
+    if bounty:
+        types = {m["id"]: m["t"] for m in quest.get("monsters", [])}       # saves from before killedType
+        kinds = state.get("killedType") or {}
+        earned: dict[str, int] = {}
+        for mid, hid in (state.get("killedBy") or {}).items():
+            pay = int(bounty.get(kinds.get(mid) or types.get(mid, ""), 0))
+            if pay and hid in alive:
+                earned[hid] = earned.get(hid, 0) + pay
+        for hid, n in earned.items():
+            gold[hid] = gold.get(hid, 0) + n
+            lines.append(f"Bounty: the {label(hid)} earns {n} gold for the monsters they destroyed.")
+    return {"gold": gold, "titles": titles, "lines": lines}
 
 
 def fresh_hero(hid: str) -> CampaignHero:
@@ -121,6 +173,8 @@ def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) 
         h["alive"] = True
         if ch.get("name"):
             h["name"] = ch["name"]
+        if ch.get("titles"):
+            h["titles"] = list(ch["titles"])
         if ch.get("items"):
             state["items"][hid] = list(ch["items"])
 
@@ -141,7 +195,8 @@ def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outco
     """Close the quest into the campaign. Returns a summary. ``campaign`` is mutated.
 
     ``outcome``: "won" (goal reached and back at the stairway), "abandoned" (returned early) or "failed".
-    ``reward_each``: gold for every surviving hero (the quest's final reward, already split).
+    ``reward_each``: extra gold for every surviving hero, on top of the quest file's ``reward`` and ``bounty``
+    (:func:`quest_rewards`), which are paid here by themselves; normally 0.
     ``give``: for each dead hero, the living hero in their room who picks up their things; leave a dead hero
     out (or null) and the monsters claim everything (artifacts go to ``lostArtifacts``).
     """
@@ -186,15 +241,49 @@ def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outco
             summary["heroes"][hid] = {"died": True, "claimedByMonsters": things, "gold": ch["gold"],
                                       "artifactsToReturn": stolen}
         campaign["heroes"][hid] = fresh_hero(hid)       # a new character next quest
+    paid = quest_rewards(state, quest, outcome)
+    summary["rewards"] = list(paid["lines"])
+    if reward_each:
+        summary["rewards"].append(f"Zargon adds {int(reward_each)} gold to each surviving hero.")
     for hid in order:
-        if hid not in dead and reward_each:
-            campaign["heroes"][hid]["gold"] += int(reward_each)
-        if hid not in dead:
-            summary["heroes"][hid] = {"gold": campaign["heroes"][hid]["gold"], "items": campaign["heroes"][hid]["items"]}
+        if hid in dead:
+            continue
+        ch = campaign["heroes"][hid]
+        ch["gold"] += int(reward_each) + paid["gold"].get(hid, 0)
+        for t in paid["titles"].get(hid, []):
+            if t not in ch.setdefault("titles", []):
+                ch["titles"].append(t)
+        summary["heroes"][hid] = {"gold": ch["gold"], "items": ch["items"]}
+        if ch.get("titles"):
+            summary["heroes"][hid]["titles"] = ch["titles"]
     if outcome == "won" and quest["id"] not in campaign["completed"]:
         campaign["completed"].append(quest["id"])
     campaign["history"].append({"quest": quest["id"], "outcome": outcome, "round": state.get("round")})
     return summary
+
+
+ENDING_EYEBROW = {"won": "Victory!", "abandoned": "The heroes turn back", "failed": "The quest is lost"}
+ENDING_TEXT = {"won": "The quest is done. The heroes return to the stairway in triumph.",
+               "abandoned": "The heroes turned back before the quest was done.",
+               "failed": "None of the heroes came back from this quest."}
+
+
+def ending_note(quest: dict[str, Any], outcome: str, summary: dict[str, Any], epilogue: str | None,
+                note_id: str, ts: int) -> dict[str, Any]:
+    """The scroll every board shows when a quest ends (game/state.note, kind "ending"): the outcome, Claude's
+    closing words (``epilogue``; the Quest Book has no ending text, so they are Claude's own, else a plain line
+    for the outcome) and ``lines``: what the quest paid (:func:`quest_rewards`) and what became of the fallen.
+    Everything on it is public: nothing from the quest's notes."""
+    lines = list(summary.get("rewards") or [])
+    for hid, h in (summary.get("heroes") or {}).items():
+        if h.get("pickedUpBy"):
+            lines.append(f"The {label(hid)} fell. The {label(h['pickedUpBy'])} carries their things home.")
+        elif h.get("died"):
+            lines.append(f"The {label(hid)} fell, and the monsters claimed everything they carried.")
+    return {"id": note_id, "kind": "ending", "outcome": outcome, "eyebrow": ENDING_EYEBROW[outcome],
+            "title": f"Quest {quest['id']}: {quest['name']}",
+            "text": (epilogue or "").strip() or ENDING_TEXT[outcome], "lines": lines,
+            "gold": 0, "hero": None, "ts": ts}
 
 
 def to_armory(state: GameState, quest: dict[str, Any], campaign: Campaign) -> None:

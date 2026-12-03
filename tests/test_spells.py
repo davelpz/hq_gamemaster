@@ -46,6 +46,22 @@ def test_ball_of_flame_and_fire_of_wrath(rig):
     assert "or9" in s["dead"] and "or9" not in s["monsters"]
 
 
+def test_the_cast_comes_before_its_result_in_the_log(rig):
+    """Dave, 3 Dec 2026: a Ball of Flame's resist roll was logged above "The Wizard casts Ball of Flame", so the
+    cast looked as if nothing came of it."""
+    rig(reds=(6, 5))                                    # two saves: no damage
+    s = turn_of("wizard", orc("or9", 4, 17, body=3, maxBody=3))
+    before = len(s["log"])
+    cast_hero_spell(s, QUEST, "wizard", "Ball of Flame", "or9", FX)
+    lines = [e["m"] for e in s["log"][before:]]
+    assert lines[0].startswith("The Wizard casts Ball of Flame") and "takes no damage" in lines[1], lines
+    s = turn_of("wizard", orc("or9", 4, 17))
+    s["log"] = []                                       # an empty log: the cast is still first
+    rig(reds=(3,))
+    cast_hero_spell(s, QUEST, "wizard", "Fire of Wrath", "or9", FX)
+    assert s["log"][0]["m"].startswith("The Wizard casts Fire of Wrath") and "destroyed" in s["log"][1]["m"]
+
+
 def test_genie_attack_and_door(rig):
     rig(faces=("skull",))                               # 5 skulls; the orc defends with 2 skulls, no black shields
     s = turn_of("wizard", orc("or9", 4, 17))

@@ -118,7 +118,11 @@ const BOARD_PIECES = [];                  // models.json "board": door, door_fra
 // and the same room always gets the same pieces (see dressRooms). Each is held to `height` (squares) at its own
 // proportions; `wall` pieces hang with their flat back on the wall, the others stand tucked into a corner.
 const DECOR_MODELS = {};                  // id -> {height, wall}: models.json "decor"
-const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
+const BASE_SLICE = 0.03;
+// The widest a figure's base may be (radius, squares): a model made with a broad base (the gargoyle's wings and
+// rock) is scaled down until its base fits its own square, so it never stands over the next one and the rings
+// round it (ringFor) stay outside it (Dave, 3 Dec 2026: Verag's base hid the selection ring).
+const BASE_MAX_R = .46;                  // the bottom 3% of a model's height is taken as its base
 const TORCH_GAP = 5;                      // corridor torches are at least this many squares apart
 
 let S = null, HERO = {}, MON = {};
@@ -1099,8 +1103,9 @@ function addFigures() {
       g = standee(x, z, tokenTex(hm.init, hm.color), .8, 128 / 192);
     }
     if (S.active === id) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(.36, .43, 32), M.ring);
-      ring.rotation.x = -Math.PI / 2; ring.position.y = .015;
+      const ring = new THREE.Mesh(ringFor(id), M.ring);
+      ring.position.y = .015;
+      ring.userData.shared = true;
       g.add(ring);
     }
     pickProxy(g, (FIGURE_MODELS[id] || { height: 1 }).height, { kind: "figure", label: `${hm.label || id}: Body ${h.body}` });
@@ -1179,12 +1184,14 @@ function loadModels() {
       root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root, true);
       const foot = baseBox(root, box.min.y + (box.max.y - box.min.y) * BASE_SLICE);
-      const k = height / (box.max.y - box.min.y);
+      const baseW = Math.max(foot.max.x - foot.min.x, foot.max.z - foot.min.z);
+      const k = Math.min(height / (box.max.y - box.min.y), 2 * BASE_MAX_R / baseW);
       const wrap = new THREE.Group();
       root.scale.setScalar(k);
       root.position.set(-(foot.min.x + foot.max.x) / 2 * k, -box.min.y * k, -(foot.min.z + foot.max.z) / 2 * k);
       root.traverse(o => { if (o.isMesh) { o.castShadow = opt.gfx !== "light"; o.receiveShadow = true; o.userData.shared = true; } });
       wrap.add(root);
+      wrap.userData.baseR = baseW * k / 2;
       models[id] = wrap;
       build();
     }, undefined, err => { report("Could not load " + url + ": " + (err.message || err)); });
@@ -1727,7 +1734,16 @@ const MK = {
   near: new THREE.MeshBasicMaterial({ color: "#e0483f", transparent: true, opacity: .95, depthWrite: false }),
   sel: new THREE.MeshBasicMaterial({ color: "#e8c25a", transparent: true, opacity: .95, depthWrite: false }),
 };
-const ringGeo = new THREE.RingGeometry(.36, .45, 32).rotateX(-Math.PI / 2);
+// A ring on the floor just outside a figure's base (the active hero, a monster in reach or selected, the ally
+// being moved): sized from the model's base (models[key].userData.baseR), at least the old .36, so it shows round
+// a broad base too. One geometry per size, shared.
+const ringGeos = new Map();
+function ringFor(key) {
+  const base = models[key] && opt.fig === "model" ? models[key].userData.baseR : 0;
+  const r = Math.max(.36, Math.round((base + .03) * 100) / 100);
+  if (!ringGeos.has(r)) ringGeos.set(r, new THREE.RingGeometry(r, r + .09, 40).rotateX(-Math.PI / 2));
+  return ringGeos.get(r);
+}
 let reach = new Map(), reachInfo = null, pathGroup = null;
 
 // An invisible cylinder over a figure, for picking and the hover label.
@@ -1770,7 +1786,7 @@ function buildMarks() {
   for (const m of Object.values((S && S.monsters) || {})) {
     const mat = ctx.selected === m.id ? MK.sel : near.has(m.id) ? MK.near : null;
     if (!mat) continue;
-    const r = new THREE.Mesh(ringGeo, mat);
+    const r = new THREE.Mesh(ringFor(figureKey(m)), mat);
     r.position.set(m.x + .5, .02, m.y + .5);
     r.renderOrder = 2;
     r.userData.shared = true;
@@ -1788,7 +1804,7 @@ function buildMarks() {
       reach.set(k, tile(MK.reach, x, y, { kind: ally ? "ally" : "move", key: k, label }));
     }
     if (ally) {
-      const r = new THREE.Mesh(ringGeo, MK.sel);
+      const r = new THREE.Mesh(ringFor(to.ally.id), MK.sel);
       r.position.set(ally.x + .5, .02, ally.y + .5);
       r.userData.shared = true;
       marks.add(r);
@@ -1940,7 +1956,8 @@ function zoomBy(k) {
 const debug = {
   state: () => S, camera, controls, opt, setOption, setView: (...a) => { setView(...a); wake(); }, facing, build,
   models: () => Object.keys(models), furniture: () => Object.keys(furnModels), pieces: () => Object.keys(pieces),
-  painted: () => Object.keys(painted), decor: () => Object.keys(decorModels),
+  painted: () => Object.keys(painted), bases: () => Object.fromEntries(Object.entries(models).map(([k, w]) => [k, +w.userData.baseR.toFixed(3)])),
+  ringOf: key => ringFor(key).parameters.innerRadius, decor: () => Object.keys(decorModels),
   dressed: () => dungeon.children.filter(o => o.userData.decor).map(o => ({ t: o.userData.decor, x: +o.position.x.toFixed(2), z: +o.position.z.toFixed(2) })),
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,

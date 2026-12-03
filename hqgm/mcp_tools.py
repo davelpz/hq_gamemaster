@@ -306,15 +306,20 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
     # ----- M7: campaign -----
 
     @mcp.tool()
-    async def end_quest(outcome: str, reward_each: int = 0, give: dict[str, str | None] | None = None) -> dict[str, Any]:
+    async def end_quest(outcome: str, reward_each: int = 0, give: dict[str, str | None] | None = None,
+                        epilogue: str = "") -> dict[str, Any]:
         """End the current quest and open the armory. ``outcome``: "won" (goal done and all living heroes back
-        on the stairway), "abandoned" (they went back early) or "failed" (all heroes died). ``reward_each``: the
-        quest's final reward per surviving hero, already split. ``give``: for each dead hero, the living hero in
+        on the stairway), "abandoned" (they went back early) or "failed" (all heroes died). The quest file's
+        reward and bounty are paid by themselves to the surviving heroes (see ``rewards`` in the result, also
+        logged on the board): a reward "when won" needs outcome "won". ``reward_each``: extra gold per surviving
+        hero on top of that, only for a ruling of your own (normally 0). ``give``: for each dead hero, the living hero in
         the same room who picks up their weapons, armor, gold and treasure, e.g. {"elf": "dwarf"}; a dead hero
         left out is robbed by the monsters (stolen artifacts come back as treasure early in the next quest:
         see lostArtifacts). Gold, items and kit are saved to the campaign; Body, Mind and spells are restored.
+        ``epilogue``: two to four sentences closing the story, in your own words (the Quest Book has no ending
+        text), shown to the players on the ending scroll with the rewards and the fallen; please write one.
         """
-        return await zg.end_quest(store, outcome, reward_each, give)
+        return await zg.end_quest(store, outcome, reward_each, give, epilogue)
 
     @mcp.tool()
     async def load_quest(quest: int, force: bool = False) -> dict[str, Any]:

@@ -154,6 +154,40 @@ def validate(q: dict[str, Any]) -> list[str]:
     elif not is_monster_type(q["wandering"]):
         out.append(f"wandering monster {q['wandering']!r} is not a known type")
     out += _check_events(q, square)
+    out += _check_rewards(q)
+    return out
+
+
+def _check_rewards(q: dict[str, Any]) -> list[str]:
+    """``reward`` (one or a list) and ``bounty``, paid by hqgm.rules.campaign.quest_rewards."""
+    out: list[str] = []
+    raw = q.get("reward") or []
+    ids = {m["id"] for m in q.get("monsters", [])}
+    for r in raw if isinstance(raw, list) else [raw]:
+        if not isinstance(r, dict) or not (r.get("gold") or r.get("title")):
+            out.append(f"reward {r!r}: give gold (coins) or a title")
+            continue
+        if r.get("gold") is not None and (not isinstance(r["gold"], int) or r["gold"] < 0):
+            out.append(f"reward {r!r}: gold must be a whole number of coins")
+        unknown = set(r) - {"gold", "split", "title", "when", "condition"}
+        if unknown:
+            out.append(f"reward {r!r}: unknown field(s) {', '.join(sorted(unknown))}")
+        when = r.get("when", "won")
+        if when != "won":
+            killed = when.get("killed") if isinstance(when, dict) else None
+            if not killed or set(when) != {"killed"}:
+                out.append(f'reward {r!r}: when must be "won" or {{"killed": [monster ids]}}')
+            else:
+                out += [f"reward: when killed names {k!r}, not a monster of this quest" for k in killed if k not in ids]
+    bounty = q.get("bounty") or {}
+    if not isinstance(bounty, dict):
+        out.append("bounty must map monster types to coins")
+        bounty = {}
+    for t, n in bounty.items():
+        if not is_monster_type(t):
+            out.append(f"bounty: {t!r} is not a known monster type")
+        if not isinstance(n, int) or n <= 0:
+            out.append(f"bounty: {t} must pay a whole number of coins")
     return out
 
 
