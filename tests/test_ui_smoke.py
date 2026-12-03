@@ -703,6 +703,19 @@ def test_an_empty_room_is_dressed_the_same_every_time_and_furniture_clears_it(pa
     page.wait_for_function("b3d.dressed().length === 0")
 
 
+def test_every_figure_fits_its_square_and_its_rings_show_round_the_base(page, live_server):
+    """Dave, 3 Dec 2026: Verag's broad base hid the ring that shows the monster picked for an attack. A base is
+    now at most 0.46 squares across from the centre (the model scaled down if needed), and the rings round a
+    figure (selected, in reach, the active hero) start just outside its base."""
+    go_3d(page)
+    page.wait_for_function("b3d.models().includes('verag') && b3d.models().includes('gargoyle')", timeout=60000)
+    bases = page.evaluate("b3d.bases()")
+    assert max(bases.values()) <= 0.46 + 1e-3, bases
+    for key in ("verag", "gargoyle", "dread_warrior", "elf"):
+        assert page.evaluate(f"b3d.ringOf('{key}')") > bases[key], key
+    assert page.evaluate("b3d.ringOf('elf')") == 0.36                   # small bases keep the old ring
+
+
 def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):
     """Phase 4 (issue #25): opening the door reveals the corridor beyond under veils that fade away (with motion
     on), and the corridor's open ends shade off into the dark. Nothing unexplored is drawn."""
