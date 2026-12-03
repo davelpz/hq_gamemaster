@@ -28,6 +28,15 @@ def test_dread_fear_sleep_and_turn_start_breaks(rig):
     assert any("tries to break Fear" in e["m"] for e in s["log"])
 
 
+def test_a_dread_cast_comes_before_its_result_in_the_log(rig):
+    rig(reds=(1,))
+    s = zturn(orc("or9", 4, 17))
+    before = len(s["log"])
+    cast_dread_spell(s, QUEST, "or9", "Fear", "wizard", FX)
+    lines = [e["m"] for e in s["log"][before:]]
+    assert "casts Fear" in lines[0] and "Fear grips the Wizard" in lines[1], lines
+
+
 def test_dread_sleep_skips_the_hero_turn_until_broken(rig):
     rig(reds=(2,))
     s = zturn(orc("or9", 4, 17))
