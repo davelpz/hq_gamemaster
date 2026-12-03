@@ -190,6 +190,25 @@ def test_situation_lists_reach_and_private_notes_for_requests():
     assert "can attack Wizard" in out["summary"]
 
 
+def test_next_says_what_go_should_do():
+    """The players' one command "go" (3 Dec 2026): get_situation's next says resolve, zargon_turn or wait."""
+    s = new_game(QUEST)                                   # the Barbarian's turn, nothing asked
+    assert rz.next_step(s) == {"do": "wait", "why": "it is the Barbarian's turn"}
+    s["requests"] = [{"hero": "elf", "kind": "secret", "round": 1, "x": 1, "y": 15}]
+    assert rz.next_step(s) == {"do": "resolve", "why": "the Elf's secret door search is waiting"}
+    s["requests"] = []
+    s["pending"] = [{"id": "p1", "mid": "or9", "hero": "elf", "hits": 1}]
+    assert rz.next_step(s)["why"] == "the players roll Defend on the board first"
+    z = zstate(orc("or9", 4, 17))
+    assert rz.next_step(z) == {"do": "zargon_turn", "why": "it is Zargon's turn"}
+    out = rz.situation(z, QUEST)
+    assert out["next"]["do"] == "zargon_turn" and "Next: zargon_turn (it is Zargon's turn)" in out["summary"]
+    z["zargonDone"] = True
+    assert rz.next_step(z)["do"] == "wait"
+    z["phase"] = "armory"
+    assert rz.next_step(z)["why"].startswith("between quests")
+
+
 def test_narrate_writes_every_key_of_note_and_card():
     s = zstate()
     rz.narrate(s, "The dust settles.", 7, 123, CARDS, note={"title": "Chest", "text": "Empty."},

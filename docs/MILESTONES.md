@@ -205,6 +205,13 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   key revealing the throne's secret door, which a secret door search never finds: new secret door field
   `search: false`; the gas chest; the Talisman of Lore). Note A's half-filled flask follows the Potion of
   Healing card (1 red die), as Dave ruled for Quest 2.
+- One command for Claude (3 Dec 2026): the players type **go** instead of ZT or resolve. `get_situation`
+  says what is waiting (`next`: resolve, zargon_turn or wait, with a reason), and the board's hints say
+  "Type go in Claude". ZT and resolve still work.
+- The moment of death (3 Dec 2026: the Wizard fell and nobody was offered his own Water of Healing): a hero
+  who falls joins `game/state.dying`; the options list each way to save them (a Potion of Healing, their own
+  healing spell, the Wizard's Water of Healing on an ally) and every board asks the players in a popup, with
+  "Let them fall" (`let_fall`). After the choice the moment has passed. `go` waits while they decide.
 - #39 (rewards and bounties as quest data): `end_quest` pays the quest file's `reward` (per hero or
   shared, for winning or for a kill, or a title such as Quest 14's Champion) and `bounty` (gold by monster
   type to the killer, Quest 11; kills now record the monster type, `killedType`) to the surviving heroes,

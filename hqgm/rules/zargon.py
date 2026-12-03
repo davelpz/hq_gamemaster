@@ -29,6 +29,7 @@ from .allies import target as ally_target
 from .figures import label, mref, occupied, static_blockers
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach, monster_route
+from .options import death_saves
 from .reveal import explored, find_secret_door, log
 from .schema import GameState, Monster
 from .spells import cast_dread_spell
@@ -141,8 +142,14 @@ def situation(state: GameState, quest: dict[str, Any]) -> dict[str, Any]:
         qn = r.get("questNote")
         lines.append(f"Open request: {label(r['hero'])} {r['kind']} at {r['x']},{r['y']}"
                      + (f" (quest note {qn['letter']}{', already taken' if qn['taken'] else ''})" if qn else ""))
+    for d in death_saves(state):
+        lines.append(f"The {label(d['hero'])} is at the moment of death: the board asks the players whether to save "
+                     f"them ({'; '.join(c['label'] for c in d['choices'])}) or let them fall. Wait for their choice.")
+    nxt = next_step(state)
+    lines.append(f"Next: {nxt['do']} ({nxt['why']})")
     return {
         "summary": "\n".join(lines),
+        "next": nxt,
         "quest": {"id": quest.get("id"), "name": quest.get("name"), "goal": quest.get("goal"),
                   "wandering": quest.get("wandering")},
         "round": state.get("round"), "phase": state.get("phase"), "active": state.get("active"),
@@ -150,6 +157,35 @@ def situation(state: GameState, quest: dict[str, Any]) -> dict[str, Any]:
         "pending": state.get("pending") or [], "requests": requests, "dead": state.get("dead") or [],
         "traps": known_traps, "allies": list((state.get("allies") or {}).values()),
     }
+
+
+REQUEST_WORDS = {"treasure": "treasure search", "secret": "secret door search", "traps": "trap search",
+                 "spell": "spell", "other": "question"}
+
+
+def next_step(state: GameState) -> dict[str, str]:
+    """What Zargon should do now, for the player command "go" (one word instead of ZT and resolve): ``do`` is
+    "resolve" (a request is open: a search, a trap check, a question), "zargon_turn" (Zargon's phase and the
+    monsters have not moved yet) or "wait" (nothing for Zargon: a hero's turn, defenses to roll on the board,
+    between quests), with ``why`` in a few words for the players. Requests come first: they arise during a
+    hero's turn, and that hero waits on them."""
+    saving = death_saves(state)
+    if saving:
+        return {"do": "wait", "why": f"the players decide whether to save the {label(saving[0]['hero'])}"}
+    if state.get("requests"):
+        r = state["requests"][0]
+        return {"do": "resolve", "why": f"the {label(r['hero'])}'s {REQUEST_WORDS.get(r['kind'], r['kind'])} is waiting"}
+    phase = state.get("phase")
+    if phase == "armory":
+        return {"do": "wait", "why": "between quests: the armory is open; load the next quest when the players are ready"}
+    if state.get("pending"):
+        return {"do": "wait", "why": "the players roll Defend on the board first"}
+    if phase == "zargon":
+        if state.get("zargonDone"):
+            return {"do": "wait", "why": "Zargon's turn is done; the next round starts on the board"}
+        return {"do": "zargon_turn", "why": "it is Zargon's turn"}
+    active = state.get("active")
+    return {"do": "wait", "why": f"it is the {label(active)}'s turn" if active else "nothing to do yet"}
 
 
 # ----- acting -----
@@ -389,6 +425,8 @@ def gm_adjust(state: GameState, quest: dict[str, Any], patch: dict[str, Any], re
         if "body" in fields:
             h["body"] = max(0, min(h["maxBody"], h["body"]))
             if "alive" not in fields:
+                if h["body"] <= 0 and h.get("alive"):
+                    fx_.fall(state, hid)            # the moment of death: the board offers the ways to save them
                 h["alive"] = h["body"] > 0
         changed.append(f"{hid}: {fields}")
     for mid, fields in (patch.get("monsters") or {}).items():

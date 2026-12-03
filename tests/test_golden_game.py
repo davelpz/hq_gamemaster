@@ -51,7 +51,8 @@ class DiceStream:
 
 def normalize(state: dict, keep_log: int | None = None) -> dict:
     s = copy.deepcopy(state)
-    for k in ("rev", "by", "board", "notesTaken", "seenCells", "schemaVersion", "killedBy", "killedType"):   # added after M2
+    added = ("rev", "by", "board", "notesTaken", "seenCells", "schemaVersion", "killedBy", "killedType", "dying")
+    for k in added:   # added after M2
         s.pop(k, None)
     if s.get("fx"):
         s["fx"].pop("id", None)
@@ -60,6 +61,9 @@ def normalize(state: dict, keep_log: int | None = None) -> dict:
         f.pop("note", None)
     if keep_log is not None:
         s["log"] = s.get("log", [])[-keep_log:]
+    for e in s.get("log") or []:            # the request hint was "Type resolve in Claude" until "go" (3 Dec 2026)
+        if isinstance(e, dict) and isinstance(e.get("m"), str):
+            e["m"] = e["m"].replace("Type resolve in Claude.", "Type go in Claude.")
     return s
 
 

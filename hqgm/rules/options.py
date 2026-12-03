@@ -25,7 +25,8 @@ Shape (``None`` parts are left out by the board)::
          "near": [monster ids within reach of the weapon in hand],
          "attacks": {mid: [{"weapon": name | "fists", "how": "melee" | "shoot" | "throw" | "fists"}]},
          "canCast": bool, "searchTreasure": bool,
-         "freeVines": [hero ids], "pickUp": [furniture ids]}}
+         "freeVines": [hero ids], "pickUp": [furniture ids]},
+     "dying": [{"hero": hid, "choices": [{"label", "action", "args"}]}]}   # see death_saves
 
 What it does not own: whether an action is legal (the intents), and how anything is drawn (web/js/board.js).
 """
@@ -39,7 +40,7 @@ from .. import cards, roster
 from ..board import cell_key, door_cells, in_bounds, parse_edge, reg
 from . import effects as fx_
 from .combat import FISTS, hero_weapons
-from .figures import ORTHOGONAL, ally_at, hero_at, known_traps, living_allies, monster_squares, on_stairs, rubble
+from .figures import ORTHOGONAL, ally_at, hero_at, known_traps, label, living_allies, monster_squares, on_stairs, rubble
 from .geometry import can_melee, can_melee_diagonal, los, step_edge_blocks
 from .items import ITEMS, WORN_SLOTS
 from .reveal import explored
@@ -282,6 +283,39 @@ def item_options(state: GameState, hid: str) -> list[dict[str, Any]]:
     return out
 
 
+# ----- the moment of death -----
+
+def death_saves(state: GameState) -> list[dict[str, Any]]:
+    """For each hero at the moment of death (effects.dying), the ways to save them, as ready-made actions the
+    board sends when the players pick one (Dave, 3 Dec 2026: the Wizard fell and nobody was offered his own
+    Water of Healing). The ways, as the rules are (hqgm.rules.spells, items): an item of their own that works at
+    the moment of death (a Potion of Healing), their own healing spell not cast yet, or the Wizard's Water of
+    Healing on a fallen ally (he spends 1 Mind; only that spell reaches another hero). A hero with no way is
+    left out: there is nothing to ask. The board adds "Let them fall" (the ``let_fall`` action)."""
+    out = []
+    heroes = state["heroes"]
+    for hid in fx_.dying(state):
+        choices: list[dict[str, Any]] = []
+        for it in (state.get("items") or {}).get(hid, []):
+            handler = ITEMS.get(cards.norm(it))
+            if handler and handler.fallen and not handler.target:
+                choices.append({"label": f"Drink the {it}", "action": "use_item", "args": {"hero": hid, "item": it}})
+        for c in spellbook(state, hid):
+            if not c["used"] and cards.flag(c["name"], "atDeath", "spells"):
+                choices.append({"label": f"Cast {c['name']} on themself", "action": "cast_spell",
+                                "args": {"hero": hid, "spell": c["name"], "target": hid, "at_death": True}})
+        for oid, o in heroes.items():
+            if oid == hid or not o.get("alive") or o.get("mind", 0) < 1:
+                continue
+            if any(c["name"] == "Water of Healing" and not c["used"] for c in spellbook(state, oid)):
+                choices.append({"label": f"The {label(oid)} casts Water of Healing (1 Mind)",
+                                "action": "cast_spell",
+                                "args": {"hero": oid, "spell": "Water of Healing", "target": hid, "at_death": True}})
+        if choices:
+            out.append({"hero": hid, "choices": choices})
+    return out
+
+
 # ----- everything together -----
 
 def turn_options(state: GameState) -> dict[str, Any] | None:
@@ -325,4 +359,4 @@ def hero_options(state: GameState) -> dict[str, Any]:
     return {"heroes": {hid: {"spells": spellbook(state, hid), "items": item_options(state, hid)}
                        for hid in state.get("order") or list(state.get("heroes") or {})
                        if hid in (state.get("heroes") or {})},
-            "turn": turn_options(state)}
+            "turn": turn_options(state), "dying": death_saves(state)}

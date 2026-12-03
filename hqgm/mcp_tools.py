@@ -32,6 +32,8 @@ The players see the board in a browser tab served by the same process. They act 
 server checks their moves and rolls their dice.
 
 Prefer the checked tools (the server enforces the rules and rolls the dice):
+- "go" (the players' one command; ZT and resolve still mean the same): get_situation, then do what its
+  "next" says: "resolve" (resolve_request), "zargon_turn" (below), or "wait" (say why in one line).
 - ZT: get_situation, then one zargon_turn call with every monster's move and attack. monster_options
   shows one monster's full reach if you need it.
 - Talking to the table: narrate (log line, parchment note, card reveal).
@@ -189,7 +191,9 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
 
     @mcp.tool()
     async def get_situation() -> dict[str, Any]:
-        """Start every ZT and every resolve here. A compact picture of the game: round, phase, each hero
+        """Start every "go" (and ZT, resolve) here. ``next`` says what to do now: {"do": "resolve" (an open
+        request), "zargon_turn" (Zargon's phase, monsters not moved yet) or "wait", "why": a few words for the
+        players}. Also a compact picture of the game: round, phase, each hero
         (position, Body, buffs, items), each monster on the board (stats, and which heroes it can attack this
         turn, from which square, in how many steps), defenses waiting, open requests (with the quest note in
         the searcher's room, private to you). ``summary`` is the same as plain text.

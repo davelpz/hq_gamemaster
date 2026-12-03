@@ -402,7 +402,7 @@ Monster AI stays with Claude. `monster_options` gives Claude the facts; Claude p
 
 ```
 heroes' turns (board) --> last hero ends turn --> phase = "zargon"
-   board banner: "Zargon's turn. Type ZT in Claude."
+   board banner: "Zargon's turn. Type go in Claude."
 Dave types ZT --> Claude: get_situation -> decides -> zargon_turn(...)
    server: moves, rolls, writes pending + fx --> board animates, players click Defend
 last defense (or Claude writes zargonDone with nothing to defend) --> server starts next round --> heroes again

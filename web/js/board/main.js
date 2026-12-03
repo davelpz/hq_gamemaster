@@ -11,6 +11,7 @@ import { checkFx, checkHeroFx, fxBusy, fxQ, maybeResume, toast } from "./fx.js";
 import { moveHero, openDoor } from "./turn.js";
 import { openSpells } from "./spells.js";
 import { render3d } from "./view3d.js";
+import { checkDying } from "./dying.js";
 
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
@@ -22,7 +23,7 @@ function render() {
   const fx = checkHeroFx();
   checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws
   maybeResume();
-  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote();
+  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote(); checkDying();
   for (const [type, id] of fx) {
     const lbl = HERO_META[id].label;
     if (type === "fall") {
@@ -33,7 +34,7 @@ function render() {
   if (ui.lastRound !== null && S.phase === "heroes" && (S.round||1) > ui.lastRound)
     toast("Zargon's turn is over", `Round ${S.round} · ${HERO_META[S.active].label}'s turn`);
   else if (ui.lastPhase === "heroes" && S.phase === "zargon")
-    toast("Zargon's turn", "Type ZT in Claude");
+    toast("Zargon's turn", "Type go in Claude");
   ui.lastRound = S.round || 1; ui.lastPhase = S.phase;
 }
 

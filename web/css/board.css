@@ -98,6 +98,10 @@ h1 { font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-sp
 .modal .mhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .modal h2 { font-family: var(--f-body); font-size: 22px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 10px; line-height: 1.1; }
 .modal .sub { font-size: 13px; color: #9ca3af; margin-top: 3px; padding-left: 26px; }
+/* the moment of death (dying.js): the ways to save a fallen hero, one per line */
+.modal.dying { max-width: 460px; }
+.modal.dying .choices { display: grid; gap: 10px; }
+.modal.dying .letfall { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); color: #d1d5db; }
 .modal .sub .htitle { color: #d1a84c; font-weight: 700; }    /* a title the hero earned (Quest 14: Champion) */
 .modal .x { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 9px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10); font-size: 18px; line-height: 1; color: #d1d5db; }
 .modal .mbody { padding: 16px 20px; display: grid; gap: 16px; }
