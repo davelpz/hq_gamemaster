@@ -619,15 +619,17 @@ def test_a_zargon_turn_plays_in_the_3d_view(page, live_server):
     assert page.evaluate("[b3d.state().monsters.wm1.x, b3d.state().monsters.wm1.y]") == [3, 15]
 
 
-SETTINGS_NOW = "[b3d.opt.gfx, b3d.opt.walls, b3d.opt.torches, b3d.controls.rotateSpeed]"
+SETTINGS_NOW = "[b3d.opt.gfx, b3d.opt.walls, b3d.opt.torches, b3d.controls.rotateSpeed, b3d.opt.tex]"
 
 
 def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     """Phase 8 (issue #29): the Settings panel. Light graphics keep only the nearest torches (Dave's laptop: 10
-    frames a second in full); walls, camera speed and torchlight go to the 3D view; all of it, and 3D itself,
-    survives a reload."""
+    frames a second in full); walls, camera speed, torchlight and the painted or simple textures go to the 3D view;
+    all of it, and 3D itself, survives a reload."""
     expect = sync_api.expect
     go_3d(page)
+    page.wait_for_function("b3d.painted().length === 3", timeout=30000)   # the painted textures, by default
+    assert page.evaluate("b3d.opt.tex") == "painted"
     expect(page.locator("#set3d")).to_be_hidden()
     page.locator("#set3dBtn").click()
     expect(page.locator("#set3d")).to_be_visible()
@@ -636,7 +638,8 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     page.select_option("#walls3d", "low")
     page.select_option("#cam3d", "1.6")
     page.locator("#torch3d").uncheck()
-    assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6]
+    page.select_option("#tex3d", "drawn")
+    assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
     assert page.evaluate("b3d.stats().torches") == 0
     page.keyboard.press("Escape")
     expect(page.locator("#set3d")).to_be_hidden()
@@ -645,10 +648,11 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     page.locator("#qnote").click()                                   # the parchment again
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=30000)
     expect(page.locator("#board")).to_be_hidden()                    # still 3D
-    assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6]
+    assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
     page.locator("#set3dBtn").click()
     expect(page.locator("#walls3d")).to_have_value("low")
     expect(page.locator("#torch3d")).not_to_be_checked()
+    expect(page.locator("#tex3d")).to_have_value("drawn")
     page.mouse.click(700, 500)                                       # a click elsewhere closes the panel
     expect(page.locator("#set3d")).to_be_hidden()
 
@@ -680,6 +684,23 @@ def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(pa
                 assert pg.evaluate("localStorage.getItem('hq.boardView')") is None
         finally:
             ctx.close()
+
+
+def test_an_empty_room_is_dressed_the_same_every_time_and_furniture_clears_it(page, live_server):
+    """Room dressing (models.json "decor"): the Barbarian's start room O (x 1-4, y 14-17) has no furniture in
+    Quest 1, so it gets a hanging or two on its walls and maybe a heap of skulls in a corner, all inside the room
+    and the same after every rebuild. Furniture in the room takes the dressing away. Only for show: nothing of it
+    is in game/state."""
+    go_3d(page)
+    page.wait_for_function("b3d.decor().length === 4", timeout=30000)
+    page.wait_for_function("b3d.dressed().length > 0")
+    first = page.evaluate("b3d.dressed()")
+    assert all(0.9 <= d["x"] <= 5.1 and 13.9 <= d["z"] <= 18.1 for d in first), first
+    assert any(d["t"] in ("banner", "chains", "weapon_shield") for d in first)
+    page.evaluate("b3d.build()")
+    assert page.evaluate("b3d.dressed()") == first
+    mcp_merge(live_server.mcp_url, {"furniture": {"t1": {"id": "t1", "t": "table", "x": 2, "y": 15, "w": 2, "h": 1}}})
+    page.wait_for_function("b3d.dressed().length === 0")
 
 
 def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):

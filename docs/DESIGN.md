@@ -139,7 +139,16 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     type and quest furniture type has one.
   - Asset licences: three.js is MIT (`web/vendor/three/LICENSE`). Every model and the Barbarian's pictures
     were made by Dave (image-to-3D, from his own prompts and pictures), not copied from the game's
-    miniatures or artwork. Textures for floor and walls are drawn in code.
+    miniatures or artwork. The floor and wall textures are pictures Dave made too
+    (`web/models/textures/`: room floor, corridor floor, wall, each tiling seamlessly); the room picture
+    covers 2 by 2 squares and the corridor one 4 by 4, so the stones run on across squares, with a groove
+    painted at each square's edge. The textures drawn in code stay as the Settings panel's "Simple" choice
+    and until the pictures load.
+  - Room dressing (`models.json` "decor", `web/models/decor/`): a seen room with no furniture gets one or two
+    hangings on its walls (banner, chains, crossed weapons; never on a door, a torch's wall or beside a
+    door) and, in about half of them, a heap of skulls in a corner. The choice is seeded from the room's
+    letter, so it is the same every time and on every computer. Only for show: it is not in game/state,
+    blocks nothing, and goes when furniture is in the room.
   - Playing from 3D (phase 3, issue #24): with `update(state, {interactive, selected})` the 3D view draws what
     `S.options.turn` offers (gold move tiles with the path on hover, blue jump landings, a glow on doors that
     can be opened, a red ring under monsters in reach, a gold ring under the selected one) and reports clicks
@@ -176,7 +185,7 @@ sections 1 to 3. Summary:
 
 | Path | Owner | Contents |
 |---|---|---|
-| `game/state` | shared | Live game (TypedDict `GameState` in `hqgm/rules/schema.py`): `schemaVersion, quest, board{quest, name, goal, parchment, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone, allies` |
+| `game/state` | shared | Live game (TypedDict `GameState` in `hqgm/rules/schema.py`): `schemaVersion, quest, board{quest, name, goal, parchment, stairs, rock}, round, phase, order, active, turn, heroes, monsters, doors, secretFound (found secret doors, drawn as stone), furniture, blocked, rooms, seenCells, seenM, dead, pending, requests, items, itemsUsed, spellsUsed, reveal, note, fx, dice, log, rev, by, zargonDone, won, notesTaken, traps, trapsGone, allies` |
 | `zargon/quest1` | server/Claude | Private map: `id, name, goal, stairs, rock, doors, blocked, furniture, monsters, letters, wandering, secretDoors, traps, notes` (hero character cards are in `data/heroes.json` since issue #1; an old save's `heroStats` is ignored) |
 | `zargon/deck` | server/Claude | `quest, note, remaining{card: n}, drawn[{round, hero, card}]` |
 | `campaign` (M7) | server, read by browsers | `schemaVersion`, `party[]` (hero ids in turn order; a save without it plays its `heroes` in stored order), `heroes{id:{name, gold, items[], weapons[], weapon, armor[]}}, completed[], lostArtifacts[], history[]`. Written by `end_quest` and the armory intents; `load_quest` and Restart quest build heroes from it (`rules/campaign.py: hero_stats`). game/state phase `armory` = between quests. |

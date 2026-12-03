@@ -223,6 +223,20 @@ def quest_door(quest: dict[str, Any], key: str) -> dict[str, Any] | None:
     return next((d for d in quest.get("doors", []) + quest.get("secretDoors", []) if d["key"] == key), None)
 
 
+def find_secret_door(state: GameState, key: str) -> bool:
+    """A secret door is found (a search, a quest note, Zargon's ruling): it joins game/state.doors, closed, and
+    ``secretFound``, so the board can draw it as the stone door it is. Only found doors are listed, so the list
+    tells a browser nothing it does not already see. True if it was not known before."""
+    doors = state.setdefault("doors", {})
+    new = key not in doors
+    if new:
+        doors[key] = "closed"
+    found = state.setdefault("secretFound", [])
+    if key not in found:
+        found.append(key)
+    return new
+
+
 def open_door_reveal(state: GameState, quest: dict[str, Any], key: str,
                      viewer: tuple[int, int] | None) -> list[dict[str, Any]]:
     """Open a door, reveal both sides, and let ``viewer`` (the active hero's square) look again."""

@@ -31,7 +31,7 @@ from . import Illegal, events
 from . import effects as fx_
 from .combat import attack_now, hero_weapons
 from .figures import free_squares_around, label
-from .reveal import log, visible_corridor
+from .reveal import find_secret_door, log, visible_corridor
 from .schema import GameState
 from .traps import KIND_NAMES, found_by_search
 from .turns import end_turn
@@ -176,7 +176,7 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
                     continue        # only a quest event reveals it (Quest 5's throne: Melar's key, note E)
                 ax, ay, bx, by = door_cells(d["d"], d["x"], d["y"])
                 if (cell_key(ax, ay) in view or cell_key(bx, by) in view) and d["key"] not in (state.get("doors") or {}):
-                    state.setdefault("doors", {})[d["key"]] = "closed"
+                    find_secret_door(state, d["key"])
                     found.append(d["key"])
             text = ruling or ("You find a secret door!" if found else "You search the walls carefully but find no secret doors.")
             result["found"] = found

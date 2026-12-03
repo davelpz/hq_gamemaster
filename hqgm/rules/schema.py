@@ -141,6 +141,7 @@ class GameState(TypedDict, total=False):
     monsters: dict[str, Monster]
     allies: dict[str, Ally]
     doors: dict[str, str]     # door key -> "open" | "closed"
+    secretFound: list[str]    # door keys of the secret doors found (also in doors): drawn as stone doors
     furniture: dict[str, dict[str, Any]]
     furnitureGone: list[str]
     blocked: dict[str, dict[str, Any]]
