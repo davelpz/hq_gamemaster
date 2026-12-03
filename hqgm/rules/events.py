@@ -56,7 +56,7 @@ from .allies import add_ally
 from .combat import attack_now, hero_weapons
 from .figures import label
 from .geometry import can_melee
-from .reveal import QUEST_MONSTER_FIELDS, log, reveal_all
+from .reveal import QUEST_MONSTER_FIELDS, find_secret_door, log, reveal_all
 from .schema import GameState, Monster
 
 
@@ -165,9 +165,7 @@ def _reveal_secret_door(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     key = e["door"]
     if not any(d["key"] == key for d in c.quest.get("secretDoors") or []):
         raise Illegal(f"Note {c.letter}: {key} is not a secret door of this quest.")
-    doors = c.state.setdefault("doors", {})
-    if key not in doors:
-        doors[key] = "closed"
+    if find_secret_door(c.state, key):
         log(c.state, "A secret door is revealed!", True)
     return {"secretDoor": key}
 

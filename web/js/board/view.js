@@ -154,7 +154,9 @@ function renderBoard() {
     if (fog.length) el("path", { d: fog.join(""), fill: "#15110f", class: "fog", "pointer-events": "none" }, g);
   }
   // doors
-  // Only doors the heroes know about are in S.doors; the key says where each one is.
+  // Only doors the heroes know about are in S.doors; the key says where each one is. A found secret door
+  // (S.secretFound) is grey stone instead of wood.
+  const secretFound = new Set(S.secretFound || []);
   for (const d of Object.keys(S.doors || {}).map(parseDoor)) {
     const st = S.doors[d.key];
     const vert = d.d === "V";
@@ -164,9 +166,10 @@ function renderBoard() {
     if (st === "open") {
       el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, fill:"#e8dbbd", stroke:"none" }, gg);
       el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, fill:"none", stroke:"#8b5a2b", "stroke-width":2, "stroke-dasharray":"3 3" }, gg);
+      if (secretFound.has(d.key)) el("title", {}, gg, "A secret door, found and open");
     } else {
       const canOpen = !!to && st === "closed" && (to.doors || []).includes(d.key);
-      const r = el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, rx:2, fill: canOpen ? "#d1a84c" : "#8b5a2b", stroke:"#2b1a0e", "stroke-width":2, class: canOpen ? "cell-hot" : "" }, gg);
+      const r = el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, rx:2, fill: canOpen ? "#d1a84c" : secretFound.has(d.key) ? "#8d867e" : "#8b5a2b", stroke:"#2b1a0e", "stroke-width":2, class: canOpen ? "cell-hot" : "" }, gg);
       if (canOpen) { r.addEventListener("click", () => openDoor(d.key)); el("title", {}, r, "Open this door"); }
     }
   }

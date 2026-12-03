@@ -19,7 +19,7 @@ import { render } from "./main.js";
 
 const MODE_KEY = "hq.boardView", CAMERA_KEY = "hq.camera3d", SETTINGS_KEY = "hq.settings3d";
 const OLD_GFX_KEY = "hq.graphics3d";      // before phase 8 the graphics choice was saved on its own
-const DEFAULTS = { gfx: "full", walls: "cut", camSpeed: 1, torches: true };
+const DEFAULTS = { gfx: "full", walls: "cut", camSpeed: 1, torches: true, tex: "painted" };
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },      // private mode: nothing kept
   set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
@@ -33,6 +33,7 @@ function loadSettings() {
   if (["cut", "full", "low"].includes(saved.walls)) out.walls = saved.walls;
   if ([0.6, 1, 1.6].includes(Number(saved.camSpeed))) out.camSpeed = Number(saved.camSpeed);
   if (saved.torches === false) out.torches = false;
+  if (saved.tex === "drawn") out.tex = "drawn";
   return out;
 }
 const settings = loadSettings();
@@ -45,7 +46,7 @@ function load() {
     loading = import("../board3d/board3d.js").then(m => {
       m.init({ container: $("view3dBox"), cameraKey: CAMERA_KEY, onStatus: setStatus, onPick: picked, pace: T,
                graphics: settings.gfx });
-      for (const k of ["walls", "torches", "camSpeed"]) if (settings[k] !== DEFAULTS[k]) m.setOption(k, settings[k]);
+      for (const k of ["walls", "torches", "camSpeed", "tex"]) if (settings[k] !== DEFAULTS[k]) m.setOption(k, settings[k]);
       view = m;
       window.b3d = m.debug;               // for the console and tests/test_ui_smoke.py
       if (S) m.update(S, context());
@@ -136,6 +137,7 @@ $("focus3d").addEventListener("click", () => view && view.focus());
 // ---------- Settings (the panel under the view bar) ----------
 // Graphics: full or light (light: fewer pixels, smaller shadows, only the nearest torches). Walls: cutaway, full
 // height or low. Camera speed: drag and wheel. Torchlight: the flickering lights (off: the fill light only).
+// Textures: the painted floor and wall pictures, or the simple drawn ones.
 function showSettings(on) {
   $("set3d").hidden = !on;
   $("set3dBtn").setAttribute("aria-expanded", String(on));
@@ -150,10 +152,12 @@ $("gfx3d").value = settings.gfx;
 $("walls3d").value = settings.walls;
 $("cam3d").value = String(settings.camSpeed);
 $("torch3d").checked = settings.torches;
+$("tex3d").value = settings.tex;
 $("gfx3d").addEventListener("change", e => saveSetting("gfx", e.target.value));
 $("walls3d").addEventListener("change", e => saveSetting("walls", e.target.value));
 $("cam3d").addEventListener("change", e => saveSetting("camSpeed", Number(e.target.value)));
 $("torch3d").addEventListener("change", e => saveSetting("torches", e.target.checked));
+$("tex3d").addEventListener("change", e => saveSetting("tex", e.target.value));
 $("set3dBtn").addEventListener("click", () => showSettings($("set3d").hidden));
 // Closed by Escape or a click anywhere else.
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("set3d").hidden) showSettings(false); });

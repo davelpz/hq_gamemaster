@@ -30,7 +30,7 @@ def test_board_page_and_cards_are_served(tmp_path):
 
 def test_the_3d_view_three_js_and_every_listed_model_are_served(tmp_path):
     """The 3D board (issue #30): script, three.js (stored in the repo), the Barbarian's pictures, the models list
-    (web/models/models.json, phase 8) and every model it names."""
+    (web/models/models.json, phase 8), every model it names (room dressing too) and the painted floor and wall textures."""
     c = TestClient(create_app(tmp_path / "session.json"))
     listed = c.get("/models/models.json").json()
     paths = ["/js/board3d/board3d.js", "/js/board/view3d.js", "/vendor/three/three.module.js",
@@ -39,7 +39,9 @@ def test_the_3d_view_three_js_and_every_listed_model_are_served(tmp_path):
              *(f"/figures/barbarian-{v}.png" for v in ("front", "back", "left", "right")),
              *(f"/models/{k}.glb" for k in listed["figures"]),
              *(f"/models/furniture/{k}.glb" for k in listed["furniture"]),
-             *(f"/models/board/{k}.glb" for k in listed["board"])]
+             *(f"/models/board/{k}.glb" for k in listed["board"]),
+             *(f"/models/decor/{k}.glb" for k in listed["decor"]),
+             *(f"/models/textures/{k}.jpg" for k in ("room_floor", "corridor_floor", "wall"))]
     for path in paths:
         assert c.get(path).status_code == 200, path
     assert c.get("/board3d.html").status_code == 404        # the phase 1 prototype page is gone (phase 8)

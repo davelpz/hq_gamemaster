@@ -18,8 +18,8 @@ def test_the_list_is_written_back_exactly_as_it_is_stored():
 
 def test_a_new_model_is_added_and_an_existing_one_updated_in_place():
     m = json.loads(TEXT)
-    out = shrink.add_to_manifest(m, "figure", "gulthor", {"height": 1.2})
-    assert list(out["figures"])[-1] == "gulthor" and out["figures"]["gulthor"] == {"height": 1.2}
+    out = shrink.add_to_manifest(m, "figure", "mentor", {"height": 1.2})
+    assert list(out["figures"])[-1] == "mentor" and out["figures"]["mentor"] == {"height": 1.2}
     out = shrink.add_to_manifest(out, "figure", "orc", {"height": 1.1})
     assert out["figures"]["orc"] == {"height": 1.1} and list(out["figures"]).index("orc") == list(m["figures"]).index("orc")
     out = shrink.add_to_manifest(out, "furniture", "barrel", {"height": .6, "shrink": True})
@@ -29,10 +29,21 @@ def test_a_new_model_is_added_and_an_existing_one_updated_in_place():
     out = shrink.add_to_manifest(out, "board", "banner")
     assert out["board"][-1] == "banner"
     assert m == json.loads(TEXT)                                          # the input is not changed
-    assert '    "gulthor": {"height": 1.2}\n' in shrink.dump_manifest(out)
+    assert '    "mentor": {"height": 1.2}\n' in shrink.dump_manifest(out)
+    out = shrink.add_to_manifest(out, "decor", "barrel", {"height": .4})
+    assert out["decor"]["barrel"] == {"height": .4} and out["furniture"]["barrel"] == {"height": .6, "shrink": True}
+    assert json.loads(shrink.dump_manifest(out)) == out
+
+
+def test_a_list_without_room_dressing_gets_its_section_when_the_first_is_added():
+    m = {k: v for k, v in json.loads(TEXT).items() if k != "decor"}
+    assert '"decor"' not in shrink.dump_manifest(m)
+    out = shrink.add_to_manifest(m, "decor", "banner", {"height": .75, "wall": True})
+    assert '    "banner": {"height": 0.75, "wall": true}\n' in shrink.dump_manifest(out)
 
 
 def test_where_each_kind_of_model_goes():
     assert shrink.target_path("figure", "orc") == ROOT / "web" / "models" / "orc.glb"
     assert shrink.target_path("furniture", "chest") == ROOT / "web" / "models" / "furniture" / "chest.glb"
     assert shrink.target_path("board", "door") == ROOT / "web" / "models" / "board" / "door.glb"
+    assert shrink.target_path("decor", "chains") == ROOT / "web" / "models" / "decor" / "chains.glb"

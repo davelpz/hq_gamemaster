@@ -29,7 +29,7 @@ from .allies import target as ally_target
 from .figures import label, mref, occupied, static_blockers
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach, monster_route
-from .reveal import explored, log
+from .reveal import explored, find_secret_door, log
 from .schema import GameState, Monster
 from .spells import cast_dread_spell
 from .traps import in_pit, monster_dice
@@ -419,13 +419,16 @@ def gm_adjust(state: GameState, quest: dict[str, Any], patch: dict[str, Any], re
             changed.append(f"{mid} destroyed")
         else:
             changed.append(f"{mid}: {fields}")
-    quest_doors = {d["key"] for d in quest.get("doors", []) + quest.get("secretDoors", [])}
+    secret_doors = {d["key"] for d in quest.get("secretDoors", [])}
+    quest_doors = {d["key"] for d in quest.get("doors", [])} | secret_doors
     for k in TOP_FIELDS & set(patch):
         v = patch[k]
         if k == "doors":
             for key, st in v.items():
                 if key not in quest_doors or st not in ("open", "closed"):
                     raise Illegal(f'doors: {key!r} must be a door of this quest set to "open" or "closed".')
+                if key in secret_doors:
+                    find_secret_door(state, key)        # Zargon reveals a secret door by hand: still stone
                 state.setdefault("doors", {})[key] = st
         else:
             cast(dict[str, Any], state)[k] = v   # one of TOP_FIELDS

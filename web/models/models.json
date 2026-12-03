@@ -1,5 +1,5 @@
 {
-  "_comment": "The 3D models the 3D board loads (js/board3d/board3d.js; how to add one: CLAUDE.md, 'Adding a 3D model'). figures: web/models/<id>.glb, keyed by hero id, monster type, ally id, or a named monster's name in lower case with _ for spaces (Ulag; the Witch Lord is witch_lord); height in squares, base to top, set by eye (a hero is about 1). furniture: web/models/furniture/<type>.glb, keyed by the furniture type in the quest files, made facing +z with its length along x; it is fitted to its squares and held to height (squares). repeat: that many copies side by side (a row of bookcases); wall: its back stands against the wall; fill: stretch to the whole footprint instead of keeping its proportions; shrink: scale down evenly to the height instead of pressing it flat. board: web/models/board/<name>.glb, the fixed board pieces, made facing +z; a missing one is drawn simply in code.",
+  "_comment": "The 3D models the 3D board loads (js/board3d/board3d.js; how to add one: CLAUDE.md, 'Adding a 3D model'). figures: web/models/<id>.glb, keyed by hero id, monster type, ally id, or a named monster's name in lower case with _ for spaces (Ulag; the Witch Lord is witch_lord); height in squares, base to top, set by eye (a hero is about 1). furniture: web/models/furniture/<type>.glb, keyed by the furniture type in the quest files, made facing +z with its length along x; it is fitted to its squares and held to height (squares). repeat: that many copies side by side (a row of bookcases); wall: its back stands against the wall; fill: stretch to the whole footprint instead of keeping its proportions; shrink: scale down evenly to the height instead of pressing it flat. decor: web/models/decor/<id>.glb, dressing for rooms with no furniture, only for show, made facing +z; height in squares at its own proportions; wall: hangs with its back on a wall (otherwise it stands in a corner). board: web/models/board/<name>.glb, the fixed board pieces, made facing +z; a missing one is drawn simply in code.",
   "figures": {
     "barbarian": {"height": 1.0},
     "dwarf": {"height": 0.8},
@@ -18,7 +18,9 @@
     "balur": {"height": 1.05},
     "witch_lord": {"height": 1.25},
     "ragnar": {"height": 1.05},
-    "dread_sorcerer": {"height": 1.02}
+    "dread_sorcerer": {"height": 1.02},
+    "verag": {"height": 1.4},
+    "gulthor": {"height": 1.25}
   },
   "furniture": {
     "chest": {"height": 0.55, "shrink": true},
@@ -32,6 +34,12 @@
     "tomb": {"height": 0.65},
     "alchemists_bench": {"height": 0.95},
     "sorcerers_table": {"height": 0.9}
+  },
+  "decor": {
+    "banner": {"height": 0.75, "wall": true},
+    "chains": {"height": 0.5, "wall": true},
+    "weapon_shield": {"height": 0.5, "wall": true},
+    "skulls_candles": {"height": 0.35}
   },
   "board": ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"]
 }

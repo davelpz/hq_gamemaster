@@ -222,7 +222,7 @@ def test_a_treasure_search_can_reveal_a_secret_door():
     s["heroes"]["elf"].update(x=19, y=7)
     s["requests"] = [{"hero": "elf", "kind": "treasure", "round": 1, "x": 19, "y": 7}]
     resolve_request(s, q, None, None, None, 5, 0, FX)
-    assert s["doors"]["H:8:13"] == "closed"
+    assert s["doors"]["H:8:13"] == "closed" and s["secretFound"] == ["H:8:13"]     # drawn as a stone door
 
 
 # ----- quest fields -----

@@ -110,9 +110,14 @@ const FIGURE_MODELS = {};                 // id -> {height}: models.json "figure
 const FURNITURE_MODELS = {};              // type -> {height, repeat, wall, fill, shrink}: models.json "furniture"
 const FURN_PAD = .1;                      // room left around a furniture model inside its squares
 // The other board pieces made as models (web/models/board/<name>.glb), each made facing +z. Until one loads,
-// or without it, the simple version drawn here is used. secret_door is loaded for later: a found secret door
-// is a plain door in game/state, so the board cannot tell it apart (and must not, before it is found).
+// or without it, the simple version drawn here is used. secret_door is a found secret door (game/state
+// secretFound, which only ever lists found ones: a secret door is not in game/state at all before that).
 const BOARD_PIECES = [];                  // models.json "board": door, door_frame, stairs, remains, torch, pit, ...
+// Dressing for rooms with no furniture (web/models/decor/<id>.glb, models.json "decor"): a banner, chains or crossed
+// weapons on a wall, a heap of skulls in a corner. Only for show: it never blocks a square, is not in game/state,
+// and the same room always gets the same pieces (see dressRooms). Each is held to `height` (squares) at its own
+// proportions; `wall` pieces hang with their flat back on the wall, the others stand tucked into a corner.
+const DECOR_MODELS = {};                  // id -> {height, wall}: models.json "decor"
 const BASE_SLICE = 0.03;                  // the bottom 3% of a model's height is taken as its base
 const TORCH_GAP = 5;                      // corridor torches are at least this many squares apart
 
@@ -124,7 +129,8 @@ let report = () => {};                    // where load errors go (init's onStat
 // drawn: model, views4 or views1 (console only, see above).
 // gfx: "full" or "light" (setGraphics): light draws fewer pixels, smaller shadows, no shadows from the models and
 // only the torches nearest the spot looked at, for slower graphics chips (Dave's laptop drew 10 a second in full).
-const opt = { all: false, walls: "cut", torches: true, fig: "model", gfx: "full", camSpeed: 1 };
+// tex: "painted" or "drawn" floor and wall textures (see Painted textures).
+const opt = { all: false, walls: "cut", torches: true, fig: "model", gfx: "full", camSpeed: 1, tex: "painted" };
 // Each hero's facing, in quarter turns from north: 0 north, 1 east, 2 south, 3 west.
 const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
 
@@ -288,6 +294,59 @@ const M = {
   ring: new THREE.MeshBasicMaterial({ color: "#e8c25a", transparent: true, opacity: .95, depthWrite: false }),
   base: new THREE.MeshStandardMaterial({ color: "#1d1a18", roughness: .6 }),
 };
+
+// ---------- Painted textures ----------
+// opt.tex "painted" (the default) dresses the floors and walls in the hand-painted pictures in
+// web/models/textures/ instead of the drawn ones above; "drawn" goes back (the Settings panel's Textures).
+// Each picture tiles seamlessly, so it is laid across the floor rather than once per square: the stones run on
+// from square to square. A room picture covers 2 by 2 squares and a corridor picture 4 by 4 (its cobbles are
+// small), so a square shows one part of it: one material per part (a clone of the texture with its own offset;
+// clones share the image, so it is uploaded once), and the floor is one instanced mesh per part. The dark groove
+// at each square's edge is painted in, so squares can still be counted. The wall picture is one unit wide and
+// one unit tall, which makes its bricks about brick-sized next to a figure. Until the pictures load (or if they
+// fail) the drawn textures stay.
+const PAINTED = {
+  room: { file: "room_floor.jpg", squares: 2 },
+  corridor: { file: "corridor_floor.jpg", squares: 4 },
+  wall: { file: "wall.jpg" },
+};
+const painted = {};                       // room / corridor: [material per part]; wall: the texture
+function loadPainted() {
+  const imgs = new THREE.ImageLoader();
+  for (const [kind, { file, squares }] of Object.entries(PAINTED)) {
+    imgs.load("models/textures/" + file, img => {
+      if (kind === "wall") {
+        const t = new THREE.Texture(img);
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.needsUpdate = true;
+        painted.wall = t;
+      } else {
+        const tex = canvasTex(img.width, img.height, (g, w, h) => {
+          g.drawImage(img, 0, 0, w, h);
+          g.strokeStyle = "rgba(10,8,6,.8)"; g.lineWidth = Math.round(w / squares * .024);
+          for (let i = 0; i <= squares; i++) {
+            const p = i * w / squares;
+            g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.moveTo(0, p); g.lineTo(w, p); g.stroke();
+          }
+        }, true);
+        const mats = [];
+        // Part (i, j) is the square at x % squares == i, y % squares == j. A box's top face has u along +x and
+        // v running from 1 at its north edge to 0 at its south edge, hence the flipped row.
+        for (let j = 0; j < squares; j++) for (let i = 0; i < squares; i++) {
+          const t = tex.clone();
+          t.repeat.set(1 / squares, 1 / squares);
+          t.offset.set(i / squares, (squares - 1 - j) / squares);
+          mats.push(new THREE.MeshStandardMaterial({ map: t, roughness: M[kind].roughness }));
+        }
+        painted[kind] = mats;
+      }
+      if (opt.tex === "painted") build();
+    }, undefined, () => report("Could not load the painted texture " + file + "; the drawn one stays."));
+  }
+}
+
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 // A box mesh: size (sx, sy, sz), standing on y0, centered on (x, z).
 function box(mat, sx, sy, sz, x, y0, z, parent, shadow = true) {
@@ -339,8 +398,9 @@ function build(force = true) {
 }
 // Everything the dungeon layer draws from: when none of it changes, a state push only moves figures.
 function dungeonKey() {
-  return JSON.stringify([S.board, S.seenCells, S.rooms, S.doors, S.furniture, S.traps, S.blocked, opt.all, opt.walls,
-    opt.torches, Object.keys(furnModels).length, Object.keys(pieces).length]);
+  return JSON.stringify([S.board, S.seenCells, S.rooms, S.doors, S.secretFound, S.furniture, S.traps, S.blocked, opt.all, opt.walls,
+    opt.torches, opt.tex, Object.keys(furnModels).length, Object.keys(pieces).length, Object.keys(painted).length,
+    Object.keys(decorModels).length]);
 }
 
 function buildDungeon() {
@@ -350,13 +410,17 @@ function buildDungeon() {
   torches = []; cutaway = []; spots = [];
   if (!S) return;
   const WH = opt.walls === "low" ? WALL_LOW : WALL_FULL;
-  M.wall.map.repeat.set(1, WH / 0.5);
+  const paint = opt.tex === "painted";
+  const wallTex = paint && painted.wall ? painted.wall : brick;
+  M.wall.map = M.post.map = wallTex;
+  wallTex.repeat.set(1, WH / (wallTex === brick ? 0.5 : 1));   // the drawn bricks are half a unit tall
   const known = explored();
   const isKnown = (x, y) => !known || known.has(K(x, y));
   const rock = new Set((S.board && S.board.rock) || []);
   const isRock = (x, y) => rock.has(K(x, y));
   const open = (x, y) => inB(x, y) && isKnown(x, y) && !isRock(x, y);
   const doors = S.doors || {};
+  const secret = new Set(S.secretFound || []);       // found secret doors: stone, not wood
   const st = S.board && S.board.stairs;
   const isStairs = (x, y) => st && x >= st.x && x < st.x + 2 && y >= st.y && y < st.y + 2;
   const pits = new Set(Object.values(S.traps || {}).filter(t => t.kind === "pit" && t.sprung).map(t => K(t.x, t.y)));
@@ -371,6 +435,19 @@ function buildDungeon() {
   const mtx = new THREE.Matrix4();
   for (const [kind, list] of Object.entries(cells)) {
     if (!list.length) continue;
+    if (paint && painted[kind]) {
+      // Painted: each square shows its own part of the picture, not turned, so the stones join up.
+      const P = PAINTED[kind].squares, parts = painted[kind].map(() => []);
+      for (const [x, y] of list) parts[(y % P) * P + (x % P)].push([x, y]);
+      parts.forEach((sq, p) => {
+        if (!sq.length) return;
+        const im = new THREE.InstancedMesh(tile, painted[kind][p], sq.length);
+        sq.forEach(([x, y], i) => { mtx.makeTranslation(x + .5, -0.05, y + .5); im.setMatrixAt(i, mtx); });
+        im.receiveShadow = true;
+        dungeon.add(im);
+      });
+      continue;
+    }
     const im = new THREE.InstancedMesh(tile, M[kind], list.length);
     const r = rng(kind === "room" ? 5 : 6);
     list.forEach(([x, y], i) => {
@@ -410,7 +487,7 @@ function buildDungeon() {
     for (let y = 0; y < H + (d === "H" ? 1 : 0); y++) for (let x = 0; x < W + (d === "V" ? 1 : 0); x++) {
       const key = `${d}:${x}:${y}`;
       if (!edgeSeen(d, x, y)) continue;
-      if (key in doors) { addDoor(d, x, y, doors[key], WH); posts.add(K(x, y)); posts.add(d === "V" ? K(x, y + 1) : K(x + 1, y)); continue; }
+      if (key in doors) { addDoor(d, x, y, doors[key], WH, secret.has(key)); posts.add(K(x, y)); posts.add(d === "V" ? K(x, y + 1) : K(x + 1, y)); continue; }
       if (!isWallEdge(d, x, y)) continue;
       segs.push([d, x, y]);
       posts.add(K(x, y)); posts.add(d === "V" ? K(x, y + 1) : K(x + 1, y));
@@ -463,43 +540,51 @@ function buildDungeon() {
   // explored corridors, at least TORCH_GAP squares apart, so the whole board is lit evenly when everything
   // is on show. (It used to be the 8 rooms nearest the camera's target, which left far rooms dark.) Point
   // lights without shadows are cheap; a full board is about 22 rooms and 15 corridor torches.
+  const under = new Set();                 // squares with furniture on them
+  for (const f of Object.values(S.furniture || {})) for (let y = f.y; y < f.y + (f.h || 1); y++) for (let x = f.x; x < f.x + (f.w || 1); x++) under.add(K(x, y));
+  const walls = (x, y) => [                 // the four sides of square (x, y): edge, spot on the wall face, turn
+    ["H", x, y, x + .5, y + WALL_T / 2, 0, x, y - 1], ["V", x, y, x + WALL_T / 2, y + .5, Math.PI / 2, x - 1, y],
+    ["V", x + 1, y, x + 1 - WALL_T / 2, y + .5, -Math.PI / 2, x + 1, y], ["H", x, y + 1, x + .5, y + 1 - WALL_T / 2, Math.PI, x, y + 1]];
+  const solid = ([d, ex, ey, , , , ox, oy]) => !(`${d}:${ex}:${ey}` in doors) && (isWallEdge(d, ex, ey) || isRock(ox, oy) || !inB(ox, oy));
+  const roomKnown = rects => rects.some(([x1, y1, x2, y2]) => isKnown(x1, y1) && isKnown(x2, y2));
+  const lit = new Set();                    // wall edges with a torch on them (dressRooms leaves them alone)
   if (opt.torches) {
     let i = 0;
     const torch = (x, z, base, dist) => spots.push({ x, y: 1.5, z, color: "#ffa24a", base, dist, phase: (i++) * 1.7, t0: warmAt(x, z) });
     // A torch you can see goes on a wall of each lit room (the north wall's middle first, then outward and round
     // the other walls, never over a door or furniture) and beside each corridor light. The light itself stays
     // where it was, high in the middle, so rooms stay evenly lit.
-    const under = new Set();
-    for (const f of Object.values(S.furniture || {})) for (let y = f.y; y < f.y + (f.h || 1); y++) for (let x = f.x; x < f.x + (f.w || 1); x++) under.add(K(x, y));
-    const walls = (x, y) => [                 // the four sides of square (x, y): edge, spot on the wall face, turn
-      ["H", x, y, x + .5, y + WALL_T / 2, 0, x, y - 1], ["V", x, y, x + WALL_T / 2, y + .5, Math.PI / 2, x - 1, y],
-      ["V", x + 1, y, x + 1 - WALL_T / 2, y + .5, -Math.PI / 2, x + 1, y], ["H", x, y + 1, x + .5, y + 1 - WALL_T / 2, Math.PI, x, y + 1]];
-    const solid = ([d, ex, ey, , , , ox, oy]) => !(`${d}:${ex}:${ey}` in doors) && (isWallEdge(d, ex, ey) || isRock(ox, oy) || !inB(ox, oy));
-    const sconceOn = (x, y, sides) => { const w = walls(x, y).find((e, j) => sides.includes(j) && solid(e)); if (w) sconce(w[3], w[4], w[5]); return !!w; };
+    const sconceOn = (x, y, sides) => {
+      const w = walls(x, y).find((e, j) => sides.includes(j) && solid(e));
+      if (w) { sconce(w[3], w[4], w[5]); lit.add(w.slice(0, 3).join(":")); }
+      return !!w;
+    };
     for (const [k, rects] of Object.entries(ROOMS)) {
-      if (!rects.some(([x1, y1, x2, y2]) => isKnown(x1, y1) && isKnown(x2, y2))) continue;
+      if (!roomKnown(rects)) continue;
       const [x1, y1, x2, y2] = rects[0], w = x2 - x1 + 1, h = y2 - y1 + 1;
       torch((x1 + x2 + 1) / 2, (y1 + y2 + 1) / 2, 6, Math.max(7, Math.hypot(w, h) + 3));
       const mid = (a, b) => [...Array(b - a + 1).keys()].map(i => a + i).sort((p, q) => Math.abs(p - (a + b) / 2) - Math.abs(q - (a + b) / 2));
       const tries = [...mid(x1, x2).map(x => [x, y1, 0]), ...mid(y1, y2).map(y => [x1, y, 1]), ...mid(y1, y2).map(y => [x2, y, 2]), ...mid(x1, x2).map(x => [x, y2, 3])];
       tries.some(([x, y, side]) => !under.has(K(x, y)) && sconceOn(x, y, [side]));
     }
-    const lit = [];
+    const lights = [];
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       if (reg(x, y) || !open(x, y) || isStairs(x, y)) continue;
-      if (lit.some(([lx, ly]) => Math.max(Math.abs(lx - x), Math.abs(ly - y)) < TORCH_GAP)) continue;
-      lit.push([x, y]);
+      if (lights.some(([lx, ly]) => Math.max(Math.abs(lx - x), Math.abs(ly - y)) < TORCH_GAP)) continue;
+      lights.push([x, y]);
       if (opt.gfx !== "light") torch(x + .5, y + .5, 3, 6);    // light graphics: corridors take the fill light
       sconceOn(x, y, [0, 1, 2, 3]);
     }
   }
+  dressRooms({ under, walls, solid, roomKnown, lit, isStairs, doors });
   assignLights();
   if (fresh) liftVeils(fresh);
 }
 
 // A door on edge (d, x, y): posts each side (from the wall pass), a lintel when walls are tall, and a wooden
-// panel that is closed in the gap or swung open against the wall.
-function addDoor(d, x, y, state, WH) {
+// panel that is closed in the gap or swung open against the wall. A found secret door (secret) is a slab of the
+// wall's stone instead (the secret_door model), so it still looks like what it was.
+function addDoor(d, x, y, state, WH, secret = false) {
   const g = new THREE.Group();
   const vert = d === "V";
   g.position.set(vert ? x : x + .5, 0, vert ? y + .5 : y);
@@ -514,11 +599,12 @@ function addDoor(d, x, y, state, WH) {
   const panel = new THREE.Group();
   panel.position.set(-0.4, 0, 0);           // the hinge
   g.add(panel);
-  if (pieces.door) {
-    const m = piece("door", 0.78, ph, 0.08);
+  const kind = secret ? "secret_door" : "door";
+  if (pieces[kind]) {
+    const m = piece(kind, 0.78, ph, secret ? 0.14 : 0.08);
     m.position.x += 0.39;
     panel.add(m);
-  } else doorPanel(panel, ph);
+  } else doorPanel(panel, ph, secret);
   if (state === "open") {
     // Swing into the room side if there is one, else to the south / east.
     const a = vert ? [x - 1, y] : [x, y - 1];
@@ -547,8 +633,91 @@ function sconce(x, z, rot) {
   cutaway.push({ hide: g, x, z, full: 1, low: 0, h: 1 });
 }
 
-// The plank door drawn here, until the door model loads.
-function doorPanel(panel, ph) {
+// ---------- Room dressing ----------
+// Rooms the heroes have seen that have no furniture look bare, so each gets a piece or two of DECOR_MODELS: one
+// or two hangings on its walls (two in a room of 12 squares or more), never on a door, a torch's wall or right
+// beside a door, at least two squares apart; and in about half of them a heap of skulls tucked into a free
+// corner (not on the stairway; a room with the stairway is dressed too, the stairs are not furniture). The choice is seeded from the room's letter, so a room looks the same every time it is drawn (and on
+// every computer). Dressing is only for show: it is not in game/state and takes up no square; the corner heap
+// sits in the corner's back quarter, behind where a figure's base stands.
+function hashStr(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+function dressRooms({ under, walls, solid, roomKnown, lit, isStairs, doors }) {
+  const ids = Object.keys(DECOR_MODELS).filter(k => decorModels[k]).sort();
+  const hang = ids.filter(k => DECOR_MODELS[k].wall), heaps = ids.filter(k => !DECOR_MODELS[k].wall);
+  if (!ids.length) return;
+  for (const [room, rects] of Object.entries(ROOMS)) {
+    if (!roomKnown(rects)) continue;
+    const [x1, y1, x2, y2] = rects[0];
+    const cells = [];
+    for (const [a, b, c, d] of rects) for (let y = b; y <= d; y++) for (let x = a; x <= c; x++) cells.push([x, y]);
+    if (cells.some(([x, y]) => under.has(K(x, y)))) continue;
+    const r = rng(hashStr("decor:" + room));
+    // Wall spots: the room's solid wall edges, not a torch's and not next to a door along the same wall.
+    const nearDoor = ([d, ex, ey]) => (d === "H" ? [[ex - 1, ey], [ex + 1, ey]] : [[ex, ey - 1], [ex, ey + 1]])
+      .some(([a, b]) => `${d}:${a}:${b}` in doors);
+    const spotsFree = [];
+    for (const [x, y] of cells) for (const w of walls(x, y)) {
+      if (reg(w[6], w[7]) === room || !solid(w) || lit.has(w.slice(0, 3).join(":")) || nearDoor(w)) continue;
+      spotsFree.push(w);
+    }
+    if (hang.length && opt.walls !== "low") {
+      const want = cells.length >= 12 ? 2 : 1, used = [], kinds = [...hang];
+      for (let n = 0; n < want && spotsFree.length && kinds.length; n++) {
+        const pick = spotsFree.filter(w => used.every(u => Math.hypot(u[3] - w[3], u[4] - w[4]) >= 2));
+        if (!pick.length) break;
+        const w = pick[Math.floor(r() * pick.length)];
+        const kind = kinds.splice(Math.floor(r() * kinds.length), 1)[0];
+        used.push(w);
+        hangDecor(kind, w[3], w[4], w[5]);
+      }
+    }
+    const corners = [[x1, y1, -1, -1], [x2, y1, 1, -1], [x1, y2, -1, 1], [x2, y2, 1, 1]]
+      .filter(([x, y]) => reg(x, y) === room && !isStairs(x, y));
+    if (heaps.length && corners.length && r() < .5) {
+      const [cx, cy, sx, sy] = corners[Math.floor(r() * corners.length)];
+      heapDecor(heaps[Math.floor(r() * heaps.length)], cx + .5 + sx * .26, cy + .5 + sy * .26, r() * Math.PI * 2);
+    }
+  }
+}
+// A copy of decor model t, `height` tall at its own proportions, centred on the origin at floor level. Returns it
+// with its depth (front to back, after turning a model made side-on so its thin side is the depth).
+function decorCopy(t) {
+  const { root, size, center } = decorModels[t];
+  const k = DECOR_MODELS[t].height / size.y;
+  const m = root.clone();
+  m.scale.setScalar(k);
+  m.position.set(-center.x * k, -(center.y - size.y / 2) * k, -center.z * k);
+  const g = new THREE.Group();
+  g.add(m);
+  const sideOn = size.x < size.z * .7;      // thinner across than deep: made side-on
+  if (sideOn) g.rotation.y = Math.PI / 2;
+  return { g, depth: (sideOn ? size.x : size.z) * k };
+}
+// A hanging (banner, chains, shield) with its back on the wall face at (x, z), turned by rot (0 faces south), its
+// top just under the wall's top. Like the wall torches it hides while the cutaway has lowered its wall.
+function hangDecor(t, x, z, rot) {
+  const { g: m, depth } = decorCopy(t);
+  const g = new THREE.Group();
+  g.position.set(x, Math.max(.05, WALL_FULL - .08 - DECOR_MODELS[t].height), z);
+  g.rotation.y = rot;
+  m.position.z = depth / 2 + .005;
+  g.add(m);
+  g.userData.decor = t;
+  dungeon.add(g);
+  cutaway.push({ hide: g, x, z, full: 1, low: 0, h: 1 });
+}
+// A heap (skulls and candles) standing at (x, z), turned by rot.
+function heapDecor(t, x, z, rot) {
+  const { g } = decorCopy(t);
+  g.position.set(x, 0, z);
+  g.rotation.y += rot;
+  g.userData.decor = t;
+  dungeon.add(g);
+}
+
+// The plank door drawn here, until the door model loads; a plain stone slab for a secret door.
+function doorPanel(panel, ph, secret = false) {
+  if (secret) { box(M.stone, 0.78, ph, 0.12, 0.39, 0, 0, panel); return; }
   box(M.wood, 0.78, ph, 0.07, 0.39, 0, 0, panel);
   box(M.iron, 0.78, 0.05, 0.08, 0.39, ph * 0.2, 0, panel);
   box(M.iron, 0.78, 0.05, 0.08, 0.39, ph * 0.75, 0, panel);
@@ -998,7 +1167,8 @@ function towardNearestHero(x, y) {
 // Clones share the geometry and textures (userData.shared keeps clear() from disposing them).
 const models = {};
 const furnModels = {};
-const pieces = {};                        // name -> {root, size, center}: board pieces (BOARD_PIECES)                    // type -> {root, size, center}: furniture models, before fitting
+const pieces = {};                        // name -> {root, size, center}: board pieces (BOARD_PIECES)
+const decorModels = {};                   // id -> {root, size, center}: room dressing (DECOR_MODELS)                    // type -> {root, size, center}: furniture models, before fitting
 let modelFigs = [];                       // {group, id}: model figures to turn to their facing every frame
 function loadModels() {
   const loader = new GLTFLoader();
@@ -1038,6 +1208,17 @@ function loadModels() {
       const box = new THREE.Box3().setFromObject(root, true);
       root.traverse(o => { if (o.isMesh) { o.castShadow = opt.gfx !== "light"; o.receiveShadow = true; o.userData.shared = true; } });
       pieces[t] = { root, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()) };
+      build();
+    }, undefined, err => { report("Could not load " + url + ": " + (err.message || err)); });
+  }
+  for (const t of Object.keys(DECOR_MODELS)) {
+    const url = "models/decor/" + t + ".glb";
+    loader.load(url, gltf => {
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root, true);
+      root.traverse(o => { if (o.isMesh) { o.castShadow = opt.gfx !== "light"; o.receiveShadow = true; o.userData.shared = true; } });
+      decorModels[t] = { root, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()) };
       build();
     }, undefined, err => { report("Could not load " + url + ": " + (err.message || err)); });
   }
@@ -1719,7 +1900,9 @@ function init({ container, onStatus, onPick: pick = null, cameraKey: key = null,
     HERO = r.heroes; MON = r.monsters;
     Object.assign(FIGURE_MODELS, m.figures || {}); Object.assign(FURNITURE_MODELS, m.furniture || {});
     BOARD_PIECES.push(...(m.board || []));
+    Object.assign(DECOR_MODELS, m.decor || {});
     loadModels();
+    loadPainted();
   }, err => report("Could not load the models list: " + (err.message || err)));
   return ready;
 }
@@ -1757,6 +1940,8 @@ function zoomBy(k) {
 const debug = {
   state: () => S, camera, controls, opt, setOption, setView: (...a) => { setView(...a); wake(); }, facing, build,
   models: () => Object.keys(models), furniture: () => Object.keys(furnModels), pieces: () => Object.keys(pieces),
+  painted: () => Object.keys(painted), decor: () => Object.keys(decorModels),
+  dressed: () => dungeon.children.filter(o => o.userData.decor).map(o => ({ t: o.userData.decor, x: +o.position.x.toFixed(2), z: +o.position.z.toFixed(2) })),
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
     reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,

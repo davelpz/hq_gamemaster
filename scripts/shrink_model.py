@@ -12,6 +12,7 @@ Then the model is written where the board looks for it and its line is added to 
     figure     web/models/<id>.glb              needs --height (squares, a hero is about 1)
     furniture  web/models/furniture/<id>.glb    needs --height; optional --repeat, --wall, --fill, --shrink
     board      web/models/board/<id>.glb        a fixed board piece (door, stairs, torch, ...)
+    decor      web/models/decor/<id>.glb        dressing for empty rooms; needs --height; --wall if it hangs
 
 Examples (run from the repo root; the source files live in data/, which git ignores)::
 
@@ -40,8 +41,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "web" / "models"
 MANIFEST = MODELS / "models.json"
-FOLDER = {"figure": "", "furniture": "furniture", "board": "board"}
-SECTION = {"figure": "figures", "furniture": "furniture", "board": "board"}
+FOLDER = {"figure": "", "furniture": "furniture", "board": "board", "decor": "decor"}
+SECTION = {"figure": "figures", "furniture": "furniture", "board": "board", "decor": "decor"}
 
 
 def tool_command(tool: str | None) -> list[str]:
@@ -65,7 +66,7 @@ def add_to_manifest(manifest: dict, kind: str, mid: str, entry: dict | None = No
     if kind == "board":
         out["board"] = list(out["board"]) + ([] if mid in out["board"] else [mid])
     else:
-        section = dict(out[SECTION[kind]])
+        section = dict(out.get(SECTION[kind], {}))
         section[mid] = entry or {}
         out[SECTION[kind]] = section
     return out
@@ -74,7 +75,9 @@ def add_to_manifest(manifest: dict, kind: str, mid: str, entry: dict | None = No
 def dump_manifest(manifest: dict) -> str:
     """models.json as written in the repo: one model per line, so a new model is a one-line change."""
     lines = ["{", f'  "_comment": {json.dumps(manifest["_comment"])},']
-    for section in ("figures", "furniture"):
+    for section in ("figures", "furniture", "decor"):
+        if section not in manifest:
+            continue
         items = list(manifest[section].items())
         lines.append(f'  "{section}": {{')
         for i, (k, v) in enumerate(items):
@@ -93,7 +96,7 @@ def main() -> None:
     ap.add_argument("--kind", choices=FOLDER, required=True)
     ap.add_argument("--height", type=float, help="figure or furniture: height in squares")
     ap.add_argument("--repeat", type=int, help="furniture: copies side by side")
-    ap.add_argument("--wall", action="store_true", help="furniture: stands against the wall")
+    ap.add_argument("--wall", action="store_true", help="furniture: stands against the wall; decor: hangs on it")
     ap.add_argument("--fill", action="store_true", help="furniture: stretch to the whole footprint")
     ap.add_argument("--shrink", action="store_true", help="furniture: scale down evenly instead of pressing flat")
     ap.add_argument("--ratio", type=float, default=0.016, help="share of the triangles kept (default 0.016)")
@@ -108,6 +111,8 @@ def main() -> None:
         if a.height is None:
             sys.exit(f"A {a.kind} needs --height (in squares)")
         entry["height"] = a.height
+    if a.kind == "decor" and a.wall:
+        entry["wall"] = True
     if a.kind == "furniture":
         if a.shrink:
             entry["shrink"] = True
