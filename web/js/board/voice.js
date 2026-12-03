@@ -11,7 +11,8 @@ function storyVoice() {
     || en.find(v => /en-GB/i.test(v.lang)) || en.find(v => v.default) || en[0] || null;
 }
 function startReading() {
-  const u = new SpeechSynthesisUtterance(`${$("qnTitle").textContent}. ${$("qnText").textContent}`);
+  const lines = [...$("qnLines").children].map(li => li.textContent).join(" ");   // an ending's rewards and fallen
+  const u = new SpeechSynthesisUtterance(`${$("qnTitle").textContent}. ${$("qnText").textContent} ${lines}`);
   const voice = storyVoice();
   if (voice) { u.voice = voice; u.lang = voice.lang; }
   u.rate = 0.9; u.pitch = 0.9;                        // a little slower and lower: a storyteller, not a robot

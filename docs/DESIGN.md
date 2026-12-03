@@ -243,6 +243,8 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | secret door `search: false` | a secret door search never finds it; only a note's `revealSecretDoor` does | 5 |
 | quest `start` | `[[x, y], ...]` in party order instead of the stairway | 6, 9 |
 | quest `wandering: null` + `wanderingText` | no wandering monster, a line of text instead | 10 |
+| quest `reward` (issue #39) | one or a list of `{"gold": n, "split": true?, "title": "...", "when": "won" or {"killed": [ids]}, "condition": "..."}`, paid by `end_quest` to the surviving heroes (`split` divides the gold, rounded down; a title goes into the campaign hero's `titles`) | 2, 3, 4, 7, 8, 12, 14 |
+| quest `bounty` (issue #39) | `{"goblin": 10, ...}`: gold to the surviving hero who destroyed each monster of that type (`killedBy`, `killedType`) | 11 |
 
 Quest notes written before this (`revealAll`, `openAllDoors`, `ally`, `title`, `scroll` on the note itself) are
 read as the same effects, so quest maps already in a save keep working. `scripts/quest_check.py` checks every
@@ -342,7 +344,7 @@ all-or-nothing (rules run on a copy) and stamped `by = "zargon"`; results carry 
 | `narrate(text, note?, card?)` | Log line, optional parchment `note` or card `reveal`. |
 | `gm_adjust(patch, reason)` | Escape hatch: validated partial update of heroes/monsters/flags with a logged reason. |
 | `place_monster(type, at, name?)` | Wandering monsters, summons. |
-| `load_quest(n, force?)` (M7, done) | Load questN with the campaign heroes, reset the deck minus carried potions. Also `end_quest(outcome, reward_each, give)` and `get_campaign()`. |
+| `load_quest(n, force?)` (M7, done) | Load questN with the campaign heroes, reset the deck minus carried potions. Also `end_quest(outcome, reward_each, give, epilogue)` (pays the quest file's `reward` and `bounty` by itself; `reward_each` is extra; puts up the ending scroll, `game/state.note` kind "ending", with Claude's `epilogue`) and `get_campaign()`. |
 | `get_rules(topic)` | MCP resource or tool returning the relevant reference section (spells, searches, ...). |
 
 Compat tools stay for debugging and odd cases.

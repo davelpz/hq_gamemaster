@@ -195,6 +195,17 @@ def immune(m: Monster, *, weapon: str | None = None, spell: str | None = None) -
     return None
 
 
+def record_kill(state: GameState, mid: str, m: Monster, by: str | None) -> None:
+    """A monster is destroyed: off the board, into ``dead``, and with the hero who did it, into ``killedBy``
+    (a prize for the killer, Quests 6, 11, 14) and ``killedType`` (its type, for a quest's bounty by monster
+    type, Quest 11: the monster itself is gone from game/state by then)."""
+    del state["monsters"][mid]
+    state.setdefault("dead", []).append(mid)
+    if by:
+        state.setdefault("killedBy", {})[mid] = by
+        state.setdefault("killedType", {})[mid] = m["t"]
+
+
 def damage_monster(state: GameState, mid: str, amount: int, why: str, *, by: str | None = None,
                    spell: str | None = None) -> int:
     """Take ``amount`` Body from a monster; at 0 it is removed and listed in ``dead``.
@@ -211,10 +222,7 @@ def damage_monster(state: GameState, mid: str, amount: int, why: str, *, by: str
     dmg = max(0, amount)
     m["body"] -= dmg
     if dmg and m["body"] <= 0:
-        del state["monsters"][mid]
-        state.setdefault("dead", []).append(mid)
-        if by:
-            state.setdefault("killedBy", {})[mid] = by
+        record_kill(state, mid, m, by)
         log(state, f"{why}: {name} is destroyed!", True)
     elif dmg:
         log(state, f"{why}: {name} takes {dmg} damage ({m['body']} Body left).", True)

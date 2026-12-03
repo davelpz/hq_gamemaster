@@ -170,8 +170,10 @@ async def get_campaign(store: DocStore) -> dict[str, Any]:
 
 
 async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
-                    give: dict[str, str | None] | None = None) -> dict[str, Any]:
-    """Close the current quest into the campaign and open the armory (game/state phase "armory")."""
+                    give: dict[str, str | None] | None = None, epilogue: str | None = None) -> dict[str, Any]:
+    """Close the current quest into the campaign and open the armory (game/state phase "armory"). Every board
+    shows the ending scroll (game/state.note, kind "ending"): the outcome, ``epilogue`` (Claude's closing
+    words), the rewards paid and what became of the fallen."""
     try:
         doc, quest = await _load(store)
         if doc.data.get("phase") == "armory":
@@ -181,8 +183,11 @@ async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
         summary = camp.end_quest(campaign, doc.data, quest, outcome, reward_each, give)
         state = copy.deepcopy(doc.data)
         camp.to_armory(state, quest, campaign)
+        for line in summary["rewards"]:
+            log(state, line, True)
         log(state, f"Quest {quest['id']} is over ({outcome}). Body, Mind and spells are restored. The armory is open.", True)
         state["rev"], state["by"] = int(state.get("rev") or 0) + 1, "zargon"
+        state["note"] = camp.ending_note(quest, outcome, summary, epilogue, f"end{quest['id']}-{state['rev']}", now_ms())
         await store.set("campaign", campaign, cdoc.version if cdoc else None)
         new = await store.set("game/state", state, doc.version)
     except Illegal as e:

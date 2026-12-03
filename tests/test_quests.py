@@ -167,7 +167,7 @@ def test_a_chest_can_change_hands_and_is_not_kept_after_the_quest():
     give_item(s, "barbarian", "dwarf", "Royal Chest")
     assert s["heroes"]["dwarf"]["carrying"] == "Royal Chest" and "carrying" not in s["heroes"]["barbarian"]
     c = camp.new_campaign()
-    camp.end_quest(c, s, Q4, "won", reward_each=60)
+    camp.end_quest(c, s, Q4, "won")                     # the King's 240 gold reward, shared (issue #39)
     assert "Royal Chest" not in c["heroes"]["dwarf"]["items"] and c["heroes"]["dwarf"]["gold"] == 60
 
 

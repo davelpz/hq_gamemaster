@@ -205,6 +205,13 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   key revealing the throne's secret door, which a secret door search never finds: new secret door field
   `search: false`; the gas chest; the Talisman of Lore). Note A's half-filled flask follows the Potion of
   Healing card (1 red die), as Dave ruled for Quest 2.
+- #39 (rewards and bounties as quest data): `end_quest` pays the quest file's `reward` (per hero or
+  shared, for winning or for a kill, or a title such as Quest 14's Champion) and `bounty` (gold by monster
+  type to the killer, Quest 11; kills now record the monster type, `killedType`) to the surviving heroes,
+  logs it and returns it. Quests 2 to 4 already had the reward written down for Claude; Quest 3's now says
+  "when Ulag is killed". Titles live on the campaign hero and show in the hero popup. The end of a quest
+  now has a scroll on every board (Dave, 3 Dec 2026: Quest 1 ended with only a log line): the outcome,
+  Claude's closing words (`end_quest`'s `epilogue`; the Quest Book has none), the rewards and the fallen.
 - #8 (board.js split into ES modules): `web/js/board/` core, turn, view, cards, voice, hero, armory,
   spells, fx and main, loaded as a module with no bundler. A mechanical move: whole statements by section,
   every top-level name exported and imported where used, the state several modules change on `ui`

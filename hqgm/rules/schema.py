@@ -43,6 +43,7 @@ class Hero(TypedDict, total=False):
     spellRing: str            # the spell stored in the Spell Ring
     poisonDamage: int         # Body lost to poison, for the Venom Antidote
     carrying: str             # a chest carried off (Quest 4)
+    titles: list[str]         # from the campaign, for display (Quest 14: "Champion")
     rockSkin: int
 
 
@@ -150,6 +151,7 @@ class GameState(TypedDict, total=False):
     seenM: list[str]
     dead: list[str]
     killedBy: dict[str, str]  # monster id -> the hero who destroyed it (a prize for the killer)
+    killedType: dict[str, str]  # monster id -> its type, for those in killedBy (a bounty by type, Quest 11)
     pending: list[dict[str, Any]]    # defenses waiting to be rolled
     requests: list[dict[str, Any]]   # requests for Zargon
     items: dict[str, list[str]]      # hero id -> items carried
@@ -179,6 +181,7 @@ class CampaignHero(TypedDict, total=False):
     weapons: list[str]
     weapon: str | None
     armor: list[str]
+    titles: list[str]         # earned in a quest (Quest 14: "Champion"); a new character starts without
 
 
 class Campaign(TypedDict, total=False):

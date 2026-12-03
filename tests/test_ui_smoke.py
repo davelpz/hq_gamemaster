@@ -243,6 +243,13 @@ def test_spells_and_items_from_the_board(page, live_server):
     expect(page.locator('#heroes [data-hero="wizard"] .fxchip')).to_contain_text("+2 attack")
 
 
+def close_ending(page) -> None:
+    """The ending scroll end_quest puts up stays until clicked (the players read it before the armory)."""
+    sync_api.expect(page.locator("#qnote.ending")).to_be_visible(timeout=10000)
+    page.locator("#qnote").click()
+    sync_api.expect(page.locator("#qnote")).to_be_hidden()
+
+
 def test_armory_between_quests(page, live_server):
     """M7: after end_quest the board opens the armory; buying a Helmet raises the Barbarian's defend."""
     expect = sync_api.expect
@@ -250,6 +257,7 @@ def test_armory_between_quests(page, live_server):
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"barbarian": {"gold": 300}}},
                                                        "reason": "The heroes found a chest."})["ok"]
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
+    close_ending(page)
     expect(page.locator("#banner")).to_contain_text("The armory is open")
     page.locator("#actions button", has_text="Open the armory").click()
     expect(page.locator("#armoryModal")).to_be_visible()
@@ -269,6 +277,7 @@ def test_the_armory_filters_by_use_and_what_the_hero_can_buy(page, live_server):
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"wizard": {"gold": 200}}},
                                                        "reason": "The heroes found a chest."})["ok"]
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
+    close_ending(page)
     page.locator("#actions button", has_text="Open the armory").click()
     shop = page.locator("#armoryModal button[data-buy]")
     page.locator('#armoryModal [data-ahero="wizard"]').click()
@@ -290,6 +299,42 @@ def test_the_armory_filters_by_use_and_what_the_hero_can_buy(page, live_server):
     page.locator('#armoryModal [data-ahero="barbarian"]').click()
     expect(page.locator('#armoryModal [data-akind="attack"]')).to_have_class("chip school on")
     expect(page.locator("#armoryModal [data-abuyable]")).to_be_checked()
+
+
+def test_the_ending_scroll_shows_when_claude_ends_the_quest(page, live_server):
+    """Dave, 3 Dec 2026: Quest 1 ended with only a log line. end_quest now puts up a scroll on every board: the
+    outcome, Claude's closing words (epilogue), and the rewards and the fallen. It stays until clicked."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"alive": False, "body": 0}}})
+    page.wait_for_function("S.heroes.elf.alive === false")
+    res = mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won", "give": {"elf": "dwarf"},
+                                                      "epilogue": "Verag is dust. The catacombs fall quiet."})
+    assert res["ok"], res
+    expect(page.locator("#qnote")).to_be_visible(timeout=10000)
+    expect(page.locator("#qnEye")).to_have_text("Victory!")
+    expect(page.locator("#qnTitle")).to_have_text("Quest 1: The Trial")
+    expect(page.locator("#qnText")).to_have_text("Verag is dust. The catacombs fall quiet.")
+    expect(page.locator("#qnLines li")).to_have_text(["The Elf fell. The Dwarf carries their things home."])
+    page.wait_for_timeout(1500)
+    expect(page.locator("#qnote")).to_be_visible()                    # no auto-close
+    page.locator("#qnote").click()
+    expect(page.locator("#qnote")).to_be_hidden()
+    page.locator("#lastNoteBtn").click()                              # it can be read again
+    expect(page.locator("#qnLines li")).to_have_count(1)
+
+
+def test_the_hero_panel_shows_a_title_the_hero_earned(page, live_server):
+    """Issue #39: Quest 14 names the surviving heroes Champion; the campaign keeps it and the hero popup shows it."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"titles": ["Champion"]}}})
+    page.wait_for_function("(S.heroes.elf.titles || []).length === 1")
+    page.locator('#heroes [data-hero="elf"]').click()
+    expect(page.locator("#heroModal .sub .htitle")).to_have_text("Champion")
+    page.keyboard.press("Escape")
+    page.locator('#heroes [data-hero="dwarf"]').click()
+    expect(page.locator("#heroModal .sub .htitle")).to_have_count(0)
 
 
 def test_the_hero_panel_shows_every_weapon_the_hero_owns(page, live_server):

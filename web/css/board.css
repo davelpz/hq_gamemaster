@@ -98,6 +98,7 @@ h1 { font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-sp
 .modal .mhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .modal h2 { font-family: var(--f-body); font-size: 22px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 10px; line-height: 1.1; }
 .modal .sub { font-size: 13px; color: #9ca3af; margin-top: 3px; padding-left: 26px; }
+.modal .sub .htitle { color: #d1a84c; font-weight: 700; }    /* a title the hero earned (Quest 14: Champion) */
 .modal .x { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 9px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10); font-size: 18px; line-height: 1; color: #d1d5db; }
 .modal .mbody { padding: 16px 20px; display: grid; gap: 16px; }
 .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -279,6 +280,11 @@ svg text { font-family: var(--f-body); }
 /* the quest's parchment at the start: wider, left-aligned story text */
 .qnote.parchment .scroll { width: min(640px, 92vw); }
 .qnote.parchment .txt { text-align: left; font-style: italic; font-size: 18px; line-height: 1.5; }
+/* the quest is over: what it paid and what became of the fallen, under the closing words */
+.qnote .lines { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid rgba(120,80,30,.3); list-style: none; text-align: left; font: 600 15px/1.45 var(--f-body); color: #4a2c14; }
+.qnote .lines:empty { display: none; }
+.qnote .lines li + li { margin-top: 4px; }
+.qnote.ending .eyebrow { font-size: 14px; color: #9a6b0c; }
 @keyframes hq-unroll { 0% { transform: scaleY(0); } 100% { transform: scaleY(1); } }
 @keyframes hq-ink { 0% { opacity: 0; transform: translateY(4px); } 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .qnote .paper { transform: none !important; animation: none !important; } .qnote .paper > * { opacity: 1 !important; animation: none !important; } * { transition: none !important; } .htok.falling, .htok.rising, .fx-ring, .lunge, .die.tumble, .die.landed, .cbx .res.slam, .fx-frag, .fx-crack, .fx-float, .fx-flash { animation: none !important; } .cbx .res { opacity: 1; } }

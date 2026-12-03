@@ -60,7 +60,8 @@ $("cardView").addEventListener("click", closeCard);
 let lastRevealId;
 function revealCaption(r) { return r.caption || (r.hero && HERO_META[r.hero] ? `${HERO_META[r.hero].label}: ${r.card}` : r.card); }
 // ---------- Quest note scroll ----------
-// state.note = { id, title, text, gold?, hero?, ts }. Every open board unrolls a new id once.
+// state.note = { id, title, text, gold?, hero?, ts }. Every open board unrolls a new id once. kind "ending" (the
+// quest is over, hqgm.rules.campaign.ending_note) adds eyebrow (the outcome) and lines (rewards, the fallen).
 let lastNoteId, qnTimer = null;
 function checkNote() {
   const n = S && S.note;
@@ -75,13 +76,16 @@ function checkNote() {
 }
 function showNote(n, auto) {
   const v = $("qnote");
-  // kind "quest": the parchment text the Quest Book says to read aloud at the start. It is long, so it
-  // stays up until clicked instead of closing by itself.
-  const quest = n.kind === "quest";
+  // kind "quest": the parchment text the Quest Book says to read aloud at the start; kind "ending": the scroll
+  // when the quest is over. Both are long, so they stay up until clicked instead of closing by themselves, and
+  // the voice reads them.
+  const quest = n.kind === "quest" || n.kind === "ending";
   v.classList.toggle("parchment", quest);
-  $("qnEye").textContent = quest ? "Read aloud to all players" : n.hero && HERO_META[n.hero] ? `${HERO_META[n.hero].label} searches` : "Quest note";
+  v.classList.toggle("ending", n.kind === "ending");
+  $("qnEye").textContent = n.eyebrow || (quest ? "Read aloud to all players" : n.hero && HERO_META[n.hero] ? `${HERO_META[n.hero].label} searches` : "Quest note");
   $("qnTitle").textContent = n.title || "";
   $("qnText").textContent = n.text || "";
+  $("qnLines").replaceChildren(...(n.lines || []).map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
   $("qnGold").textContent = n.gold ? `+${n.gold} gold` : "";
   v.classList.remove("open"); v.hidden = false; void v.offsetWidth; v.classList.add("open");
   clearTimeout(qnTimer); if (auto && !quest) qnTimer = setTimeout(closeNote, T(9000));
