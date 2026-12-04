@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import deck as deckmod
-from .rules import Illegal, allies, combat, events, fx_rev, intents, items, spells, traps, turns
+from .rules import Illegal, allies, combat, ending, events, fx_rev, intents, items, spells, traps, turns
 from .rules import campaign as camp
 from .rules import effects as fx_
 from .rules.figures import label
@@ -284,6 +284,7 @@ def apply_action(state: GameState, quest: dict[str, Any], action: str, args: dic
     entry.run(Ctx(state, quest, args, fx, from_board))
     events.check(state, quest, fx, fx_rev(fx), int(fx["ts"]))      # quest notes with a "when" that came true
     turns.settle(state)
+    ending.check(state, quest)                                     # won or lost now? (issue #38)
 
 
 async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board: bool = True,

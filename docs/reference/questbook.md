@@ -505,8 +505,9 @@ twice); it drops an artifact when destroyed; a title for the surviving heroes.
 ## What Quests 5 to 14 need beyond what Quests 1 to 4 built (for issue #6)
 
 Status (30 Nov 2026): items 1 to 7 and 13 are in the quest event vocabulary (`hqgm/rules/events.py`, DESIGN.md
-section 4.2), except the two trap variants in item 7. Item 11 (rewards) is quest data since issue #39 (3 Dec
-2026). Items 8, 9, 10 and 12 and the trap variants have issues #38 to #43.
+section 4.2), except the two trap variants in item 7. Item 11 (rewards) is quest data since issue #39, and item 8
+(escape quests, the quest ending when every monster is dead or every hero has left) since #38 (3 Dec 2026).
+Items 9, 10 and 12 and the trap variants have issues #40 to #43.
 
 Already supported: named monsters with their own stats, trapped chests (damage, poison), treasure once,
 weapons and potions found, events that reveal everything, open every door and add an ally, carried objects,

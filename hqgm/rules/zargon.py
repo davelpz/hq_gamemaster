@@ -166,12 +166,16 @@ REQUEST_WORDS = {"treasure": "treasure search", "secret": "secret door search", 
 def next_step(state: GameState) -> dict[str, str]:
     """What Zargon should do now, for the player command "go" (one word instead of ZT and resolve): ``do`` is
     "resolve" (a request is open: a search, a trap check, a question), "zargon_turn" (Zargon's phase and the
-    monsters have not moved yet) or "wait" (nothing for Zargon: a hero's turn, defenses to roll on the board,
+    monsters have not moved yet), "end_quest" (the quest is won or lost, hqgm.rules.ending; with ``outcome``)
+    or "wait" (nothing for Zargon: a hero's turn, defenses to roll on the board,
     between quests), with ``why`` in a few words for the players. Requests come first: they arise during a
     hero's turn, and that hero waits on them."""
     saving = death_saves(state)
     if saving:
         return {"do": "wait", "why": f"the players decide whether to save the {label(saving[0]['hero'])}"}
+    over = state.get("questOver")
+    if over and state.get("phase") != "armory":
+        return {"do": "end_quest", "outcome": over["outcome"], "why": over["why"]}
     if state.get("requests"):
         r = state["requests"][0]
         return {"do": "resolve", "why": f"the {label(r['hero'])}'s {REQUEST_WORDS.get(r['kind'], r['kind'])} is waiting"}

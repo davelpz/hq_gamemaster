@@ -29,6 +29,9 @@ function render() {
     if (type === "fall") {
       toast(`The ${lbl} has fallen!`, "Only healing magic or a potion can save them now", "fall");
       if (!fxBusy && !fxQ.length) say(`The ${lbl} has fallen!`);    // otherwise the battle panel's voice says it
+    } else if (type === "escape") {
+      toast(`The ${lbl} escapes!`, "Up the stairway and out of the dungeon", "rise");
+      say(`The ${lbl} escapes!`);
     } else toast(`The ${lbl} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
   }
   if (ui.lastRound !== null && S.phase === "heroes" && (S.round||1) > ui.lastRound)

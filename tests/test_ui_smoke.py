@@ -351,6 +351,41 @@ def test_a_fallen_hero_is_offered_a_save_at_the_moment_of_death(page, live_serve
     page.wait_for_function("(S.options.dying || []).length === 0 && S.heroes.elf.alive === false")
 
 
+def test_the_board_says_when_the_quest_can_be_ended(page, live_server):
+    """Issue #38: with Verag destroyed and every hero on the stairway, the banner says the quest is complete
+    and to type go; an escaped hero is stamped ESCAPED, not FALLEN, and leaves no token behind."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"escaped": True, "alive": False}}})
+    page.wait_for_function("S.heroes.elf.escaped === true")
+    expect(page.locator('#heroes [data-hero="elf"]')).to_have_class(re.compile(r"(^|\s)escaped(\s|$)"))
+    expect(page.locator('#heroes [data-hero="elf"]')).not_to_have_class(re.compile(r"(^|\s)dead(\s|$)"))
+    # Verag is destroyed; the next Zargon tool call (any action) checks the quest. Everyone left on the board
+    # is still on the stairway, where they started.
+    mcp_merge(live_server.mcp_url, {"dead": ["ga1"]})
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"barbarian": {"x": 1}}},
+                                                       "reason": "back on the stairs"})["ok"]
+    expect(page.locator("#banner")).to_contain_text("Quest complete!", timeout=10000)
+    expect(page.locator("#banner")).to_contain_text("Type go in Claude to end the quest")
+
+
+def test_a_crossbow_shot_is_offered_without_picking_the_monster(page, live_server):
+    """Dave, 3 Dec 2026: the Dwarf could shoot the Abomination, but no button showed until it was clicked, and
+    only monsters next to the hero were ringed. Every monster in reach of any weapon carried is ringed now, and
+    when there is only one it is the target straight away."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"weapons": ["Broadsword", "Crossbow"]},
+                                               "dwarf": {"x": 1, "y": 17}, "elf": {"x": 2, "y": 17},
+                                               "wizard": {"x": 3, "y": 17}}})
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 14]})["ok"]
+    page.wait_for_function("Object.keys(S.monsters || {}).length === 1 && S.options.turn.near.length === 1")
+    shoot = page.locator("#actions button", has_text="Shoot Orc (Crossbow)")
+    expect(shoot).to_be_enabled()
+    shoot.click()
+    expect(page.locator("#log")).to_contain_text("Barbarian attacks Orc")
+
+
 def test_the_hero_panel_shows_a_title_the_hero_earned(page, live_server):
     """Issue #39: Quest 14 names the surviving heroes Champion; the campaign keeps it and the hero popup shows it."""
     expect = sync_api.expect

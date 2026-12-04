@@ -155,6 +155,42 @@ def validate(q: dict[str, Any]) -> list[str]:
         out.append(f"wandering monster {q['wandering']!r} is not a known type")
     out += _check_events(q, square)
     out += _check_rewards(q)
+    out += _check_win(q)
+    return out
+
+
+WIN_KEYS = {"killed", "carried", "carrying", "allyHome", "home"}
+
+
+def _check_win(q: dict[str, Any]) -> list[str]:
+    """``win`` (one condition or a list) and ``escape``, read by hqgm.rules.ending."""
+    out: list[str] = []
+    if "escape" in q and not isinstance(q["escape"], bool):
+        out.append("escape must be true or false")
+    win = q.get("win")
+    if win is None:
+        return out
+    ids = {m["id"] for m in q.get("monsters", [])}
+    allies = {(e.get("ally") or {}).get("id") for n in (q.get("notes") or {}).values() for e in (n.get("do") or [])}
+    allies |= {(n.get("ally") or {}).get("id") for n in (q.get("notes") or {}).values()}
+    for c in win if isinstance(win, list) else [win]:
+        if not isinstance(c, dict):
+            out.append(f"win {c!r}: each condition is an object")
+            continue
+        if set(c) - WIN_KEYS:
+            out.append(f"win {c!r}: unknown field(s) {', '.join(sorted(set(c) - WIN_KEYS))}")
+        k = c.get("killed")
+        if k is not None and k != "all":
+            if not isinstance(k, list) or not k:
+                out.append(f'win {c!r}: killed must be a list of monster ids or "all"')
+            else:
+                out += [f"win: killed names {m!r}, not a monster of this quest" for m in k if m not in ids]
+        if c.get("carrying") is not None and not (isinstance(c["carrying"], dict) and c["carrying"].get("item")):
+            out.append(f'win {c!r}: carrying must be {{"item": name, "count": n}}')
+        if c.get("allyHome") is not None and c["allyHome"] not in allies:
+            out.append(f"win: allyHome names {c['allyHome']!r}, not an ally a note of this quest adds")
+        if "home" in c and not isinstance(c["home"], bool):
+            out.append(f"win {c!r}: home must be true or false")
     return out
 
 

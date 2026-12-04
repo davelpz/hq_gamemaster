@@ -1081,7 +1081,7 @@ function addFigures() {
   const placed = {};
   for (const id of S.order || []) {
     const h = S.heroes[id], hm = HERO[id] || { color: "#888", init: "?" };
-    if (!h) continue;
+    if (!h || h.escaped) continue;          // left by the stairs (an escape quest): off the board
     if (!h.alive && toppling(id) && opt.fig === "model" && models[id]) {
       // Just fell: the model topples over (fall anim), then the remains take its place.
       track("h:" + id, modelFigure(id, h.x + .5, h.y + .5, null, QUARTER[facing[id] || 0]));
@@ -1591,7 +1591,7 @@ function checkFalls() {
   const now = {};
   for (const [id, h] of Object.entries((S && S.heroes) || {})) now[id] = !!h.alive;
   if (prevAlive && !reducedMotion()) for (const id of Object.keys(now)) {
-    if (prevAlive[id] === true && now[id] === false) {
+    if (prevAlive[id] === true && now[id] === false && !S.heroes[id].escaped) {
       falls.set(id, performance.now());
       anims.set("h:" + id, { kind: "fall", t0: performance.now(), dur: pace(1300) });
       setTimeout(() => build(false), pace(1300) + 50);          // then the remains

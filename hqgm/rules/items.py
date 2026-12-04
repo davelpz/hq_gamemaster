@@ -225,7 +225,7 @@ def _holy_water(c: ItemUse) -> None:
 @item("Elixir of Life", target="fallen")
 def _elixir_of_life(c: ItemUse) -> None:
     t = c.state["heroes"].get(c.target or "")
-    if not t or t.get("alive"):
+    if not t or t.get("alive") or t.get("escaped"):
         raise Illegal("Elixir of Life brings back a fallen hero: give that hero as the target.")
     t["body"], t["mind"], t["alive"] = t["maxBody"], t["maxMind"], True
     log(c.state, f"Elixir of Life: the {label(c.target)} returns with all Body and Mind.", True)

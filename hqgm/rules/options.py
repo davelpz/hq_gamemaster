@@ -22,7 +22,7 @@ Shape (``None`` parts are left out by the board)::
          "doors": [door keys the hero can open],
          "jumps": [{"trap": [x, y], "to": [x, y]}],
          "disarm": [{"x", "y", "kind"}],
-         "near": [monster ids within reach of the weapon in hand],
+         "near": [monster ids the hero can attack now, with any weapon carried: the keys of attacks],
          "attacks": {mid: [{"weapon": name | "fists", "how": "melee" | "shoot" | "throw" | "fists"}]},
          "canCast": bool, "searchTreasure": bool,
          "freeVines": [hero ids], "pickUp": [furniture ids]},
@@ -252,14 +252,6 @@ def attacks(state: GameState, h: Hero, m: Monster) -> list[dict[str, str]]:
     return out
 
 
-def _near(state: GameState, h: Hero) -> list[str]:
-    """Monsters within reach of the weapon in hand (next to the hero; diagonally with a long weapon)."""
-    doors = state.get("doors") or {}
-    return [mid for mid, m in (state.get("monsters") or {}).items()
-            if can_melee(doors, h["x"], h["y"], m["x"], m["y"])
-            or (h.get("diagonal") and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"]))]
-
-
 # ----- the cards each hero holds -----
 
 def spellbook(state: GameState, hid: str) -> list[dict[str, Any]]:
@@ -336,8 +328,11 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
     out["doors"] = [k for k, st in doors.items() if st == "closed" and _beside_door(h, k)]
     out["jumps"] = jumps(state, hid)
     out["disarm"] = disarmable(state, hid)
-    out["near"] = _near(state, h)
     out["attacks"] = {mid: opts for mid, m in (state.get("monsters") or {}).items() if (opts := attacks(state, h, m))}
+    # Every monster the hero can attack now (a crossbow or a thrown dagger reaches past the sword in hand), so
+    # the board rings them all and picks the target when there is only one (Dave, 3 Dec 2026: the Dwarf's
+    # crossbow shot did not show, because only monsters next to him were marked).
+    out["near"] = list(out["attacks"])
     out["canCast"] = bool(roster.spell_schools(hid))
     out["searchTreasure"] = bool(reg(h["x"], h["y"]))
     out["freeVines"] = [vid for vid, v in state["heroes"].items() if v.get("alive") and fx_.has(v, "restrained")

@@ -18,7 +18,7 @@ from typing import Any
 
 from . import deck as deckmod
 from .actions import ensure_quest, now_ms, quest_number
-from .rules import Illegal, events, items, search, spells
+from .rules import Illegal, ending, events, items, search, spells
 from .rules import campaign as camp
 from .rules import zargon as rz
 from .rules.intents import new_game
@@ -52,6 +52,7 @@ async def _mutate(store: DocStore, fn: Callable[[dict[str, Any], dict[str, Any],
         played = events.check(state, quest, fx, rev, fx["ts"])     # a Zargon move can set off a quest note too
         if played and isinstance(result, dict):
             result = {**result, "events": played}
+        ending.check(state, quest)                                 # won or lost now? (issue #38)
         state["rev"], state["by"] = rev, "zargon"
         new = await store.set("game/state", state, doc.version)
     except Illegal as e:
