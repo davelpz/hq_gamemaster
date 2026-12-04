@@ -284,5 +284,10 @@ def give_item(state: GameState, giver: str, to: str, item: str) -> None:
         del g["carrying"]
         r["carrying"] = item
     items.remove(item)
-    state.setdefault("items", {}).setdefault(to, []).append(item)
+    if combat.usable_weapon(to, item):
+        r["weapons"] = combat.hero_weapons(r) + [item]     # a weapon handed over is ready to fight with
+        if not r.get("weapon"):
+            combat.hold(r, item)                           # empty-handed: they take it up
+    else:
+        state.setdefault("items", {}).setdefault(to, []).append(item)
     log(state, f"The {label(giver)} gives {item} to the {label(to)}.")

@@ -93,3 +93,16 @@ def test_venom_antidote_heals_only_counted_poison_damage():
     s["heroes"]["elf"].update(body=2, poisonDamage=3)
     use_item(s, QUEST, "elf", "Venom Antidote", None, 9, 0)
     assert s["heroes"]["elf"]["body"] == 4 and s["heroes"]["elf"]["poisonDamage"] == 1
+
+
+def test_a_weapon_given_is_ready_to_fight_with():
+    """Dave, 4 Dec 2026: the Dwarf gave the Wizard a Staff and it sat in his items, useless in a fight."""
+    s = turn_of("dwarf")
+    s["items"] = {"dwarf": ["Staff", "Broadsword"]}
+    s["heroes"]["wizard"].update(weapons=[], weapon=None)
+    give_item(s, "dwarf", "wizard", "Staff")
+    assert s["heroes"]["wizard"]["weapons"] == ["Staff"] and s["heroes"]["wizard"]["weapon"] == "Staff"
+    assert s["heroes"]["wizard"]["attack"] == 1 and s["heroes"]["wizard"]["diagonal"] is True
+    assert "wizard" not in s["items"] or "Staff" not in s["items"]["wizard"]
+    give_item(s, "dwarf", "wizard", "Broadsword")                 # not for the Wizard: carried as an item
+    assert s["items"]["wizard"] == ["Broadsword"] and s["heroes"]["wizard"]["weapons"] == ["Staff"]

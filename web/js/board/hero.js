@@ -26,7 +26,9 @@ function openHero(id) {
   const equip = weapons.length
     ? weapons.map(w => cardThumb(w, "armory", "", w === h.weapon && weapons.length > 1 ? "Weapon (in use)" : "Weapon"))
     : [cardThumb("None", "armory", "", "Weapon")];
-  if (h.armor) equip.push(cardThumb(h.armor, "armory", "", "Armor"));
+  // h.armor is the worn pieces as one display string ("Helmet, Shield"); one card each (no card name has a comma).
+  const pieces = a => (a || "").split(",").map(s => s.trim()).filter(Boolean);
+  pieces(h.armor).forEach(a => equip.push(cardThumb(a, "armory", "", "Armor")));
   const bag = itemCells(id, items).concat(usedItems.map(it => cardThumb(it, null, "Used")));
   const html = `
     <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : h.escaped ? " (escaped)" : " (fallen)"}</h2>

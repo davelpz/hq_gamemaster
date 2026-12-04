@@ -50,6 +50,7 @@ from typing import Any
 
 from .. import cards, roster
 from . import CAMPAIGN_SCHEMA, Illegal
+from .combat import usable_weapon
 from .ending import survivors
 from .figures import label
 from .schema import Campaign, CampaignHero, GameState, Hero
@@ -169,7 +170,10 @@ def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) 
         h.pop("moveDice", None)
         h.pop("diagonal", None)
         h.update(hero_stats(hid, ch))
-        h["weapons"] = list(ch.get("weapons", []))        # every weapon carried; any can be used mid-quest
+        # Every weapon carried; any can be used mid-quest. A weapon the hero may use that sits among their
+        # items (a fallen friend's, picked up, in a save from before heirs got weapons) is carried as one too.
+        loose = [it for it in ch.get("items", []) if usable_weapon(hid, it) and it not in ch.get("weapons", [])]
+        h["weapons"] = list(ch.get("weapons", [])) + loose
         h["gold"] = ch.get("gold", 0)
         h["alive"] = True
         if ch.get("name"):
@@ -177,8 +181,11 @@ def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) 
         if ch.get("titles"):
             h["titles"] = list(ch["titles"])
         h.pop("escaped", None)
-        if ch.get("items"):
-            state["items"][hid] = list(ch["items"])
+        if not h.get("weapon") and h["weapons"]:
+            h.update(hero_stats(hid, {**ch, "weapon": h["weapons"][0]}))    # nothing in hand: take one up
+        bag = [it for it in ch.get("items", []) if it not in loose]
+        if bag:
+            state["items"][hid] = bag
 
 
 def carried_treasure(campaign: Campaign) -> dict[str, int]:
@@ -235,7 +242,12 @@ def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outco
                 raise Illegal(f"{heir!r} cannot pick up the {label(hid)}'s things (not a living hero).")
             hh = campaign["heroes"][heir]
             hh["gold"] += ch["gold"]
-            hh["items"] += ch["weapons"] + ch["armor"] + ch["items"]   # they choose what to use in the armory
+            # Weapons the heir may use join their weapons (any can be used next quest); armor and the rest go
+            # into their items, to put on in the armory. A second copy of a weapon they own, or one they may
+            # not use, goes into items too.
+            usable = [w for w in ch["weapons"] if usable_weapon(heir, w) and w not in hh["weapons"]]
+            hh["weapons"] += usable
+            hh["items"] += [w for w in ch["weapons"] if w not in usable] + ch["armor"] + ch["items"]
             summary["heroes"][hid] = {"died": True, "pickedUpBy": heir, "things": things, "gold": ch["gold"]}
         else:
             stolen = [t for t in things if cards.find(t, "artifacts")]
