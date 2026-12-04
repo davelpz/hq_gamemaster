@@ -69,7 +69,7 @@ def test_attacks_per_weapon():
     s = corridor(orc("or9", 13, 12), orc("or8", 12, 16), moves=0)
     s["heroes"]["barbarian"]["weapons"] = ["Broadsword", "Crossbow", "Dagger"]
     t = op.turn_options(s)
-    assert t["near"] == ["or9"]
+    assert t["near"] == ["or9", "or8"]                 # the crossbow and the dagger reach or8 from here
     assert t["attacks"]["or9"] == [{"weapon": "Broadsword", "how": "melee"}, {"weapon": "Dagger", "how": "melee"}]
     assert t["attacks"]["or8"] == [{"weapon": "Crossbow", "how": "shoot"}, {"weapon": "Dagger", "how": "throw"}]
 

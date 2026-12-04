@@ -354,7 +354,7 @@ function renderSide() {
     if (t.leaveBlock) hint = "The ceiling is coming down! Click a square next to you to scramble clear: that ends your turn.";
     else if ((to.jumps || []).length && !hint) hint = "Blue squares: jump the trap (2 moves, a skull means you fall in).";
     if (hint) { /* a trap hint (above) wins */ }
-    else if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are next to you. Click the one to attack.";
+    else if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are in reach (red rings). Click the one to attack.";
     else if (ui.selected && S.monsters[ui.selected] && !opts.length) hint = "Move next to a monster to attack it.";
     else if (!target && Object.values(to.attacks || {}).some(l => l.some(o => o.how === "shoot" || o.how === "throw"))) hint = "Click a monster to shoot or throw at it.";
   }
