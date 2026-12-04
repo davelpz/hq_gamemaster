@@ -205,6 +205,12 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   key revealing the throne's secret door, which a secret door search never finds: new secret door field
   `search: false`; the gas chest; the Talisman of Lore). Note A's half-filled flask follows the Potion of
   Healing card (1 red die), as Dave ruled for Quest 2.
+- #38 (escape and quest-end rules, `hqgm/rules/ending.py`): the quest file's `win` (monsters killed, an item
+  carried, chests carried, an ally home) and everyone home on the stairway mark the quest won
+  (`game/state.questOver`, a "Quest complete!" banner); every hero fallen marks it lost. `go` then has
+  Claude end it with its closing words. Escape quests (`escape: true`): a hero who reaches the stairway leaves
+  the board as `escaped` and counts as a survivor. Quests 1 to 5 have their `win`. Found on the way: when the
+  first hero in turn order fell on their own turn, play skipped to Zargon; fixed.
 - One command for Claude (3 Dec 2026): the players type **go** instead of ZT or resolve. `get_situation`
   says what is waiting (`next`: resolve, zargon_turn or wait, with a reason), and the board's hints say
   "Type go in Claude". ZT and resolve still work.

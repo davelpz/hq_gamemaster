@@ -50,6 +50,7 @@ from typing import Any
 
 from .. import cards, roster
 from . import CAMPAIGN_SCHEMA, Illegal
+from .ending import survivors
 from .figures import label
 from .schema import Campaign, CampaignHero, GameState, Hero
 
@@ -67,7 +68,7 @@ def quest_rewards(state: GameState, quest: dict[str, Any], outcome: str) -> dict
     """What the quest file's ``reward`` and ``bounty`` (see the module docstring) pay at its end: ``gold``
     {hero: coins}, ``titles`` {hero: [titles]} and ``lines`` (what to tell the players), for the heroes still
     alive. Pure: :func:`end_quest` applies it."""
-    alive = [h for h in state["heroes"] if state["heroes"][h].get("alive")]
+    alive = survivors(state)                  # on the board, or escaped by the stairs (hqgm.rules.ending)
     gold: dict[str, int] = {}
     titles: dict[str, list[str]] = {}
     lines: list[str] = []
@@ -175,6 +176,7 @@ def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) 
             h["name"] = ch["name"]
         if ch.get("titles"):
             h["titles"] = list(ch["titles"])
+        h.pop("escaped", None)
         if ch.get("items"):
             state["items"][hid] = list(ch["items"])
 
@@ -205,7 +207,7 @@ def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outco
     give = give or {}
     summary: dict[str, Any] = {"quest": quest["id"], "outcome": outcome, "heroes": {}}
     order = list(state["heroes"])
-    dead = [h for h in order if not state["heroes"][h].get("alive")]
+    dead = [h for h in order if h not in survivors(state)]
     for hid in order:
         sh = state["heroes"][hid]
         ch = campaign["heroes"].setdefault(hid, fresh_hero(hid))
@@ -290,6 +292,7 @@ def to_armory(state: GameState, quest: dict[str, Any], campaign: Campaign) -> No
     """game/state between quests: phase "armory", heroes restored (stats from the campaign)."""
     state["phase"], state["active"], state["pending"], state["requests"] = "armory", None, [], []
     state["zargonDone"], state["dice"] = False, None
+    state.pop("questOver", None)
     state["turn"] = None  # type: ignore[typeddict-item]  # null between hero turns (schema.GameState.turn)
     apply_to_state(state, quest, campaign)
     for h in state["heroes"].values():

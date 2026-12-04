@@ -29,7 +29,7 @@ function openHero(id) {
   if (h.armor) equip.push(cardThumb(h.armor, "armory", "", "Armor"));
   const bag = itemCells(id, items).concat(usedItems.map(it => cardThumb(it, null, "Used")));
   const html = `
-    <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : " (fallen)"}</h2>
+    <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : h.escaped ? " (escaped)" : " (fallen)"}</h2>
       <div class="sub">${(h.titles || []).length ? `<b class="htitle">${esc(h.titles.join(", "))}</b> · ` : ""}${hm.role || ""} · Movement 2d6</div></div>
       <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
     <div class="mbody">
@@ -84,7 +84,7 @@ function itemCells(id, items) {
       let opts = [];
       if (itemPick.mode === "give") opts = others.map(o => [o, HERO_META[o].label]);
       else if (opt.target === "monster") opts = Object.values(S.monsters || {}).map(m => [m.id, `${m.name || MON_META[m.t][0]} (${m.id})`]);
-      else if (opt.target === "fallen") opts = S.order.filter(o => !S.heroes[o].alive).map(o => [o, HERO_META[o].label]);
+      else if (opt.target === "fallen") opts = S.order.filter(o => !S.heroes[o].alive && !S.heroes[o].escaped).map(o => [o, HERO_META[o].label]);
       pick = `<div class="itempick">${opts.map(([v, l]) => `<button type="button" class="tgt" data-pick="${esc(v)}">${esc(l)}</button>`).join("") || '<span class="muted">No one to choose.</span>'}</div>`;
     }
     return itemThumb(it, (acts.length ? `<div class="itemacts">${acts.join("")}</div>` : "") + pick);

@@ -175,7 +175,7 @@ function renderBoard() {
   }
   // fallen heroes: tipped-over token with a skull badge (cosmetic only, does not block movement)
   for (const id of S.order) {
-    const hh = S.heroes[id]; if (!hh || hh.alive) continue;
+    const hh = S.heroes[id]; if (!hh || hh.alive || hh.escaped) continue;     // an escaped hero has left the board
     const cx = (hh.x+.5)*CS, cy = (hh.y+.5)*CS;
     const f = heroFxActive(id, "fall");
     const gg = el("g", { "pointer-events": "none" }, g);
@@ -253,7 +253,12 @@ function renderSide() {
   $("round").textContent = S ? `Round ${S.round||1}` : "";
   // banner
   const b = $("banner");
-  if (S.phase === "heroes") {
+  if (S.questOver && S.phase !== "armory") {
+    // The quest can be ended (hqgm.rules.ending): the goal is done and everyone is home, or every hero fell.
+    const won = S.questOver.outcome === "won";
+    b.className = won ? "banner" : "banner zargon";
+    b.innerHTML = `<div class="eyebrow">${won ? "The quest is won" : "The quest is lost"}</div><div class="who">${won ? "Quest complete!" : "All is lost"}</div><div class="what">${esc(S.questOver.why)}. Type go in Claude to end the quest.</div>`;
+  } else if (S.phase === "heroes") {
     const hm = HERO_META[S.active];
     b.className = "banner";
     const esc_ = S.turn.allyRoll != null ? escortedBy(S.active) : null;
@@ -365,9 +370,9 @@ function renderHeroCards() {
   // heroes
   $("heroes").innerHTML = S.order.map(id => {
     const h = S.heroes[id], hm = HERO_META[id];
-    return `<button type="button" class="hero${S.active===id?" active":""}${h.alive?"":" dead"}" data-hero="${id}" aria-label="${hm.label} details">
+    return `<button type="button" class="hero${S.active===id?" active":""}${h.alive?"":h.escaped?" escaped":" dead"}" data-hero="${id}" aria-label="${hm.label} details">
       <div class="top">
-        <span class="name"><span class="dot" style="background:${hm.color}"></span>${hm.label}${h.alive?"":" ✝"}</span>
+        <span class="name"><span class="dot" style="background:${hm.color}"></span>${hm.label}${h.alive||h.escaped?"":" ✝"}</span>
         <span class="gauges">
           <span class="gauge" title="Body ${h.body}/${h.maxBody}">${pie(h.body, h.maxBody, "#6fae6a")}${h.body}</span>
           <span class="gauge" title="Mind ${h.mind}/${h.maxMind}">${pie(h.mind, h.maxMind, "#6f8fd1")}${h.mind}</span>

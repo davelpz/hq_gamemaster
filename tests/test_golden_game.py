@@ -51,7 +51,8 @@ class DiceStream:
 
 def normalize(state: dict, keep_log: int | None = None) -> dict:
     s = copy.deepcopy(state)
-    added = ("rev", "by", "board", "notesTaken", "seenCells", "schemaVersion", "killedBy", "killedType", "dying")
+    added = ("rev", "by", "board", "notesTaken", "seenCells", "schemaVersion", "killedBy", "killedType", "dying",
+             "questOver")
     for k in added:   # added after M2
         s.pop(k, None)
     if s.get("fx"):
@@ -59,6 +60,8 @@ def normalize(state: dict, keep_log: int | None = None) -> dict:
         s["fx"].pop("ts", None)
     for f in (s.get("furniture") or {}).values():
         f.pop("note", None)
+    # The quest-end line (hqgm.rules.ending, issue #38) is new on the server: the M2 board never wrote it.
+    s["log"] = [e for e in s.get("log", []) if not str(e.get("m", "")).startswith(("The quest is lost.", "The quest is won!"))]
     if keep_log is not None:
         s["log"] = s.get("log", [])[-keep_log:]
     for e in s.get("log") or []:            # the request hint was "Type resolve in Claude" until "go" (3 Dec 2026)
@@ -105,7 +108,12 @@ def test_golden_game_replays_exactly(stream):
         assert got == expected, f"record {n} ({kind} {intent}) differs"
 
     assert stream.i == len(GAME["dice"]), "every recorded die was used, no more and no fewer"
-    assert normalize(state) == normalize(GAME["final"])
+    final, got = normalize(GAME["final"]), normalize(state)
+    # The log is capped (LOG_MAX): the server's quest-end line pushed one old line off the front, so compare the
+    # lines both still hold.
+    n = min(len(final["log"]), len(got["log"]))
+    final["log"], got["log"] = final["log"][-n:], got["log"][-n:]
+    assert got == final
     assert state["phase"] == "over"
 
 

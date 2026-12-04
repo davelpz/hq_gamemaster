@@ -44,6 +44,7 @@ class Hero(TypedDict, total=False):
     poisonDamage: int         # Body lost to poison, for the Venom Antidote
     carrying: str             # a chest carried off (Quest 4)
     titles: list[str]         # from the campaign, for display (Quest 14: "Champion")
+    escaped: bool             # left by the stairs in an escape quest (hqgm.rules.ending): not alive, but survives
     rockSkin: int
 
 
@@ -150,6 +151,7 @@ class GameState(TypedDict, total=False):
     seenCells: list[str]
     seenM: list[str]
     dead: list[str]
+    questOver: dict[str, str]  # {"outcome": "won" | "failed", "why"} while the quest can be ended (rules.ending)
     dying: list[str]          # heroes at the moment of death (effects.fall): saved, or let fall (let_fall)
     killedBy: dict[str, str]  # monster id -> the hero who destroyed it (a prize for the killer)
     killedType: dict[str, str]  # monster id -> its type, for those in killedBy (a bounty by type, Quest 11)

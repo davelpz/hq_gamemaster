@@ -270,7 +270,8 @@ function nextToast() {
   t.classList.add("show"); clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.classList.remove("show"); setTimeout(nextToast, 380); }, T(kind ? 3600 : 3200));
 }
-// Fall / rise effects: detected by comparing each hero's alive flag between renders.
+// Fall / rise effects: detected by comparing each hero's alive flag between renders. A hero who leaves by the
+// stairs in an escape quest (escaped, hqgm.rules.ending) is not alive either: that is an "escape", not a fall.
 let prevAlive = null; const heroFx = {};
 const FX_MS = T(1300);
 function heroFxActive(id, type) {
@@ -281,7 +282,8 @@ function checkHeroFx() {
   const now = {}; for (const [id, h] of Object.entries(S.heroes || {})) now[id] = !!h.alive;
   const events = [];
   if (prevAlive) for (const id of Object.keys(now)) {
-    if (prevAlive[id] === true && now[id] === false) { heroFx[id] = { type: "fall", t: performance.now() }; events.push(["fall", id]); }
+    if (prevAlive[id] === true && now[id] === false && S.heroes[id].escaped) events.push(["escape", id]);
+    else if (prevAlive[id] === true && now[id] === false) { heroFx[id] = { type: "fall", t: performance.now() }; events.push(["fall", id]); }
     else if (prevAlive[id] === false && now[id] === true) { heroFx[id] = { type: "rise", t: performance.now() }; events.push(["rise", id]); }
   }
   prevAlive = now;

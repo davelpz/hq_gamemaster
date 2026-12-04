@@ -244,6 +244,8 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | quest `start` | `[[x, y], ...]` in party order instead of the stairway | 6, 9 |
 | quest `wandering: null` + `wanderingText` | no wandering monster, a line of text instead | 10 |
 | quest `reward` (issue #39) | one or a list of `{"gold": n, "split": true?, "title": "...", "when": "won" or {"killed": [ids]}, "condition": "..."}`, paid by `end_quest` to the surviving heroes (`split` divides the gold, rounded down; a title goes into the campaign hero's `titles`) | 2, 3, 4, 7, 8, 12, 14 |
+| quest `win` (issue #38) | one condition or a list (any one): `killed` (ids or "all"), `carried` (an item a hero holds), `carrying` (`{"item", "count"}`), `allyHome` (ally id), `home` (default true: every hero on the board is on the stairway). The server keeps `game/state.questOver` and `go` tells Claude to end the quest (`hqgm/rules/ending.py`) | 1 to 5, all later quests |
+| quest `escape` (issue #38) | true: a hero who steps onto the stairway leaves the board (`escaped`), a survivor at the end | 6, 9, 10 |
 | quest `bounty` (issue #39) | `{"goblin": 10, ...}`: gold to the surviving hero who destroyed each monster of that type (`killedBy`, `killedType`) | 11 |
 
 Quest notes written before this (`revealAll`, `openAllDoors`, `ally`, `title`, `scroll` on the note itself) are

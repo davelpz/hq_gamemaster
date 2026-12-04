@@ -2,6 +2,12 @@
  "id": 4,
  "name": "Prince Magnus' Gold",
  "goal": "Recover the three treasure chests and bring them, and all of the gold, back to the stairway.",
+ "win": {
+  "carrying": {
+   "item": "Royal Chest",
+   "count": 3
+  }
+ },
  "parchment": "Three treasure chests have been stolen while being taken to the King. A reward of 240 gold coins has been offered to any group of heroes who return the chests and all of the gold. The thieves are a well-known band of orcs whose lair is in the Dark Mountains. They are led by Gulthor, a Dread warrior.",
  "reward": {
   "gold": 240,

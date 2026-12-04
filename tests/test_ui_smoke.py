@@ -351,6 +351,24 @@ def test_a_fallen_hero_is_offered_a_save_at_the_moment_of_death(page, live_serve
     page.wait_for_function("(S.options.dying || []).length === 0 && S.heroes.elf.alive === false")
 
 
+def test_the_board_says_when_the_quest_can_be_ended(page, live_server):
+    """Issue #38: with Verag destroyed and every hero on the stairway, the banner says the quest is complete
+    and to type go; an escaped hero is stamped ESCAPED, not FALLEN, and leaves no token behind."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"escaped": True, "alive": False}}})
+    page.wait_for_function("S.heroes.elf.escaped === true")
+    expect(page.locator('#heroes [data-hero="elf"]')).to_have_class(re.compile(r"(^|\s)escaped(\s|$)"))
+    expect(page.locator('#heroes [data-hero="elf"]')).not_to_have_class(re.compile(r"(^|\s)dead(\s|$)"))
+    # Verag is destroyed; the next Zargon tool call (any action) checks the quest. Everyone left on the board
+    # is still on the stairway, where they started.
+    mcp_merge(live_server.mcp_url, {"dead": ["ga1"]})
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"barbarian": {"x": 1}}},
+                                                       "reason": "back on the stairs"})["ok"]
+    expect(page.locator("#banner")).to_contain_text("Quest complete!", timeout=10000)
+    expect(page.locator("#banner")).to_contain_text("Type go in Claude to end the quest")
+
+
 def test_a_crossbow_shot_is_offered_without_picking_the_monster(page, live_server):
     """Dave, 3 Dec 2026: the Dwarf could shoot the Abomination, but no button showed until it was clicked, and
     only monsters next to the hero were ringed. Every monster in reach of any weapon carried is ringed now, and

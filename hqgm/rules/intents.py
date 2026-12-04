@@ -25,7 +25,7 @@ from typing import Any
 
 from .. import dice, roster
 from ..board import cell_key, door_cells, reg
-from . import STATE_SCHEMA, Illegal, allies, effects, traps
+from . import STATE_SCHEMA, Illegal, allies, effects, ending, traps
 from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
@@ -192,6 +192,7 @@ def step(state: GameState, quest: dict[str, Any], to: list[int] | tuple[int, int
     if other and traps.in_pit(state, x, y):
         raise Illegal("Another hero is down in that pit.")
     leaving_rubble = turn.get("leaveBlock")
+    came_from_stairs = on_stairs(state, h["x"], h["y"])
     h["x"], h["y"] = x, y
     turn["moveLeft"] = turn["moveLeft"] - 1
     turn["moved"] = True
@@ -211,6 +212,11 @@ def step(state: GameState, quest: dict[str, Any], to: list[int] | tuple[int, int
             return found
         if turn.get("actionDone"):
             turn["moveLeft"] = 0
+    if quest.get("escape") and on_stairs(state, x, y) and not came_from_stairs:
+        # An escape quest (6, 9, 10): reaching the stairway takes the hero off the board (hqgm.rules.ending).
+        ending.escape(state, hid)
+        end_turn(state)
+        return found
     traps.on_step(state, quest, hid, fx)
     if leaving_rubble and state.get("turn") is turn:
         traps.left_block(state, hid)          # stepping off a fallen block ends the turn

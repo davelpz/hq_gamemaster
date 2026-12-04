@@ -76,7 +76,10 @@ def end_turn(state: GameState) -> None:
         later = [h for h in full[full.index(active) + 1:] if h in order]
         i = order.index(later[0]) - 1 if later else len(order) - 1
     state["dice"] = None
-    if 0 <= i < len(order) - 1:
+    # i is the place before the next hero: -1 when the first hero in turn order fell (or escaped) on their own
+    # turn and the next living hero is the first in the list (it used to pass straight to Zargon then).
+    gone = active in (state.get("order") or []) and active not in order
+    if (0 <= i or (gone and i == -1)) and i < len(order) - 1:
         nxt = order[i + 1]
         state["active"] = nxt
         fresh_turn(state, nxt)

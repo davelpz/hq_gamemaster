@@ -2,6 +2,9 @@
  "id": 2,
  "name": "The Rescue of Sir Ragnar",
  "goal": "Find Sir Ragnar and bring him back to the stairway alive.",
+ "win": {
+  "allyHome": "ragnar"
+ },
  "parchment": "Sir Ragnar, one of the King's most powerful knights, has been captured. There is reason to believe that he is being held prisoner by Ulag, the orc warlord. You are to find Sir Ragnar and bring him back to the stairway. Prince Magnus offers a reward of 240 gold coins, to be divided among the heroes, if they rescue Sir Ragnar. No reward is earned if Sir Ragnar is killed during the escape.",
  "reward": {
   "gold": 240,
