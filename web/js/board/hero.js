@@ -29,6 +29,11 @@ function openHero(id) {
   // h.armor is the worn pieces as one display string ("Helmet, Shield"); one card each (no card name has a comma).
   const pieces = a => (a || "").split(",").map(s => s.trim()).filter(Boolean);
   pieces(h.armor).forEach(a => equip.push(cardThumb(a, "armory", "", "Armor")));
+  // Quest 6: the hero's own kit is locked away (h.taken) until they collect it; shown stamped, not usable.
+  const kit = h.taken || null;
+  const takenCards = kit ? [...(kit.weapons || []).map(w => cardThumb(w, "armory", "Taken", "Weapon")),
+    ...pieces(kit.armor).map(a => cardThumb(a, "armory", "Taken", "Armor")),
+    ...(kit.items || []).map(it => cardThumb(it, null, "Taken"))] : [];
   const bag = itemCells(id, items).concat(usedItems.map(it => cardThumb(it, null, "Used")));
   const html = `
     <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : h.escaped ? " (escaped)" : " (fallen)"}</h2>
@@ -40,9 +45,10 @@ function openHero(id) {
       <div class="gold-row"><div style="display:flex;align-items:center;gap:10px"><span class="coin">G</span><div><div class="lab">Gold Coins</div><div class="amt">${h.gold || 0}g</div></div></div>
         <div class="adj"><button type="button" class="minus" data-act="body-" ${h.body <= 0 ? "disabled" : ""}>&minus;1 Body</button><button type="button" class="plus" data-act="body+" ${h.body >= h.maxBody ? "disabled" : ""}>+1 Body</button></div></div>
       <div><div class="sec">Equipment</div><div class="cardgrid">${equip.join("")}</div></div>
+      ${kit ? `<div><div class="sec">Taken from them</div><div class="muted">No weapons, armor, items or spells until the ${hm.label} collects this equipment.</div>${takenCards.length ? `<div class="cardgrid">${takenCards.join("")}</div>` : ""}</div>` : ""}
       <div><div class="sec">Items (${items.length})</div>${bag.length ? `<div class="cardgrid">${bag.join("")}</div>` : `<div class="muted">No items yet. Treasure and potions show up here.</div>`}
         ${itemMsg ? `<div class="spellmsg" role="alert">${esc(itemMsg)}</div>` : ""}</div>
-      ${schools.length ? `<div><div class="sec">Spells (${totalLeft} left)</div>
+      ${schools.length ? `<div><div class="sec">Spells (${totalLeft} left${kit ? ", none can be cast yet" : ""})</div>
         ${schools.length > 1 ? `<div class="chips" style="margin-bottom:12px">${schools.map(sc => `<button type="button" class="chip school${openSchool === sc ? " on" : ""}" data-school="${sc}" aria-pressed="${openSchool === sc}">${sc} (${left(sc)})</button>`).join("")}</div>` : ""}
         <div class="cardgrid">${book.filter(c => c.school === openSchool).map(c => cardThumb(c.name, "spells", c.used ? "Cast" : "")).join("")}</div></div>` : ""}
     </div>

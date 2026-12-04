@@ -1,0 +1,151 @@
+"""Equipment taken until it is found (issue #41, Quest 6: Legacy of the Orc Warlord).
+
+Quest 6 starts with the heroes in Grak's cell, robbed: "They may not use any equipment (weapons, armor,
+potions, etc.) or cast any spells until they locate their equipment. A hero with no weapons or armor rolls 1
+Attack die and 2 Defend dice." Note A: the equipment is in a cupboard; "When the room is searched for
+treasure, the equipment is found. Each remaining hero must then enter the room to collect their belongings."
+
+In the quest file:
+* ``"equipmentTaken": {"attack": 1, "defend": 2}`` takes every hero's kit at the start, and gives them those
+  dice instead (the Quest Book's numbers, so no rules code names them);
+* a note runs ``{"do": "findEquipment"}`` (hqgm.rules.events), normally a treasure note with ``once``: the
+  equipment is found in that note's room (game/state ``equipmentRoom``).
+
+In game/state, a robbed hero carries their kit in ``heroes[id].taken`` (:func:`take`): weapons, the weapon in
+hand, armor, items and the numbers that came from them (Attack, Defend, Body and Mind from artifacts, plate
+mail's movement, a long weapon's diagonal). While ``taken`` is there the hero fights bare-handed, casts no
+spells (:func:`spell_block`) and uses no items (:func:`item_block`), even ones found on the way, as the Quest
+Book says "any equipment". Their spell cards stay theirs, uncast. Once the equipment is found, every living
+hero who stands in that room gets theirs back (:func:`collect`, after every action through events.check).
+
+A hero who leaves the quest without collecting it still takes it home: :func:`kit` is what
+hqgm.rules.campaign.end_quest reads. The Quest Book does not say otherwise; Zargon can rule it lost.
+
+What it does not own: when a note runs (hqgm.rules.events), the campaign kit and its numbers
+(hqgm.rules.campaign.hero_stats), and how the board shows it (web/js/board/hero.js).
+"""
+
+from __future__ import annotations
+
+from typing import Any, cast
+
+from .. import roster
+from ..board import reg
+from .figures import label
+from .reveal import log
+from .schema import GameState, Hero
+
+# What the kit changes on the hero record, saved in ``taken`` and put back by :func:`give_back`.
+KIT_FIELDS = ("weapon", "weapons", "armor", "attack", "defend", "moveDice", "diagonal", "spellRing")
+
+
+def taken(h: Hero) -> bool:
+    """Is this hero's equipment taken (and not collected yet)?"""
+    return bool(h.get("taken"))
+
+
+def take(state: GameState, quest: dict[str, Any]) -> None:
+    """At the start of a quest with ``equipmentTaken``: every hero's kit goes into ``taken``, and they are left
+    with the quest's bare dice, no weapon, no armor, no items, and the Body and Mind of their character card
+    (an artifact's bonus point is in the cupboard too). Does nothing in other quests or to a hero already
+    robbed, so calling it twice is safe."""
+    bare = quest.get("equipmentTaken")
+    if not bare:
+        return
+    items = state.setdefault("items", {})
+    for hid, hero in state["heroes"].items():
+        if taken(hero):
+            continue
+        h = cast(dict[str, Any], hero)        # the kit fields are read and written by name
+        kit: dict[str, Any] = {k: h[k] for k in KIT_FIELDS if h.get(k) is not None}
+        kit["weapons"] = list(h.get("weapons") or ([h["weapon"]] if h.get("weapon") else []))
+        kit["items"] = list(items.get(hid) or [])
+        kit["maxBody"], kit["maxMind"] = h.get("maxBody", h.get("body", 0)), h.get("maxMind", h.get("mind", 0))
+        card = roster.hero(hid)
+        for k in KIT_FIELDS:
+            h.pop(k, None)
+        h["weapon"], h["weapons"], h["armor"] = None, [], None
+        h["attack"], h["defend"] = int(bare.get("attack", 1)), int(bare.get("defend", card["defend"]))
+        h["maxBody"], h["maxMind"] = int(card["body"]), int(card["mind"])
+        h["body"], h["mind"] = min(h.get("body", h["maxBody"]), h["maxBody"]), min(h.get("mind", h["maxMind"]), h["maxMind"])
+        h["taken"] = kit
+        items[hid] = []
+
+
+def give_back(state: GameState, hid: str) -> list[str]:
+    """Hero ``hid`` collects their equipment: the kit's numbers come back, the extra Body and Mind an artifact
+    gives are added (wounds stay), and anything found on the way stays in the bag after their own items.
+    Returns the names of what they got back, for the log."""
+    h = cast(dict[str, Any], state["heroes"][hid])
+    kit = h.pop("taken", None)
+    if not kit:
+        return []
+    found_weapons = [w for w in (h.get("weapons") or []) if w not in kit["weapons"]]
+    for k in KIT_FIELDS:
+        h.pop(k, None)
+        if kit.get(k) is not None:
+            h[k] = kit[k]
+    h["weapons"] = list(kit["weapons"]) + found_weapons
+    h["weapon"] = kit.get("weapon")
+    h["armor"] = kit.get("armor")
+    for cur, top in (("body", "maxBody"), ("mind", "maxMind")):
+        more = int(kit.get(top, h.get(top, 0))) - int(h.get(top, 0))
+        h[top] = h.get(top, 0) + more
+        if h.get("alive"):
+            h[cur] = h.get(cur, 0) + more
+    bag = state.setdefault("items", {})
+    bag[hid] = list(kit.get("items") or []) + list(bag.get(hid) or [])
+    return list(kit["weapons"]) + ([kit["armor"]] if kit.get("armor") else []) + list(kit.get("items") or [])
+
+
+def found(state: GameState, room: str | None) -> list[str]:
+    """The equipment has been found in ``room`` (the ``findEquipment`` effect). Every hero already there gets
+    theirs at once; the rest when they come in. Returns who collected it now."""
+    if not room:
+        return []
+    state["equipmentRoom"] = room
+    log(state, "The heroes' equipment is found! Each hero collects their own by entering this room.", True)
+    return collect(state)
+
+
+def collect(state: GameState) -> list[str]:
+    """Every living hero who stands in the room where the equipment was found, and has not collected theirs,
+    gets it back. Called after every action (hqgm.rules.events.check); cheap when nothing is taken."""
+    room = state.get("equipmentRoom")
+    if not room:
+        return []
+    out = []
+    for hid, h in state["heroes"].items():
+        if taken(h) and h.get("alive") and reg(h["x"], h["y"]) == room:
+            give_back(state, hid)
+            log(state, f"The {label(hid)} collects their equipment"
+                + (" and can cast spells again." if roster.spell_schools(hid) else "."), True)
+            out.append(hid)
+    return out
+
+
+def kit(state: GameState, hid: str) -> dict[str, Any]:
+    """What the hero owns in this quest, collected or not: ``weapons``, ``weapon`` and ``items`` (their own
+    kit, if it is still in the cupboard, plus whatever they carry). For the campaign at the quest's end."""
+    h = state["heroes"][hid]
+    carried = list((state.get("items") or {}).get(hid, []))
+    weapons = list(h.get("weapons") or [])
+    t = h.get("taken")
+    if not t:
+        return {"weapons": weapons, "weapon": h.get("weapon"), "items": carried}
+    return {"weapons": list(t.get("weapons") or []) + [w for w in weapons if w not in (t.get("weapons") or [])],
+            "weapon": t.get("weapon"), "items": list(t.get("items") or []) + carried}
+
+
+def spell_block(h: Hero, hid: str) -> str | None:
+    """Why the hero cannot cast a spell now, or None."""
+    if taken(h):
+        return f"The {label(hid)} cannot cast spells until they collect their equipment."
+    return None
+
+
+def item_block(h: Hero, hid: str) -> str | None:
+    """Why the hero cannot use an item now, or None."""
+    if taken(h):
+        return f"The {label(hid)} cannot use any equipment until they collect their own."
+    return None

@@ -13,7 +13,8 @@ still check everything (hqgm.rules.intents, combat, traps); these options are a 
 
 Shape (``None`` parts are left out by the board)::
 
-    {"heroes": {hid: {"spells": [{name, school, target, text, used}], "items": [{name, use, target}]}},
+    {"heroes": {hid: {"spells": [{name, school, target, text, used}], "items": [{name, use, target}],
+                      "taken": bool}},                       # equipment taken (Quest 6): no spells, no items
      "turn": None | {
          "hero": hid,
          "move": None | {"ends": ["x,y", ...], "prev": {"x,y": "x,y"}},     # paths: follow prev back
@@ -39,6 +40,7 @@ from typing import Any
 from .. import cards, roster
 from ..board import cell_key, door_cells, in_bounds, parse_edge, reg
 from . import effects as fx_
+from . import equipment
 from .combat import FISTS, hero_weapons
 from .figures import ORTHOGONAL, ally_at, hero_at, known_traps, label, living_allies, monster_squares, on_stairs, rubble
 from .geometry import can_melee, can_melee_diagonal, los, step_edge_blocks
@@ -266,12 +268,15 @@ def spellbook(state: GameState, hid: str) -> list[dict[str, Any]]:
 
 def item_options(state: GameState, hid: str) -> list[dict[str, Any]]:
     """What the hero carries, in order: ``use`` when the card can be drunk or invoked (hqgm.rules.items has a
-    handler and it is not a passive or worn card), and the kind of ``target`` it asks for."""
+    handler and it is not a passive or worn card), and the kind of ``target`` it asks for. Nothing can be used
+    while the hero's equipment is taken (Quest 6, hqgm.rules.equipment)."""
     out = []
+    robbed = equipment.taken(state["heroes"][hid]) if hid in state["heroes"] else False
     for it in (state.get("items") or {}).get(hid, []):
         handler = ITEMS.get(cards.norm(it))
         worn = cards.flag(it, "passive") or (cards.find(it) or {}).get("slot") in WORN_SLOTS
-        out.append({"name": it, "use": bool(handler) and not worn, "target": handler.target if handler else None})
+        out.append({"name": it, "use": bool(handler) and not worn and not robbed,
+                    "target": handler.target if handler else None})
     return out
 
 
@@ -288,16 +293,17 @@ def death_saves(state: GameState) -> list[dict[str, Any]]:
     heroes = state["heroes"]
     for hid in fx_.dying(state):
         choices: list[dict[str, Any]] = []
-        for it in (state.get("items") or {}).get(hid, []):
+        robbed = equipment.taken(heroes[hid])                 # Quest 6: no potions, no spells
+        for it in [] if robbed else (state.get("items") or {}).get(hid, []):
             handler = ITEMS.get(cards.norm(it))
             if handler and handler.fallen and not handler.target:
                 choices.append({"label": f"Drink the {it}", "action": "use_item", "args": {"hero": hid, "item": it}})
-        for c in spellbook(state, hid):
+        for c in [] if robbed else spellbook(state, hid):
             if not c["used"] and cards.flag(c["name"], "atDeath", "spells"):
                 choices.append({"label": f"Cast {c['name']} on themself", "action": "cast_spell",
                                 "args": {"hero": hid, "spell": c["name"], "target": hid, "at_death": True}})
         for oid, o in heroes.items():
-            if oid == hid or not o.get("alive") or o.get("mind", 0) < 1:
+            if oid == hid or not o.get("alive") or o.get("mind", 0) < 1 or equipment.taken(o):
                 continue
             if any(c["name"] == "Water of Healing" and not c["used"] for c in spellbook(state, oid)):
                 choices.append({"label": f"The {label(oid)} casts Water of Healing (1 Mind)",
@@ -333,7 +339,7 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
     # the board rings them all and picks the target when there is only one (Dave, 3 Dec 2026: the Dwarf's
     # crossbow shot did not show, because only monsters next to him were marked).
     out["near"] = list(out["attacks"])
-    out["canCast"] = bool(roster.spell_schools(hid))
+    out["canCast"] = bool(roster.spell_schools(hid)) and not equipment.taken(h)
     out["searchTreasure"] = bool(reg(h["x"], h["y"]))
     out["freeVines"] = [vid for vid, v in state["heroes"].items() if v.get("alive") and fx_.has(v, "restrained")
                         and (vid == hid or abs(v["x"] - h["x"]) + abs(v["y"] - h["y"]) == 1)]
@@ -351,7 +357,8 @@ def _beside_door(h: Hero, key: str) -> bool:
 
 def hero_options(state: GameState) -> dict[str, Any]:
     """Everything the board offers: each hero's cards, and the active hero's turn options."""
-    return {"heroes": {hid: {"spells": spellbook(state, hid), "items": item_options(state, hid)}
+    return {"heroes": {hid: {"spells": spellbook(state, hid), "items": item_options(state, hid),
+                             "taken": equipment.taken(state["heroes"][hid])}
                        for hid in state.get("order") or list(state.get("heroes") or {})
                        if hid in (state.get("heroes") or {})},
             "turn": turn_options(state), "dying": death_saves(state)}

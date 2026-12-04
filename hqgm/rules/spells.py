@@ -39,7 +39,7 @@ from typing import Any
 from .. import cards, dice
 from ..board import cell_key, in_bounds, reg
 from ..roster import has_tag, monster_name, new_monster, spell_schools
-from . import Illegal, fx_rev
+from . import Illegal, equipment, fx_rev
 from . import effects as fx_
 from .figures import can_see, free_squares_around, label
 from .geometry import edge_blocks
@@ -142,6 +142,8 @@ def cast_hero_spell(state: GameState, quest: dict[str, Any], caster: str, spell:
         raise Illegal(f"{spell!r} is not a hero spell. Hero spells: {', '.join(cards.names('spells'))}.")
     if school not in spell_schools(caster):
         raise Illegal(f"The {label(caster)} does not know {school} spells.")
+    if (why := equipment.spell_block(h, caster)):
+        raise Illegal(why)
     used = (state.get("spellsUsed") or {}).get(caster, [])
     ring_second = False
     if spell in used:

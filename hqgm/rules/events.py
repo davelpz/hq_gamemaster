@@ -30,7 +30,9 @@ hqgm.zargon) and plays each due note once (its letter goes into ``notesTaken``).
   to them (Quest 11's gargoyle); otherwise Zargon moves it on his turn;
 * ``revealSecretDoor`` (``door``): a secret door of the quest appears (Quest 5: Melar's key);
 * ``give`` (``item``; ``to``: "killer", "searcher" or a hero id; ``monster`` for "killer"): a hero gets an
-  item (Quest 6: Grak's cloak for the Wizard; Quest 11: Orc's Bane for whoever kills the Dread warrior).
+  item (Quest 6: Grak's cloak for the Wizard; Quest 11: Orc's Bane for whoever kills the Dread warrior);
+* ``findEquipment``: the heroes' taken equipment is found in the note's room (Quest 6's cupboard,
+  hqgm.rules.equipment); each hero collects theirs on entering it, which :func:`check` looks for.
 
 Treasure notes and trapped chests run ``do`` lists too (hqgm.rules.search): a treasure search that reveals a
 secret door (Quest 5's E), a chest trap that wakes a statue instead of hurting (Quest 11's B).
@@ -51,7 +53,7 @@ from typing import Any, cast
 from .. import cards
 from ..board import reg
 from ..roster import monster_name, monster_stats
-from . import Illegal
+from . import Illegal, equipment
 from .allies import add_ally
 from .combat import attack_now, hero_weapons
 from .figures import label
@@ -186,6 +188,12 @@ def _give(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     return {"give": e["item"], "to": hid}
 
 
+@effect("findEquipment")
+def _find_equipment(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
+    room = _room_of(c.quest, c.letter)
+    return {"equipmentFound": room, "collected": equipment.found(c.state, room)}
+
+
 # ----- running notes -----
 
 def effects_of(note: dict[str, Any]) -> list[dict[str, Any]]:
@@ -255,8 +263,10 @@ def due(state: GameState, quest: dict[str, Any], letter: str, note: dict[str, An
 
 
 def check(state: GameState, quest: dict[str, Any], fx: dict[str, Any], rev: int, now: int) -> list[dict[str, Any]]:
-    """Play every note whose ``when`` has come true, until none is left (one event can set off another).
-    Called after every action; cheap when nothing is due."""
+    """Play every note whose ``when`` has come true, until none is left (one event can set off another), and
+    give back taken equipment to any hero now standing where it was found (Quest 6). Called after every
+    action; cheap when nothing is due."""
+    equipment.collect(state)
     played: list[dict[str, Any]] = []
     for _ in range(20):                         # a guard; real chains are one or two long
         ready = [(letter, hero) for letter, note in (quest.get("notes") or {}).items()

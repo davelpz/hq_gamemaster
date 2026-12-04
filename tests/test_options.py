@@ -9,6 +9,7 @@ import json
 from fastapi.testclient import TestClient
 from rigs import QUEST, orc, turn_of
 
+from hqgm.rules import equipment
 from hqgm.rules import options as op
 from hqgm.server import create_app
 
@@ -138,3 +139,18 @@ def test_doors_vines_chests_and_treasure_searches():
     t = op.turn_options(s)
     assert t["doors"] == ["H:3:18"] and t["freeVines"] == ["dwarf"] and t["pickUp"] == ["ch1"]
     assert t["searchTreasure"] is True and t["canCast"] is False
+
+
+def test_a_hero_whose_equipment_is_taken_is_offered_no_spells_items_or_weapons():
+    """Quest 6 (issue #41, hqgm.rules.equipment): robbed heroes fight bare-handed, cast nothing, use nothing."""
+    q = dict(QUEST, equipmentTaken={"attack": 1, "defend": 2})
+    s = corridor(orc("or1", 13, 12), hero="wizard")
+    equipment.take(s, q)
+    s["items"]["wizard"] = ["Potion of Healing"]
+    o = op.hero_options(s)
+    assert o["heroes"]["wizard"]["taken"] is True and o["heroes"]["wizard"]["items"][0]["use"] is False
+    assert o["turn"]["canCast"] is False
+    assert o["turn"]["attacks"]["or1"] == [{"weapon": "fists", "how": "fists"}]
+    equipment.give_back(s, "wizard")
+    o = op.hero_options(s)
+    assert o["turn"]["canCast"] is True and o["heroes"]["wizard"]["items"][0]["use"] is True
