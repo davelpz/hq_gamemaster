@@ -327,11 +327,28 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
                 out.append(f"{where}: requires killed {mid!r}, which is not in the monster list")
         if "noTreasure" in n and not isinstance(n["noTreasure"], bool):
             out.append(f"{where}: noTreasure must be true or false")
+        if any(isinstance(e, dict) and e.get("do") == "findEquipment" for e in n.get("do") or [])                 and letter in q["letters"] and not reg(*q["letters"][letter]):
+            out.append(f"{where}: findEquipment needs the letter in a room (the heroes collect it there)")
+    out += _check_equipment(q)
     for letter, n in q["notes"].items():          # after every placeMonster is known
         if n.get("when") and "killed" in n["when"]:
             for mid in n["when"]["killed"]:
                 if mid not in monsters and mid not in placed:
                     out.append(f"note {letter}: when killed {mid!r}, which is not in the monster list")
+    return out
+
+
+def _check_equipment(q: dict[str, Any]) -> list[str]:
+    """``equipmentTaken`` (Quest 6, hqgm.rules.equipment): the bare dice, and a note that finds the kit."""
+    bare = q.get("equipmentTaken")
+    if bare is None:
+        return []
+    out = []
+    if not isinstance(bare, dict) or set(bare) - {"attack", "defend"}             or not all(isinstance(v, int) and v >= 1 for v in bare.values()):
+        out.append('equipmentTaken must be {"attack": n, "defend": n} (the dice a hero rolls without it)')
+    if not any(isinstance(e, dict) and e.get("do") == "findEquipment"
+               for n in q["notes"].values() for e in n.get("do") or []):
+        out.append('equipmentTaken: no note finds the equipment again (give one {"do": "findEquipment"})')
     return out
 
 

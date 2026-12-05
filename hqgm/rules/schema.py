@@ -46,6 +46,7 @@ class Hero(TypedDict, total=False):
     titles: list[str]         # from the campaign, for display (Quest 14: "Champion")
     escaped: bool             # left by the stairs in an escape quest (hqgm.rules.ending): not alive, but survives
     rockSkin: int
+    taken: dict[str, Any]     # equipment taken until found (Quest 6, hqgm.rules.equipment): the kit, put back on collecting
 
 
 class Monster(TypedDict, total=False):
@@ -175,6 +176,7 @@ class GameState(TypedDict, total=False):
     by: str
     zargonDone: bool
     won: bool
+    equipmentRoom: str        # the room where the taken equipment was found (Quest 6, hqgm.rules.equipment)
 
 
 class CampaignHero(TypedDict, total=False):

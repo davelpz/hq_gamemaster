@@ -189,3 +189,27 @@ def test_restarting_a_quest_reshuffles_the_treasure_deck():
 
     with tempfile.TemporaryDirectory() as d:
         asyncio.run(go(Path(d)))
+
+
+# ----- weapons are carried as weapons, never as items (Dave, 4 Dec 2026) -----
+
+def test_a_fallen_heros_weapons_join_the_heirs_weapons():
+    c = camp.new_campaign()
+    c["heroes"]["wizard"].update(weapons=["Dagger", "Staff"], weapon="Staff")
+    s = played_state(wizard={"alive": False, "body": 0})
+    camp.end_quest(c, s, QUEST, "won", give={"wizard": "dwarf"})
+    dwarf = c["heroes"]["dwarf"]
+    assert dwarf["weapons"] == ["Shortsword", "Dagger", "Staff"] and "Staff" not in dwarf["items"]
+
+
+def test_a_weapon_among_the_items_is_carried_as_a_weapon_next_quest():
+    """The live save: the Wizard threw his Dagger and was handed a Staff, which ended up in his items."""
+    c = camp.new_campaign()
+    c["heroes"]["wizard"].update(weapons=[], weapon=None, items=["Staff", "Potion of Dexterity", "Broadsword"])
+    s = new_game(QUEST)
+    camp.apply_to_state(s, QUEST, c)
+    w = s["heroes"]["wizard"]
+    assert w["weapons"] == ["Staff"] and w["weapon"] == "Staff" and w["diagonal"] is True
+    assert s["items"]["wizard"] == ["Potion of Dexterity", "Broadsword"]     # he may not use a Broadsword
+    camp.end_quest(c, s, QUEST, "won")
+    assert c["heroes"]["wizard"]["weapons"] == ["Staff"] and "Staff" not in c["heroes"]["wizard"]["items"]

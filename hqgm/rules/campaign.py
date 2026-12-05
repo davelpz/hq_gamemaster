@@ -49,7 +49,8 @@ import copy
 from typing import Any
 
 from .. import cards, roster
-from . import CAMPAIGN_SCHEMA, Illegal
+from . import CAMPAIGN_SCHEMA, Illegal, equipment
+from .combat import usable_weapon
 from .ending import survivors
 from .figures import label
 from .schema import Campaign, CampaignHero, GameState, Hero
@@ -162,14 +163,20 @@ def hero_stats(hid: str, ch: CampaignHero) -> Hero:
 
 
 def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) -> None:
-    """Put the campaign heroes (stats, gold, items, names) into a fresh game/state."""
+    """Put the campaign heroes (stats, gold, items, names) into a fresh game/state. At the start of a quest
+    that takes the heroes' equipment (Quest 6), it is then taken (hqgm.rules.equipment); in the armory it is
+    all theirs again."""
     state["items"] = {}
     for hid, h in state["heroes"].items():
         ch = campaign["heroes"].get(hid) or fresh_hero(hid)
+        h.pop("taken", None)
         h.pop("moveDice", None)
         h.pop("diagonal", None)
         h.update(hero_stats(hid, ch))
-        h["weapons"] = list(ch.get("weapons", []))        # every weapon carried; any can be used mid-quest
+        # Every weapon carried; any can be used mid-quest. A weapon the hero may use that sits among their
+        # items (a fallen friend's, picked up, in a save from before heirs got weapons) is carried as one too.
+        loose = [it for it in ch.get("items", []) if usable_weapon(hid, it) and it not in ch.get("weapons", [])]
+        h["weapons"] = list(ch.get("weapons", [])) + loose
         h["gold"] = ch.get("gold", 0)
         h["alive"] = True
         if ch.get("name"):
@@ -177,8 +184,13 @@ def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) 
         if ch.get("titles"):
             h["titles"] = list(ch["titles"])
         h.pop("escaped", None)
-        if ch.get("items"):
-            state["items"][hid] = list(ch["items"])
+        if not h.get("weapon") and h["weapons"]:
+            h.update(hero_stats(hid, {**ch, "weapon": h["weapons"][0]}))    # nothing in hand: take one up
+        bag = [it for it in ch.get("items", []) if it not in loose]
+        if bag:
+            state["items"][hid] = bag
+    if state.get("phase") == "heroes":
+        equipment.take(state, quest)
 
 
 def carried_treasure(campaign: Campaign) -> dict[str, int]:
@@ -212,20 +224,21 @@ def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outco
         sh = state["heroes"][hid]
         ch = campaign["heroes"].setdefault(hid, fresh_hero(hid))
         ch["gold"] = int(sh.get("gold") or 0)
-        ch["items"] = list((state.get("items") or {}).get(hid, []))
+        own = equipment.kit(state, hid)            # Quest 6: equipment never collected still goes home
+        ch["items"] = list(own["items"])
         if sh.get("carrying") in ch["items"]:
             ch["items"].remove(sh["carrying"])     # Quest 4: the King's chests are not the heroes' to keep
         if sh.get("weapons") is not None:
             # Weapons found during the quest (a staff from an orc armory) join the campaign kit; a thrown one
             # is already gone from this list.
-            ch["weapons"] = list(dict.fromkeys(ch["weapons"] + list(sh["weapons"])))
+            ch["weapons"] = list(dict.fromkeys(ch["weapons"] + list(own["weapons"])))
         lost = (state.get("lostItems") or {}).get(hid, [])
         for name in lost:                                     # Rust: gone for good
             if name in ch["weapons"]:
                 ch["weapons"].remove(name)
             if name in ch["armor"]:
                 ch["armor"].remove(name)
-        ch["weapon"] = sh.get("weapon") if sh.get("weapon") in ch["weapons"] else (ch["weapons"][0] if ch["weapons"] else None)
+        ch["weapon"] = own["weapon"] if own["weapon"] in ch["weapons"] else (ch["weapons"][0] if ch["weapons"] else None)
     for hid in dead:
         ch = campaign["heroes"][hid]
         heir = give.get(hid)
@@ -235,7 +248,12 @@ def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outco
                 raise Illegal(f"{heir!r} cannot pick up the {label(hid)}'s things (not a living hero).")
             hh = campaign["heroes"][heir]
             hh["gold"] += ch["gold"]
-            hh["items"] += ch["weapons"] + ch["armor"] + ch["items"]   # they choose what to use in the armory
+            # Weapons the heir may use join their weapons (any can be used next quest); armor and the rest go
+            # into their items, to put on in the armory. A second copy of a weapon they own, or one they may
+            # not use, goes into items too.
+            usable = [w for w in ch["weapons"] if usable_weapon(heir, w) and w not in hh["weapons"]]
+            hh["weapons"] += usable
+            hh["items"] += [w for w in ch["weapons"] if w not in usable] + ch["armor"] + ch["items"]
             summary["heroes"][hid] = {"died": True, "pickedUpBy": heir, "things": things, "gold": ch["gold"]}
         else:
             stolen = [t for t in things if cards.find(t, "artifacts")]

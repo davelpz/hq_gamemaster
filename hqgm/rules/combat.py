@@ -49,6 +49,25 @@ def _weapon_card(name: str) -> dict[str, Any]:
     return cards.find(name, "armory") or cards.find(name, "artifacts") or {}
 
 
+def usable_weapon(hid: str, name: str) -> bool:
+    """Is ``name`` a weapon card that hero ``hid`` may fight with? Such a weapon belongs in the hero's
+    ``weapons``, never in their items, where nothing can pick it up for an attack (Dave, 4 Dec 2026: the
+    Wizard was given the fallen Wizard's Staff and could only fight bare-handed)."""
+    card = _weapon_card(name)
+    return card.get("slot") == "weapon" and hid not in (card.get("notFor") or [])
+
+
+def hold(h: Hero, name: str) -> None:
+    """Put weapon ``name`` in the hero's hand: their Attack dice and diagonal reach follow its card."""
+    card = _weapon_card(name)
+    h["weapon"] = name
+    h["attack"] = int(card.get("attack") or 1)
+    if card.get("diagonal") or "diagonally" in card.get("text", ""):
+        h["diagonal"] = True
+    else:
+        h.pop("diagonal", None)
+
+
 def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
              quest: dict[str, Any]) -> tuple[int, bool]:
     """Ready ``weapon`` against monster ``m``: check it can reach, put it in the hero's hand, and return
