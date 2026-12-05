@@ -384,6 +384,7 @@ function renderHeroCards() {
       </div>
       ${escortedBy(id) ? (a => `<div class="fxchips"><span class="fxchip ally-chip" title="Moves ${esc(allyMeta(a).label)} after their own turn (1 red die)">Escorting ${esc(allyMeta(a).label)} · Body ${a.body}/${a.maxBody}</span></div>`)(escortedBy(id)) : ""}
       ${h.carrying ? `<div class="fxchips"><span class="fxchip" title="1 red die for movement">Carrying ${esc(h.carrying)}</span></div>` : ""}
+      ${h.taken ? `<div class="fxchips"><span class="fxchip bad" title="No weapons, armor, items or spells until they collect their equipment">Equipment taken</span></div>` : ""}
       ${h.alive && knownTraps().some(t => t.kind === "pit" && t.sprung && t.x === h.x && t.y === h.y) ? `<div class="fxchips"><span class="fxchip bad" title="One fewer die to attack and defend (never below 1). Step out next turn.">In a pit</span></div>` : ""}
       ${fxChips(h)}
     </button>`;

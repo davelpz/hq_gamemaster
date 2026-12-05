@@ -35,7 +35,7 @@ from typing import Any
 
 from .. import cards, dice
 from ..roster import has_tag, monster_name
-from . import Illegal, combat
+from . import Illegal, combat, equipment
 from . import effects as fx_
 from .figures import can_see, label
 from .geometry import can_melee
@@ -124,6 +124,8 @@ def use_item(state: GameState, quest: dict[str, Any], hero: str, item: str, targ
         raise Illegal(f"No hero {hero!r}.")
     if item not in (state.get("items") or {}).get(hero, []):
         raise Illegal(f"The {label(hero)} does not carry {item}.")
+    if (why := equipment.item_block(h, hero)):
+        raise Illegal(why)
     if cards.flag(item, "passive") or (cards.find(item) or {}).get("slot") in WORN_SLOTS:
         raise Illegal(f"{item} works all the time; there is nothing to drink or invoke.")
     handler = ITEMS.get(cards.norm(item))

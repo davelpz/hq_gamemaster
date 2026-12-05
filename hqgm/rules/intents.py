@@ -25,7 +25,7 @@ from typing import Any
 
 from .. import dice, roster
 from ..board import cell_key, door_cells, reg
-from . import STATE_SCHEMA, Illegal, allies, effects, ending, traps
+from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, traps
 from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
@@ -89,6 +89,7 @@ def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None,
         "zargonDone": False, "rev": prev_rev, "notesTaken": [], "schemaVersion": STATE_SCHEMA,
     }
     fresh_turn(state, order[0])
+    equipment.take(state, quest)              # Quest 6: the heroes start in a cell, robbed
     note = parchment_note(quest, prev_rev + 1, now) if now is not None else None
     if note:
         state["note"] = note
