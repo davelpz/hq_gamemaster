@@ -264,8 +264,8 @@ def due(state: GameState, quest: dict[str, Any], letter: str, note: dict[str, An
 
 def check(state: GameState, quest: dict[str, Any], fx: dict[str, Any], rev: int, now: int) -> list[dict[str, Any]]:
     """Play every note whose ``when`` has come true, until none is left (one event can set off another), and
-    give back taken equipment to any hero now standing where it was found (Quest 6). Called after every
-    action; cheap when nothing is due."""
+    give back taken equipment to any hero now standing where it was found (Quest 6), and put on (or take
+    off) artifacts that changed hands. Called after every action; cheap when nothing is due."""
     equipment.collect(state)
     played: list[dict[str, Any]] = []
     for _ in range(20):                         # a guard; real chains are one or two long
@@ -276,4 +276,5 @@ def check(state: GameState, quest: dict[str, Any], fx: dict[str, Any], rev: int,
         for letter, hero in ready:
             if letter not in (state.get("notesTaken") or []):
                 played.append(play(state, quest, letter, hero, fx, rev, now))
+    equipment.wear(state)                       # after the notes: Grak's cloak is worn at once
     return played

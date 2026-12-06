@@ -46,6 +46,7 @@ class Hero(TypedDict, total=False):
     titles: list[str]         # from the campaign, for display (Quest 14: "Champion")
     escaped: bool             # left by the stairs in an escape quest (hqgm.rules.ending): not alive, but survives
     rockSkin: int
+    worn: dict[str, int]      # artifact bonuses already counted (defend, body, mind; hqgm.rules.equipment.wear)
     taken: dict[str, Any]     # equipment taken until found (Quest 6, hqgm.rules.equipment): the kit, put back on collecting
 
 

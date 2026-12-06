@@ -123,10 +123,10 @@ def test_cards_each_hero_holds():
     assert [c["name"] for c in book if c["used"]] == ["Tempest"]
     assert next(c for c in book if c["name"] == "Genie")["target"] == "any"
     assert o["barbarian"]["spells"] == []
-    assert o["elf"]["items"] == [{"name": "Potion of Healing", "use": True, "target": None},
-                                 {"name": "Wizard’s Cloak", "use": False, "target": None},
-                                 {"name": "Holy Water", "use": True, "target": "monster"},
-                                 {"name": "Mystery Brew", "use": False, "target": None}]
+    assert o["elf"]["items"] == [{"name": "Potion of Healing", "use": True, "target": None, "worn": False},
+                                 {"name": "Wizard’s Cloak", "use": False, "target": None, "worn": False},
+                                 {"name": "Holy Water", "use": True, "target": "monster", "worn": False},
+                                 {"name": "Mystery Brew", "use": False, "target": None, "worn": False}]
 
 
 def test_doors_vines_chests_and_treasure_searches():
@@ -154,3 +154,13 @@ def test_a_hero_whose_equipment_is_taken_is_offered_no_spells_items_or_weapons()
     equipment.give_back(s, "wizard")
     o = op.hero_options(s)
     assert o["turn"]["canCast"] is True and o["heroes"]["wizard"]["items"][0]["use"] is True
+
+
+def test_worn_artifacts_are_marked_for_the_equipment_section():
+    """A ring, cloak or talisman the hero may wear is ``worn`` (shown with the equipment); a potion is not, and
+    a cloak the Elf carries for the Wizard is only carried."""
+    s = corridor(orc("or1", 13, 12), hero="wizard")
+    s["items"] = {"wizard": ["Potion of Healing", "Wizard’s Cloak", "Ring of Fortitude"], "elf": ["Wizard’s Cloak"]}
+    o = op.hero_options(s)
+    assert [i["worn"] for i in o["heroes"]["wizard"]["items"]] == [False, True, True]
+    assert o["heroes"]["elf"]["items"][0]["worn"] is False

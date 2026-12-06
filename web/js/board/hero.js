@@ -34,7 +34,10 @@ function openHero(id) {
   const takenCards = kit ? [...(kit.weapons || []).map(w => cardThumb(w, "armory", "Taken", "Weapon")),
     ...pieces(kit.armor).map(a => cardThumb(a, "armory", "Taken", "Armor")),
     ...(kit.items || []).map(it => cardThumb(it, null, "Taken"))] : [];
-  const bag = itemCells(id, items).concat(usedItems.map(it => cardThumb(it, null, "Used")));
+  // Rings, cloaks and talismans the hero wears (heroOpt(id).items[i].worn) show with the equipment, still givable.
+  equip.push(...itemCells(id, items, true));
+  const bag = itemCells(id, items, false).concat(usedItems.map(it => cardThumb(it, null, "Used")));
+  const carried = items.length - (heroOpt(id).items || []).filter(o => o.worn).length;
   const html = `
     <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : h.escaped ? " (escaped)" : " (fallen)"}</h2>
       <div class="sub">${(h.titles || []).length ? `<b class="htitle">${esc(h.titles.join(", "))}</b> · ` : ""}${hm.role || ""} · Movement 2d6</div></div>
@@ -46,7 +49,7 @@ function openHero(id) {
         <div class="adj"><button type="button" class="minus" data-act="body-" ${h.body <= 0 ? "disabled" : ""}>&minus;1 Body</button><button type="button" class="plus" data-act="body+" ${h.body >= h.maxBody ? "disabled" : ""}>+1 Body</button></div></div>
       <div><div class="sec">Equipment</div><div class="cardgrid">${equip.join("")}</div></div>
       ${kit ? `<div><div class="sec">Taken from them</div><div class="muted">No weapons, armor, items or spells until the ${hm.label} collects this equipment.</div>${takenCards.length ? `<div class="cardgrid">${takenCards.join("")}</div>` : ""}</div>` : ""}
-      <div><div class="sec">Items (${items.length})</div>${bag.length ? `<div class="cardgrid">${bag.join("")}</div>` : `<div class="muted">No items yet. Treasure and potions show up here.</div>`}
+      <div><div class="sec">Items (${carried})</div>${bag.length ? `<div class="cardgrid">${bag.join("")}</div>` : `<div class="muted">No items yet. Treasure and potions show up here.</div>`}
         ${itemMsg ? `<div class="spellmsg" role="alert">${esc(itemMsg)}</div>` : ""}</div>
       ${schools.length ? `<div><div class="sec">Spells (${totalLeft} left${kit ? ", none can be cast yet" : ""})</div>
         ${schools.length > 1 ? `<div class="chips" style="margin-bottom:12px">${schools.map(sc => `<button type="button" class="chip school${openSchool === sc ? " on" : ""}" data-school="${sc}" aria-pressed="${openSchool === sc}">${sc} (${left(sc)})</button>`).join("")}</div>` : ""}
@@ -77,14 +80,17 @@ function closeHero() { openHeroId = null; openSchool = null; itemPick = null; it
 // and on the holder's turn a Give button. Items that need a target ask for it inline.
 // heroOpt(id).items[i] = {name, use, target}: whether the card can be used, and what it asks for first.
 let itemPick = null, itemMsg = "";   // itemPick = {hero, idx, mode: "use" | "give"}
-function itemThumb(name, extra) {
-  return `<div class="cardcell"><button type="button" class="card" data-card="${esc(name)}" data-deck="" data-stamp="" aria-label="${esc(name)}: show full size">${cardFace(name, null, "")}</button>${extra || ""}</div>`;
+function itemThumb(name, extra, cap) {
+  return `<div class="cardcell"><button type="button" class="card" data-card="${esc(name)}" data-deck="" data-stamp="" aria-label="${esc(name)}: show full size">${cardFace(name, null, "")}</button>${cap ? `<div class="cap">${esc(cap)}</div>` : ""}${extra || ""}</div>`;
 }
-function itemCells(id, items) {
+// The cells for the hero's items that are worn (worn = true, shown with the equipment) or carried (false).
+// Each keeps its index in S.items, which Use, Give and the target picker go by.
+function itemCells(id, items, worn) {
   const mine = S.phase === "heroes" && S.active === id && !(S.pending || []).length;
   const others = S.order.filter(o => o !== id && S.heroes[o].alive), io = heroOpt(id).items;
   return items.map((it, i) => {
     const acts = [], opt = io[i] || {};
+    if (!!opt.worn !== worn) return "";
     if (opt.use) acts.push(`<button type="button" class="mini" data-use="${i}">Use</button>`);
     if (mine && others.length) acts.push(`<button type="button" class="mini" data-give="${i}">Give</button>`);
     let pick = "";
@@ -95,8 +101,8 @@ function itemCells(id, items) {
       else if (opt.target === "fallen") opts = S.order.filter(o => !S.heroes[o].alive && !S.heroes[o].escaped).map(o => [o, HERO_META[o].label]);
       pick = `<div class="itempick">${opts.map(([v, l]) => `<button type="button" class="tgt" data-pick="${esc(v)}">${esc(l)}</button>`).join("") || '<span class="muted">No one to choose.</span>'}</div>`;
     }
-    return itemThumb(it, (acts.length ? `<div class="itemacts">${acts.join("")}</div>` : "") + pick);
-  });
+    return itemThumb(it, (acts.length ? `<div class="itemacts">${acts.join("")}</div>` : "") + pick, worn ? "Worn" : "");
+  }).filter(Boolean);
 }
 async function itemClick(id, b) {
   const items = (S.items || {})[id] || [];

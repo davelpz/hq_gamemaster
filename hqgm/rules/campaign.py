@@ -141,18 +141,9 @@ def hero_stats(hid: str, ch: CampaignHero) -> Hero:
             continue          # no shield with a Battle Axe or a Staff
         defend += int(c.get("defendBonus") or 0)
         worn.append(a)
-    body, mind = int(base["body"]), int(base["mind"])
-    for it in ch.get("items", []):
-        art = cards.find(it, "artifacts")
-        if not art or art.get("slot") != "misc":
-            continue
-        if hid in (art.get("notFor") or []):
-            continue
-        defend += int(art.get("defendBonus") or 0)              # Wizard's Cloak
-        if "Body Points by 1" in art.get("text", ""):
-            body += 1                                          # Ring of Fortitude
-        if "Mind Points by 1" in art.get("text", ""):
-            mind += 1                                          # Talisman of Lore
+    worn_art = equipment.artifact_bonus(hid, list(ch.get("items", [])))   # Wizard's Cloak, Ring, Talisman
+    defend += worn_art.get("defend", 0)
+    body, mind = int(base["body"]) + worn_art.get("body", 0), int(base["mind"]) + worn_art.get("mind", 0)
     out: Hero = {"attack": attack, "defend": defend, "body": body, "maxBody": body, "mind": mind, "maxMind": mind,
            "weapon": weapon, "armor": ", ".join(worn) or None}
     if "Plate Mail" in worn:
@@ -189,6 +180,7 @@ def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) 
         bag = [it for it in ch.get("items", []) if it not in loose]
         if bag:
             state["items"][hid] = bag
+        h["worn"] = equipment.artifact_bonus(hid, bag)      # counted by hero_stats; equipment.wear tracks changes
     if state.get("phase") == "heroes":
         equipment.take(state, quest)
 

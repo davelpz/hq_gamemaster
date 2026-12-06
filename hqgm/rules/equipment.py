@@ -18,6 +18,12 @@ spells (:func:`spell_block`) and uses no items (:func:`item_block`), even ones f
 Book says "any equipment". Their spell cards stay theirs, uncast. Once the equipment is found, every living
 hero who stands in that room gets theirs back (:func:`collect`, after every action through events.check).
 
+Artifacts that work while carried (Wizard's Cloak, Ring of Fortitude, Talisman of Lore) change the hero's
+Defend, Body and Mind. :func:`artifact_bonus` says by how much (hqgm.rules.campaign.hero_stats adds it at a
+quest's start), and ``heroes[id].worn`` records what is already counted. One picked up mid-quest (a note's
+``give``, a friend's ``give_item``, a GM adjustment) is put on by :func:`wear` after every action, and one given
+away comes off. A robbed hero wears nothing, even an artifact found on the way, until they collect their kit.
+
 A hero who leaves the quest without collecting it still takes it home: :func:`kit` is what
 hqgm.rules.campaign.end_quest reads. The Quest Book does not say otherwise; Zargon can rule it lost.
 
@@ -29,14 +35,71 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from .. import roster
+from .. import cards, roster
 from ..board import reg
 from .figures import label
 from .reveal import log
 from .schema import GameState, Hero
 
 # What the kit changes on the hero record, saved in ``taken`` and put back by :func:`give_back`.
-KIT_FIELDS = ("weapon", "weapons", "armor", "attack", "defend", "moveDice", "diagonal", "spellRing")
+KIT_FIELDS = ("weapon", "weapons", "armor", "attack", "defend", "moveDice", "diagonal", "spellRing", "worn")
+BONUS_FIELDS = ("defend", "body", "mind")
+
+
+def artifact_bonus(hid: str, items: list[str]) -> dict[str, int]:
+    """What the carried artifacts add to the hero: extra Defend dice (``defendBonus``, the Wizard's Cloak) and
+    an extra Body or Mind point (Ring of Fortitude, Talisman of Lore, which say so in their text). Only misc
+    artifacts work by being carried, and only for a hero allowed to use them (``notFor``). Zero entries are
+    left out, so an empty dict means nothing is worn."""
+    out = {"defend": 0, "body": 0, "mind": 0}
+    for it in items:
+        art = cards.find(it, "artifacts")
+        if not art or art.get("slot") != "misc" or hid in (art.get("notFor") or []):
+            continue
+        out["defend"] += int(art.get("defendBonus") or 0)
+        if "Body Points by 1" in art.get("text", ""):
+            out["body"] += 1
+        if "Mind Points by 1" in art.get("text", ""):
+            out["mind"] += 1
+    return {k: v for k, v in out.items() if v}
+
+
+def wear(state: GameState) -> list[str]:
+    """Put on artifacts picked up mid-quest and take off ones given away: for every hero whose carried
+    artifacts no longer match ``worn``, the difference goes onto Defend and onto Body and Mind (and their
+    maximum; a Body point taken off cannot leave the hero above it). A save from before ``worn`` existed had
+    its bonuses counted at the quest's start, so a hero without it just records what they carry. A robbed hero
+    is skipped (their kit, ``worn`` included, is in ``taken``). Called after every action
+    (hqgm.rules.events.check); returns who changed, for tests."""
+    out = []
+    bags = state.get("items") or {}
+    for hid, hero in state["heroes"].items():
+        if taken(hero):
+            continue
+        h = cast(dict[str, Any], hero)
+        now = artifact_bonus(hid, list(bags.get(hid) or []))
+        if "worn" not in h:
+            h["worn"] = now
+            continue
+        was = h["worn"] or {}
+        if now == was:
+            continue
+        for k in BONUS_FIELDS:
+            more = now.get(k, 0) - was.get(k, 0)
+            if not more:
+                continue
+            if k == "defend":
+                h["defend"] = max(0, h.get("defend", 0) + more)
+                continue
+            top = "maxBody" if k == "body" else "maxMind"
+            h[top] = h.get(top, h.get(k, 0)) + more
+            h[k] = min(h.get(k, 0) + more, h[top]) if h.get("alive", True) else min(h.get(k, 0), h[top])
+        h["worn"] = now
+        log(state, f"The {label(hid)} " + ("puts on" if any(now.get(k, 0) > was.get(k, 0) for k in BONUS_FIELDS)
+                                           else "no longer wears") + " an artifact: Defend "
+            f"{h['defend']}, Body {h.get('body')}/{h.get('maxBody')}, Mind {h.get('mind')}/{h.get('maxMind')}.", True)
+        out.append(hid)
+    return out
 
 
 def taken(h: Hero) -> bool:
@@ -60,6 +123,7 @@ def take(state: GameState, quest: dict[str, Any]) -> None:
         kit: dict[str, Any] = {k: h[k] for k in KIT_FIELDS if h.get(k) is not None}
         kit["weapons"] = list(h.get("weapons") or ([h["weapon"]] if h.get("weapon") else []))
         kit["items"] = list(items.get(hid) or [])
+        kit.setdefault("worn", artifact_bonus(hid, kit["items"]))     # what the kit's numbers already count
         kit["maxBody"], kit["maxMind"] = h.get("maxBody", h.get("body", 0)), h.get("maxMind", h.get("mind", 0))
         card = roster.hero(hid)
         for k in KIT_FIELDS:
