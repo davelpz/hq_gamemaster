@@ -213,3 +213,63 @@ def test_the_quest_checker_knows_equipment_taken():
     q["letters"]["Z"] = [13, 13]                                   # a corridor square
     q["notes"]["Z"] = {"kind": "event", "text": "Here.", "do": [{"do": "findEquipment"}]}
     assert any("findEquipment needs the letter in a room" in e for e in quests.validate(q))
+
+
+# ----- artifacts picked up mid-quest are worn at once (Grak's cloak) -----
+
+CLOAK = "Wizard’s Cloak"
+
+
+def test_an_artifact_picked_up_mid_quest_is_worn_at_once_and_comes_off_when_given_away():
+    s = new_game(Q1)
+    camp.apply_to_state(s, Q1, camp.new_campaign())
+    w, e = s["heroes"]["wizard"], s["heroes"]["elf"]
+    before = w["defend"]
+    s["items"].setdefault("wizard", []).append(CLOAK)               # a note's give, as Grak's death in Quest 6
+    events.check(s, Q1, FX, 5, 0)
+    assert w["defend"] == before + 1 and w["worn"] == {"defend": 1}
+    events.check(s, Q1, FX, 5, 0)
+    assert w["defend"] == before + 1                                 # counted once
+    s["items"]["wizard"].remove(CLOAK)
+    s["items"].setdefault("elf", []).append(CLOAK)                  # only the wizard can wear it
+    elf_defend = e["defend"]
+    events.check(s, Q1, FX, 5, 0)
+    assert w["defend"] == before and e["defend"] == elf_defend
+
+
+def test_a_ring_of_fortitude_picked_up_adds_a_body_point_and_taking_it_off_keeps_wounds():
+    s = new_game(Q1)
+    camp.apply_to_state(s, Q1, camp.new_campaign())
+    b = s["heroes"]["barbarian"]
+    b["body"] = 6
+    s["items"].setdefault("barbarian", []).append("Ring of Fortitude")
+    events.check(s, Q1, FX, 5, 0)
+    assert (b["body"], b["maxBody"]) == (7, 9)
+    b["body"] = 9
+    s["items"]["barbarian"].remove("Ring of Fortitude")
+    events.check(s, Q1, FX, 5, 0)
+    assert (b["body"], b["maxBody"]) == (8, 8)
+
+
+def test_bonuses_counted_at_the_start_are_not_counted_again():
+    c = kitted_campaign()                                            # the Barbarian carries a Ring of Fortitude
+    s = new_game(Q1)
+    camp.apply_to_state(s, Q1, c)
+    events.check(s, Q1, FX, 5, 0)
+    assert s["heroes"]["barbarian"]["maxBody"] == 9
+    s["heroes"]["barbarian"].pop("worn")                             # a save from before worn existed
+    events.check(s, Q1, FX, 5, 0)
+    assert s["heroes"]["barbarian"]["maxBody"] == 9
+
+
+def test_a_robbed_hero_wears_an_artifact_found_on_the_way_only_after_collecting():
+    s = started(kitted_campaign())
+    w = s["heroes"]["wizard"]
+    s["items"]["wizard"].append(CLOAK)
+    events.check(s, Q, FX, 5, 0)
+    assert w["defend"] == 2
+    kit_defend = w["taken"]["defend"]
+    w.update(x=17, y=14)
+    s["equipmentRoom"] = "R"
+    events.check(s, Q, FX, 5, 0)
+    assert "taken" not in w and w["defend"] == kit_defend + 1 and CLOAK in s["items"]["wizard"]

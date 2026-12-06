@@ -9,7 +9,8 @@ hqgm.rules.intents.new_game and hqgm.actions.apply_action, and Zargon's turns as
 Claude would write (deep merge, then the round rule hqgm.rules.turns.settle). After every action the
 state must match the recording, apart from fields that are new on the server or made differently:
 ``rev``/``by`` (who wrote it), ``board``/``notesTaken`` (added in M3), fx ``id``/``ts`` (random and clock
-in the browser, ``s<rev>`` and server time now) and furniture ``note`` (no longer public since M3).
+in the browser, ``s<rev>`` and server time now), furniture ``note`` (no longer public since M3)
+and heroes' ``worn`` (artifact bonuses, Dec 2026).
 """
 
 from __future__ import annotations
@@ -60,6 +61,8 @@ def normalize(state: dict, keep_log: int | None = None) -> dict:
         s["fx"].pop("ts", None)
     for f in (s.get("furniture") or {}).values():
         f.pop("note", None)
+    for h in (s.get("heroes") or {}).values():
+        h.pop("worn", None)                 # artifact bonuses already counted (hqgm.rules.equipment.wear, Dec 2026)
     # The quest-end line (hqgm.rules.ending, issue #38) is new on the server: the M2 board never wrote it.
     s["log"] = [e for e in s.get("log", []) if not str(e.get("m", "")).startswith(("The quest is lost.", "The quest is won!"))]
     if keep_log is not None:
