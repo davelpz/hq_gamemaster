@@ -221,3 +221,68 @@ def test_quest_5_gas_chest_costs_two_body_then_gives_144_gold_and_the_talisman_i
     assert "alreadyTaken" in search(s, "dwarf", 2, 16)          # "there is no other treasure in this room"
     search(s, "wizard", 11, 8)
     assert "Talisman of Lore" in s["items"]["wizard"]
+
+
+# ----- Quest 6: Legacy of the Orc Warlord (equipment taken, issue #41; escape, #38) -----
+
+from hqgm import cards  # noqa: E402
+from hqgm import deck as deckmod  # noqa: E402
+from hqgm.rules import ending  # noqa: E402
+from hqgm.rules.intents import request  # noqa: E402
+
+Q6 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest6.json").read_text(encoding="utf-8"))
+
+
+def q6_search(s: dict, hero: str, x: int, y: int) -> dict:
+    s["active"], s["turn"]["hero"] = hero, hero
+    s["heroes"][hero].update(x=x, y=y)
+    s["requests"] = [{"hero": hero, "kind": "treasure", "round": 1, "x": x, "y": y}]
+    out, _ = resolve_request(s, Q6, deckmod.new_deck(6), None, None, 7, 0, FX5)
+    return out
+
+
+def test_quest_6_is_valid_and_the_heroes_start_robbed_in_the_cell():
+    assert validate(Q6) == []
+    s = new_game(Q6)
+    assert {(h["x"], h["y"]) for h in s["heroes"].values()} == {(5, 10), (6, 10), (5, 11), (6, 11)}
+    assert s["rooms"] == {"M": True}
+    assert all(h["taken"] and (h["attack"], h["defend"], h["weapon"]) == (1, 2, None) for h in s["heroes"].values())
+    assert Q6["escape"] is True and Q6["win"] == {}
+
+
+def test_quest_6_no_treasure_in_the_cell():
+    s = new_game(Q6)
+    with pytest.raises(Illegal, match="cannot search for treasure"):
+        request(s, "treasure", quest=Q6)
+
+
+def test_quest_6_the_cupboard_holds_the_equipment_and_each_hero_collects_it_in_room_a():
+    s = new_game(Q6)
+    out = q6_search(s, "elf", 2, 2)
+    assert out["effects"][0]["equipmentFound"] == "A" and "taken" not in s["heroes"]["elf"]
+    assert s["heroes"]["elf"]["weapon"] and s["heroes"]["wizard"].get("taken")
+    s["heroes"]["wizard"].update(x=3, y=3)
+    events.check(s, Q6, FX5, 8, 0)
+    assert "taken" not in s["heroes"]["wizard"]
+    assert q6_search(s, "dwarf", 2, 3).get("alreadyTaken")
+
+
+def test_quest_6_grak_knows_three_dread_spells_and_leaves_his_cloak_to_the_wizard():
+    s = new_game(Q6)
+    reveal_room(s, Q6, "P")
+    grak = s["monsters"]["grak"]
+    assert (grak["name"], grak["attack"], grak["defend"], grak["body"]) == ("Grak", 4, 4, 3)
+    assert grak["spells"] == {"Fear": 1, "Sleep": 1, "Tempest": 1}
+    s["dead"].append("grak")
+    s["killedBy"] = {"grak": "barbarian"}
+    del s["monsters"]["grak"]
+    events.check(s, Q6, FX5, 8, 0)
+    assert [cards.norm(i) for i in s["items"]["wizard"]] == [cards.norm("Wizard's Cloak")]
+
+
+def test_quest_6_a_search_by_the_stairs_draws_from_the_deck_and_the_stairway_is_the_way_out():
+    s = new_game(Q6)
+    assert "card" in q6_search(s, "barbarian", 7, 14)          # note B is a rule, not treasure
+    for hid in s["heroes"]:
+        ending.escape(s, hid)
+    assert ending.outcome(s, Q6)["outcome"] == "won"

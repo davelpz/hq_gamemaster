@@ -1,0 +1,803 @@
+{
+ "_comment": "Transcribed 5 Dec 2026 from the 2021 Quest Book page 15 (docs/F3649...rulebook.pdf, PDF page 21; text in docs/reference/questbook.md), checked with scripts/quest_check.py and the overlay. The heroes start robbed in the cell (start, equipmentTaken, issue #41); note A's cupboard search finds the kit; a hero who steps onto the stairway escapes (escape, win {}: everyone gone). Letters C (the cell's noTreasure rule) and G (Grak's cloak for the Wizard when he is killed) are not printed on the map; they carry the Quest Book's notes. Grak 'holds a staff': his stats are the Quest Book's; a monster's diagonal staff attack is not modelled.",
+ "id": 6,
+ "name": "Legacy of the Orc Warlord",
+ "goal": "Find your equipment and escape to the stairway.",
+ "parchment": "Ulag's foul offspring, Grak, has sworn revenge on those who killed his father. Although it has taken him several months, he has finally tracked you down and captured you in an ambush. Now you are all held prisoner in his dungeons while he decides when and how you will meet your fate. While the guard sleeps outside your cell, you manage to pick the lock with an old rat bone. You must find your equipment and escape to the stairway.",
+ "win": {},
+ "escape": true,
+ "equipmentTaken": {
+  "attack": 1,
+  "defend": 2
+ },
+ "start": [
+  [
+   5,
+   10
+  ],
+  [
+   6,
+   10
+  ],
+  [
+   5,
+   11
+  ],
+  [
+   6,
+   11
+  ]
+ ],
+ "stairs": {
+  "x": 5,
+  "y": 13
+ },
+ "rock": [
+  "1,4",
+  "1,5",
+  "1,6",
+  "1,7",
+  "1,8",
+  "1,10",
+  "1,11",
+  "1,12",
+  "1,13",
+  "2,4",
+  "2,5",
+  "2,6",
+  "2,7",
+  "2,8",
+  "2,10",
+  "2,11",
+  "2,12",
+  "2,13",
+  "3,4",
+  "3,5",
+  "3,6",
+  "3,7",
+  "3,8",
+  "3,10",
+  "3,11",
+  "3,12",
+  "3,13",
+  "4,4",
+  "4,5",
+  "4,6",
+  "4,7",
+  "4,8",
+  "4,10",
+  "4,11",
+  "4,12",
+  "4,13",
+  "5,1",
+  "5,2",
+  "5,3",
+  "5,4",
+  "5,5",
+  "5,6",
+  "5,7",
+  "5,8",
+  "6,1",
+  "6,2",
+  "6,3",
+  "6,4",
+  "6,5",
+  "6,6",
+  "6,7",
+  "6,8",
+  "7,1",
+  "7,2",
+  "7,3",
+  "7,4",
+  "7,5",
+  "7,6",
+  "7,7",
+  "7,8",
+  "7,10",
+  "7,11",
+  "7,12",
+  "8,1",
+  "8,2",
+  "8,3",
+  "8,4",
+  "8,5",
+  "8,6",
+  "8,7",
+  "8,8",
+  "8,10",
+  "8,11",
+  "8,12",
+  "9,1",
+  "9,2",
+  "9,3",
+  "9,4",
+  "9,5",
+  "9,6",
+  "10,1",
+  "10,2",
+  "10,3",
+  "10,4",
+  "10,5",
+  "10,6",
+  "11,1",
+  "11,2",
+  "11,3",
+  "11,4",
+  "11,5",
+  "11,6",
+  "12,2",
+  "12,3",
+  "12,4",
+  "12,5",
+  "12,6",
+  "13,2",
+  "13,3",
+  "13,4",
+  "13,5",
+  "13,6",
+  "14,1",
+  "14,2",
+  "14,3",
+  "14,4",
+  "14,5",
+  "14,6",
+  "14,13",
+  "14,14",
+  "14,15",
+  "14,16",
+  "14,17",
+  "15,1",
+  "15,2",
+  "15,3",
+  "15,4",
+  "15,5",
+  "15,6",
+  "15,13",
+  "15,14",
+  "15,15",
+  "15,16",
+  "15,17",
+  "16,1",
+  "16,2",
+  "16,3",
+  "16,4",
+  "16,5",
+  "16,6",
+  "16,7",
+  "16,13",
+  "16,14",
+  "16,15",
+  "16,16",
+  "16,17",
+  "17,1",
+  "17,2",
+  "17,3",
+  "17,4",
+  "17,10",
+  "17,11",
+  "17,12",
+  "17,13",
+  "17,14",
+  "17,15",
+  "17,16",
+  "17,17",
+  "18,1",
+  "18,2",
+  "18,3",
+  "18,4",
+  "18,10",
+  "18,11",
+  "18,12",
+  "18,13",
+  "19,1",
+  "19,2",
+  "19,3",
+  "19,4",
+  "19,10",
+  "19,11",
+  "19,12",
+  "19,13",
+  "20,1",
+  "20,2",
+  "20,3",
+  "20,4",
+  "20,10",
+  "20,11",
+  "20,12",
+  "20,13",
+  "21,1",
+  "21,2",
+  "21,3",
+  "21,4",
+  "21,5",
+  "21,6",
+  "21,7",
+  "21,8",
+  "21,10",
+  "21,11",
+  "21,12",
+  "21,13",
+  "21,14",
+  "21,15",
+  "21,16",
+  "21,17",
+  "22,1",
+  "22,2",
+  "22,3",
+  "22,4",
+  "22,5",
+  "22,6",
+  "22,7",
+  "22,8",
+  "22,10",
+  "22,11",
+  "22,12",
+  "22,13",
+  "22,14",
+  "22,15",
+  "22,16",
+  "22,17",
+  "23,1",
+  "23,2",
+  "23,3",
+  "23,4",
+  "23,5",
+  "23,6",
+  "23,7",
+  "23,8",
+  "23,10",
+  "23,11",
+  "23,12",
+  "23,13",
+  "23,14",
+  "23,15",
+  "23,16",
+  "23,17",
+  "24,1",
+  "24,2",
+  "24,3",
+  "24,4",
+  "24,5",
+  "24,6",
+  "24,7",
+  "24,8",
+  "24,10",
+  "24,11",
+  "24,12",
+  "24,13",
+  "24,14",
+  "24,15",
+  "24,16",
+  "24,17"
+ ],
+ "doors": [
+  {
+   "x": 1,
+   "y": 2,
+   "d": "V",
+   "key": "V:1:2"
+  },
+  {
+   "x": 10,
+   "y": 8,
+   "d": "V",
+   "key": "V:10:8"
+  },
+  {
+   "x": 16,
+   "y": 9,
+   "d": "V",
+   "key": "V:16:9"
+  },
+  {
+   "x": 18,
+   "y": 9,
+   "d": "H",
+   "key": "H:18:9"
+  },
+  {
+   "x": 5,
+   "y": 10,
+   "d": "H",
+   "key": "H:5:10"
+  },
+  {
+   "x": 9,
+   "y": 16,
+   "d": "V",
+   "key": "V:9:16"
+  },
+  {
+   "x": 1,
+   "y": 17,
+   "d": "V",
+   "key": "V:1:17"
+  },
+  {
+   "x": 6,
+   "y": 18,
+   "d": "H",
+   "key": "H:6:18"
+  },
+  {
+   "x": 10,
+   "y": 18,
+   "d": "H",
+   "key": "H:10:18"
+  },
+  {
+   "x": 19,
+   "y": 18,
+   "d": "H",
+   "key": "H:19:18"
+  }
+ ],
+ "blocked": [
+  {
+   "id": "b1",
+   "x": 12,
+   "y": 1
+  },
+  {
+   "id": "b2",
+   "x": 13,
+   "y": 1
+  },
+  {
+   "id": "b3",
+   "x": 9,
+   "y": 7
+  },
+  {
+   "id": "b4",
+   "x": 16,
+   "y": 8
+  },
+  {
+   "id": "b5",
+   "x": 16,
+   "y": 10
+  },
+  {
+   "id": "b6",
+   "x": 2,
+   "y": 18
+  }
+ ],
+ "furniture": [
+  {
+   "id": "f1",
+   "t": "cupboard",
+   "x": 1,
+   "y": 1,
+   "w": 3,
+   "h": 1,
+   "note": "A"
+  },
+  {
+   "id": "f2",
+   "t": "weapons_rack",
+   "x": 4,
+   "y": 1,
+   "w": 1,
+   "h": 3
+  },
+  {
+   "id": "f3",
+   "t": "table",
+   "x": 12,
+   "y": 8,
+   "w": 2,
+   "h": 3
+  },
+  {
+   "id": "f4",
+   "t": "rack",
+   "x": 19,
+   "y": 5,
+   "w": 2,
+   "h": 3
+  },
+  {
+   "id": "f5",
+   "t": "tomb",
+   "x": 4,
+   "y": 15,
+   "w": 1,
+   "h": 3
+  },
+  {
+   "id": "f6",
+   "t": "table",
+   "x": 18,
+   "y": 14,
+   "w": 3,
+   "h": 2
+  }
+ ],
+ "monsters": [
+  {
+   "id": "go1",
+   "t": "goblin",
+   "x": 3,
+   "y": 2,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go2",
+   "t": "goblin",
+   "x": 20,
+   "y": 8,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go3",
+   "t": "goblin",
+   "x": 17,
+   "y": 9,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go4",
+   "t": "goblin",
+   "x": 24,
+   "y": 9,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go5",
+   "t": "goblin",
+   "x": 8,
+   "y": 15,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go6",
+   "t": "goblin",
+   "x": 5,
+   "y": 16,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go7",
+   "t": "goblin",
+   "x": 10,
+   "y": 16,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go8",
+   "t": "goblin",
+   "x": 9,
+   "y": 17,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go9",
+   "t": "goblin",
+   "x": 11,
+   "y": 17,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go10",
+   "t": "goblin",
+   "x": 5,
+   "y": 18,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go11",
+   "t": "goblin",
+   "x": 24,
+   "y": 18,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "or1",
+   "t": "orc",
+   "x": 25,
+   "y": 1,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or2",
+   "t": "orc",
+   "x": 17,
+   "y": 5,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or3",
+   "t": "orc",
+   "x": 11,
+   "y": 8,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or4",
+   "t": "orc",
+   "x": 11,
+   "y": 10,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or5",
+   "t": "orc",
+   "x": 14,
+   "y": 8,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or6",
+   "t": "orc",
+   "x": 14,
+   "y": 9,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or7",
+   "t": "orc",
+   "x": 14,
+   "y": 10,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or8",
+   "t": "orc",
+   "x": 6,
+   "y": 15,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or9",
+   "t": "orc",
+   "x": 7,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or10",
+   "t": "orc",
+   "x": 7,
+   "y": 17,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or11",
+   "t": "orc",
+   "x": 3,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or12",
+   "t": "orc",
+   "x": 19,
+   "y": 18,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "ab1",
+   "t": "abomination",
+   "x": 18,
+   "y": 6,
+   "move": 6,
+   "attack": 3,
+   "defend": 3,
+   "body": 2,
+   "mind": 3
+  },
+  {
+   "id": "ab2",
+   "t": "abomination",
+   "x": 11,
+   "y": 9,
+   "move": 6,
+   "attack": 3,
+   "defend": 3,
+   "body": 2,
+   "mind": 3
+  },
+  {
+   "id": "ab3",
+   "t": "abomination",
+   "x": 12,
+   "y": 12,
+   "move": 6,
+   "attack": 3,
+   "defend": 3,
+   "body": 2,
+   "mind": 3
+  },
+  {
+   "id": "grak",
+   "t": "orc",
+   "x": 6,
+   "y": 16,
+   "name": "Grak",
+   "move": 8,
+   "attack": 4,
+   "defend": 4,
+   "body": 3,
+   "mind": 3,
+   "spells": {
+    "Fear": 1,
+    "Sleep": 1,
+    "Tempest": 1
+   }
+  }
+ ],
+ "letters": {
+  "A": [
+   1,
+   3
+  ],
+  "B": [
+   7,
+   13
+  ],
+  "C": [
+   5,
+   11
+  ],
+  "G": [
+   6,
+   16
+  ]
+ },
+ "notes": {
+  "A": {
+   "kind": "treasure",
+   "once": true,
+   "gold": 0,
+   "text": "The heroes' equipment is stored in the cupboard in this room. When the room is searched for treasure, the equipment is found. Each remaining hero must then enter the room to collect their belongings. The heroes may again cast spells once they enter the room and reclaim their magical powers.",
+   "do": [
+    {
+     "do": "findEquipment"
+    }
+   ]
+  },
+  "B": {
+   "kind": "rule",
+   "text": "These stairs lead out of the dungeon to freedom. Any hero who manages to move onto the stairway tile has escaped."
+  },
+  "C": {
+   "kind": "rule",
+   "noTreasure": true,
+   "text": "Heroes begin their quest in the room marked Cell. Heroes cannot search for treasure in the cell.",
+   "noTreasureText": "This is your cell. There is nothing here but straw and an old rat bone."
+  },
+  "G": {
+   "kind": "event",
+   "when": {
+    "killed": [
+     "grak"
+    ]
+   },
+   "text": "If Grak is killed, his Wizard's Cloak is of special interest to the wizard: give them the matching artifact card.",
+   "do": [
+    {
+     "do": "give",
+     "item": "Wizard’s Cloak",
+     "to": "wizard"
+    },
+    {
+     "do": "scroll",
+     "title": "Grak's Cloak",
+     "text": "Grak falls. The Wizard takes the cloak from his shoulders: a Wizard's Cloak, woven with old magic."
+    }
+   ]
+  }
+ },
+ "traps": [
+  {
+   "x": 0,
+   "y": 18,
+   "kind": "pit"
+  },
+  {
+   "x": 8,
+   "y": 18,
+   "kind": "pit"
+  },
+  {
+   "x": 16,
+   "y": 12,
+   "kind": "pit"
+  }
+ ],
+ "wandering": "abomination"
+}

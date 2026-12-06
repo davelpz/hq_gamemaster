@@ -229,6 +229,14 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   spells, fx and main, loaded as a module with no bundler. A mechanical move: whole statements by section,
   every top-level name exported and imported where used, the state several modules change on `ui`
   (core.js). The board looks and plays the same.
+- #41 (equipment taken until found, `hqgm/rules/equipment.py`): quest `equipmentTaken` starts every hero
+  robbed (1 Attack, 2 Defend, no items, no spells); a `findEquipment` note finds the kit and each hero
+  collects theirs on entering that room. Found on the way (PR #47): weapons given or inherited went into
+  items, where no attack could use them; worn armor showed as one card.
+- Quest 6 (Legacy of the Orc Warlord, PDF page 21) transcribed and checked with the overlay: the heroes start
+  robbed in the cell (`start`, `equipmentTaken`, the cell's `noTreasure`), note A's cupboard finds the kit,
+  the stairway is the way out (`escape`, `win: {}`), Grak with his three Dread spells, and his Wizard's Cloak
+  for the Wizard when he dies (letter G, `when: killed`). Letters C and G are not printed; they carry notes.
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 
