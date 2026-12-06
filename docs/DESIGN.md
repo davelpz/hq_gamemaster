@@ -232,7 +232,7 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | Field | Values | Quests |
 |---|---|---|
 | `when` | `{"door": key}`, `{"revealed": letter}`, `{"enter": letter}`, `{"killed": [ids]}` | 2, 5, 6, 11, 12, 14 |
-| `do` effects | `revealAll` (`openDoors`), `scroll` (`title`, `text`), `addAlly` (`ally` with `color`, `init`), `placeMonster` (`monster`), `wake`, `attack` (`monster`, `hero`), `revealSecretDoor` (`door`), `give` (`item`, `to`: killer / searcher / hero id, `monster`), `findEquipment` (the taken equipment is in this note's room) | 2, 5, 6, 11, 12, 14 |
+| `do` effects | `revealAll` (`openDoors`), `scroll` (`title`, `text`), `addAlly` (`ally` with `color`, `init`), `placeMonster` (`monster`), `wake`, `attack` (`monster`, `hero`), `revealSecretDoor` (`door`), `give` (`item`, `to`: killer / searcher / hero id, `monster`), `findEquipment` (the taken equipment is in this note's room), `stone` (`turns`: the hero it concerns is a stone statue for that many of their own turns) | 2, 5, 6, 7, 11, 12, 14 |
 | note `noTreasure` | a treasure search in that room is refused | 2, 6 |
 | treasure `requires` | `{"killed": [ids]}`: nothing is found until they are dead | 7, 10 |
 | treasure `do`, trap `do` | effects after a treasure search; a chest trap that runs effects instead of hurting | 5, 11 |
@@ -246,6 +246,7 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | quest `reward` (issue #39) | one or a list of `{"gold": n, "split": true?, "title": "...", "when": "won" or {"killed": [ids]}, "condition": "..."}`, paid by `end_quest` to the surviving heroes (`split` divides the gold, rounded down; a title goes into the campaign hero's `titles`) | 2, 3, 4, 7, 8, 12, 14 |
 | quest `win` (issue #38) | one condition or a list (any one): `killed` (ids or "all"), `carried` (an item a hero holds), `carrying` (`{"item", "count"}`), `allyHome` (ally id), `home` (default true: every hero on the board is on the stairway). The server keeps `game/state.questOver` and `go` tells Claude to end the quest (`hqgm/rules/ending.py`) | 1 to 5, all later quests |
 | quest `equipmentTaken` (issue #41) | `{"attack": 1, "defend": 2}`: every hero starts robbed (kit in `heroes[id].taken`), with those dice, no items and no spells; after a `findEquipment` note each hero collects theirs on standing in that room (`game/state.equipmentRoom`, `hqgm/rules/equipment.py`) | 6 |
+| quest `questItems` (issue #43) | `{"Flask of Purple Liquid": {"do": [effects]}}`: items that are not cards, given by a note's `give`; using one runs its `do` list for that hero (`hqgm/rules/items.py`). The list stays in the quest file, so the players learn what it does only by using it | 7 |
 | quest `escape` (issue #38) | true: a hero who steps onto the stairway leaves the board (`escaped`), a survivor at the end | 6, 9, 10 |
 | quest `bounty` (issue #39) | `{"goblin": 10, ...}`: gold to the surviving hero who destroyed each monster of that type (`killedBy`, `killedType`) | 11 |
 
@@ -259,7 +260,8 @@ Introduce typed models in `hqgm/models.py` (pydantic) for `GameState`, `Hero`, `
 `Deck`, keeping the same JSON field names so saves and the board stay compatible. Add:
 - `effects` per figure (done in M6, `hqgm/rules/effects.py`): `[{"kind", "src", ...}]` with kinds attackDice,
   defendDice, rockSkin, extraAttack, moveDice, moveBonus, passThroughRock, veilOfMist, fear, sleep, paralyzed,
-  commanded, missTurn, dreadlights, restrained (monsters: sleep). Combat, movement and turn order read them;
+  commanded, missTurn, dreadlights, restrained, stone (`turns`; skips the hero's own turns and nothing can harm
+  them, Quest 7) (monsters: sleep). Combat, movement and turn order read them;
   break rolls happen when the spell lands (where the card allows) and at the start of the hero's turn (a
   sleeping monster: at the start of Zargon's turn). `bonusAttack` and the monster field `skipRound` are still
   read (Tempest and the Rod of Telekinesis keep using `skipRound`). The pydantic models are not done yet.

@@ -177,6 +177,7 @@ class GameState(TypedDict, total=False):
     by: str
     zargonDone: bool
     won: bool
+    questItems: list[str]     # names of quest items handed out (Quest 7's flask); what they do stays in the quest
     equipmentRoom: str        # the room where the taken equipment was found (Quest 6, hqgm.rules.equipment)
 
 

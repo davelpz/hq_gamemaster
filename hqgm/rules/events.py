@@ -31,8 +31,16 @@ hqgm.zargon) and plays each due note once (its letter goes into ``notesTaken``).
 * ``revealSecretDoor`` (``door``): a secret door of the quest appears (Quest 5: Melar's key);
 * ``give`` (``item``; ``to``: "killer", "searcher" or a hero id; ``monster`` for "killer"): a hero gets an
   item (Quest 6: Grak's cloak for the Wizard; Quest 11: Orc's Bane for whoever kills the Dread warrior);
+* ``stone`` (``turns``): the hero the effect concerns turns to stone for that many of their own turns
+  (hqgm.rules.effects; Quest 7's purple flask, run from the quest's ``questItems`` when drunk);
 * ``findEquipment``: the heroes' taken equipment is found in the note's room (Quest 6's cupboard,
   hqgm.rules.equipment); each hero collects theirs on entering it, which :func:`check` looks for.
+
+Quest items run ``do`` lists too: ``questItems`` in the quest file names items that are not cards (Quest 7's
+"Flask of Purple Liquid"), each with the ``do`` list that runs when a hero uses it (hqgm.rules.items), its
+``hero`` being the one who used it. The list lives only in the quest file, which never reaches a browser, so
+the players learn what the item does only by using it. Giving one adds its name (only) to game/state
+``questItems``, so the board offers Use for it.
 
 Treasure notes and trapped chests run ``do`` lists too (hqgm.rules.search): a treasure search that reveals a
 secret door (Quest 5's E), a chest trap that wakes a statue instead of hurting (Quest 11's B).
@@ -54,6 +62,7 @@ from .. import cards
 from ..board import reg
 from ..roster import monster_name, monster_stats
 from . import Illegal, equipment
+from . import effects as fx_
 from .allies import add_ally
 from .combat import attack_now, hero_weapons
 from .figures import label
@@ -184,8 +193,24 @@ def _give(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
         h["weapons"] = hero_weapons(h) + [e["item"]]            # ready to fight with at once, kept afterwards
     else:
         c.state.setdefault("items", {}).setdefault(hid, []).append(e["item"])
+    if e["item"] in (c.quest.get("questItems") or {}) and e["item"] not in (c.state.get("questItems") or []):
+        # Only the name goes into game/state (the board offers Use for it); what it does stays in the quest.
+        c.state["questItems"] = (c.state.get("questItems") or []) + [e["item"]]
     log(c.state, f"The {label(hid)} takes the {e['item']}.", True)
     return {"give": e["item"], "to": hid}
+
+
+@effect("stone")
+def _stone(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
+    hid = _hero_for(e.get("hero"), c)
+    h = c.state["heroes"].get(hid or "")
+    if not h or not h.get("alive"):
+        return {"stone": None}
+    turns = int(e.get("turns") or 5)
+    fx_.remove(h, "stone")
+    fx_.add(h, "stone", c.letter, turns=turns)
+    log(c.state, f"The {label(hid)} turns into a stone statue for {turns} of their turns!", True)
+    return {"stone": hid, "turns": turns}
 
 
 @effect("findEquipment")

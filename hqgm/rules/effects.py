@@ -18,6 +18,9 @@ Heroes
 * ``missTurn``: the next turn is skipped, then the effect ends (Dread Tempest).
 * ``dreadlights``: monsters roll 1 extra die when they attack this hero.
 * ``restrained``: cannot move until an action frees them (Creeping Grasp vines).
+* ``stone`` {turns}: a stone statue (Quest 7's purple flask, issue #43): skips its next ``turns`` turns,
+  counted on the hero's own turns, and cannot be harmed (no Body lost, no monster attack, no Dread spell, no
+  new harmful effect). At the start of the turn after the last one, it comes back to life and plays.
 Monsters
 * ``sleep``: no moving, attacking or defending (hero Sleep spell).
 * (``skipRound`` stays a plain field on monsters: Tempest, Rod of Telekinesis; zargon_turn reads it.)
@@ -42,11 +45,13 @@ from .reveal import log
 from .schema import Effect, Figure, GameState, Monster
 
 # Effects that stop a hero from taking their turn, and the words for the log.
-DISABLING = {"sleep": "is asleep", "paralyzed": "is paralyzed", "commanded": "is under Zargon's command",
-             "missTurn": "misses this turn"}
+DISABLING = {"stone": "is a stone statue", "sleep": "is asleep", "paralyzed": "is paralyzed",
+             "commanded": "is under Zargon's command", "missTurn": "misses this turn"}
 # Effects that break on a 6 with 1 red die per Mind Point.
 MIND_BREAK = {"fear", "sleep", "paralyzed", "commanded"}
 MOVE_ONLY = {"passThroughRock", "veilOfMist"}
+# Effects that harm: a stone statue does not take them (:func:`add`).
+HARMFUL = {"fear", "sleep", "paralyzed", "commanded", "missTurn", "dreadlights", "restrained"}
 
 
 def effects(fig: Figure) -> list[Effect]:
@@ -62,7 +67,10 @@ def get(fig: Figure, kind: str) -> list[Effect]:
 
 
 def add(fig: Figure, kind: str, src: str, **extra: Any) -> None:
-    """Add an effect. The same kind from the same card does not stack (casting Rock Skin twice is one)."""
+    """Add an effect. The same kind from the same card does not stack (casting Rock Skin twice is one). A
+    stone statue takes no harmful effect (Quest 7: "during that time they cannot be harmed")."""
+    if kind in HARMFUL and has(fig, "stone"):
+        return
     lst = fig.setdefault("effects", [])
     if any(e.get("kind") == kind and e.get("src") == src for e in lst):
         return
@@ -85,6 +93,19 @@ def disabled(fig: Figure) -> str | None:
     for kind, why in DISABLING.items():
         if has(fig, kind):
             return why
+    return None
+
+
+def stone(fig: Figure) -> bool:
+    """Is this hero a stone statue now (Quest 7), so nothing can harm them?"""
+    return has(fig, "stone")
+
+
+def stone_block(state: GameState, hid: str) -> str | None:
+    """Why hero ``hid`` cannot be attacked or targeted now (a stone statue), or None."""
+    h = (state.get("heroes") or {}).get(hid)
+    if h is not None and stone(h):
+        return f"The {label(hid)} is a stone statue and cannot be harmed."
     return None
 
 
@@ -126,6 +147,15 @@ def hero_turn_starts(state: GameState, hid: str) -> str | None:
     h = state["heroes"][hid]
     if not effects(h):
         return None
+    for e in get(h, "stone"):
+        # Quest 7: "unable to move for five of their turns ... After five of their turns, they come back to life."
+        left = int(e.get("turns") or 0)
+        if left > 0:
+            e["turns"] = left - 1
+            more = f" ({left - 1} more turn{'' if left - 1 == 1 else 's'})" if left > 1 else " (for the last turn)"
+            return DISABLING["stone"] + more
+        remove(h, "stone")
+        log(state, f"The {label(hid)} turns from stone back to flesh and comes back to life!", True)
     for kind in ("sleep", "paralyzed", "commanded", "fear", "dreadlights"):
         if has(h, kind):
             try_break(state, hid, kind)
@@ -175,6 +205,9 @@ def dying(state: GameState) -> list[str]:
 def damage_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     """Take ``amount`` Body from a hero (not below 0), fell them at 0. Returns the damage done."""
     h = state["heroes"][hid]
+    if stone(h):
+        log(state, f"{why}: the {label(hid)} is a stone statue and cannot be harmed.", True)
+        return 0
     dmg = max(0, min(amount, h["body"]))
     h["body"] -= dmg
     hero_damaged(state, hid, dmg)

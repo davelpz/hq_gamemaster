@@ -291,7 +291,7 @@ def defend(state: GameState, pid: str | None, fx: dict[str, Any]) -> None:
     roll = dice.roll_combat(n_dice)
     fx_.remove(h, "defendDice")
     blocks = _count(roll, "white")
-    dmg = max(0, p["hits"] - blocks)
+    dmg = 0 if fx_.stone(h) else max(0, p["hits"] - blocks)        # a stone statue cannot be harmed (Quest 7)
     h["body"] = max(0, h["body"] - dmg)
     fx_.hero_damaged(state, hero, dmg)
     pm = (state.get("monsters") or {}).get(p.get("mid") or "")

@@ -19,6 +19,10 @@
 Items that work all the time (weapons, armor, and the cards marked ``passive`` in cards.json: rings,
 Talisman, Wand, Spell Ring, Wizard's Cloak) are not "used".
 
+Quest items (``questItems`` in the quest file, issue #43) are not cards: Quest 7's "Flask of Purple Liquid".
+Using one runs its ``do`` list (hqgm.rules.events, with the user as the hero it concerns), which the browser
+never sees before then. One that leaves the hero unable to act (turned to stone) on their own turn ends it.
+
 Each card is one handler registered with ``@item("Card Name")`` in :data:`ITEMS`; adding a card is one handler
 plus its data, with no change to :func:`use_item`. A card with no handler returns ``needs_ruling``.
 
@@ -35,13 +39,13 @@ from typing import Any
 
 from .. import cards, dice
 from ..roster import has_tag, monster_name
-from . import Illegal, combat, equipment
+from . import Illegal, combat, equipment, events
 from . import effects as fx_
 from .figures import can_see, label
 from .geometry import can_melee
 from .reveal import log
 from .schema import GameState, Hero
-from .turns import finish_action
+from .turns import end_turn, finish_action
 
 WORN_SLOTS = ("weapon", "armor", "shield", "helmet", "bracers")
 
@@ -131,6 +135,8 @@ def use_item(state: GameState, quest: dict[str, Any], hero: str, item: str, targ
     handler = ITEMS.get(cards.norm(item))
     if not h.get("alive") and not (handler and handler.fallen):
         raise Illegal(f"The {label(hero)} has fallen. Only a Potion of Healing works at the moment of death.")
+    if handler is None and quest_item(quest, item) is not None:
+        return _use_quest_item(state, quest, hero, item, rev, now)
     if handler is None:
         return {"needs_ruling": f"{item} is not handled by the server. Apply it with gm_adjust."}
 
@@ -144,6 +150,26 @@ def use_item(state: GameState, quest: dict[str, Any], hero: str, item: str, targ
                        "ts": now}
     log(state, f"{c.caption}.")
     return c.result
+
+
+def quest_item(quest: dict[str, Any], item: str) -> dict[str, Any] | None:
+    """The quest's own item called ``item`` (``questItems``; names compared as card names are), or None."""
+    return next((v for k, v in (quest.get("questItems") or {}).items() if cards.norm(k) == cards.norm(item)), None)
+
+
+def _use_quest_item(state: GameState, quest: dict[str, Any], hero: str, item: str, rev: int,
+                    now: int) -> dict[str, Any]:
+    """Use a quest item: it is spent, then its ``do`` list runs for this hero. A hero it disables on their own
+    turn (stone) has their turn end at once; the rest of the turn passes to the next hero."""
+    spec = quest_item(quest, item) or {}
+    _spend(state, hero, item)
+    log(state, f"The {label(hero)} uses the {item}.")
+    out = events.apply(state, quest, item, list(spec.get("do") or []), hero, {"id": f"s{rev}", "ts": now}, rev, now)
+    h = state["heroes"][hero]
+    if state.get("phase") == "heroes" and state.get("active") == hero and (why := fx_.disabled(h)):
+        log(state, f"The {label(hero)} {why}: their turn ends.")
+        end_turn(state)
+    return {"item": item, "hero": hero, "effects": out}
 
 
 # ----- the handlers, one per card -----
