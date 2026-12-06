@@ -243,7 +243,8 @@ function renderBoard() {
     const r = heroFxActive(id, "rise");
     if (r) el("circle", { cx, cy, r:15, class:"fx-ring green", style:`animation-delay:-${r}ms` }, hg);
     const tok = el("g", { class: "htok" + (r ? " rising" : ""), style: r ? `animation-delay:-${r}ms` : "" }, hg);
-    el("circle", { cx, cy, r:15, fill: HERO_META[id].color, stroke:"#f2ebdb", "stroke-width":2 }, tok);
+    // A stone statue (Quest 7's purple flask): the token turns grey until the hero comes back to life.
+    el("circle", { cx, cy, r:15, fill: hasFx(hh, "stone") ? "#8d8b86" : HERO_META[id].color, stroke:"#f2ebdb", "stroke-width":2 }, tok);
     el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff" }, tok, HERO_META[id].init);
   }
 }

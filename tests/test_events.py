@@ -251,6 +251,6 @@ def test_the_quest_checker_knows_the_vocabulary():
               wandering=None)
     errors = "\n".join(quests.validate(q))
     for expected in ("not a door of this quest", "unknown effect 'teleport'", "not a sleeping statue",
-                     "no card named 'Golden Spoon'", "wanderingText"):
+                     "no card or quest item (questItems) named 'Golden Spoon'", "wanderingText"):
         assert expected in errors
     assert quests.validate(Q2) == []

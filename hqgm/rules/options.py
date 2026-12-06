@@ -268,10 +268,10 @@ def spellbook(state: GameState, hid: str) -> list[dict[str, Any]]:
 
 def item_options(state: GameState, hid: str) -> list[dict[str, Any]]:
     """What the hero carries, in order: ``use`` when the card can be drunk or invoked (hqgm.rules.items has a
-    handler and it is not a passive or worn card), the kind of ``target`` it asks for, and ``worn`` when it is
-    an artifact that works by being carried (a ring, a cloak, a talisman) and this hero may wear it: the board
-    shows those with the equipment. Nothing can be used or worn while the hero's equipment is taken (Quest 6,
-    hqgm.rules.equipment)."""
+    handler and it is not a passive or worn card, or it is a quest item, game/state ``questItems``, issue #43), the kind
+    of ``target`` it asks for, and ``worn`` when it is an artifact that works by being carried (a ring, a
+    cloak, a talisman) and this hero may wear it: the board shows those with the equipment. Nothing can be used
+    or worn while the hero's equipment is taken (Quest 6, hqgm.rules.equipment)."""
     out = []
     robbed = equipment.taken(state["heroes"][hid]) if hid in state["heroes"] else False
     for it in (state.get("items") or {}).get(hid, []):
@@ -279,7 +279,8 @@ def item_options(state: GameState, hid: str) -> list[dict[str, Any]]:
         worn = cards.flag(it, "passive") or (cards.find(it) or {}).get("slot") in WORN_SLOTS
         card = cards.find(it, "artifacts") or {}
         wears = bool(cards.flag(it, "passive")) and card.get("slot") == "misc" and hid not in (card.get("notFor") or [])
-        out.append({"name": it, "use": bool(handler) and not worn and not robbed,
+        quest_thing = it in (state.get("questItems") or [])  # a quest item: usable, its effect unknown
+        out.append({"name": it, "use": (bool(handler) or quest_thing) and not worn and not robbed,
                     "target": handler.target if handler else None, "worn": wears and not robbed})
     return out
 

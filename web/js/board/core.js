@@ -101,8 +101,9 @@ const FX_LABEL = {
   attackDice: e => `+${e.n} attack`, defendDice: e => `+${e.n} defend`, rockSkin: () => "Rock Skin", extraAttack: () => "2 attacks",
   moveDice: e => `x${e.mult} move dice`, moveBonus: e => `+${e.n} move`, passThroughRock: () => "Through walls",
   veilOfMist: () => "Veil of Mist", fear: () => "Fear", sleep: () => "Asleep", paralyzed: () => "Paralyzed",
-  commanded: () => "Commanded", missTurn: () => "Misses a turn", dreadlights: () => "Dreadlights", restrained: () => "Vines" };
-const FX_BAD = new Set(["fear", "sleep", "paralyzed", "commanded", "missTurn", "dreadlights", "restrained"]);
+  commanded: () => "Commanded", missTurn: () => "Misses a turn", dreadlights: () => "Dreadlights", restrained: () => "Vines",
+  stone: e => e.turns > 0 ? `Stone (${e.turns} turn${e.turns === 1 ? "" : "s"})` : "Stone (wakes next turn)" };
+const FX_BAD = new Set(["fear", "sleep", "paralyzed", "commanded", "missTurn", "dreadlights", "restrained", "stone"]);
 function fxChips(fig) {
   const list = (fig && fig.effects) || [];
   if (!list.length) return "";

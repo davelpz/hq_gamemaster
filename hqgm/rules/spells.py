@@ -394,6 +394,8 @@ def cast_dread_spell(state: GameState, quest: dict[str, Any], caster: str, spell
     elif used:
         raise Illegal(f"The {monster_name(m)} has already cast {spell} this quest.")
 
+    if target and (why := fx_.stone_block(state, target)):
+        raise Illegal(f"{why} Cast {spell} on someone else.")
     handler = DREAD_SPELLS.get(cards.norm(spell))
     if handler is None:
         return {"needs_ruling": f"{spell} is not handled by the server yet. Apply it with gm_adjust."}

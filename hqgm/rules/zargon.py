@@ -281,6 +281,8 @@ def zargon_turn(state: GameState, quest: dict[str, Any], actions: list[dict[str,
                 raise Illegal(f"{where}: no hero or ally {target!r}.")
             if not h.get("alive", True):
                 raise Illegal(f"{where}: {h['name'] if ally else 'the ' + label(target)} has already fallen.")
+            if not ally and (why := fx_.stone_block(state, target)):
+                raise Illegal(f"{where}: {why} Attack someone else or leave the attack out.")
             if not can_melee(doors, m["x"], m["y"], h["x"], h["y"]):
                 raise Illegal(f"{where}: {h['name'] if ally else 'the ' + label(target)} at {h['x']},{h['y']} is not next to "
                               f"{m['x']},{m['y']} (or a wall or closed door is between them).")

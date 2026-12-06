@@ -1102,6 +1102,7 @@ function addFigures() {
     } else {
       g = standee(x, z, tokenTex(hm.init, hm.color), .8, 128 / 192);
     }
+    if ((h.effects || []).some(e => e.kind === "stone")) petrify(g);   // Quest 7: a stone statue for a while
     if (S.active === id) {
       const ring = new THREE.Mesh(ringFor(id), M.ring);
       ring.position.y = .015;
@@ -1111,6 +1112,20 @@ function addFigures() {
     pickProxy(g, (FIGURE_MODELS[id] || { height: 1 }).height, { kind: "figure", label: `${hm.label || id}: Body ${h.body}` });
     track("h:" + id, g);
   }
+}
+// A hero turned to stone (Quest 7's purple flask): every surface of the figure in grey, its painted detail kept
+// as shades of grey. Each material is cloned (models share theirs) with a grey step after the texture is read.
+function petrify(g) {
+  g.traverse(o => {
+    if (!o.isMesh || !o.material || o.name === "facing") return;
+    const m = o.material.clone();
+    m.onBeforeCompile = sh => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>",
+        "#include <map_fragment>\n  diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(.299, .587, .114))) * vec3(.95, .94, .9);");
+    };
+    m.customProgramCacheKey = () => "stone";
+    o.material = m;
+  });
 }
 // An arrow on the floor shows which way a figure faces (4-view pictures and models depend on it).
 function facingArrow() {
