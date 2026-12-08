@@ -86,7 +86,11 @@ def test_rust_destroys_a_metal_sword_or_a_helmet_but_not_artifacts():
     s = zturn(orc("or9", 3, 15))
     cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)
     assert s["heroes"]["dwarf"]["weapon"] is None and s["heroes"]["dwarf"]["attack"] == 1
-    assert s["lostItems"]["dwarf"] == ["Shortsword"]
+    assert s["lostItems"]["dwarf"] == ["Shortsword"] and "Shortsword" not in s["heroes"]["dwarf"]["weapons"]
+    s = zturn(orc("or9", 3, 15))
+    s["heroes"]["dwarf"]["weapons"] = ["Shortsword", "Shortsword"]
+    cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)
+    assert s["heroes"]["dwarf"]["weapons"] == ["Shortsword"]                 # only the one in hand rusts
     s = zturn(orc("or9", 3, 15))
     s["heroes"]["dwarf"].update(armor="Helmet", defend=3, weapon="Spirit Blade")
     out = cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)

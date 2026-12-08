@@ -205,7 +205,7 @@ async def load_quest(store: DocStore, quest_no: int, force: bool = False) -> dic
         doc = store.get("game/state")
         if doc and doc.data.get("phase") not in ("armory", "over") and not force:
             raise Illegal("A quest is in progress. End it first with end_quest (or pass force=true to throw it away).")
-        quest = await ensure_quest(store, int(quest_no))
+        quest = await ensure_quest(store, int(quest_no), fresh=True)     # the quest file as it is now
         cdoc = store.get("campaign")
         campaign = cdoc.data if cdoc else camp.new_campaign()
         doc = store.get("game/state")
