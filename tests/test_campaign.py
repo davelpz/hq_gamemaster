@@ -110,11 +110,29 @@ def test_a_dead_heros_things_go_to_a_friend_or_to_the_monsters():
 
 def test_rusted_sword_stays_gone():
     c = camp.new_campaign()
-    s = played_state(dwarf={"weapon": None, "attack": 1})
+    s = played_state(dwarf={"weapons": [], "weapon": None, "attack": 1})    # Rust takes it off the list too
     s["lostItems"] = {"dwarf": ["Shortsword"]}
     camp.end_quest(c, s, QUEST, "abandoned")
     assert c["heroes"]["dwarf"]["weapons"] == [] and c["heroes"]["dwarf"]["weapon"] is None
     assert camp.hero_stats("dwarf", c["heroes"]["dwarf"])["attack"] == 1 and c["completed"] == []
+
+
+def test_a_second_weapon_of_the_same_kind_is_kept_at_the_quests_end():
+    """Quest 3: the Wizard already has a Staff and finds another in the orcs' armory. He owns two."""
+    c = camp.new_campaign()
+    c["heroes"]["wizard"].update(weapons=["Staff"], weapon="Staff")
+    s = played_state(wizard={"weapons": ["Staff", "Staff"], "weapon": "Staff"})
+    camp.end_quest(c, s, QUEST, "won")
+    assert c["heroes"]["wizard"]["weapons"] == ["Staff", "Staff"]
+
+
+def test_throwing_one_of_two_daggers_keeps_the_other():
+    c = camp.new_campaign()
+    c["heroes"]["wizard"].update(weapons=["Dagger", "Dagger"], weapon="Dagger")
+    s = played_state(wizard={"weapons": ["Dagger"], "weapon": "Dagger"})       # one thrown in the quest
+    s["lostItems"] = {"wizard": ["Dagger"]}
+    camp.end_quest(c, s, QUEST, "won")
+    assert c["heroes"]["wizard"]["weapons"] == ["Dagger"]
 
 
 # ----- the whole loop over the server -----

@@ -41,6 +41,7 @@ from ..board import cell_key, in_bounds, reg
 from ..roster import has_tag, monster_name, new_monster, spell_schools
 from . import Illegal, equipment, fx_rev
 from . import effects as fx_
+from .combat import hero_weapons
 from .figures import can_see, free_squares_around, label
 from .geometry import edge_blocks
 from .reveal import log, open_door_reveal, visible_corridor
@@ -468,6 +469,9 @@ def _rust(c: DreadCast) -> None:
     if choice == "sword":
         if not sword:
             raise Illegal(f"The {label(tid)} has no metal sword to rust (artifacts are immune).")
+        left = hero_weapons(t)
+        left.remove(sword)                                   # one copy: a second sword of the same kind stays
+        t["weapons"] = left
         t["weapon"] = None
         t["attack"] = 1
         state.setdefault("lostItems", {}).setdefault(tid, []).append(sword)

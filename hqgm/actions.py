@@ -42,10 +42,15 @@ def quest_path(n: int) -> str:
     return f"zargon/quest{n}"
 
 
-async def ensure_quest(store: DocStore, n: int) -> dict[str, Any]:
-    """The private map of quest ``n``, loading it from data/quests/ into the store when missing."""
+async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> dict[str, Any]:
+    """The private map of quest ``n``, loading it from data/quests/ into the store when missing.
+
+    During a quest the stored copy is used, so the map cannot change under a game in progress. ``fresh``
+    (load_quest, when a quest starts) reads the file again: otherwise a copy stored long ago would hide every
+    later fix to the quest file (Dave, 7 Dec 2026: Quest 3 replayed from a copy stored before quests had a
+    ``win`` rule, so the quest never noticed it was won)."""
     doc = store.get(quest_path(n))
-    if doc:
+    if doc and not fresh:
         return doc.data
     f = DATA / "quests" / f"quest{n}.json"
     if not f.exists():
@@ -300,7 +305,9 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     current = store.get("game/state")
     if action != "new_game" and current is None:
         raise Illegal("No game yet. Start one with new_game.")
-    quest = await ensure_quest(store, quest_number(current.data if current else None, args.get("quest")))
+    # A new game (the board's restart) starts from the quest file as it is now, like load_quest.
+    quest = await ensure_quest(store, quest_number(current.data if current else None, args.get("quest")),
+                               fresh=action == "new_game")
     # Re-read after the await above: another write may have landed while the quest loaded.
     current = store.get("game/state")
     prev_rev = int((current.data.get("rev") if current else 0) or 0)

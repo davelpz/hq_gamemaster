@@ -59,3 +59,28 @@ def test_an_older_save_gets_the_parchment_for_the_quest_button():
         assert await migrations.migrate_store(store)
         return store.get("game/state").data
     assert asyncio.run(go())["board"]["parchment"] == q["parchment"]
+
+
+def test_starting_a_quest_reads_the_quest_file_again():
+    """A copy of the quest stored long ago must not hide later fixes to the file (Dave, 7 Dec 2026: Quest 3 was
+    replayed from a copy saved before quests had a ``win`` rule, and never noticed it was won). During a quest
+    the stored copy stays, so the map does not change under a game in progress."""
+    from hqgm import zargon as zg
+    store = DocStore()
+    stale = json.loads(QUESTS[0].read_text(encoding="utf-8"))
+    stale.pop("win", None)
+    stale["goal"] = "an old copy"
+
+    async def go():
+        await store.set("zargon/quest1", stale)
+        await actions.act(store, "new_game", {}, clock=5)
+        after_restart = store.get("zargon/quest1").data
+        await store.set("zargon/quest1", stale)
+        await actions.act(store, "end_turn", {}, clock=6)
+        mid_quest = store.get("zargon/quest1").data
+        await zg.load_quest(store, 1, force=True)
+        return after_restart, mid_quest, store.get("zargon/quest1").data
+    after_restart, mid_quest, after_load = asyncio.run(go())
+    assert after_restart["goal"] != "an old copy" and "win" in after_restart
+    assert mid_quest["goal"] == "an old copy"
+    assert after_load["goal"] != "an old copy" and "win" in after_load

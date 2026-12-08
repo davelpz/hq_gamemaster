@@ -22,9 +22,12 @@ function openHero(id) {
   const tile = (k, v, color) => `<div class="tile"><div class="k" style="${color ? `color:${color}` : ""}">${k}</div><div class="v">${v}</div></div>`;
   // Every weapon the hero owns (they pick one per attack); the one in use first.
   const owned = (h.weapons || [h.weapon]).filter(Boolean);
-  const weapons = h.weapon && owned.includes(h.weapon) ? [h.weapon, ...owned.filter(w => w !== h.weapon)] : owned;
+  // The weapon in hand goes first. Only that one copy moves: a hero may carry two of the same weapon
+  // (Quest 3's staff found by a Wizard who already has one), and both are shown.
+  const held = h.weapon ? owned.indexOf(h.weapon) : -1;
+  const weapons = held >= 0 ? [owned[held], ...owned.filter((_, i) => i !== held)] : owned;
   const equip = weapons.length
-    ? weapons.map(w => cardThumb(w, "armory", "", w === h.weapon && weapons.length > 1 ? "Weapon (in use)" : "Weapon"))
+    ? weapons.map((w, i) => cardThumb(w, "armory", "", held >= 0 && i === 0 && weapons.length > 1 ? "Weapon (in use)" : "Weapon"))
     : [cardThumb("None", "armory", "", "Weapon")];
   // h.armor is the worn pieces as one display string ("Helmet, Shield"); one card each (no card name has a comma).
   const pieces = a => (a || "").split(",").map(s => s.trim()).filter(Boolean);

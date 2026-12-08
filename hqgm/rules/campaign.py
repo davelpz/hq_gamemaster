@@ -220,13 +220,15 @@ def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outco
         ch["items"] = list(own["items"])
         if sh.get("carrying") in ch["items"]:
             ch["items"].remove(sh["carrying"])     # Quest 4: the King's chests are not the heroes' to keep
-        if sh.get("weapons") is not None:
-            # Weapons found during the quest (a staff from an orc armory) join the campaign kit; a thrown one
-            # is already gone from this list.
-            ch["weapons"] = list(dict.fromkeys(ch["weapons"] + list(own["weapons"])))
+        weapons_kept = sh.get("weapons") is not None
+        if weapons_kept:
+            # The quest's list is the whole truth: it started as the campaign's, gained what was found or
+            # handed over (Quest 3's staff, even a second one), and lost what was thrown or rusted. Copies are
+            # kept: a Wizard who finds a staff owns two.
+            ch["weapons"] = list(own["weapons"])
         lost = (state.get("lostItems") or {}).get(hid, [])
-        for name in lost:                                     # Rust: gone for good
-            if name in ch["weapons"]:
+        for name in lost:                                     # Rust, thrown: gone for good
+            if not weapons_kept and name in ch["weapons"]:    # (an old save without a quest weapons list)
                 ch["weapons"].remove(name)
             if name in ch["armor"]:
                 ch["armor"].remove(name)
