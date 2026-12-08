@@ -286,3 +286,64 @@ def test_quest_6_a_search_by_the_stairs_draws_from_the_deck_and_the_stairway_is_
     for hid in s["heroes"]:
         ending.escape(s, hid)
     assert ending.outcome(s, Q6)["outcome"] == "won"
+
+
+# ----- Quest 7: The Lost Wizard (the stone potion, issue #43) -----
+
+from hqgm.rules import effects  # noqa: E402
+from hqgm.rules.items import use_item  # noqa: E402
+
+Q7 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest7.json").read_text(encoding="utf-8"))
+FLASK = "Flask of Purple Liquid"
+
+
+def q7_search(s: dict, hero: str, x: int, y: int) -> dict:
+    s["active"], s["turn"]["hero"] = hero, hero
+    s["heroes"][hero].update(x=x, y=y)
+    s["requests"] = [{"hero": hero, "kind": "treasure", "round": 1, "x": x, "y": y}]
+    out, _ = resolve_request(s, Q7, deckmod.new_deck(7), None, None, 7, 0, FX5)
+    return out
+
+
+def test_quest_7_is_valid_and_its_dread_warriors_are_stone():
+    assert validate(Q7) == []
+    s = new_game(Q7)
+    assert {(h["x"], h["y"]) for h in s["heroes"].values()} == {(7, 4), (8, 4), (7, 5), (8, 5)}
+    dws = [m for m in Q7["monsters"] if m["t"] == "dread_warrior"]
+    assert len(dws) == 4 and all(m["defend"] == 5 for m in dws)
+    wardoz = next(m for m in Q7["monsters"] if m["id"] == "wardoz")
+    assert (wardoz["t"], wardoz["name"]) == ("zombie", "Wardoz") and Q7["wandering"] == "mummy"
+
+
+def test_quest_7_the_trapped_chest_stings_then_gives_a_flask_whose_effect_stays_secret():
+    s = new_game(Q7)
+    body = s["heroes"]["dwarf"]["body"]
+    out = q7_search(s, "dwarf", 8, 14)
+    assert out["trapSprung"] == {"damage": 2, "poison": True} and s["heroes"]["dwarf"]["body"] == body - 2
+    assert s["items"]["dwarf"] == [FLASK] and s["questItems"] == [FLASK]
+    assert "stone" not in json.dumps(s) and "purple liquid" in s["note"]["text"]
+
+
+def test_quest_7_drinking_the_flask_turns_the_hero_to_stone_for_five_turns():
+    s = new_game(Q7)
+    q7_search(s, "dwarf", 8, 14)
+    use_item(s, Q7, "dwarf", FLASK, None, 8, 0)
+    assert effects.get(s["heroes"]["dwarf"], "stone")[0]["turns"] == 5
+    assert s["active"] != "dwarf" and s["note"]["title"] == "A terrible taste"
+
+
+def test_quest_7_borins_armor_in_the_weapons_room_and_wardoz_guards_his_gold():
+    s = new_game(Q7)
+    assert q7_search(s, "barbarian", 23, 16)["items"] == [cards.find("Borin's Armor")["name"]]
+    assert q7_search(s, "elf", 16, 16)["waitingFor"] == ["wardoz"]
+    s["dead"].append("wardoz")
+    out = q7_search(s, "elf", 16, 16)
+    assert out["gold"] == 144 and "papers" in s["note"]["text"]
+
+
+def test_quest_7_is_won_once_wardoz_is_destroyed_and_everyone_is_home():
+    s = new_game(Q7)
+    assert ending.outcome(s, Q7) is None
+    s["dead"].append("wardoz")
+    assert ending.outcome(s, Q7)["outcome"] == "won"
+    assert Q7["reward"]["gold"] == 100 and not Q7["reward"].get("split")

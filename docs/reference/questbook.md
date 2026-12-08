@@ -18,7 +18,7 @@ below) at about 110 dpi, for example with PyMuPDF in a scratch folder.
 | 4 | Prince Magnus' Gold | 19 | 11 | quest4.json |
 | 5 | Melar's Maze | 20 | 13 | quest5.json |
 | 6 | Legacy of the Orc Warlord | 21 | 15 | quest6.json |
-| 7 | The Lost Wizard | 22 | 17 | not yet |
+| 7 | The Lost Wizard | 22 | 17 | quest7.json |
 | 8 | The Fire Mage | 23 | 19 | not yet |
 | 9 | Race Against Time | 24 | 21 | not yet |
 | 10 | Castle of Mystery | 25 | 23 | not yet |

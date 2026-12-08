@@ -237,6 +237,15 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   robbed in the cell (`start`, `equipmentTaken`, the cell's `noTreasure`), note A's cupboard finds the kit,
   the stairway is the way out (`escape`, `win: {}`), Grak with his three Dread spells, and his Wizard's Cloak
   for the Wizard when he dies (letter G, `when: killed`). Letters C and G are not printed; they carry notes.
+  Found playing it (PR #49): an artifact picked up mid-quest (the cloak) is worn at once
+  (`equipment.wear`) and shows under Equipment on the hero card.
+- #43 (quest items and the stone potion, PR #50): quest `questItems` (items that are not cards; their `do`
+  list stays in the quest file until used) and the `stone` effect (skips five of the hero's own turns, nothing
+  can harm them; grey figure).
+- Quest 7 (The Lost Wizard, PDF page 22) transcribed and checked with the overlay: four stone Dread warriors
+  (each `defend` 5), Borin's Armor in the weapons room (B), the trapped chest with the purple flask (C, a quest
+  item), Wardoz's 144 gold only after he is destroyed (D, `requires`), won when Wardoz is destroyed and the
+  heroes are home, 100 gold each.
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 
