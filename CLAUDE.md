@@ -17,6 +17,7 @@ Claude act as the game master. Read these first, in order:
 ```
 py -3.12 -m venv .venv          # Windows (any 3.11+, e.g. py -3.11); python3 -m venv .venv elsewhere
 .venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\pip install -e ".[voice]"; .venv\Scripts\python scripts\get_voice.py   # optional server voice
 .venv\Scripts\python -m hqgm --open        # board at http://127.0.0.1:8765/  MCP at /mcp
 .venv\Scripts\python -m pytest
 .venv\Scripts\ruff check hqgm tests scripts  # lint (config in pyproject.toml)

@@ -43,6 +43,8 @@ hq_gamemaster/
   config/claude_desktop_config.relay.example.json   Claude Desktop via python -m hqgm.relay (no Node)
   data/
     cards.json              all card text (treasure, spells, dreadSpells, armory, artifacts)
+    voices.json             the spoken voices (story, callout, zargon) and name respellings (section 3.2)
+    tts/                    Kokoro model files (scripts/get_voice.py) and the clip cache (git-ignored)
     quests/quest1.json      PRIVATE quest map + quest notes (The Trial)
   docs/
     REQUIREMENTS.md  DESIGN.md  MILESTONES.md
@@ -58,6 +60,7 @@ hq_gamemaster/
     backups.py              round backups in saves/history/, --restore
     relay.py                stdio MCP relay to /mcp for Claude Desktop without Node
     actions.py              runs a rules intent against the store (used by /ws act and MCP tools)
+    tts.py                  the server voice: text to WAV with Kokoro, cached (section 3.2)
     board.py                the fixed 26 x 19 board: rooms, regions, edge keys, walls
     roster.py               heroes and monster types from data/heroes.json and data/monsters.json
     migrations.py           save schema versions and the ordered steps that upgrade an old save
@@ -73,7 +76,7 @@ hq_gamemaster/
                               turn.js   moving along the server's paths, doors, attacks, requests, defense
                               view.js   dice tray, the board drawing, the side panel and its buttons
                               cards.js  card images and reveals, the quest note scroll
-                              voice.js  reading aloud and combat call-outs
+                              voice.js  the voice: story, combat call-outs, Zargon's narration (section 3.2)
                               hero.js   the hero popup (stats, items, spells); armory.js; spells.js (spell picker)
                               fx.js     combat animation, battle panel, toasts
                               main.js   render(), restart, Escape, boot
@@ -87,6 +90,7 @@ hq_gamemaster/
                             models.json lists them with their sizes (the 3D view reads it)
     cards/<deck>/*.svg      83 card images
   scripts/  run.ps1  smoke_mcp.py  shrink_model.py (a source model to web/models/ and models.json)
+            get_voice.py (download the voice model)  try_voice.py (hear a line in a voice)
   data/     cards.json  heroes.json  monsters.json  quests/questN.json
   tests/    named by topic (test_spells.py, test_search.py, test_hero_actions.py, ...); conftest.py
             (live_server and rig fixtures), rigs.py (shared rules-test helpers), golden/
@@ -175,6 +179,26 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
 - The phase 1 prototype page (`board3d.html`, with demo monsters) is gone (phase 8). Options it had that the
   board does not offer are console calls: `b3d.setOption("all", true)` (whole map), `b3d.setOption("fig",
   "views4")` (picture standees; only the Barbarian has pictures). `b3d.benchmark()` measures frames a second.
+
+### 3.2 The voice
+
+The board speaks three things when its Voice toggle is on (per browser, so only one screen talks): the quest
+parchment and ending scroll (role `story`), short combat call-outs as the dice land (`callout`), and what
+Claude narrates as Zargon (`zargon`: the text of `narrate` and of `zargon_turn`'s narration, which the rules
+put in `game/state.speech = {id, text, ts}`; each board says a new id once).
+
+The sound is made on the server (`hqgm/tts.py`, added 7 Dec 2026 because the browser voices sounded robotic):
+Kokoro-82M, an Apache-2.0 speech model, run with onnxruntime on the CPU. It is local only, nothing leaves the
+machine. `GET /api/tts?role=&text=` returns a WAV; `GET /api/tts/status` says whether the server can speak.
+Clips are cached in `data/tts/cache/` under a hash of the text and the voice settings (pruned to 300 MB at
+start). The board sends long text a sentence or two at a time, so a parchment starts reading at once, and asks
+for each call-out while the dice tumble. On the i7-12700K a clip is made about six times faster than it plays.
+
+The engine is optional (`pip install -e ".[voice]"` and `scripts/get_voice.py`). Without it, or when a clip
+fails, the board falls back to the browser's own voice. `data/voices.json` picks the Kokoro voice, speed,
+pitch and echo for each role (Zargon is pitched down with a stone-hall echo) and respells names the voice
+gets wrong. `/api/tts` reads no document: the board sends only text it already shows, so it cannot voice a
+secret.
 
 ## 4. Data model
 
@@ -439,6 +463,7 @@ functions over the store.
 
 - Bind 127.0.0.1. The MCP SDK's DNS-rebinding protection stays on (host defaults to 127.0.0.1).
 - Browsers cannot write `zargon/*` and never see notes, deck contents or (since M3) the quest map.
+- `/api/tts` speaks only the text it is sent and reads no document (section 3.2).
 - LAN play (later) needs `--host 0.0.0.0` plus a shared token on `/ws` and `/mcp`.
 
 ## 12. Testing

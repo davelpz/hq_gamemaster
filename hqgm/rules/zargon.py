@@ -306,6 +306,7 @@ def zargon_turn(state: GameState, quest: dict[str, Any], actions: list[dict[str,
             del m["skipRound"]
     if narration:
         log(state, narration, True)
+        speak(state, narration, fx["id"], fx["ts"])
     for r in results:
         if "attack" in r:
             n = r["skulls"]
@@ -331,6 +332,13 @@ def _card_deck(cards: dict[str, Any], name: str, deck: str | None) -> str:
     raise Illegal(f"No card named {name!r}{' in ' + deck if deck else ''}. Use lookup_card to find the exact name.")
 
 
+def speak(state: GameState, text: str, sid: str, now: int) -> None:
+    """Zargon says ``text`` out loud: every board with its voice on speaks it in Zargon's voice (hqgm.tts,
+    role "zargon"), once per ``id``. Only Claude's own words go here (narrate and zargon_turn's narration),
+    never the rules' log lines: those are the call-outs' job. Dave, 7 Dec 2026: Zargon gets a voice."""
+    state["speech"] = {"id": sid, "text": text, "ts": now}
+
+
 def narrate(state: GameState, text: str, rev: int, now: int, cards: dict[str, Any],
             note: dict[str, Any] | None = None, card: dict[str, Any] | None = None) -> None:
     """Log line (Zargon voice), plus optionally a parchment note and/or a card shown big on the board.
@@ -342,6 +350,7 @@ def narrate(state: GameState, text: str, rev: int, now: int, cards: dict[str, An
         raise Illegal("Give text, a note or a card.")
     if text:
         log(state, text, True)
+        speak(state, text, f"z{rev}", now)
     if note:
         if not note.get("text"):
             raise Illegal('note needs "text" (and optionally "title", "gold", "hero").')

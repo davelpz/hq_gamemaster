@@ -1,32 +1,164 @@
-// board/voice.js: Reading aloud: the quest story and the combat call-outs in the browser's own voice.
+// board/voice.js: Reading aloud: the quest story, the combat call-outs and Zargon's narration.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $ } from "./core.js";
+//
+// Where the sound comes from: the game server makes it (hqgm/tts.py, Kokoro running on this machine; Dave,
+// 7 Dec 2026: the browser voices sounded robotic). The board asks /api/tts/status once; if the server cannot
+// speak (engine not installed, model files missing) or a clip fails, the browser's own voice says the line
+// instead, as before. Only text the board already shows is ever sent, so nothing secret can be heard.
+//
+// Three voices (roles in data/voices.json): "story" reads the parchment and the ending scroll, "callout" the
+// combat lines, "zargon" what Claude narrates as Zargon (state.speech, hqgm/rules/zargon.py speak()).
+//
+// Who waits for whom: the story is never interrupted; a call-out that arrives while it reads is dropped (as
+// before). Zargon's words wait their turn and are always said. Call-outs queue behind Zargon, but only the
+// newest one waits: on a busy Zargon turn stale lines are dropped so the voice keeps pace with the board.
+import { $, S } from "./core.js";
 import { fxWho } from "./fx.js";
 
-let reading = null;                                   // the utterance being spoken, or null
+// ---------- Where the sound comes from ----------
+let server = null;                                    // null until /api/tts/status answers, then true or false
+fetch("/api/tts/status").then(r => r.json()).then(j => { server = !!j.ok; })
+  .catch(() => { server = false; }).finally(() => setVoiceBtn());
 function canRead() { return "speechSynthesis" in window && typeof SpeechSynthesisUtterance === "function"; }
+function canSpeak() { return !!server || canRead(); }
+
+// Clips by role and text, fetched once and kept as blob URLs, so a prefetched clip plays at once and a
+// repeated line (a common call-out) costs nothing. The oldest are let go past CLIP_MAX.
+const CLIP_MAX = 80;
+const clips = new Map();                              // "role|text" -> Promise<blob URL>
+function clip(role, text) {
+  const key = `${role}|${text}`;
+  let p = clips.get(key);
+  if (p) { clips.delete(key); clips.set(key, p); return p; }   // most recent last
+  p = fetch(`/api/tts?role=${encodeURIComponent(role)}&text=${encodeURIComponent(text)}`)
+    .then(r => { if (!r.ok) throw new Error(`tts ${r.status}`); return r.blob(); })
+    .then(b => URL.createObjectURL(b));
+  p.catch(() => clips.delete(key));                   // a failed clip is asked for again next time
+  clips.set(key, p);
+  while (clips.size > CLIP_MAX) {
+    const [k, old] = clips.entries().next().value;
+    clips.delete(k); old.then(u => URL.revokeObjectURL(u), () => {});
+  }
+  return p;
+}
+// Ask the server to make a clip now, before it is needed: the battle panel calls this when the dice start
+// to roll, so the call-out is ready when they land.
+function prefetch(text, role = "callout") { if (voiceOn && server && text) clip(role, text).catch(() => {}); }
+
+// Long text goes to the server a sentence at a time: the first sentence plays while the next is being made,
+// so a parchment starts reading at once instead of after the whole thing is spoken.
+function sentences(text) {
+  const raw = String(text).match(/[^.!?]+(?:[.!?]+["'’”)]*|$)\s*/g) || [];
+  const out = [];
+  for (const s of raw.map(x => x.trim()).filter(Boolean)) {
+    if (out.length && out[out.length - 1].length < 30) out[out.length - 1] += " " + s;   // "Beware!" joins the next
+    else out.push(s);
+  }
+  return out;
+}
+
+// ---------- Playing ----------
+let gen = 0;                                          // bumped by stopAll(): a playing track sees it and quits
+let audio = null;                                     // the <audio> playing now
+let playing = null;                                   // the kind playing now: "story", "zargon", "callout" or null
+const queue = [];                                     // tracks waiting: { kind, role, parts }
+let reading = null;                                   // truthy while the story is being read
+
+// The browser's voice, for when the server cannot speak. The best English voice it has: Edge's "Natural"
+// voices sound far better than the plain Windows ones Chrome has.
 function storyVoice() {
   const en = window.speechSynthesis.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang));
   return en.find(v => /natural/i.test(v.name)) || en.find(v => /online|neural/i.test(v.name))
     || en.find(v => /en-GB/i.test(v.lang)) || en.find(v => v.default) || en[0] || null;
 }
+if (canRead()) window.speechSynthesis.getVoices();    // some browsers load their voice list on first ask
+const BROWSER_TONE = { story: [0.9, 0.9], callout: [1.05, 0.9], zargon: [0.85, 0.6] };   // [rate, pitch]
+function browserSay(role, text) {
+  return new Promise(done => {
+    if (!canRead()) return done();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = storyVoice();
+    if (v) { u.voice = v; u.lang = v.lang; }
+    [u.rate, u.pitch] = BROWSER_TONE[role] || [1, 1];
+    u.onend = u.onerror = () => done();
+    window.speechSynthesis.speak(u);
+  });
+}
+
+// One part: the server's clip if it can be had, else the browser's voice. Resolves when it has finished.
+// play() is refused before the page has had a click (browsers' autoplay rule): then the part is silent,
+// like the browser voice would be.
+async function playPart(role, text, myGen) {
+  let url = null;
+  if (server) { try { url = await clip(role, text); } catch (e) { url = null; } }
+  if (myGen !== gen) return;
+  if (!url) return browserSay(role, text);
+  await new Promise(done => {
+    const a = new Audio(url);
+    audio = a;
+    a.onended = a.onerror = a.onpause = () => done();
+    a.play().catch(() => done());
+  });
+  if (audio && audio.src === url) audio = null;
+}
+
+async function playTrack(t) {
+  const myGen = gen;
+  playing = t.kind;
+  if (t.kind === "story") reading = t;
+  for (let i = 0; i < t.parts.length && myGen === gen; i++) {
+    const part = playPart(t.role, t.parts[i], myGen);   // asks for this part first ...
+    if (server && t.parts[i + 1]) clip(t.role, t.parts[i + 1]).catch(() => {});   // ... then the next, made meanwhile
+    await part;
+  }
+  if (myGen !== gen) return;                          // stopped: stopAll() has already tidied up
+  playing = null; reading = null;
+  next();
+}
+function next() { if (!playing && queue.length) playTrack(queue.shift()); }
+function stopAll() {
+  gen++; queue.length = 0; playing = null; reading = null;
+  if (audio) { const a = audio; audio = null; a.pause(); }   // its part ends; the track sees gen and quits
+  if (canRead()) window.speechSynthesis.cancel();
+}
+function enqueue(kind, role, text) {
+  if (!voiceOn || !canSpeak() || !text) return;
+  const parts = sentences(text);
+  if (!parts.length) return;
+  const t = { kind, role, parts };
+  if (kind === "callout") {
+    if (playing === "story" || queue.some(q => q.kind === "story")) return;
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].kind === "callout") queue.splice(i, 1);
+    if (server && !playing) clip(role, parts[0]).catch(() => {});
+  }
+  queue.push(t);
+  next();
+}
+
+// ---------- The story ----------
 function startReading() {
   const lines = [...$("qnLines").children].map(li => li.textContent).join(" ");   // an ending's rewards and fallen
-  const u = new SpeechSynthesisUtterance(`${$("qnTitle").textContent}. ${$("qnText").textContent} ${lines}`);
-  const voice = storyVoice();
-  if (voice) { u.voice = voice; u.lang = voice.lang; }
-  u.rate = 0.9; u.pitch = 0.9;                        // a little slower and lower: a storyteller, not a robot
-  u.onend = u.onerror = () => { if (reading === u) reading = null; };
-  window.speechSynthesis.cancel();
-  reading = u;
-  window.speechSynthesis.speak(u);
+  stopAll();
+  enqueue("story", "story", `${$("qnTitle").textContent}. ${$("qnText").textContent} ${lines}`);
 }
 function stopReading() {
   if (!reading) return;
-  reading = null;
-  if (canRead()) window.speechSynthesis.cancel();
+  stopAll();
 }
-if (canRead()) window.speechSynthesis.getVoices();    // some browsers load their voice list on first ask
+
+// ---------- Zargon ----------
+// state.speech = { id, text, ts }: what Claude said as Zargon (narrate, zargon_turn's narration). Every board
+// with its voice on says each new id once; an old one is not replayed when the board is opened or reloaded.
+let lastSpeechId;                                     // undefined until the first game/state is seen
+function checkSpeech() {
+  if (!S) return;
+  const sp = S.speech, id = (sp && sp.id) || null;
+  const first = lastSpeechId === undefined;
+  if (id === lastSpeechId) return;
+  lastSpeechId = id;                                  // null too: then Zargon's very first line is new
+  if (!id || first || Date.now() - (sp.ts || 0) > 60000) return;
+  enqueue("zargon", "zargon", sp.text);
+}
 
 // ---------- Call-outs ----------
 // Short spoken lines at the big moments: monster attacks, hits, kills, a hero falling, traps, a wandering
@@ -38,14 +170,14 @@ try { voiceOn = localStorage.getItem("hqVoice") === "on"; } catch (e) {}
 function setVoiceBtn() {
   const b = $("voiceBtn");
   b.classList.toggle("on", voiceOn); b.setAttribute("aria-pressed", String(voiceOn));
-  b.title = voiceOn ? "Voice on: click to silence call-outs" : "Voice off: click to hear call-outs";
+  b.title = voiceOn ? "Voice on: click to silence the voice" : "Voice off: click to hear the story, call-outs and Zargon";
   b.setAttribute("aria-label", voiceOn ? "Voice on" : "Voice off");
-  b.hidden = !canRead();
+  b.hidden = !canSpeak();
 }
 $("voiceBtn").addEventListener("click", () => {
   voiceOn = !voiceOn;
   try { localStorage.setItem("hqVoice", voiceOn ? "on" : "off"); } catch (e) {}
-  if (!voiceOn) { stopReading(); if (canRead()) window.speechSynthesis.cancel(); }
+  if (!voiceOn) stopAll();
   setVoiceBtn();
   if (voiceOn) say("Voice on.");
 });
@@ -55,18 +187,8 @@ function pick(lines, seed) {
   let h = 0; for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return lines[Math.abs(h) % lines.length];
 }
-// Speak one call-out. The story being read aloud is never interrupted. If lines pile up (a busy Zargon
-// turn) the stale ones are dropped so the voice keeps pace with the board.
-function say(text) {
-  if (!voiceOn || !canRead() || reading || !text) return;
-  const sp = window.speechSynthesis;
-  if (sp.pending) sp.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  const voice = storyVoice();
-  if (voice) { u.voice = voice; u.lang = voice.lang; }
-  u.rate = 1.05; u.pitch = 0.9;
-  sp.speak(u);
-}
+// Speak one call-out (see "Who waits for whom" at the top).
+function say(text) { enqueue("callout", "callout", text); }
 const NUM = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
 const num = n => NUM[n] || String(n);
 // "the Orc", "the Barbarian", but "Sir Ragnar" and "Verag" (named figures) without "the".
@@ -92,4 +214,4 @@ function combatLine(stage, e, r, seed) {
   return `${cap(D)} loses ${num(r.dmg).toLowerCase()} Body.`;
 }
 
-export { canRead, cap, combatLine, NUM, num, pick, reading, say, setVoiceBtn, startReading, stopReading, storyVoice, voiceOn, who };
+export { canRead, canSpeak, cap, checkSpeech, combatLine, NUM, num, pick, prefetch, reading, say, sentences, setVoiceBtn, startReading, stopReading, storyVoice, voiceOn, who };

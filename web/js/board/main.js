@@ -3,7 +3,7 @@
 import { $, act, adopt, exploredSet, HERO_META, loadRoster, S, setStatus, showMsg, ui } from "./core.js";
 import { renderBoard, renderDice, renderSide } from "./view.js";
 import { checkNote, checkReveal, closeCard, closeNote, onDeck } from "./cards.js";
-import { combatLine, say } from "./voice.js";
+import { checkSpeech, combatLine, say } from "./voice.js";
 import { closeHero, openHeroId } from "./hero.js";
 import { armoryOpen, closeArmory, loadArmoryCards, renderArmory } from "./armory.js";
 import { closeSpells, spellPick } from "./spells.js";
@@ -23,7 +23,7 @@ function render() {
   const fx = checkHeroFx();
   checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws
   maybeResume();
-  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote(); checkDying();
+  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote(); checkSpeech(); checkDying();
   for (const [type, id] of fx) {
     const lbl = HERO_META[id].label;
     if (type === "fall") {

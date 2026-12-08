@@ -96,13 +96,12 @@ function showNote(n, auto) {
 function closeNote() { clearTimeout(qnTimer); stopReading(); const v = $("qnote"); v.classList.remove("open"); setTimeout(() => { if (!v.classList.contains("open")) v.hidden = true; }, T(260)); }
 
 // ---------- Read aloud ----------
-// The browser's own text-to-speech (the Web Speech API) reads the quest's story: nothing leaves the
-// machine and the server is not involved. With the Voice toggle on (Call-outs, below) the story is read
+// The story voice (voice.js: the server's Kokoro voice, or the browser's own when the server has none) reads
+// the quest's story; nothing leaves the machine. With the Voice toggle on the story is read
 // whenever its scroll opens: at the start of a quest and from the Quest button. Closing the scroll or
 // turning the voice off stops it. Browsers only allow speech after a click on the page, so on a board
 // just opened the start-of-quest reading is silent; the Quest button reads it again (Dave, 29 Nov 2026:
-// no separate Read aloud button). The voice is the best English one the browser offers: Edge's
-// "Natural" voices sound far better than the plain Windows ones Chrome has.
+// no separate Read aloud button).
 
 $("qnote").addEventListener("click", closeNote);
 $("lastNoteBtn").addEventListener("click", () => { const n = S && S.note; if (n && n.text) showNote(n, false); });

@@ -39,6 +39,20 @@ MCP side, with the server running:
 
 A red "Zargon stirs (smoke test)." line should appear in the board's log.
 
+### The voice (optional)
+
+The board can read the quest story aloud, call out the fights and speak Zargon's narration. For a natural
+voice made on this machine (Kokoro, about 350 MB, no internet needed once downloaded):
+
+```powershell
+.\.venv\Scripts\pip install -e ".[voice]"
+.\.venv\Scripts\python scripts\get_voice.py
+```
+
+Restart the server (it logs "server voice ready") and turn the voice on with the speaker button on the board.
+Without these steps the board uses the browser's own voice. To try other voices or tune Zargon's, edit
+`dataoices.json` and listen with `scripts	ry_voice.py zargon "You will never leave."`.
+
 ## Connect Claude
 
 **Claude Desktop:** in Claude Desktop open Settings > Developer > Edit Config. That opens the right

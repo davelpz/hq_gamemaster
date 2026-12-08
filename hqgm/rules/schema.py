@@ -170,6 +170,7 @@ class GameState(TypedDict, total=False):
     notesTaken: list[str]
     reveal: dict[str, Any] | None    # the card being shown
     note: dict[str, Any] | None      # the parchment scroll being shown
+    speech: dict[str, Any] | None    # Zargon's last spoken line {id, text, ts}; boards with voice on say it once
     fx: dict[str, Any] | None        # combat animation events
     dice: dict[str, Any] | None
     log: list[dict[str, Any]]
