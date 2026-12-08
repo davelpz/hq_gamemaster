@@ -505,6 +505,7 @@ def test_the_quest_story_is_read_aloud_when_the_voice_is_on(page, live_server):
     (quest start, Quest button); closing the scroll stops it. With the voice off it stays silent.
     The test stands in for the speech engine (headless Chromium has no voices) and checks what it was asked."""
     expect = sync_api.expect
+    # This stand-in never finishes a line: the story is still being read when the scroll is closed.
     page.evaluate("""() => { window.__said = []; window.__cancels = 0;
         speechSynthesis.speak = u => window.__said.push(u.text);
         speechSynthesis.cancel = () => { window.__cancels++; }; }""")
@@ -514,9 +515,11 @@ def test_the_quest_story_is_read_aloud_when_the_voice_is_on(page, live_server):
     page.locator("#qnote").click()
     expect(page.locator("#qnote")).to_be_hidden()
     page.locator("#voiceBtn").click()
+    page.wait_for_function("window.__said.length >= 1")              # "Voice on."
     page.locator("#questBtn").click()
-    said = page.evaluate("window.__said")
-    assert said[-1].startswith("Quest 1: The Trial. You have learned well"), said
+    page.wait_for_function("window.__said.length >= 2")
+    said = page.evaluate("window.__said")                              # read a sentence or two at a time
+    assert said[1].startswith("Quest 1: The Trial. You have learned well"), said
     cancels = page.evaluate("window.__cancels")
     page.locator("#qnote").click()                                     # closing the scroll stops the voice
     expect(page.locator("#qnote")).to_be_hidden()
@@ -527,7 +530,7 @@ def test_the_quest_story_is_read_aloud_when_the_voice_is_on(page, live_server):
     page.locator("#resetBtn").click()
     expect(page.locator("#qnote.parchment.open")).to_be_visible(timeout=15000)
     page.wait_for_function(f"window.__said.length > {n}")
-    assert page.evaluate("window.__said")[-1].startswith("Quest 1: The Trial.")
+    assert page.evaluate("window.__said")[n].startswith("Quest 1: The Trial.")
 
 
 def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(page, live_server):
@@ -536,7 +539,8 @@ def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(pag
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
     page.evaluate("""() => { window.__said = [];
-        speechSynthesis.speak = u => window.__said.push(u.text); speechSynthesis.cancel = () => {}; }""")
+        speechSynthesis.speak = u => { window.__said.push(u.text); setTimeout(() => u.onend && u.onend(), 0); };
+        speechSynthesis.cancel = () => {}; }""")
     expect(page.locator("#voiceBtn")).to_have_attribute("aria-pressed", "false")
     def say_lines():
         return page.evaluate("window.__said")
@@ -835,3 +839,50 @@ def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):
     page.wait_for_function("b3d.stats().effects > 0")               # the veils over the new squares
     page.wait_for_function("b3d.stats().effects === 0", timeout=10000)
     assert page.evaluate("b3d.stats().fogEdges") > 0                 # the corridor runs on into the dark
+
+
+def test_the_server_voice_reads_the_story_and_speaks_for_zargon(page, live_server):
+    """Dave, 7 Dec 2026: the voice comes from the server (hqgm.tts, here a fake engine) when it can speak. The
+    story goes a sentence or two at a time in the story voice; Claude's narration is spoken in Zargon's voice,
+    once, on every board with the voice on. The browser's own voice stays quiet."""
+    np = pytest.importorskip("numpy")
+
+    class Tone:
+        def create(self, text, voice, speed, lang):
+            return np.zeros(2400, dtype=np.float32), 24000          # a tenth of a second of silence
+
+    expect = sync_api.expect
+    live_server.speaker.set_engine(Tone())
+    page.reload()                                                     # the board asks the server once, at load
+    expect(page.locator("#qnote.parchment.open")).to_be_visible(timeout=15000)
+    page.locator("#qnote").click()
+    asked: list[tuple[str, str]] = []
+
+    def on_request(req):
+        if "/api/tts?" in req.url:
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(req.url).query)
+            asked.append((q["role"][0], q["text"][0]))
+    page.on("request", on_request)
+    page.evaluate("""() => { window.__said = []; speechSynthesis.speak = u => window.__said.push(u.text); }""")
+    expect(page.locator("#voiceBtn")).to_be_visible()
+    page.locator("#voiceBtn").click()
+    page.locator("#questBtn").click()
+    deadline = time.time() + 10
+    while not any(r == "story" for r, _ in asked) and time.time() < deadline:
+        page.wait_for_timeout(100)
+    story = [t for r, t in asked if r == "story"]
+    assert story and story[0].startswith("Quest 1: The Trial. You have learned well"), asked
+    assert all(len(t) < 400 for t in story)                          # a sentence or two, not the whole parchment
+    page.locator("#qnote").click()
+    res = mcp_call(live_server.mcp_url, "narrate", {"text": "You hear laughter in the dark."})
+    assert res["ok"], res
+    deadline = time.time() + 10
+    while ("zargon", "You hear laughter in the dark.") not in asked and time.time() < deadline:
+        page.wait_for_timeout(100)
+    assert ("zargon", "You hear laughter in the dark.") in asked, asked
+    page.reload()                                                     # an old line is not said again on reload
+    expect(page.locator("#voiceBtn")).to_be_visible()
+    page.wait_for_timeout(500)
+    assert asked.count(("zargon", "You hear laughter in the dark.")) == 1
+    assert page.evaluate("window.__said || []") == []

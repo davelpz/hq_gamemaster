@@ -254,3 +254,18 @@ def test_monsters_pass_through_other_monsters_but_not_heroes():
     reach = monster_reach(s, QUEST, "or9")
     assert "4,15" in reach and reach["4,15"] == 2           # straight through or8's square
     assert "4,16" not in reach                               # but it cannot stop there
+
+
+def test_zargon_speaks_his_own_words_only():
+    """narrate and zargon_turn's narration go to state.speech (the board says them in Zargon's voice);
+    a turn without narration, and the rules' own log lines, leave it alone."""
+    s = zstate(orc("or9", 4, 17))
+    rz.narrate(s, "You hear laughter in the dark.", 7, 123, CARDS)
+    assert s["speech"] == {"id": "z7", "text": "You hear laughter in the dark.", "ts": 123}
+    quiet = zstate(orc("or9", 4, 17))
+    rz.zargon_turn(quiet, QUEST, [{"monster": "or9", "to": [4, 16]}], "", FX)
+    assert "speech" not in quiet
+    rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [4, 16]}], "The orc creeps closer.", FX)
+    assert s["speech"] == {"id": "z9", "text": "The orc creeps closer.", "ts": 0}
+    rz.narrate(s, "", 8, 0, CARDS, note={"text": "A dusty shelf."})
+    assert s["speech"]["id"] == "z9"

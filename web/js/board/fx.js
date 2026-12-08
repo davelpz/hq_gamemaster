@@ -3,7 +3,7 @@
 import { $, CS, esc, figMeta, H, HERO_META, MON_META, S, T } from "./core.js";
 import { defend } from "./turn.js";
 import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
-import { combatLine, say } from "./voice.js";
+import { combatLine, prefetch, say } from "./voice.js";
 import { fx3d } from "./view3d.js";
 
 // ---------- Combat FX ----------
@@ -201,6 +201,10 @@ async function playFx(e) {
   box.hidden = false; void box.offsetWidth; box.classList.add("show");
   const cbA = $("cbA"), cbD = $("cbD"), R = $("cbR"), Sb = $("cbS");
   let res = "", cls = "", sub = "", boardFx = () => {}, mHits = 0;
+  // The call-out is known before the dice land (the result came with the event): have the server make it
+  // while they tumble, so it plays the moment they stop.
+  if (!e.resume) prefetch(combatLine(e.type, e, e.type === "mattack" ? (e.hits ?? (e.atk || []).filter(f => f === "skull").length) : e,
+                                     `${e.fx}:${e.pid || ""}:${e.type}`));
   if (e.type === "attack") {
     $("cbAn").textContent = "Attack"; $("cbDn").textContent = (e.def && e.def.length) ? "Defend (black shields block)" : "";
     await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);

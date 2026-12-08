@@ -19,10 +19,13 @@ Access rules for browsers (from milestone M4):
 * Browsers may read ``game/state`` and ``zargon/deck`` with ``remaining`` hidden. They cannot read the
   quest map ``zargon/questN`` (since M3): reveals happen on the server, and the public part of the map
   (name, goal, stairs, rock) is in ``game/state.board``.
+* ``/api/tts`` turns text the board sends into speech (hqgm.tts). It reads no document: the board only
+  sends text it already shows, so it cannot be used to hear anything secret.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -30,10 +33,10 @@ from pathlib import Path
 from typing import Any, cast
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, migrations, roster
+from . import actions, migrations, roster, tts
 from . import cards as cardmod
 from . import deck as deckmod
 from .backups import RoundBackups
@@ -127,8 +130,9 @@ async def seed(store: DocStore) -> None:
     log.info("seeded zargon/quest1, zargon/deck and game/state")
 
 
-def create_app(save_file: Path | None = None) -> FastAPI:
+def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None) -> FastAPI:
     store = DocStore(save_file or (SAVES / "session.json"))
+    voice = speaker or tts.Speaker()
     hub = Hub()
     store.add_listener(hub.broadcast)
     mcp = build_mcp(store, DATA / "cards.json")
@@ -147,6 +151,12 @@ def create_app(save_file: Path | None = None) -> FastAPI:
         else:
             for line in await migrations.migrate_store(store):
                 log.info("migrated %s", line)
+        why = voice.unavailable_reason()
+        if why:
+            log.info("server voice off (the board uses the browser's voice): %s", why)
+        else:
+            gone = await asyncio.to_thread(voice.prune)
+            log.info("server voice ready%s", f"; pruned {gone} old clips" if gone else "")
         async with mcp.session_manager.run():   # the MCP transport needs its task group running
             yield
 
@@ -173,6 +183,29 @@ def create_app(save_file: Path | None = None) -> FastAPI:
         """Heroes and monster types for the board to draw and label figures (hqgm.roster.public_catalog):
         names, token colors and letters, spell schools, abilities. Public card facts only."""
         return JSONResponse(roster.public_catalog(), headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/tts/status")
+    async def tts_status() -> JSONResponse:
+        """Whether the server can speak (hqgm.tts). The board asks once at load; when it cannot, the board
+        uses the browser's own voice instead."""
+        why = voice.unavailable_reason()
+        return JSONResponse({"ok": why is None, "roles": voice.roles(), "why": why}, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/tts")
+    async def tts_clip(role: str = "callout", text: str = "") -> Response:
+        """One spoken clip as WAV. The clip for the same text and voice settings never changes (the cache key
+        holds the settings), so the browser may keep it a day. Made in a worker thread: the game's event loop
+        never waits on the speech engine."""
+        try:
+            data = await asyncio.to_thread(voice.clip, role, text)
+        except tts.VoiceError as e:
+            return JSONResponse({"ok": False, "error": e.code, "message": str(e)}, status_code=400)
+        except RuntimeError as e:
+            return JSONResponse({"ok": False, "error": "voice-unavailable", "message": str(e)}, status_code=503)
+        except Exception as e:   # the engine choked on this text: the board says it in the browser's voice
+            log.exception("could not speak %r", text[:80])
+            return JSONResponse({"ok": False, "error": "voice-failed", "message": str(e)}, status_code=500)
+        return Response(data, media_type="audio/wav", headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

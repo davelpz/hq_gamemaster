@@ -1,0 +1,15 @@
+{
+  "_comment": "The board's spoken voices (hqgm/tts.py). Each role is a Kokoro voice: 'voice' is its id (bm_ = British male, am_ = American male, bf_/af_ = female; run scripts/try_voice.py to hear them), 'speed' 1.0 is normal pace, 'pitch' below 1.0 makes it deeper (and slower: the speed makes up for it), 'echo' 0 to 1 adds a stone-hall echo. 'say' respells words the voice gets wrong: the key is the word as written, the value how it should sound. Change a voice and the next line uses it (cached audio is keyed by these settings, so old clips are not reused). Restart the server after editing.",
+  "voices": {
+    "story":   {"voice": "bm_george", "speed": 0.92, "pitch": 1.0,  "echo": 0.0},
+    "callout": {"voice": "bm_lewis",  "speed": 1.08, "pitch": 1.0,  "echo": 0.0},
+    "zargon":  {"voice": "am_onyx",   "speed": 0.95, "pitch": 0.84, "echo": 0.25}
+  },
+  "say": {
+    "Zargon": "Zargonn",
+    "Loretome": "Lore tome",
+    "Gulthor": "Gul thor",
+    "Bellthor": "Bell thor",
+    "Fimir": "Feemeer"
+  }
+}

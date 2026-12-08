@@ -257,6 +257,15 @@ A real 3D view of the board (three.js), the default since phase 8; the 2D board 
   done with the models in PR #31; their leftovers are optional (own models for Gulthor and Verag, painted
   floor and wall textures, a stone look for found secret doors, dressing props).
 
+## Server voice (7 Dec 2026)
+
+The board's voice is made on the server with Kokoro (local, CPU, `hqgm/tts.py`, DESIGN.md section 3.2)
+instead of the browser's text-to-speech, which falls back in when the engine is not installed. Three voices:
+the story (parchment and ending), the combat call-outs, and Zargon, who now speaks Claude's narration
+(`game/state.speech`, set by `narrate` and `zargon_turn`). Long text is read a sentence at a time, call-outs
+are made while the dice roll, and every clip is cached. `data/voices.json` sets the voices and respells names;
+`scripts/get_voice.py` downloads the model, `scripts/try_voice.py` plays a line.
+
 ## M9. Expansions (after the 2021 base game is complete)
 
 Dave's plan (24 Nov 2026): play and finish the 2021 base game first, then add expansions one at a time.

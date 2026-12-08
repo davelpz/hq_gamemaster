@@ -14,7 +14,7 @@ import pytest
 import uvicorn
 from rigs import Dice
 
-from hqgm import dice
+from hqgm import dice, tts
 from hqgm.server import create_app
 
 
@@ -23,6 +23,7 @@ class LiveServer:
     url: str        # http://127.0.0.1:<port>/
     mcp_url: str    # http://127.0.0.1:<port>/mcp
     save: Path
+    speaker: tts.Speaker   # the server voice: off (no model files) unless a test hands it an engine
 
 
 def free_port() -> int:
@@ -35,7 +36,10 @@ def free_port() -> int:
 def live_server(tmp_path: Path) -> Iterator[LiveServer]:
     port = free_port()
     save = tmp_path / "session.json"
-    server = uvicorn.Server(uvicorn.Config(create_app(save), host="127.0.0.1", port=port, log_level="warning"))
+    # The server voice points at an empty model folder, so the board uses the browser's voice whatever is
+    # installed on this machine; a test that wants the server voice calls speaker.set_engine().
+    speaker = tts.Speaker(tts.load_config(), cache_dir=tmp_path / "tts", model_dir=tmp_path / "no-model")
+    server = uvicorn.Server(uvicorn.Config(create_app(save, speaker), host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.time() + 10
@@ -44,7 +48,7 @@ def live_server(tmp_path: Path) -> Iterator[LiveServer]:
             raise RuntimeError("uvicorn did not start")
         time.sleep(0.05)
     try:
-        yield LiveServer(f"http://127.0.0.1:{port}/", f"http://127.0.0.1:{port}/mcp", save)
+        yield LiveServer(f"http://127.0.0.1:{port}/", f"http://127.0.0.1:{port}/mcp", save, speaker)
     finally:
         server.should_exit = True
         thread.join(timeout=10)
