@@ -1,15 +1,25 @@
 # HeroQuest Game Master (hq_gamemaster)
 
-A local HeroQuest table for Dave's group. One Python process serves the board to a browser tab, keeps
-the game state, and exposes MCP tools so Claude can be Zargon from the Claude desktop app.
+A local HeroQuest table for Dave's group, with Claude as Zargon. One Python process serves the board to a
+browser, keeps the game, checks every move against the rules, and gives Claude MCP tools to run the
+monsters, answer searches and narrate the quest.
 
-- Board: http://127.0.0.1:8765/ (`#zargon` only shades rock now: since M3 hidden rooms and monsters
-  never reach the browser, so ask Claude when you need to know what is where)
-- MCP endpoint: http://127.0.0.1:8765/mcp
-- Status: milestones M1 to M4 done (compat tools, Claude Desktop hookup, round backups, reveals on the
-  server, every hero action checked and rolled by the server, Zargon's turn in two checked tool calls, and
-  searches, spells and items applied as their cards say).
-  See `docs/MILESTONES.md`.
+![The 3D board: the heroes on the stairway in Quest 1](docs/images/board-3d.jpg)
+
+## Status (7 Dec 2026)
+
+- **Quests 1 to 7** of the 2021 base game are transcribed and playable, and Quests 4 to 7 are being
+  playtested now. Quests 8 to 14 come next (`docs/MILESTONES.md`, M7).
+- **A whole campaign:** gold, treasure and equipment carry from quest to quest. Between quests the armory opens,
+  and a fallen hero's things can go to a friend.
+- **The server applies the rules.** Hero moves, attacks, defense, searches, traps, doors, spells and items
+  are checked and rolled on the server. The board computes no rules and never sees what the heroes have not
+  found yet.
+- **Quest rules from the Quest Book are data** in each quest file. For example, Quest 6 starts with the
+  heroes' equipment taken, and Quest 7 has a secret potion that turns the drinker to stone. The game notices
+  by itself when a quest is won or lost.
+- **Two views of the board:** a 3D dungeon (the default) and a flat 2D map, one click apart.
+- About 680 tests (`pytest`), with `ruff` and `mypy` clean.
 
 ## Quick start (Windows, PowerShell)
 
@@ -20,7 +30,8 @@ py -3.12 -m venv .venv            # any Python 3.11+ works: py -3.11 if 3.12 is 
 .\scripts\run.ps1                 # or double-click scripts\run.cmd (a .ps1 opens in Notepad)
 ```
 
-Open the board once so it creates `game/state`, then check the MCP side:
+The board opens at http://127.0.0.1:8765/ and the MCP endpoint is http://127.0.0.1:8765/mcp. To check the
+MCP side, with the server running:
 
 ```powershell
 .\.venv\Scripts\python scripts\smoke_mcp.py
@@ -32,13 +43,15 @@ A red "Zargon stirs (smoke test)." line should appear in the board's log.
 
 **Claude Desktop:** in Claude Desktop open Settings > Developer > Edit Config. That opens the right
 `claude_desktop_config.json` (the Microsoft Store build keeps it under
-`%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\`, not `%APPDATA%\Claude\`). Add a
-top-level `mcpServers` entry (next to `preferences`, not inside it) copied from
-`config/claude_desktop_config.relay.example.json`. It runs `python -m hqgm.relay` from the venv (fix the
-path if the repo lives elsewhere). Start the game server first, then fully quit (tray > Quit) and
-reopen Claude Desktop. If Desktop starts while the game server is down, the relay reports no tools until
-Desktop is restarted. The tools show under the **+** menu in a chat, not in Settings.
-Then update the Project instructions with `docs/ZARGON_PROJECT_INSTRUCTIONS.md`.
+`%LOCALAPPDATA%\Packages\Claude_...\LocalCache\Roaming\Claude\`, not `%APPDATA%\Claude\`).
+1. Add a top-level `mcpServers` entry (next to `preferences`, not inside it), copied from
+   `config/claude_desktop_config.relay.example.json`. It runs `python -m hqgm.relay` from the venv; fix the
+   path if the repo lives elsewhere.
+2. Start the game server, then fully quit Claude Desktop (tray > Quit) and reopen it. If Desktop starts while
+   the game server is down, the relay reports no tools until Desktop is restarted. The tools show under the
+   **+** menu in a chat, not in Settings.
+3. Paste `docs/ZARGON_PROJECT_INSTRUCTIONS.md` into the Claude project's instructions. Paste it again
+   whenever that file changes.
 
 `config/claude_desktop_config.example.json` (`npx mcp-remote`) is the alternative for Macs or other PCs
 with a working Node. On Dave's Windows PC it does not work: Nodist's `npx.exe` shim exits at once,
@@ -48,12 +61,31 @@ with no output, when the Microsoft Store build of Desktop launches it.
 
 ## Playing
 
-Players click on the board for hero turns. When it's Zargon's turn, type `ZT` in the Claude chat.
-For searches and questions, type `resolve`. Claude rolls with `roll_dice` and draws treasure with
-`draw_treasure`, so all randomness comes from the server.
+The players take their turns on the board: roll to move, click the squares to walk, and use the buttons to
+attack, open a door, search or cast a spell. The board offers only the moves the rules allow.
+Click a hero in the side panel to see their card, equipment and items.
 
-The game saves after every change to `saves/session.json` and resumes on restart.
-Delete that file (with the server stopped) for a fresh start, or use "Restart quest" on the board.
+![A hero card: the Wizard's equipment, worn artifacts and items](docs/images/hero-card.jpg)
+
+Whenever Claude has something to do, type **go** in the Claude chat. Claude asks the server what is
+needed and does it: Zargon's turn, a search or question waiting on the board, or ending the quest once it
+is won or lost. If there is nothing to do, it says whose turn it is. The older commands (`ZT`, `resolve`)
+still work. All dice and Treasure cards come from the server.
+
+Prefer a flat map? The **2D** button switches the view; the choice is remembered.
+
+![The 2D board (Quest 1 with every room shown, for the picture)](docs/images/board-2d.jpg)
+
+### Between quests
+
+When the log says the quest is won or lost, type **go**. Claude ends the quest with `end_quest`: gold and
+treasure carry over, and the board opens the armory, where heroes buy weapons and armor. Then ask Claude for
+the next quest (for example "load quest 4"), which calls `load_quest`.
+
+### Saves and backups
+
+The game saves after every change to `saves/session.json` and resumes when the server restarts. Delete that
+file (with the server stopped) for a fresh start, or use **Restart quest** on the board.
 
 At the start of every round (and when a quest starts) a backup goes to `saves/history/`; the newest 50
 are kept. To go back, stop the server and run:
@@ -65,18 +97,36 @@ are kept. To go back, stop the server and run:
 
 The save you replaced is kept in `saves/history/` as `...-prerestore.json`, so a restore can be undone.
 
-Between quests: tell Claude the quest is over. It calls `end_quest`, the board opens the armory (gold and
-treasure carry over), and `load_quest(N)` starts the next one. New quests are transcribed into
-`data/quests/questN.json`; check one with `python scripts/quest_check.py N` and draw it with
-`python scripts/quest_overlay.py N` to compare with the printed map.
+## Adding content
+
+- **A quest:** the text of all 14 quests is in `docs/reference/questbook.md`, with the PDF page of each map.
+  A quest is transcribed into `data/quests/questN.json`. Check it with `python scripts/quest_check.py N`,
+  and draw it with `python scripts/quest_overlay.py N` to compare with the printed map. The quest file
+  fields are described in `docs/DESIGN.md`.
+- **A 3D model:** see "Adding a 3D model" in `CLAUDE.md`. `scripts/shrink_model.py` shrinks a model and
+  lists it in `web/models/models.json`. `scripts/showcase.py N` puts a copy of a save at the start of quest N
+  with every room on show, for looking at the board.
+- **Heroes, monsters and cards** are data: `data/heroes.json`, `data/monsters.json` and `data/cards.json`.
+
+## Development
+
+```powershell
+.\.venv\Scripts\python -m pytest                 # the tests (about 2.5 minutes; the board tests need Edge or Chrome)
+.\.venv\Scripts\ruff check hqgm tests scripts    # lint
+.\.venv\Scripts\mypy                             # type check
+```
+
+Work goes on a feature branch with a pull request to `main`; `CLAUDE.md` has the conventions.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `hqgm/` | server, store, MCP tools, dice, deck, round backups, stdio relay, `board.py` + `rules/` |
-| `web/` | the board (ported from the claude.ai artifact) and 83 card SVGs |
-| `data/` | `cards.json`, `quests/quest1.json` (private map + notes) |
-| `docs/` | requirements, design, milestones, Zargon instructions, artifact-era reference |
-| `tests/` | pytest suite (MCP over real HTTP, stdio relay, Playwright UI smoke in Edge/Chrome) |
+| `hqgm/` | the server: store, MCP tools, dice, Treasure deck, backups, stdio relay |
+| `hqgm/rules/` | the rules, as pure functions over the game state (moves, combat, spells, items, searches, quest events, campaign) |
+| `web/` | the board: plain ES modules in `web/js/board/` (2D) and `web/js/board3d/` (3D), the card art, the 3D models |
+| `data/` | heroes, monsters, cards, and the quests (`quests/quest1.json` to `quest7.json`) |
+| `docs/` | requirements, design, milestones, Zargon's instructions, the Quest Book text, the screenshots |
+| `scripts/` | start the server, smoke test, quest check and overlay, model shrinking, showcase |
+| `tests/` | pytest suite: rules, MCP over real HTTP, the stdio relay, and the board in a real browser (2D and 3D) |
 | `CLAUDE.md` | instructions for Claude Code |
