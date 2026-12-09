@@ -176,6 +176,10 @@ def jumps(state: GameState, hid: str) -> list[dict[str, Any]]:
             continue
         if abs(t["x"] - h["x"]) + abs(t["y"] - h["y"]) != 1 or step_edge_blocks(doors, h["x"], h["y"], t["x"], t["y"]):
             continue
+        # No jumping a trap another hero stands on (a hero in a sprung pit): falling short would put two heroes
+        # in one pit (Dave, 8 Dec 2026). traps.jump refuses it too; the board must not offer it.
+        if hero_at(state, t["x"], t["y"], except_hero=hid):
+            continue
         for dx, dy in ORTHOGONAL:
             lx, ly = t["x"] + dx, t["y"] + dy
             k = cell_key(lx, ly)

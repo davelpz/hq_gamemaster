@@ -91,7 +91,8 @@ function showNote(n, auto) {
   clearTimeout(qnTimer); if (auto && !quest) qnTimer = setTimeout(closeNote, T(9000));
   stopReading();
   if (quest && voiceOn) startReading();
-  else if (auto && n.kind === "trap") say(n.title);
+  // A trap scroll is read whole (Dave, 9 Dec 2026): the title alone ("A pit!") did not say who fell in.
+  else if (auto && n.kind === "trap") say(`${n.title} ${n.text}`);
 }
 function closeNote() { clearTimeout(qnTimer); stopReading(); const v = $("qnote"); v.classList.remove("open"); setTimeout(() => { if (!v.classList.contains("open")) v.hidden = true; }, T(260)); }
 

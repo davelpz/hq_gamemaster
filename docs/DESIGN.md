@@ -119,8 +119,18 @@ The map has two views over the same `game/state` (tracking issue #30). Both are 
 options (`S.options`) and every intent stay on the server, as for the SVG board.
 
 - **3D**: `js/board3d/board3d.js`, a three.js scene, the default view (phase 8, issue #29). A 2D / 3D switch
-  over the map (`js/board/view3d.js`) swaps the SVG for its canvas; the side panel, dice, cards, scrolls and
-  pop-ups stay as they are. `render()` hands each new state to it (`update(state)`) while 3D is on screen.
+  over the map (`js/board/view3d.js`) swaps the SVG for its canvas. `render()` hands each new state to it
+  (`update(state)`) while 3D is on screen.
+  - Game HUD (issue #57): in 3D the canvas fills the window and the sidebar's parts float over it (board.css,
+    "Game HUD"; `js/board/hud.js`): the heroes as a portrait rail on the left with Zargon's card under them
+    (lit on his turn), the dice beside the rail, the turn banner at the top centre (it sweeps in when the
+    turn changes), an icon action bar at the bottom centre showing only what can be done now, the quest
+    title and view buttons top right, and the log as a drawer bottom right (Log, or L). Same elements and
+    ids as the 2D sidebar; the `hud-*` wrappers are `display: contents` in 2D, so the sidebar is unchanged.
+  - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d.js, a small
+    second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
+    `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model
+    when there is one, else a hooded shape drawn in hud.js.
 - **2D**: the SVG board (`js/board/view.js`): one click away, and the fallback. A browser without WebGL 2
   starts in 2D with the 3D button off; if the 3D view fails to start (its script, or the WebGL context), the
   board shows 2D with a toast for that visit only, so 3D is tried again next time.

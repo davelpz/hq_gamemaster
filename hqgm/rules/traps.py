@@ -319,6 +319,10 @@ def jump(state: GameState, quest: dict[str, Any], trap: list[int], to: list[int]
         reveal_from(state, quest, tx, ty)
         if t["sprung"]:   # an open pit: in it, and that ends the turn
             dmg = fx_.damage_hero(state, hid, 1, "A pit trap")
+            # The scroll every board shows, and the voice's call-out with it (it was missing here: Quest 5
+            # playtest, 8 Dec 2026, the Dwarf fell short of the open pit in silence).
+            note(state, fx, "A pit!", f"The {who} falls short and tumbles into the pit, losing {dmg} Body Point"
+                 f"{'' if dmg == 1 else 's'}.", hid)
             if state.get("active") == hid:
                 end_turn(state)
             return {"jumped": False, "roll": roll, "trap": "pit", "damage": dmg, "turnEnded": True}

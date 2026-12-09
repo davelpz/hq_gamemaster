@@ -97,6 +97,18 @@ def test_a_board_search_uses_the_quest_note_and_finds_traps():
     assert s["requests"] == [] and s["note"]["title"] == "Traps"
 
 
+def test_a_hazard_on_the_last_heros_search_passes_an_empty_zargon_turn():
+    """Quest 5 playtest (9 Dec 2026): the Wizard, last in turn order, drew Hazard! with no monsters on the board.
+    The card ended his turn while his search was still an open request, so the board said "Type go in Claude"
+    for a Zargon turn with nothing to do. The request now leaves the list first, and the empty turn passes."""
+    s = turn_of("wizard")
+    s["monsters"] = {}
+    s["heroes"]["wizard"].update(x=2, y=16)
+    apply_action(s, QUEST, "request", {"kind": "treasure"}, FX, deck=_one_card("Hazard! (pit)"))
+    assert s["phase"] == "heroes" and s["active"] == s["order"][0] and s["requests"] == []
+    assert any("Zargon's turn passes" in e["m"] for e in s["log"])
+
+
 def test_spells_and_questions_still_wait_for_claude():
     s = turn_of("wizard")
     apply_action(s, QUEST, "request", {"kind": "other"}, FX)

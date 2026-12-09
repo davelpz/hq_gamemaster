@@ -148,6 +148,7 @@ export const ui = {
   db: null,
   lastPhase: null,
   lastRound: null,
+  portraits: {},     // hero id or "zargon" -> a picture of its 3D model (view3d.js), for the HUD's rail
   resetArmed: false,
   selected: null
 };

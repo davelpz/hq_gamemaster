@@ -93,6 +93,17 @@ def test_jumps_and_disarming_a_found_trap():
     assert op.turn_options(s2)["disarm"] == []                                  # no Tool Kit, not the Dwarf
 
 
+def test_no_jump_over_a_pit_with_a_hero_in_it():
+    """Playtest (Quest 5, 8 Dec 2026): the Wizard stood in a sprung pit and the board offered the Barbarian a jump
+    the server refused. Falling short would put two heroes in one pit, so the jump is not offered at all."""
+    s = corridor(hero="dwarf", moves=4)
+    s["traps"] = {"13,12": {"x": 13, "y": 12, "kind": "pit", "sprung": True}}
+    s["heroes"]["elf"].update(x=13, y=12)
+    assert op.turn_options(s)["jumps"] == []
+    s["heroes"]["elf"].update(x=1, y=1)                                          # the pit is empty again
+    assert {"trap": [13, 12], "to": [14, 12]} in op.turn_options(s)["jumps"]
+
+
 def test_escorted_ally_moves_after_the_escort():
     s = corridor(moves=0)
     s["allies"] = {"ragnar": {"id": "ragnar", "name": "Sir Ragnar", "x": 12, "y": 13, "body": 2, "maxBody": 2,

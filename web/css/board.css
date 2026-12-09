@@ -44,7 +44,11 @@ body.is3d .viewbar .v3 { display: flex; }
 .set3d small { color: var(--ink-dim); }
 .set3d[hidden], body:not(.is3d) .set3d { display: none; }
 .side > * { flex-shrink: 0; }
-.side > .log { flex: 1 1 0; min-height: 90px; }
+.side .log { flex: 1 1 0; min-height: 90px; }
+/* The HUD wrappers (index.html) take no room of their own in the sidebar; the 3D HUD below places them. */
+.hud-top, .hud-bottom, .hud-rail, .hud-log { display: contents; }
+.zcard, .log-toggle, .hero .pt, .hero .stats, .hero .nm, .actions .ic, .allycard { display: none; }
+body.is3d .actions .ic { display: block; }
 .side { background: var(--stone-2); border-left: 1px solid #3a3242; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; min-height: 0; overflow-y: auto; }
 h1 { font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-spacing: .06em; margin: 0; color: var(--brass); text-wrap: balance; }
 .quest { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -307,3 +311,137 @@ button.tgt { padding: 5px 10px; font-size: 13px; }
 button.mini { padding: 2px 8px; font-size: 12px; }
 .itemacts { display: flex; gap: 4px; justify-content: center; margin-top: 4px; }
 .spellmsg { margin-top: 10px; padding: 7px 10px; border-radius: 6px; background: #3b1d22; border: 1px solid var(--bad); color: #f3d5d8; font-size: 13px; }
+
+/* ---------- Game HUD (issue #57) ----------
+   In 3D the board fills the window and the sidebar's parts float over it like a game's HUD: the heroes as a
+   portrait rail on the left (portraits photographed from the 3D models, board3d.js portrait()), Zargon's card under
+   them, the dice beside the rail, the turn banner at the top centre, an icon action bar at the bottom centre, the
+   quest title and view buttons top right, and the log as a drawer bottom right. Same elements and ids as the 2D
+   sidebar (the tests and the rest of the board find them the same way); only the placing and the look change. */
+body.is3d .app { grid-template-columns: minmax(0, 1fr); }
+body.is3d .board-wrap { padding: 0; }
+body.is3d .view3d-box { inset: 0; border-radius: 0; }
+body.is3d .side { display: contents; }
+body.is3d .side > *, body.is3d .hud-top, body.is3d .hud-bottom, body.is3d .hud-rail, body.is3d .hud-log { position: fixed; z-index: 10; }
+/* parchment-and-iron plates: the HUD's one frame */
+body.is3d .banner, body.is3d .hero, body.is3d .zcard, body.is3d .actions, body.is3d .dice:not(.empty), body.is3d .hud-log, body.is3d .quest {
+  background: linear-gradient(180deg, rgba(36,28,24,.92), rgba(18,14,14,.92));
+  border: 1px solid #6b5432; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px rgba(232,200,130,.12), 0 8px 24px rgba(0,0,0,.55);
+}
+
+/* top right: quest title, round and voice; the view bar and settings under it */
+body.is3d .quest { top: 12px; right: 12px; padding: 6px 10px 6px 14px; border-radius: 10px; max-width: 40vw; }
+body.is3d .quest h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.is3d .viewbar { position: fixed; top: 58px; left: auto; right: 12px; z-index: 11; }
+body.is3d .set3d { position: fixed; top: 92px; left: auto; right: 12px; }
+
+/* left: the portrait rail */
+body.is3d .hud-rail { --pt-h: clamp(48px, calc((100vh - 56px) / 5 - 70px), 104px); left: 4px; top: 4px; bottom: 4px; width: 160px; padding: 8px 28px 8px 8px; pointer-events: none; display: flex; flex-direction: column; gap: 8px; }
+/* The rail does not scroll (the cards shrink to fit the window), so nothing hanging out of it is clipped: the
+   active card's step to the right and its glow, and an escorted ally's card. Its padding lets clicks through. */
+body.is3d .hud-rail > * { pointer-events: auto; }
+body.is3d .heroes { display: flex; flex-direction: column; gap: 8px; }
+body.is3d .hero { padding: 0; gap: 0; border-radius: 10px; position: relative; display: block; transition: transform .2s, box-shadow .2s; }
+body.is3d .hero:hover:not(:disabled) { background: linear-gradient(180deg, rgba(46,36,30,.95), rgba(22,17,17,.95)); transform: translateX(3px); }
+body.is3d .hero .top, body.is3d .hero .bottom { display: none; }
+/* five cards (four heroes and Zargon) fit the window's height: each card is its portrait plus about 70px */
+body.is3d .hero .pt, body.is3d .zcard .pt { display: block; height: var(--pt-h); position: relative; background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--hc, #6b5432) 55%, #2a2020), #120d0d 75%); overflow: hidden; }
+body.is3d .hero .pt img, body.is3d .zcard .pt img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; display: block; }
+body.is3d .hero .pt .init { position: absolute; inset: 0; display: grid; place-items: center; font: 800 40px var(--f-display); color: rgba(255,255,255,.75); }
+body.is3d .hero .nm, body.is3d .zcard .nm { display: block; text-align: center; font: 800 12px var(--f-display); letter-spacing: .08em; color: #f3e2b5; padding: 3px 4px 4px; background: linear-gradient(90deg, transparent, rgba(126,29,42,.55), transparent); border-top: 1px solid #6b5432; }
+body.is3d .hero .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 4px 5px 5px; }
+body.is3d .stat { display: grid; justify-items: center; gap: 0; font: 800 13px var(--f-body); color: #fff; font-variant-numeric: tabular-nums; }
+body.is3d .stat svg { width: 16px; height: 16px; }
+body.is3d .stat.body svg { color: #e0605a; } body.is3d .stat.mind svg { color: #79a0ea; }
+body.is3d .stat.atk svg { color: #e4c27a; } body.is3d .stat.def svg { color: #c9c3b8; }
+body.is3d .stat small { font-size: 10px; color: #b9ae9c; font-weight: 600; }
+body.is3d .hero .fxchips { padding: 0 5px 5px; margin: 0; }
+body.is3d .hero .fxchip { font-size: 10px; padding: 0 5px; }
+/* the hero whose turn it is glows; a badly hurt hero shows red */
+body.is3d .hero.active { border-color: #e7c573; box-shadow: 0 0 0 1px #000, 0 0 0 2px #e7c573, 0 0 22px rgba(231,197,115,.55); transform: translateX(6px); }
+body.is3d .hero.hurt .pt::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 26px rgba(224,40,40,.75); animation: hud-hurt 1.6s ease-in-out infinite; }
+@keyframes hud-hurt { 50% { opacity: .45; } }
+body.is3d .hero.dead::after, body.is3d .hero.escaped::after { right: 50%; top: 40%; transform: translate(50%, -50%) rotate(-12deg); font-size: 13px; }
+body.is3d .hero.dead .pt img { filter: grayscale(1) brightness(.5); }
+/* Zargon: lit on his turn */
+body.is3d .zcard { display: block; border-radius: 10px; overflow: hidden; margin-top: auto; flex: none; opacity: .7; transition: opacity .3s, box-shadow .3s; }
+body.is3d .zcard .pt { background: radial-gradient(ellipse at 50% 40%, #5a0f18, #0c0607 72%); height: calc(var(--pt-h) + 38px); }  /* no stats row: a taller picture */
+body.is3d .zcard .pt img { object-position: 50% 45%; }
+body.is3d .zcard .pt svg { width: 100%; height: 100%; display: block; }
+body.is3d .zcard.on { opacity: 1; border-color: #c43a4a; box-shadow: 0 0 0 1px #000, 0 0 0 2px #c43a4a, 0 0 26px rgba(196,58,74,.6); }
+body.is3d .zcard.on .eyes { animation: hud-eyes 2.2s ease-in-out infinite; }
+@keyframes hud-eyes { 50% { opacity: .35; } }
+
+/* beside the rail: the dice, larger; hidden until the first roll */
+body.is3d .dice { left: 150px; top: 12px; min-height: 0; padding: 8px 10px; border-radius: 10px; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 360px; }
+body.is3d .dice.empty, body.is3d .dice.combat { display: none; }
+body.is3d .dice .label { width: auto; font-size: 12px; }
+body.is3d .dice .die { width: 44px; height: 44px; font-size: 26px; border-radius: 9px; box-shadow: 0 4px 10px rgba(0,0,0,.6), inset 0 -3px 0 rgba(0,0,0,.18); }
+body.is3d .dice .die svg { width: 28px; height: 28px; }
+
+/* top centre: the turn banner (it sweeps in when the turn changes), attacks and requests under it */
+body.is3d .hud-top { top: 12px; left: 50%; transform: translateX(-50%); width: min(520px, calc(100vw - 600px)); min-width: 300px; display: grid; gap: 8px; }
+body.is3d .banner { text-align: center; border-left: 1px solid #6b5432; border-radius: 12px; padding: 8px 18px 9px; }
+body.is3d .banner.zargon { border-color: #a83243; background: linear-gradient(180deg, rgba(70,18,28,.94), rgba(28,10,14,.94)); }
+body.is3d .banner .who { font-size: 22px; letter-spacing: .04em; text-shadow: 0 2px 8px #000; }
+body.is3d .banner.sweep { animation: hud-sweep calc(.9s * var(--slow)) cubic-bezier(.2,.9,.3,1.2); }
+body.is3d .banner.sweep .who { animation: hud-glow calc(1.6s * var(--slow)) ease-out; }
+/* never fully transparent: on a busy computer the first frame can hold for a moment, and the banner must still read */
+@keyframes hud-sweep { 0% { opacity: .5; transform: translateY(-30px) scale(1.25); } 60% { opacity: 1; } 100% { transform: none; } }
+@keyframes hud-glow { 0% { text-shadow: 0 0 24px currentColor, 0 0 48px currentColor; } 100% { text-shadow: 0 2px 8px #000; } }
+
+/* bottom centre: the action bar, icon buttons with a short caption; only what can be done now */
+body.is3d .hud-bottom { bottom: 14px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; max-width: calc(100vw - 600px); min-width: 320px; }
+body.is3d .hint { background: rgba(14,10,10,.85); border-radius: 8px; padding: 5px 12px; font-size: 14px; color: #e8dcc2; text-align: center; }
+body.is3d .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 7px; border-radius: 14px; }
+body.is3d .actions button { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 70px; max-width: 128px; min-height: 66px; padding: 7px 8px 6px; border-radius: 10px; background: linear-gradient(180deg, #3a2e2a, #1f1817); border: 1px solid #6b5432; font-size: 11.5px; line-height: 1.15; letter-spacing: .02em; color: #f0e3c6; transition: transform .12s, box-shadow .12s, border-color .12s; }
+body.is3d .actions button:hover:not(:disabled) { transform: translateY(-3px); border-color: #e7c573; box-shadow: 0 0 16px rgba(231,197,115,.35); }
+body.is3d .actions button .ic { width: 30px; height: 30px; color: #e7c573; }
+body.is3d .actions button.primary { background: linear-gradient(180deg, #8a2333, #4a0f19); border-color: #c4505e; }
+body.is3d .actions button.primary .ic { color: #ffd9d9; }
+body.is3d .actions button.brass { background: linear-gradient(180deg, #e2bb62, #9c7426); color: #231a08; border-color: #f2d68e; }
+body.is3d .actions button.brass .ic { color: #3a2808; }
+body.is3d .actions button.na { display: none; }
+body.is3d .actions:empty { display: none; }
+body.is3d .actions button:disabled { opacity: .45; }
+body.is3d .actions .wide { grid-column: auto; }
+
+/* bottom right: the log drawer (the last lines; click Log for the rest) and the footer */
+body.is3d .hud-log { right: 12px; bottom: 50px; width: min(380px, 28vw); border-radius: 12px; padding: 6px 8px 8px; display: grid; gap: 4px; }
+body.is3d .log-toggle { display: block; justify-self: end; font: 800 11px var(--f-display); letter-spacing: .1em; padding: 2px 10px; background: transparent; border-color: #6b5432; color: #e7c573; }
+body.is3d .hud-log .log { background: transparent; padding: 0 2px; max-height: 92px; overflow: hidden; font-size: 14px; justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
+body.is3d .hud-log.open .log { max-height: min(60vh, 560px); overflow-y: auto; justify-content: flex-start; -webkit-mask-image: none; mask-image: none; }
+body.is3d .footer { right: 12px; bottom: 12px; gap: 10px; }
+body.is3d .footer button { padding: 3px 9px; font-size: 13px; background: rgba(36,28,24,.9); border-color: #6b5432; }
+body.is3d .footer .status { text-shadow: 0 1px 3px #000; }
+@media (max-width: 1100px) {
+  body.is3d .hud-top, body.is3d .hud-bottom { width: auto; max-width: calc(100vw - 170px); min-width: 0; left: 150px; transform: none; }
+  body.is3d .hud-log { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { body.is3d .banner.sweep, body.is3d .banner.sweep .who, body.is3d .hero.hurt .pt::after, body.is3d .zcard.on .eyes { animation: none !important; } }
+
+/* An escorted ally (Sir Ragnar) on the rail: a small card off the right edge of his escort's card. The hero card
+   no longer clips (overflow visible), so its portrait and name plate round their own corners. */
+body.is3d .hero .pt { border-radius: 9px 9px 0 0; }
+body.is3d .hero .nm { border-radius: 0 0 9px 9px; }
+body.is3d .hero .ally-chip { display: none; }
+body.is3d .allycard { display: block; position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); width: 76px; border-radius: 9px;
+  background: linear-gradient(180deg, rgba(36,28,24,.94), rgba(18,14,14,.94)); border: 1px solid #6b5432;
+  box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0,0,0,.55); text-align: center; transition: box-shadow .2s; }
+body.is3d .allycard::before { content: ""; position: absolute; right: 100%; top: 50%; width: 9px; border-top: 2px solid #6b5432; }
+body.is3d .allycard .pt { display: block; height: 62px; border-radius: 8px 8px 0 0; overflow: hidden; position: relative;
+  background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--hc, #6b5432) 55%, #2a2020), #120d0d 75%); }
+body.is3d .allycard .pt img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; display: block; }
+body.is3d .allycard .pt .init { position: absolute; inset: 0; display: grid; place-items: center; font: 800 26px var(--f-display); color: rgba(255,255,255,.75); }
+body.is3d .allycard .stats { display: grid; grid-template-columns: 1fr 1fr; padding: 3px 4px 2px; }
+body.is3d .allycard .stat svg { width: 13px; height: 13px; }
+body.is3d .allycard .stat { font-size: 12px; }
+body.is3d .allycard .nm { display: block; font: 800 9.5px var(--f-display); letter-spacing: .05em; color: #f3e2b5; padding: 2px 3px 3px; border-top: 1px solid #6b5432; border-radius: 0 0 8px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.is3d .allycard.moving { border-color: #e7c573; box-shadow: 0 0 0 1px #000, 0 0 0 2px #e7c573, 0 0 18px rgba(231,197,115,.55); }
+body.is3d .allycard.hurt .pt::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 18px rgba(224,40,40,.75); animation: hud-hurt 1.6s ease-in-out infinite; }
+body.is3d .allycard.fallen .pt img { filter: grayscale(1) brightness(.5); }
+body.is3d .allycard.fallen .nm::after { content: " \2020"; }
+/* the dice step aside when an ally card hangs into their corner */
+body.is3d.has-ally .dice { left: 238px; }
+@media (prefers-reduced-motion: reduce) { body.is3d .allycard.hurt .pt::after { animation: none !important; } }

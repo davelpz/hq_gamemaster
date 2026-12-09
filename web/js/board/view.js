@@ -8,6 +8,7 @@ import { openArmory } from "./armory.js";
 import { openSpells } from "./spells.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
 import { render } from "./main.js";
+import { actionIcon, renderZargonCard, statHtml, sweepBanner } from "./hud.js";
 
 // ---------- Rendering ----------
 const svgNS = "http://www.w3.org/2000/svg";
@@ -29,6 +30,11 @@ function faceHtml(f, hl) {
 }
 function renderDice() {
   const d = S && S.dice, box = $("dice");
+  box.classList.toggle("empty", !d);           // the 3D HUD hides the tray until the first roll
+  // In the 3D HUD the battle panel (fx.js) rolls and shows combat dice, so the tray keeps to movement rolls: a
+  // combat roll there would give the result away before the panel's dice land. The exception is a Potion of
+  // Battle roll waiting for Reroll or Keep, which only the tray shows.
+  box.classList.toggle("combat", !!(d && d.combat) && !(S.turn && S.turn.attackRoll));
   if (!d) { box.innerHTML = `<span class="label">No roll yet</span><div class="faces"></div>`; return; }
   let faces = "";
   if (d.red) faces = d.red.map(n => `<span class="die red">${n}</span>`).join("");
@@ -282,6 +288,7 @@ function renderSide() {
     b.className = "banner zargon";
     b.innerHTML = `<div class="who">Quest over</div><div class="what">Ask Claude to end the quest (end_quest), or restart it.</div>`;
   }
+  sweepBanner();
   // pending defends
   const pend = S.pending || [];
   $("pending").innerHTML = pend.slice(0, 1).map(p => {
@@ -302,9 +309,15 @@ function renderSide() {
       ${reqs.map(r => `<div class="t">${esc((HERO_META[r.hero] || { label: r.hero }).label)} ${esc(REQ_LABEL[r.kind] || r.kind)}.</div>`).join("")}
       <div class="pnote">Type go in Claude.</div></div>` : "";
   // actions
-  const a = $("actions"); a.innerHTML = ""; let hint = "";
+  // In the 3D HUD the bar shows only what can be done now (a button disabled by the rules gets .na and is hidden),
+  // and while an action is on its way (ui.busy) the bar keeps its buttons, greyed, instead of redrawing them all
+  // disabled, which would empty it for a moment on every click.
+  const is3d = document.body.classList.contains("is3d"), live = $("actions");
+  const freeze = is3d && ui.busy && live.children.length;
+  if (freeze) live.querySelectorAll("button").forEach(x => { x.disabled = true; });
+  const a = freeze ? document.createElement("div") : live; if (!freeze) a.innerHTML = ""; let hint = "";
   if (S.phase === "armory") {
-    const x = document.createElement("button"); x.type = "button"; x.className = "brass wide"; x.textContent = "Open the armory";
+    const x = document.createElement("button"); x.type = "button"; x.className = "brass wide"; x.innerHTML = actionIcon("armory") + "<span>Open the armory</span>";
     x.addEventListener("click", () => openArmory()); a.appendChild(x);
   }
   if (S.phase === "heroes" && !pend.length) {
@@ -313,7 +326,13 @@ function renderSide() {
     let sel = ui.selected && S.monsters[ui.selected];
     if ((!sel || !near.includes(sel)) && near.length === 1) sel = near[0];
     const adj = sel && near.includes(sel);
-    const btn = (label, fn, dis, cls) => { const x = document.createElement("button"); x.type = "button"; x.textContent = label; x.disabled = !!dis; if (cls) x.className = cls; x.addEventListener("click", fn); a.appendChild(x); return x; };
+    const btn = (label, fn, dis, cls) => {
+      const x = document.createElement("button"); x.type = "button";
+      x.innerHTML = actionIcon(label) + `<span>${esc(label)}</span>`; x.title = label;
+      x.disabled = !!dis; if (cls) x.className = cls;
+      if (dis && !ui.busy && !/^Rolled /.test(label)) x.classList.add("na");   // not possible now (a roll stays: it shows the number)
+      x.addEventListener("click", fn); a.appendChild(x); return x;
+    };
     if (t.attackRoll) {
       // Potion of Battle: the attack dice are rolled and shown in the tray; the monster has not defended yet.
       const sk = t.attackRoll.atk.filter(f => f === "skull").length;
@@ -372,7 +391,12 @@ function renderHeroCards() {
   // heroes
   $("heroes").innerHTML = S.order.map(id => {
     const h = S.heroes[id], hm = HERO_META[id];
-    return `<button type="button" class="hero${S.active===id?" active":""}${h.alive?"":h.escaped?" escaped":" dead"}" data-hero="${id}" aria-label="${hm.label} details">
+    const hurt = h.alive && h.body <= Math.max(1, Math.floor(h.maxBody / 3));
+    const pt = ui.portraits[id] ? `<img alt="" src="${ui.portraits[id]}">` : `<span class="init">${esc(hm.init)}</span>`;
+    return `<button type="button" class="hero${S.active===id && S.phase==="heroes"?" active":""}${h.alive?"":h.escaped?" escaped":" dead"}${hurt?" hurt":""}" data-hero="${id}" aria-label="${hm.label} details" style="--hc:${hm.color}">
+      <div class="pt">${pt}</div>
+      <div class="stats">${statHtml("atk", h.attack + (h.bonusAttack || 0), "Attack dice")}${statHtml("def", h.defend, "Defend dice")}${statHtml("body", h.body, `Body ${h.body}/${h.maxBody}`)}${statHtml("mind", h.mind, `Mind ${h.mind}/${h.maxMind}`)}</div>
+      <div class="nm">${esc(hm.label)}</div>
       <div class="top">
         <span class="name"><span class="dot" style="background:${hm.color}"></span>${hm.label}${h.alive||h.escaped?"":" ✝"}</span>
         <span class="gauges">
@@ -384,6 +408,7 @@ function renderHeroCards() {
         <span><span class="lbl">Atk</span> <strong>${h.attack}${h.bonusAttack ? `<span style="color:var(--brass)">+${h.bonusAttack}</span>` : ""}</strong><span class="sep">•</span><span class="lbl">Def</span> <strong>${h.defend}</strong></span>
         <span class="more">Details ›</span>
       </div>
+      ${allyCard(id)}
       ${escortedBy(id) ? (a => `<div class="fxchips"><span class="fxchip ally-chip" title="Moves ${esc(allyMeta(a).label)} after their own turn (1 red die)">Escorting ${esc(allyMeta(a).label)} · Body ${a.body}/${a.maxBody}</span></div>`)(escortedBy(id)) : ""}
       ${h.carrying ? `<div class="fxchips"><span class="fxchip" title="1 red die for movement">Carrying ${esc(h.carrying)}</span></div>` : ""}
       ${h.taken ? `<div class="fxchips"><span class="fxchip bad" title="No weapons, armor, items or spells until they collect their equipment">Equipment taken</span></div>` : ""}
@@ -392,12 +417,31 @@ function renderHeroCards() {
     </button>`;
   }).join("");
   $("heroes").querySelectorAll("[data-hero]").forEach(b => b.addEventListener("click", () => openHero(b.dataset.hero)));
+  renderZargonCard(S);
+  document.body.classList.toggle("has-ally", Object.values(S.allies || {}).some(x => x.escort));   // the dice step aside
   if (openHeroId) openHero(openHeroId);
   // log
   const L = (S.log||[]).slice(-40);
   const box = $("log");
   box.innerHTML = L.map(e => e.h ? `<div class="h">${esc(e.m)}</div>` : `<div class="${e.z?"z":""}"><span class="r">R${e.r}</span> ${esc(e.m)}</div>`).join("");
   box.scrollTop = box.scrollHeight;
+}
+// The 3D HUD's rail: an escorted ally (Quest 2's Sir Ragnar) as a small card hanging off the right edge of his
+// escort's card, so it shows who leads him; it moves when the escort changes. Hidden in the 2D sidebar, where
+// the escort's "Escorting ..." chip says the same. It glows while it is his move (after the escort's own turn).
+function allyCard(hid) {
+  const a = Object.values(S.allies || {}).find(x => x.escort === hid);
+  if (!a) return "";
+  const am = allyMeta(a), fallen = a.alive === false;
+  const moving = !fallen && S.phase === "heroes" && S.active === hid && S.turn && S.turn.allyRoll != null;
+  const hurt = !fallen && a.body <= Math.max(1, Math.floor(a.maxBody / 3)) && a.maxBody > 1;
+  const pt = ui.portraits[a.id] ? `<img alt="" src="${ui.portraits[a.id]}">` : `<span class="init">${esc(am.init)}</span>`;
+  return `<div class="allycard${moving ? " moving" : ""}${hurt ? " hurt" : ""}${fallen ? " fallen" : ""}" data-ally="${esc(a.id)}"
+      title="${esc(am.label)}: Body ${a.body}/${a.maxBody}, Defend ${a.defend}${fallen ? ", fallen" : `, escorted by the ${esc(HERO_META[hid].label)}`}" style="--hc:${am.color}">
+    <div class="pt">${pt}</div>
+    <div class="stats">${statHtml("body", a.body, `Body ${a.body}/${a.maxBody}`)}${statHtml("def", a.defend, "Defend dice")}</div>
+    <div class="nm">${esc(am.label)}</div>
+  </div>`;
 }
 function pie(v, max, color) {
   const f = max > 0 ? Math.max(0, Math.min(1, v / max)) : 0, c = 11, r = 9.5;
