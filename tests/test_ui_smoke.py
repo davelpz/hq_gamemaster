@@ -821,6 +821,17 @@ def test_an_empty_room_is_dressed_the_same_every_time_and_furniture_clears_it(pa
     page.wait_for_function("b3d.dressed().length === 0")
 
 
+def test_a_room_filled_with_rock_gets_no_dressing(page, live_server):
+    """Dave, 9 Dec 2026: at the end of Quest 2 every room counts as seen, and the rooms the quest leaves out of
+    play (filled with rock) got hangings and skull heaps floating in the dark. A rock room is not dressed."""
+    go_3d(page)
+    page.wait_for_function("b3d.decor().length === 4", timeout=30000)
+    page.wait_for_function("b3d.dressed().length > 0")
+    room_o = [f"{x},{y}" for y in range(14, 18) for x in range(1, 5)]
+    mcp_merge(live_server.mcp_url, {"board": {"rock": room_o}})
+    page.wait_for_function("b3d.dressed().every(d => !(d.x > 0.9 && d.x < 5.1 && d.z > 13.9 && d.z < 18.1))")
+
+
 def test_every_figure_fits_its_square_and_its_rings_show_round_the_base(page, live_server):
     """Dave, 3 Dec 2026: Verag's broad base hid the ring that shows the monster picked for an attack. A base is
     now at most 0.46 squares across from the centre (the model scaled down if needed), and the rings round a

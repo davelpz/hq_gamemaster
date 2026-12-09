@@ -550,7 +550,10 @@ function buildDungeon() {
     ["H", x, y, x + .5, y + WALL_T / 2, 0, x, y - 1], ["V", x, y, x + WALL_T / 2, y + .5, Math.PI / 2, x - 1, y],
     ["V", x + 1, y, x + 1 - WALL_T / 2, y + .5, -Math.PI / 2, x + 1, y], ["H", x, y + 1, x + .5, y + 1 - WALL_T / 2, Math.PI, x, y + 1]];
   const solid = ([d, ex, ey, , , , ox, oy]) => !(`${d}:${ex}:${ey}` in doors) && (isWallEdge(d, ex, ey) || isRock(ox, oy) || !inB(ox, oy));
-  const roomKnown = rects => rects.some(([x1, y1, x2, y2]) => isKnown(x1, y1) && isKnown(x2, y2));
+  // A room is dressed and lit only if it is seen and not walled off as rock: a quest that leaves rooms out of
+  // play (Quest 2) fills them with rock, and a full reveal (the alarm, or the end of the quest) marks them seen
+  // too, which used to hang torches and decorations in the empty dark where those rooms would be.
+  const roomKnown = rects => rects.some(([x1, y1, x2, y2]) => open(x1, y1) && open(x2, y2));
   const lit = new Set();                    // wall edges with a torch on them (dressRooms leaves them alone)
   if (opt.torches) {
     let i = 0;
