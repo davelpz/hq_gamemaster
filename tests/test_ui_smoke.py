@@ -141,18 +141,17 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     assert page.evaluate("S.doors['H:7:18']") == "closed"           # the corridor came into view
     assert page.evaluate("Object.values(S.blocked).map(b => b.id)") == ["b4"]
 
-    # A search request waits for Claude, then disappears when Claude clears it.
+    # A search resolves at once on the server (8 Dec 2026): its scroll opens and nothing waits for Claude.
     page.locator("#actions button", has_text="Search doors").click()
-    expect(page.locator("#requests")).to_contain_text("Type go in Claude")
-    sk = next(m for m in QUEST1["monsters"] if m["id"] == "sk1")
-    mcp_merge(live_server.mcp_url, {
-        "requests": [],
-        # A monster on the board, so the round does not skip Zargon's turn.
-        "monsters": {"sk1": {**sk, "x": 6, "y": 18, "maxBody": sk["body"]}},   # down the corridor
-        "log": [{"r": 1, "m": "Zargon: you find no secret doors.", "z": True}],
-    })
+    expect(page.locator("#qnote.open")).to_be_visible()
+    expect(page.locator("#qnTitle")).to_have_text("Secret doors")
     expect(page.locator("#requests")).to_be_empty()
-    expect(page.locator("#log")).to_contain_text("you find no secret doors")
+    expect(page.locator("#log")).to_contain_text("find no secret doors")
+    page.locator("#qnote").click()
+    expect(page.locator("#qnote")).to_be_hidden()
+    sk = next(m for m in QUEST1["monsters"] if m["id"] == "sk1")
+    # A monster on the board, so the round does not skip Zargon's turn.
+    mcp_merge(live_server.mcp_url, {"monsters": {"sk1": {**sk, "x": 6, "y": 18, "maxBody": sk["body"]}}})   # down the corridor
 
     end_turn_and_expect(page, "Dwarf's turn")
     end_turn_and_expect(page, "Elf's turn")

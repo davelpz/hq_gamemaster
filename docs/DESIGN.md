@@ -256,7 +256,7 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | Field | Values | Quests |
 |---|---|---|
 | `when` | `{"door": key}`, `{"revealed": letter}`, `{"enter": letter}`, `{"killed": [ids]}` | 2, 5, 6, 11, 12, 14 |
-| `do` effects | `revealAll` (`openDoors`), `scroll` (`title`, `text`), `addAlly` (`ally` with `color`, `init`), `placeMonster` (`monster`), `wake`, `attack` (`monster`, `hero`), `revealSecretDoor` (`door`), `give` (`item`, `to`: killer / searcher / hero id, `monster`), `findEquipment` (the taken equipment is in this note's room), `stone` (`turns`: the hero it concerns is a stone statue for that many of their own turns) | 2, 5, 6, 7, 11, 12, 14 |
+| `do` effects | `revealAll` (`openDoors`), `scroll` (`title`, `text`), `addAlly` (`ally` with `color`, `init`), `placeMonster` (`monster`), `wake`, `attack` (`monster`, `hero`), `revealSecretDoor` (`door`), `moveFurniture` (`furniture`, `to`: [x, y] squares in order; the first free one), `give` (`item`, `to`: killer / searcher / hero id, `monster`), `findEquipment` (the taken equipment is in this note's room), `stone` (`turns`: the hero it concerns is a stone statue for that many of their own turns) | 2, 5, 6, 7, 11, 12, 14 |
 | note `noTreasure` | a treasure search in that room is refused | 2, 6 |
 | treasure `requires` | `{"killed": [ids]}`: nothing is found until they are dead | 7, 10 |
 | treasure `do`, trap `do` | effects after a treasure search; a chest trap that runs effects instead of hurting | 5, 11 |
@@ -367,7 +367,7 @@ all-or-nothing (rules run on a copy) and stamped `by = "zargon"`; results carry 
 | `get_situation()` | Compact text + JSON for Claude: round, phase, each hero (pos, Body/Mind, effects), each revealed monster (pos, stats, effects), open requests, pending defenses. Plus, per monster, the heroes it can reach and attack this turn with the path length. Replaces reading the whole state blob. |
 | `monster_options(monster)` | Reachable squares (BFS within Move), attackable heroes from each, choke points nearby. |
 | `zargon_turn(actions, narration)` | One call per ZT. `actions = [{"monster":"or2","to":[8,9],"attack":"elf"}, {"monster":"go1","to":[3,4]}]`. Server validates every path in order, moves, rolls attacks, writes `pending` + `fx` + `dice` + log, sets `zargonDone`. Rejects the whole batch with a clear reason if any step is illegal (nothing applied). |
-| `resolve_request(index?, ruling?)` (M6, done) | Applies the open request: treasure (quest note or deck draw incl. hazards and wandering monster placement), secret doors, traps. Returns what happened so Claude can narrate. |
+| `resolve_request(index?, ruling?)` (M6, done) | Applies the open request: treasure (quest note or deck draw incl. hazards and wandering monster placement), secret doors, traps, questions, rulings. Returns what happened so Claude can narrate. Since 8 Dec 2026 the board's searches resolve themselves in the `request` action (`rules/search.resolve_now`, same code), so what is left open is a question, a spell request, or a `ruling` request: a search the server could not finish (`need` says why). |
 | `cast_spell(caster, spell, target)` (M6, done) | Hero or Dread spell: checks once-per-quest and line of sight, rolls, applies the effect, writes `reveal`. Unknown or judgment spells return `needs_ruling` and Claude uses `gm_adjust`. |
 | `use_item(hero, item, target?)` (M6, done) | Potions and artifacts; giving is a board intent (`give_item`). |
 | `narrate(text, note?, card?)` | Log line, optional parchment `note` or card `reveal`. |

@@ -108,9 +108,13 @@ def rubble(state: GameState) -> set[str]:
 
 
 def furniture_in_place(quest: dict[str, Any], state: GameState | None = None) -> list[dict[str, Any]]:
-    """The quest's furniture minus pieces carried off (Quest 4's chests: game/state.furnitureGone)."""
+    """The quest's furniture minus pieces carried off (Quest 4's chests: game/state.furnitureGone), each where
+    it stands now: a piece a quest event slid aside (Quest 5's throne: game/state.furnitureMoved) is at its new
+    square, so it blocks there and no longer blocks where the quest map put it."""
     gone = set((state or {}).get("furnitureGone") or [])
-    return [f for f in quest.get("furniture", []) if f["id"] not in gone]
+    moved = (state or {}).get("furnitureMoved") or {}
+    return [{**f, **moved[f["id"]]} if f["id"] in moved else f
+            for f in quest.get("furniture", []) if f["id"] not in gone]
 
 
 def static_blockers(quest: dict[str, Any], state: GameState | None = None) -> set[str]:

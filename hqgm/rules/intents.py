@@ -291,7 +291,9 @@ def no_treasure_here(quest: dict[str, Any] | None, x: int, y: int) -> bool:
 
 
 def request(state: GameState, kind: str, hero: str | None = None, quest: dict[str, Any] | None = None) -> None:
-    """Ask Zargon for something only Claude can resolve. Everything but a question uses the action.
+    """A hero asks for a search, a spell or a question. Everything but a question uses the action. The
+    request action then resolves searches on the spot (hqgm.rules.search.resolve_now); spells and questions
+    stay open for Claude.
     ``quest`` (the private map) lets the server refuse a treasure search the quest forbids, before the action
     is spent; nothing about the room is given away beyond what the Quest Book tells the players."""
     hid, h = _active_hero(state, hero)
@@ -308,7 +310,9 @@ def request(state: GameState, kind: str, hero: str | None = None, quest: dict[st
     if kind == "treasure" and no_treasure_here(quest, h["x"], h["y"]):
         raise Illegal("Heroes cannot search for treasure in this room.")
     state.setdefault("requests", []).append({"hero": hid, "kind": kind, "round": state.get("round"), "x": h["x"], "y": h["y"]})
-    log(state, f"{label(hid)} {REQUEST_LABELS[kind]}. Type go in Claude.")
+    # Searches resolve at once (hqgm.rules.search.resolve_now, run by the request action); only a spell
+    # request or a question waits for Claude.
+    log(state, f"{label(hid)} {REQUEST_LABELS[kind]}." + (" Type go in Claude." if kind in ("spell", "other") else ""))
     if kind != "other":
         finish_action(state)
 

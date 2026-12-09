@@ -24,12 +24,12 @@ import copy
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
 from . import deck as deckmod
-from .rules import Illegal, allies, combat, ending, events, fx_rev, intents, items, spells, traps, turns
+from .rules import Illegal, allies, combat, ending, events, fx_rev, intents, items, search, spells, traps, turns
 from .rules import campaign as camp
 from .rules import effects as fx_
 from .rules.figures import label
@@ -108,6 +108,8 @@ class Ctx:
     args: dict[str, Any]
     fx: dict[str, Any]
     from_board: bool
+    deck: dict[str, Any] | None = None            # zargon/deck, for a treasure search's draw
+    out: dict[str, Any] = field(default_factory=dict)   # what a handler hands back to act(): "deck" (a patch)
 
     @property
     def hero(self) -> Any:
@@ -145,7 +147,13 @@ def _defend(c: Ctx) -> None:
 
 
 def _request(c: Ctx) -> None:
-    intents.request(c.state, str(c.args.get("kind")), c.hero, c.quest)
+    """A search resolves on the spot (no "go" in Claude); a spell request or a question stays open."""
+    kind = str(c.args.get("kind"))
+    intents.request(c.state, kind, c.hero, c.quest)
+    if kind in search.AUTO_KINDS:
+        _, patch = search.resolve_now(c.state, c.quest, c.deck, fx_rev(c.fx), int(c.fx["ts"]), c.fx)
+        if patch:
+            c.out["deck"] = patch
 
 
 def _end_turn(c: Ctx) -> None:
@@ -276,20 +284,25 @@ ACTIONS: dict[str, str] = {name: a.help for name, a in REGISTRY.items()}
 
 
 def apply_action(state: GameState, quest: dict[str, Any], action: str, args: dict[str, Any],
-                 fx: dict[str, Any], from_board: bool = True) -> None:
+                 fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run one action on ``state`` (mutated in place). Pure apart from dice. ``new_game``, ``buy`` and
     ``equip`` are not here (see :class:`Action`).
 
     ``fx`` = {"id", "ts"} for any combat animation the action writes. After every action the round may
     move on (:func:`hqgm.rules.turns.settle`).
+
+    ``deck`` is zargon/deck's data (a treasure search draws from it). Returns what the action hands back
+    besides game/state: ``{"deck": patch}`` when a card was drawn, else ``{}``.
     """
     entry = REGISTRY.get(action)
     if entry is None or entry.run is None:
         raise Illegal(f"Unknown action {action!r}.")
-    entry.run(Ctx(state, quest, args, fx, from_board))
+    ctx = Ctx(state, quest, args, fx, from_board, deck)
+    entry.run(ctx)
     events.check(state, quest, fx, fx_rev(fx), int(fx["ts"]))      # quest notes with a "when" that came true
     turns.settle(state)
     ending.check(state, quest)                                     # won or lost now? (issue #38)
+    return ctx.out
 
 
 async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board: bool = True,
@@ -330,7 +343,12 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     else:
         assert current is not None
         state = game_state(current)
-        apply_action(state, quest, action, args, fx, from_board)
+        deck_doc = store.get("zargon/deck")
+        out = apply_action(state, quest, action, args, fx, from_board, deck_doc.data if deck_doc else None)
+        if out.get("deck") and deck_doc:
+            # A treasure search drew a card: the deck first, then game/state (as resolve_request does), so a
+            # board flipping the card up never sees a state that has not drawn it.
+            await store.merge("zargon/deck", out["deck"], deck_doc.version)
     state["rev"] = prev_rev + 1
     state["by"] = "server"
     return await store.set("game/state", state, current.version if current else None)

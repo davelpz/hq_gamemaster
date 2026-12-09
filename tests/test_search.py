@@ -10,6 +10,7 @@ from hqgm import dice
 from hqgm.actions import apply_action
 from hqgm.rules import Illegal
 from hqgm.rules.search import resolve_request
+from hqgm.rules.zargon import next_step
 
 
 def test_quest_note_treasure_once_then_nothing():
@@ -65,3 +66,56 @@ def test_full_deck_still_works_with_draw():
     d = deckmod.new_deck(1)
     card, patch = deckmod.draw(d, "elf", 1)
     assert patch["drawn"][0]["card"] == card
+
+
+# ----- searches resolve on the spot (8 Dec 2026) -----
+
+def _one_card(card: str) -> dict:
+    return {"quest": 1, "remaining": {card: 1}, "drawn": []}
+
+
+def test_a_board_search_resolves_at_once_with_a_deck_draw():
+    """Dave, 8 Dec 2026: Claude only relayed searches. The request action now resolves them: the card is drawn,
+    its gold paid, the deck patch handed back for act() to store, and nothing waits for Claude."""
+    s = turn_of("elf")
+    s["heroes"]["elf"].update(x=2, y=16)               # room O has no quest note: a deck draw
+    out = apply_action(s, QUEST, "request", {"kind": "treasure"}, FX, deck=_one_card("Gold!"))
+    assert s["requests"] == [] and s["turn"]["actionDone"]
+    assert s["heroes"]["elf"]["gold"] == 25
+    assert out["deck"]["drawn"][-1]["card"] == "Gold!"
+    assert not any("Type go" in e["m"] for e in s["log"])
+
+
+def test_a_board_search_uses_the_quest_note_and_finds_traps():
+    s = turn_of("elf")
+    s["heroes"]["elf"].update(x=10, y=3)               # room E: note D, 84 gold
+    out = apply_action(s, QUEST, "request", {"kind": "treasure"}, FX, deck=_one_card("Gold!"))
+    assert s["heroes"]["elf"]["gold"] == 84 and s["note"]["gold"] == 84 and "deck" not in out
+    s = turn_of("dwarf")
+    s["heroes"]["dwarf"].update(x=2, y=16)
+    apply_action(s, QUEST, "request", {"kind": "traps"}, FX)
+    assert s["requests"] == [] and s["note"]["title"] == "Traps"
+
+
+def test_spells_and_questions_still_wait_for_claude():
+    s = turn_of("wizard")
+    apply_action(s, QUEST, "request", {"kind": "other"}, FX)
+    apply_action(s, QUEST, "request", {"kind": "spell"}, FX)
+    assert [r["kind"] for r in s["requests"]] == ["other", "spell"]
+    assert s["log"][-1]["m"].endswith("Type go in Claude.")
+
+
+def test_a_search_the_server_cannot_finish_waits_for_a_ruling():
+    """The quest's wandering monster has no stat card: the card stays drawn and a "ruling" request, with the
+    reason, waits for Claude (get_situation says resolve); resolve_request clears it."""
+
+    q = {**QUEST, "wandering": "dragon"}
+    s = turn_of("elf")
+    s["heroes"]["elf"].update(x=2, y=16)
+    out = apply_action(s, q, "request", {"kind": "treasure"}, FX, deck=_one_card("Wandering Monster"))
+    assert out["deck"]["drawn"][-1]["card"] == "Wandering Monster"
+    [r] = s["requests"]
+    assert r["kind"] == "ruling" and "dragon" in r["need"] and r["card"] == "Wandering Monster"
+    assert next_step(s)["do"] == "resolve"
+    resolve_request(s, q, None, None, "A shadow passes over you, and is gone.", 10, 0, FX)
+    assert s["requests"] == [] and s["log"][-1]["m"] == "A shadow passes over you, and is gone."

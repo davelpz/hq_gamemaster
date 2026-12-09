@@ -2,7 +2,7 @@
 
 A local HeroQuest table for Dave's group, with Claude as Zargon. One Python process serves the board to a
 browser, keeps the game, checks every move against the rules, and gives Claude MCP tools to run the
-monsters, answer searches and narrate the quest.
+monsters, answer questions and narrate the quest.
 
 ![The 3D board: the heroes on the stairway in Quest 1](docs/images/board-3d.jpg)
 
@@ -82,8 +82,9 @@ Click a hero in the side panel to see their card, equipment and items.
 ![A hero card: the Wizard's equipment, worn artifacts and items](docs/images/hero-card.jpg)
 
 Whenever Claude has something to do, type **go** in the Claude chat. Claude asks the server what is
-needed and does it: Zargon's turn, a search or question waiting on the board, or ending the quest once it
-is won or lost. If there is nothing to do, it says whose turn it is. The older commands (`ZT`, `resolve`)
+needed and does it: Zargon's turn, a question or spell request waiting on the board, or ending the quest
+once it is won or lost. Searches for treasure, traps and secret doors need no "go": the server answers them
+the moment the button is clicked, with the quest's notes and the Treasure deck. If there is nothing to do, it says whose turn it is. The older commands (`ZT`, `resolve`)
 still work. All dice and Treasure cards come from the server.
 
 Prefer a flat map? The **2D** button switches the view; the choice is remembered.

@@ -12,8 +12,14 @@
   :mod:`hqgm.rules.traps`): the board draws them and offers Jump and Disarm. A chest trap found this way no
   longer springs on a treasure search (p.16: chest traps spring when a room is searched for treasure
   "before searching the room for traps").
-* spell: answered with a pointer to cast_spell. other (a question): cleared; ``ruling`` is logged.
+* spell: answered with a pointer to cast_spell. other (a question) and ruling: cleared; ``ruling`` is logged.
 Every result also shows as a parchment ``note`` on the board (deck draws flip their card instead).
+
+Since 8 Dec 2026 the board's own searches (treasure, secret doors, traps) are resolved the moment the hero
+asks (:func:`resolve_now`, called by the ``request`` action): Claude only relayed them, with no decision to
+make (Dave: "is it really needed to involve Claude?"). Only a question, a spell request, or a search the
+server cannot finish (:data:`AUTO_KINDS`, ``needs_ruling``) waits for Claude as an open request. Claude's
+``resolve_request`` tool still resolves any open request, including searches left in old saves.
 
 The deck draw itself is :func:`hqgm.deck.draw`; this module returns the deck patch for the caller to store.
 Pure apart from dice.
@@ -59,6 +65,32 @@ def _in_view(state: GameState, quest: dict[str, Any], x: int, y: int) -> set[str
     return visible_corridor(state, quest, x, y)
 
 
+# Searches the server resolves by itself, the moment the hero asks.
+AUTO_KINDS = frozenset({"treasure", "secret", "traps"})
+
+
+def resolve_now(state: GameState, quest: dict[str, Any], deck: dict[str, Any] | None, rev: int, now: int,
+                fx: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Resolve the request just added (the last one) on the spot. Returns (result, deck patch or None).
+
+    When the server cannot finish it (the quest's wandering monster has no stat card, or no square is free
+    next to the searcher) the card stays drawn and a ``ruling`` request takes its place, carrying the reason in
+    ``need``: Claude sees it in get_situation (``next`` says resolve) and settles it, typically with
+    place_monster, then clears it with resolve_request.
+    """
+    i = len(state.get("requests") or []) - 1
+    result, patch = resolve_request(state, quest, deck, i, None, rev, now, fx)
+    if result.get("needs_ruling"):
+        r = {"hero": result["hero"], "kind": "ruling", "round": state.get("round"), "need": result["needs_ruling"]}
+        h = state["heroes"][result["hero"]]
+        r.update(x=h["x"], y=h["y"])
+        if result.get("card"):
+            r["card"] = result["card"]
+        state.setdefault("requests", []).append(r)
+        log(state, f"Zargon must rule on the {label(result['hero'])}'s search. Type go in Claude.")
+    return result, patch
+
+
 def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any] | None,
                     index: int | None, ruling: str | None, rev: int, now: int,
                     fx: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -78,7 +110,7 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
 
     if kind == "spell":
         raise Illegal("Spell requests are cast with cast_spell (players can also use the board's spell picker).")
-    if kind == "other":
+    if kind in ("other", "ruling"):
         if ruling:
             log(state, ruling, True)
         result["answered"] = bool(ruling)
