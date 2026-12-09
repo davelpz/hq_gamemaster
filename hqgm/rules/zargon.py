@@ -160,7 +160,7 @@ def situation(state: GameState, quest: dict[str, Any]) -> dict[str, Any]:
 
 
 REQUEST_WORDS = {"treasure": "treasure search", "secret": "secret door search", "traps": "trap search",
-                 "spell": "spell", "other": "question"}
+                 "spell": "spell", "other": "question", "ruling": "search that needs your ruling"}
 
 
 def next_step(state: GameState) -> dict[str, str]:

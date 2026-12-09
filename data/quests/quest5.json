@@ -1,5 +1,5 @@
 {
- "_comment": "Transcribed 30 Nov 2026 from the 2021 Quest Book page 13 (docs/F3649...rulebook.pdf, PDF page 20; text in docs/reference/questbook.md), checked with scripts/quest_check.py and the overlay. The first quest built on the quest event vocabulary (issue #6): the gargoyle in room L is a statue that wakes when the door to room O (H:3:14, 'the door that leads into the next room') opens; Melar's key (note E) reveals the secret door behind the throne (V:5:7), which a secret door search never finds. Note A's potion: the Quest Book says the half-filled flask restores up to 2 Body; it follows the Potion of Healing card (1 red die), as Dave ruled for Quest 2. Chest C's gas is not poison for the Venom Antidote (that card heals needles and darts).",
+ "_comment": "Transcribed 30 Nov 2026 from the 2021 Quest Book page 13 (docs/F3649...rulebook.pdf, PDF page 20; text in docs/reference/questbook.md), checked with scripts/quest_check.py and the overlay. The first quest built on the quest event vocabulary (issue #6): the gargoyle in room L is a statue that wakes when the door to room O (H:3:14, 'the door that leads into the next room') opens; Melar's key (note E) reveals the secret door behind the throne (V:5:7), which a secret door search never finds; the throne stands in front of that door and slides aside (moveFurniture, to 4,8, or 4,6 if a hero stands there). Note A's potion: the Quest Book says the half-filled flask restores up to 2 Body; it follows the Potion of Healing card (1 red die), as Dave ruled for Quest 2. Chest C's gas is not poison for the Venom Antidote (that card heals needles and darts).",
  "id": 5,
  "name": "Melar's Maze",
  "goal": "Find the Talisman of Lore in Melar's laboratory, then return to the stairway.",
@@ -706,6 +706,11 @@
    "gold": 0,
    "text": "You find Melar's key. Upon touching it, the key disappears and the throne slides sideways, revealing a secret door!",
    "do": [
+    {
+     "do": "moveFurniture",
+     "furniture": "f1",
+     "to": [[4, 8], [4, 6]]
+    },
     {
      "do": "revealSecretDoor",
      "door": "V:5:7"

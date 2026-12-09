@@ -225,6 +225,25 @@ def test_a_treasure_search_can_reveal_a_secret_door():
     assert s["doors"]["H:8:13"] == "closed" and s["secretFound"] == ["H:8:13"]     # drawn as a stone door
 
 
+def test_furniture_that_cannot_slide_stays_put():
+    q = quest(Q2)
+    f = q["furniture"][0]
+    q["notes"]["B"]["do"] = [{"do": "moveFurniture", "furniture": f["id"], "to": [[f["x"], f["y"]]]}]
+    s = turn_of("elf")
+    s["heroes"]["elf"].update(x=19, y=7)
+    s["requests"] = [{"hero": "elf", "kind": "treasure", "round": 1, "x": 19, "y": 7}]
+    s["heroes"]["dwarf"].update(x=f["x"], y=f["y"])                   # someone stands on the only square offered
+    out, _ = resolve_request(s, q, None, None, None, 5, 0, FX)
+    assert out["effects"][0]["stuck"] and "furnitureMoved" not in s
+
+
+def test_the_quest_checker_wants_known_furniture_and_squares_for_move_furniture():
+    q = quest(Q2)
+    q["notes"]["B"]["do"] = [{"do": "moveFurniture", "furniture": "nope", "to": [[30, 1]]}]
+    errs = quests.validate(q)
+    assert any("'nope' is not in the furniture list" in e for e in errs) and any("off the board" in e for e in errs)
+
+
 # ----- quest fields -----
 
 def test_false_doors_never_open():

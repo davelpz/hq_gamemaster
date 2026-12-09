@@ -148,6 +148,7 @@ class GameState(TypedDict, total=False):
     secretFound: list[str]    # door keys of the secret doors found (also in doors): drawn as stone doors
     furniture: dict[str, dict[str, Any]]
     furnitureGone: list[str]
+    furnitureMoved: dict[str, dict[str, int]]   # furniture id -> {x, y}: a quest event slid it (Quest 5's throne)
     blocked: dict[str, dict[str, Any]]
     rooms: dict[str, bool]
     seenCells: list[str]

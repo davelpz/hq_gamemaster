@@ -29,6 +29,8 @@ hqgm.zargon) and plays each due note once (its letter goes into ``notesTaken``).
 * ``attack`` (``monster``, ``hero``: "searcher" or a hero id): it attacks that hero at once if it stands next
   to them (Quest 11's gargoyle); otherwise Zargon moves it on his turn;
 * ``revealSecretDoor`` (``door``): a secret door of the quest appears (Quest 5: Melar's key);
+* ``moveFurniture`` (``furniture``, ``to``: a list of [x, y] squares in order of preference): the piece slides to
+  the first square where its whole footprint is free (Quest 5: the throne slides off Melar's secret door);
 * ``give`` (``item``; ``to``: "killer", "searcher" or a hero id; ``monster`` for "killer"): a hero gets an
   item (Quest 6: Grak's cloak for the Wizard; Quest 11: Orc's Bane for whoever kills the Dread warrior);
 * ``stone`` (``turns``): the hero the effect concerns turns to stone for that many of their own turns
@@ -65,7 +67,7 @@ from . import Illegal, equipment
 from . import effects as fx_
 from .allies import add_ally
 from .combat import attack_now, hero_weapons
-from .figures import label
+from .figures import furniture_in_place, label, occupied, static_blockers
 from .geometry import can_melee
 from .reveal import QUEST_MONSTER_FIELDS, find_secret_door, log, reveal_all
 from .schema import GameState, Monster
@@ -179,6 +181,30 @@ def _reveal_secret_door(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     if find_secret_door(c.state, key):
         log(c.state, "A secret door is revealed!", True)
     return {"secretDoor": key}
+
+
+@effect("moveFurniture")
+def _move_furniture(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
+    """Slide a piece of furniture to another square (Quest 5: the throne stands right in front of the secret door
+    Melar's key reveals, and slides sideways to open the way). The piece goes to the first square in ``to``
+    where its whole footprint is free of rock, other furniture, rubble and figures, so a hero standing on the
+    preferred square does not end up under the throne. Its new place goes into game/state.furnitureMoved,
+    which the blocking checks read (figures.furniture_in_place), and into the piece the boards draw."""
+    fid = e["furniture"]
+    piece = next((f for f in furniture_in_place(c.quest, c.state) if f["id"] == fid), None)
+    if piece is None:
+        raise Illegal(f"Note {c.letter}: there is no furniture {fid!r} on the board.")
+    others = {**c.quest, "furniture": [f for f in c.quest.get("furniture", []) if f["id"] != fid]}
+    taken = static_blockers(others, c.state) | occupied(c.state)
+    for x, y in e["to"]:
+        cells = {f"{x + dx},{y + dy}" for dx in range(piece.get("w", 1)) for dy in range(piece.get("h", 1))}
+        if not cells & taken:
+            c.state.setdefault("furnitureMoved", {})[fid] = {"x": x, "y": y}
+            if fid in (c.state.get("furniture") or {}):
+                c.state["furniture"][fid].update(x=x, y=y)
+            return {"furniture": fid, "x": x, "y": y}
+    log(c.state, f"The {piece['t'].replace('_', ' ')} cannot slide: something stands in its way.", True)
+    return {"furniture": fid, "stuck": True}
 
 
 @effect("give")

@@ -175,6 +175,7 @@ def test_a_chest_can_change_hands_and_is_not_kept_after_the_quest():
 
 from hqgm.rules import effects as fx_  # noqa: E402
 from hqgm.rules import events  # noqa: E402
+from hqgm.rules.figures import blocker_at  # noqa: E402
 from hqgm.rules.intents import open_door  # noqa: E402
 
 Q5 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest5.json").read_text(encoding="utf-8"))
@@ -210,8 +211,21 @@ def test_quest_5_melars_key_reveals_the_secret_door_a_search_never_finds():
     reveal_room(s, Q5, "C")
     assert search(s, "elf", 3, 7, "secret")["found"] == []     # "they find nothing on either side of the wall"
     assert "V:5:7" not in s["doors"]
+    assert blocker_at(s, Q5, 4, 7) == "furniture"               # the throne stands in front of the door
     out = search(s, "elf", 3, 7)
-    assert out["effects"][0]["secretDoor"] == "V:5:7" and s["doors"]["V:5:7"] == "closed"
+    assert out["effects"][1]["secretDoor"] == "V:5:7" and s["doors"]["V:5:7"] == "closed"
+    # "the throne slides sideways": it moves off the square in front of the door, on the boards and for the rules
+    assert out["effects"][0] == {"do": "moveFurniture", "furniture": "f1", "x": 4, "y": 8}
+    assert (s["furniture"]["f1"]["x"], s["furniture"]["f1"]["y"]) == (4, 8)
+    assert blocker_at(s, Q5, 4, 7) is None and blocker_at(s, Q5, 4, 8) == "furniture"
+
+
+def test_quest_5_the_throne_slides_the_other_way_when_a_hero_stands_where_it_would_go():
+    s = new_game(Q5)
+    reveal_room(s, Q5, "C")
+    s["heroes"]["dwarf"].update(x=4, y=8)
+    out = search(s, "elf", 3, 7)
+    assert out["effects"][0]["y"] == 6 and s["furnitureMoved"] == {"f1": {"x": 4, "y": 6}}
 
 
 def test_quest_5_gas_chest_costs_two_body_then_gives_144_gold_and_the_talisman_is_in_the_laboratory():

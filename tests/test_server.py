@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from hqgm import deck as deckmod
 from hqgm.server import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -157,7 +158,8 @@ def test_a_hero_turn_through_intents(tmp_path):
         assert "already rolled" in ws.receive_json()["message"]
         ws.send_json({"op": "act", "id": 3, "action": "request", "kind": "secret"})
         req = ws.receive_json()["data"]
-        assert req["requests"][-1]["kind"] == "secret" and req["turn"]["actionDone"]
+        # The search resolved on the spot (8 Dec 2026): no open request, a scroll with the result.
+        assert not req["requests"] and req["turn"]["actionDone"] and req["note"]["title"] == "Secret doors"
         ws.send_json({"op": "act", "id": 4, "action": "attack", "monster": "sk1"})
         assert "already taken your action" in ws.receive_json()["message"]
         ws.send_json({"op": "act", "id": 5, "action": "end_turn"})
@@ -210,3 +212,19 @@ def test_old_save_is_migrated(tmp_path):
         assert state["board"]["name"] == "The Trial" and state["round"] == 3
         assert "note" not in state["furniture"]["f1"]
         assert state["rev"] == 41 and state["by"] == "server"
+
+
+def test_a_treasure_search_from_the_board_draws_from_the_deck(tmp_path):
+    """8 Dec 2026: the board's treasure search resolves on the server at once; the card drawn lands in
+    zargon/deck (the board flips it up from there) and no request waits for Claude."""
+    with client(tmp_path) as c, c.websocket_connect("/ws") as ws:
+        # Gold only: a random draw could be a Hazard! (the turn ends) or a wandering monster with no free square
+        # beside a hero on the stairway (a ruling for Claude), and the test is about where the card goes
+        c.portal.call(c.app.state.store.set, "zargon/deck", {**deckmod.new_deck(1), "remaining": {"Gold!": 4}})
+        ws.send_json({"op": "act", "id": 1, "action": "request", "kind": "treasure"})
+        state = ws.receive_json()["data"]
+        assert not state["requests"] and state["turn"]["actionDone"]
+        ws.send_json({"op": "get", "id": 2, "path": "zargon/deck"})
+        deck = ws.receive_json()["data"]
+        assert len(deck["drawn"]) == 1 and deck["drawn"][0]["hero"] == "barbarian"
+        assert "remaining" not in deck

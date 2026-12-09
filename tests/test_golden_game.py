@@ -11,6 +11,11 @@ state must match the recording, apart from fields that are new on the server or 
 ``rev``/``by`` (who wrote it), ``board``/``notesTaken`` (added in M3), fx ``id``/``ts`` (random and clock
 in the browser, ``s<rev>`` and server time now), furniture ``note`` (no longer public since M3)
 and heroes' ``worn`` (artifact bonuses, Dec 2026).
+
+Searches: in the recording a search stayed open until Zargon's patch cleared it. Since 8 Dec 2026 the request
+action resolves a search on the spot (hqgm.rules.search.resolve_now), drawing dice and cards the recording
+never drew, so the replay files the request the old way (:func:`file_request`) and Zargon's recorded patch
+still settles it.
 """
 
 from __future__ import annotations
@@ -23,7 +28,7 @@ import pytest
 
 from hqgm import dice
 from hqgm.actions import apply_action
-from hqgm.rules import intents, turns
+from hqgm.rules import ending, events, intents, turns
 from hqgm.store import deep_merge
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,6 +75,8 @@ def normalize(state: dict, keep_log: int | None = None) -> dict:
     for e in s.get("log") or []:            # the request hint was "Type resolve in Claude" until "go" (3 Dec 2026)
         if isinstance(e, dict) and isinstance(e.get("m"), str):
             e["m"] = e["m"].replace("Type resolve in Claude.", "Type go in Claude.")
+            if " searches for " in e["m"]:     # searches resolve themselves since 8 Dec 2026: no "type go"
+                e["m"] = e["m"].replace(" Type go in Claude.", "")
     return s
 
 
@@ -79,6 +86,14 @@ def zargon_patch(state: dict, patch: dict) -> dict:
     if isinstance(p.get("log"), dict) and "__append__" in p["log"]:
         p["log"] = state.get("log", []) + p["log"]["__append__"]
     return p
+
+
+def file_request(state: dict, kind: str, fx: dict) -> None:
+    """The request action as it was when the game was recorded: filed for Zargon, not resolved."""
+    intents.request(state, kind, None, QUEST)
+    events.check(state, QUEST, fx, 0, 0)
+    turns.settle(state)
+    ending.check(state, QUEST)
 
 
 @pytest.fixture
@@ -104,6 +119,8 @@ def test_golden_game_replays_exactly(stream):
             path = intent["path"]
             for i, sq in enumerate(path):
                 apply_action(state, QUEST, "step", {"to": sq, "last": i == len(path) - 1}, fx)
+        elif kind == "request":
+            file_request(state, intent["kind"], fx)
         else:
             apply_action(state, QUEST, kind, intent, fx)
         expected = normalize(rec["state"])

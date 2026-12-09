@@ -266,6 +266,18 @@ the story (parchment and ending), the combat call-outs, and Zargon, who now spea
 are made while the dice roll, and every clip is cached. `data/voices.json` sets the voices and respells names;
 `scripts/get_voice.py` downloads the model, `scripts/try_voice.py` plays a line.
 
+## Searches resolve themselves (8 Dec 2026)
+
+Dave asked during Quest 4 whether searches need Claude at all: they did not, Claude only relayed them to the
+server. The `request` action now resolves treasure, trap and secret door searches at once
+(`hqgm/rules/search.resolve_now`, the same code as `resolve_request`); the deck draw is stored by
+`actions.act`. A search the server cannot finish (no stat card for the wandering monster, no free square)
+becomes a `ruling` request for Claude. Questions and spell requests still wait for **go**.
+
+Found in the same playtest (Quest 5): Melar's key revealed the secret door, but the throne in front of it stayed
+put and blocked the way. New quest effect `moveFurniture` (`hqgm/rules/events.py`): the throne slides to 4,8
+(4,6 if a hero stands there); game/state `furnitureMoved` keeps its new square for the blocking checks.
+
 ## M9. Expansions (after the 2021 base game is complete)
 
 Dave's plan (24 Nov 2026): play and finish the 2021 base game first, then add expansions one at a time.

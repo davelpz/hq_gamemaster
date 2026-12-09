@@ -299,6 +299,15 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
                     out.append(f"{w}: {e['monster']} is not a sleeping statue (statue: \"asleep\")")
             elif kind == "stone" and not (isinstance(e.get("turns", 5), int) and e.get("turns", 5) > 0):
                 out.append(f"{w}: stone turns must be a whole number above 0")
+            elif kind == "moveFurniture":
+                if e.get("furniture") not in {f["id"] for f in q.get("furniture", [])}:
+                    out.append(f"{w}: furniture {e.get('furniture')!r} is not in the furniture list")
+                to = e.get("to")
+                if not (isinstance(to, list) and to and all(isinstance(p, list) and len(p) == 2 for p in to)):
+                    out.append(f"{w}: to must be a list of [x, y] squares")
+                else:
+                    for p in to:
+                        square(w, p[0], p[1])
             elif kind == "revealSecretDoor" and e.get("door") not in secret:
                 out.append(f"{w}: {e.get('door')!r} is not one of the quest's secretDoors")
             elif kind == "give":

@@ -293,9 +293,10 @@ function renderSide() {
       : `<div class="pending"><div class="t">${esc(mn)} is attacking ${esc(who)}…</div>${more}</div>`;
   }).join("");
   $("pending").querySelectorAll("[data-show]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); showAttack(a.dataset.show); }));
-  // open requests (searches, spells, questions) wait for Claude; Claude clears S.requests when it resolves them
+  // open requests wait for Claude: spells, questions, and the odd search the server could not finish (kind
+  // "ruling"); searches themselves resolve at once. Claude clears S.requests when it resolves them.
   const reqs = S.requests || [];
-  const REQ_LABEL = { treasure: "searches for treasure", secret: "searches for secret doors", traps: "searches for traps", spell: "wants to cast a spell", other: "asks Zargon something" };
+  const REQ_LABEL = { treasure: "searches for treasure", secret: "searches for secret doors", traps: "searches for traps", spell: "wants to cast a spell", other: "asks Zargon something", ruling: "waits for Zargon's ruling on a search" };
   $("requests").innerHTML = reqs.length ? `<div class="requests">
       <div class="eyebrow">Waiting for Zargon</div>
       ${reqs.map(r => `<div class="t">${esc((HERO_META[r.hero] || { label: r.hero }).label)} ${esc(REQ_LABEL[r.kind] || r.kind)}.</div>`).join("")}
