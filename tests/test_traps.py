@@ -172,6 +172,18 @@ def test_a_failed_jump_springs_the_trap_under_the_hero(rolls):
     assert (s["heroes"]["barbarian"]["x"], s["heroes"]["barbarian"]["y"]) == (3, 15)
 
 
+def test_falling_short_of_an_open_pit_shows_a_scroll(rolls):
+    """Quest 5 playtest (8 Dec 2026): the Dwarf fell short of an open pit and the board stayed silent: no scroll,
+    so no call-out. Falling into an open pit is a trap scroll like springing one."""
+    rolls("skull")
+    s = game()
+    s["traps"] = {"3,15": {"x": 3, "y": 15, "kind": "pit", "sprung": True}}
+    apply_action(s, QT, "jump", {"trap": [3, 15], "to": [3, 16]}, FX)
+    assert s["heroes"]["barbarian"]["body"] == 7 and s["active"] == "dwarf"
+    assert s["note"]["kind"] == "trap" and s["note"]["title"] == "A pit!" and s["note"]["hero"] == "barbarian"
+    assert "falls short and tumbles into the pit, losing 1 Body Point." in s["note"]["text"]
+
+
 def test_the_dwarf_disarms_unless_a_black_shield(rolls):
     rolls("skull")                                             # a skull is fine for the Dwarf
     s = game()

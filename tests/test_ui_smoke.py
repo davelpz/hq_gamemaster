@@ -639,6 +639,14 @@ def go_3d(page) -> None:
 def click_3d(page, x: float, z: float, y: float = 0) -> None:
     """Click the 3D view where board point (x, z) at height y is on screen (squares are 1 unit, y up)."""
     page.wait_for_timeout(300)                                       # let the camera settle after a rebuild
+    # The HUD floats over the 3D view (issue #57). A point under one of its panels is brought into view first, as
+    # a player pans; the camera keeps its angle, so a figure in front may then hide the one behind it.
+    under = f"(p => (e => e && (e.id || e.className))(document.elementFromPoint(p.x, p.y)))(b3d.screenOf({x}, {z}, {y}))"
+    if page.evaluate(under) != "view3d":
+        page.evaluate(f"b3d.centerOn({x}, {z})")
+        page.wait_for_timeout(300)
+    on = page.evaluate(under)
+    assert on == "view3d", f"board point {x},{z} is under {on!r}, not the 3D view"
     pt = page.evaluate(f"b3d.screenOf({x}, {z}, {y})")
     page.mouse.click(pt["x"], pt["y"])
 

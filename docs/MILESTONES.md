@@ -278,6 +278,13 @@ Found in the same playtest (Quest 5): Melar's key revealed the secret door, but 
 put and blocked the way. New quest effect `moveFurniture` (`hqgm/rules/events.py`): the throne slides to 4,8
 (4,6 if a hero stands there); game/state `furnitureMoved` keeps its new square for the blocking checks.
 
+## Game HUD (8 Dec 2026, issue #57)
+
+Dave wanted the 3D board to feel more like a video game. In 3D the board fills the window and the controls
+float over it: a portrait rail (pictures taken from the 3D models), Zargon's card, an icon action bar, a turn
+banner that sweeps in, big dice and a log drawer. The 2D view keeps the sidebar. Next: atmosphere (#58),
+game feel (#59).
+
 ## M9. Expansions (after the 2021 base game is complete)
 
 Dave's plan (24 Nov 2026): play and finish the 2021 base game first, then add expansions one at a time.

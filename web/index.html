@@ -48,14 +48,26 @@
   </div>
   <aside class="side">
     <div class="quest"><h1 id="qname">HeroQuest</h1><span class="qright"><small id="round"></small><button type="button" class="voice-btn" id="voiceBtn" aria-pressed="false" title="Voice off: click to hear call-outs" aria-label="Voice off"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="on-w" d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/><path class="off-x" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button></span></div>
-    <div class="banner" id="banner"><div class="who">Connecting…</div><div class="what">Loading the game state.</div></div>
-    <div id="pending"></div>
-    <div id="requests"></div>
+    <!-- The hud-* wrappers group the sidebar's parts for the 3D game HUD (issue #57: board.css, "Game HUD"). In the
+         2D view they are display: contents, so the sidebar lays out exactly as before. -->
+    <div class="hud-top">
+      <div class="banner" id="banner"><div class="who">Connecting…</div><div class="what">Loading the game state.</div></div>
+      <div id="pending"></div>
+      <div id="requests"></div>
+    </div>
     <div class="dice" id="dice"><span class="label">No roll yet</span><div class="faces"></div></div>
-    <div class="actions" id="actions"></div>
-    <div class="hint" id="hint"></div>
-    <div class="heroes" id="heroes"></div>
-    <div class="log" id="log" aria-live="polite"></div>
+    <div class="hud-bottom">
+      <div class="hint" id="hint"></div>
+      <div class="actions" id="actions"></div>
+    </div>
+    <div class="hud-rail">
+      <div class="heroes" id="heroes"></div>
+      <div class="zcard" id="zcard" aria-label="Zargon"><div class="pt"></div><div class="nm">Zargon</div></div>
+    </div>
+    <div class="hud-log" id="hudLog">
+      <button type="button" class="log-toggle" id="logToggle" aria-expanded="false" aria-controls="log" title="Show the whole log (L)">Log</button>
+      <div class="log" id="log" aria-live="polite"></div>
+    </div>
     <div class="footer">
       <span class="status" id="status"></span>
       <span style="display:flex;gap:6px"><button id="questBtn" type="button" hidden>Quest</button><button id="lastNoteBtn" type="button" hidden>Last note</button><button id="lastCardBtn" type="button" hidden>Last card</button><button id="resetBtn" type="button">Restart quest</button></span>

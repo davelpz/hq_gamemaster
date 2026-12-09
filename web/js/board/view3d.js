@@ -12,7 +12,7 @@
 // Phase 8 (issue #29): 3D is the default view where the browser has WebGL 2 (2D when it does not, or when the 3D
 // view fails to start). The Settings panel (graphics, walls, camera speed, torchlight) is remembered per browser
 // with the 2D / 3D choice and the camera.
-import { $, S, send, setStatus, T, TOPT, ui } from "./core.js";
+import { $, HERO_META, S, send, setStatus, T, TOPT, ui } from "./core.js";
 import { held, toast } from "./fx.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
 import { render } from "./main.js";
@@ -50,6 +50,7 @@ function load() {
       view = m;
       window.b3d = m.debug;               // for the console and tests/test_ui_smoke.py
       if (S) m.update(S, context());
+      takePortraits();
       m.setRunning(mode === "3d");
       return m;
     }).catch(err => {
@@ -65,6 +66,20 @@ function load() {
   return loading;
 }
 
+// The HUD's rail (issue #57) shows each hero, and Zargon, as a picture of their 3D model: photographed once each
+// model has loaded (board3d.js portrait()), kept in ui.portraits, and drawn by the next render. No model, no
+// picture: the card keeps its letter (or Zargon's hooded shape).
+// Asked for from render3d, because the hero list (the roster) may arrive after the 3D view has loaded.
+const asked = new Set();
+function takePortraits() {
+  if (!view) return;
+  for (const id of [...Object.keys(HERO_META), "zargon", ...Object.keys((S && S.allies) || {})]) {   // allies: Sir Ragnar
+    if (asked.has(id)) continue;
+    asked.add(id);
+    view.portrait(id).then(url => { if (url) { ui.portraits[id] = url; if (S) render(); } }).catch(() => {});
+  }
+}
+
 function setMode(m, remember = true) {
   mode = m;
   if (remember) store.set(MODE_KEY, m);
@@ -76,6 +91,7 @@ function setMode(m, remember = true) {
   $("view3dBtn").setAttribute("aria-pressed", String(is3d));
   if (is3d) load();
   if (view) { view.setRunning(is3d); if (is3d && S) view.update(S, context()); }
+  if (S) render();                        // the sidebar or the HUD: the action bar and rail draw a little differently
 }
 
 // What the 3D view may offer now: the same test as the 2D board's highlights (the heroes' phase, a turn in
@@ -83,7 +99,7 @@ function setMode(m, remember = true) {
 const context = () => ({ interactive: !!(S && S.phase === "heroes" && S.turn && !ui.busy), selected: ui.selected, held });
 
 // Called by render() with every new game/state; only the 3D view on screen is kept up to date.
-function render3d() { if (view && mode === "3d" && S) view.update(S, context()); }
+function render3d() { if (view && mode === "3d" && S) { view.update(S, context()); takePortraits(); } }
 
 // The board effects of js/board/fx.js, played in 3D too when 3D is on screen (phase 5, issue #26). move resolves
 // when the monster has walked its route, so fx.js plays Zargon's turn one monster at a time.

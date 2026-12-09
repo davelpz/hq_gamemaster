@@ -102,6 +102,9 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
     if not 0 <= i < len(reqs):
         raise Illegal(f"Request index {i} is out of range (there are {len(reqs)}).")
     req = reqs[i]
+    # Off the list before anything happens: a card that ends the turn (Hazard!) must find no open request, or
+    # turns.end_turn hands an empty board to Claude instead of passing Zargon's turn (Quest 5, 9 Dec 2026).
+    state["requests"] = [r for j, r in enumerate(reqs) if j != i]
     hid, kind = req["hero"], req["kind"]
     h = state["heroes"][hid]
     who = label(hid)
@@ -224,7 +227,6 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
     else:
         raise Illegal(f"Unknown request kind {kind!r}.")
 
-    state["requests"] = [r for j, r in enumerate(reqs) if j != i]
     return result, deck_patch
 
 
