@@ -285,6 +285,13 @@ float over it: a portrait rail (pictures taken from the 3D models), Zargon's car
 banner that sweeps in, big dice and a log drawer. The 2D view keeps the sidebar. Next: atmosphere (#58),
 game feel (#59).
 
+## Game feel (9 Dec 2026, issue #59)
+
+Figures already walked square by square, numbers floated and slain monsters sank (phase 5). Added: a red
+flash on the hit figure, a camera shake on big blows, the camera following the active hero (a setting), and
+sound effects with an Effects volume button beside the voice. The sounds are synthesised by
+scripts/make_sfx.py (the CC0 packs could not be downloaded from here); recorded ones can replace them by name.
+
 ## M9. Expansions (after the 2021 base game is complete)
 
 Dave's plan (24 Nov 2026): play and finish the 2021 base game first, then add expansions one at a time.
@@ -295,5 +302,5 @@ Creeping Grasp, Dreadlights, Summon Specters) belong to those expansions.
 
 ## M8. Polish (pick and choose)
 
-Sound effects with a mute button, spell animations for Ball of Flame and Fire of Wrath, LAN play with a
+Spell animations for Ball of Flame and Fire of Wrath, LAN play with a
 token, fullscreen "table mode", optional paid-API "Zargon's Turn" button (DESIGN.md section 10).

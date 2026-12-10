@@ -134,7 +134,7 @@ let report = () => {};                    // where load errors go (init's onStat
 // gfx: "full" or "light" (setGraphics): light draws fewer pixels, smaller shadows, no shadows from the models and
 // only the torches nearest the spot looked at, for slower graphics chips (Dave's laptop drew 10 a second in full).
 // tex: "painted" or "drawn" floor and wall textures (see Painted textures).
-const opt = { all: false, walls: "cut", torches: true, fig: "model", gfx: "full", camSpeed: 1, tex: "painted" };
+const opt = { all: false, walls: "cut", torches: true, fig: "model", gfx: "full", camSpeed: 1, tex: "painted", follow: true };
 // Each hero's facing, in quarter turns from north: 0 north, 1 east, 2 south, 3 west.
 const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
 
@@ -1381,6 +1381,51 @@ function focusActive() {
   const off = camera.position.clone().sub(controls.target);
   if (off.length() > 9) camera.position.copy(controls.target).add(off.setLength(9));
 }
+// Follow (issue #59, opt.follow, the Settings panel's "Camera follows the hero"): when a hero's turn starts the
+// camera glides over to them, and while they walk it glides along whenever they get more than FOLLOW_SLACK
+// squares from the spot it looks at, so a short step does not swing the view. Only the spot looked at moves:
+// the angle and zoom the player chose stay. Never while the player is dragging the camera, never on Zargon's
+// turn. prefers-reduced-motion jumps instead of gliding.
+const FOLLOW_SLACK = 3.5;
+let panAnim = null, dragging = false, followed = { active: null, round: null };
+function panTo(x, z, ms = 650) {
+  const to = new THREE.Vector3(Math.max(0, Math.min(W, x)), controls.target.y, Math.max(0, Math.min(H, z)));
+  if (reducedMotion()) { const d = to.clone().sub(controls.target); controls.target.add(d); camera.position.add(d); saveCamera(); wake(); return; }
+  panAnim = { from: controls.target.clone(), to, t0: performance.now(), dur: pace(ms) };
+  wake(ms + 100);
+}
+function follow() {
+  if (!opt.follow || !S || S.phase !== "heroes" || dragging || !framed) return;
+  const h = S.active && S.heroes && S.heroes[S.active];
+  if (!h || !h.alive) return;
+  const newTurn = followed.active !== S.active || followed.round !== S.round;
+  followed = { active: S.active, round: S.round };
+  const goal = panAnim ? panAnim.to : controls.target;
+  if (newTurn || Math.hypot(h.x + .5 - goal.x, h.y + .5 - goal.z) > FOLLOW_SLACK) panTo(h.x + .5, h.y + .5);
+}
+// Each frame: carry the camera along a glide (target and camera move together, so the view keeps its angle).
+function stepPan(now) {
+  if (!panAnim) return;
+  const k = Math.min(1, (now - panAnim.t0) / panAnim.dur), e = k * k * (3 - 2 * k);
+  const want = panAnim.from.clone().lerp(panAnim.to, e), d = want.sub(controls.target);
+  controls.target.add(d); camera.position.add(d);
+  if (k >= 1) { panAnim = null; saveCamera(); }
+}
+// Shake (issue #59): a big blow (2 or more Body, a kill, a hero falling) jolts the camera for a moment. The
+// offset is added just for the drawing and taken off again, so the camera itself never drifts.
+let shakeAnim = null;
+function shake(power = 1) {
+  if (reducedMotion()) return;
+  shakeAnim = { t0: performance.now(), dur: pace(380), amp: .07 * Math.min(2, power) };
+  wake(450);
+}
+function shakeOffset(now) {
+  if (!shakeAnim) return null;
+  const k = (now - shakeAnim.t0) / shakeAnim.dur;
+  if (k >= 1) { shakeAnim = null; return null; }
+  const a = shakeAnim.amp * (1 - k) * (1 - k);
+  return new THREE.Vector3(Math.sin(now / 17) * a, Math.sin(now / 23 + 1) * a * .6, Math.cos(now / 19) * a);
+}
 function setView(azDeg, polarDeg, dist, tx, tz) {    // for screenshots: window.b3d.setView(...)
   if (tx != null) controls.target.set(tx, 0.3, tz);
   const az = azDeg * Math.PI / 180, po = polarDeg * Math.PI / 180;
@@ -1408,7 +1453,7 @@ function wake(ms = 400) { activeUntil = Math.max(activeUntil, performance.now() 
 function frame(now) {
   rafId = 0;
   if (!running) return;
-  if (now < activeUntil || orbitAnim || (opt.torches && now - lastDraw >= IDLE_MS)) { draw(now); lastDraw = now; }
+  if (now < activeUntil || orbitAnim || panAnim || shakeAnim || (opt.torches && now - lastDraw >= IDLE_MS)) { draw(now); lastDraw = now; }
   rafId = requestAnimationFrame(frame);
 }
 let drawn = 0;                            // frames drawn so far (debug.benchmark counts them)
@@ -1422,6 +1467,7 @@ function draw(now) {
     camera.position.set(controls.target.x + r * Math.sin(a), camera.position.y, controls.target.z + r * Math.cos(a));
     if (k >= 1) { orbitAnim = null; saveCamera(); }
   }
+  stepPan(now);
   // Keep the target over the board.
   controls.target.x = Math.max(0, Math.min(W, controls.target.x));
   controls.target.z = Math.max(0, Math.min(H, controls.target.z));
@@ -1438,10 +1484,14 @@ function draw(now) {
   if (applyAnims(now)) wake(60);
   if (updateCutaway()) wake(100);
   hover();
+  const jolt = shakeOffset(now);
+  if (jolt) { camera.position.add(jolt); wake(60); }
   renderer.render(scene, camera);
+  if (jolt) camera.position.sub(jolt);
 }
 controls.addEventListener("change", () => wake());
-controls.addEventListener("end", () => saveCamera());
+controls.addEventListener("start", () => { dragging = true; panAnim = null; });   // the player takes the camera
+controls.addEventListener("end", () => { dragging = false; saveCamera(); });
 
 // The camera is remembered per browser (localStorage, under the key init was given).
 let cameraKey = null;
@@ -1652,12 +1702,13 @@ function applyAnims(now) {
   }
   for (let i = effects.length - 1; i >= 0; i--) {
     const e = effects[i], k = (now - e.t0) / e.dur;
-    if (k >= 1) { scene.remove(e.obj); e.obj.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); }); effects.splice(i, 1); continue; }
+    if (k >= 1) { if (e.end) e.end(); scene.remove(e.obj); e.obj.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); }); effects.splice(i, 1); continue; }
     e.step(Math.max(0, k), e.obj);
   }
   return anims.size > 0 || effects.length > 0;
 }
-function effect(obj, dur, step) { scene.add(obj); effects.push({ obj, t0: performance.now(), dur, step }); wake(); }
+// end (optional) runs once when the effect is over, to put back whatever it changed.
+function effect(obj, dur, step, end) { scene.add(obj); effects.push({ obj, t0: performance.now(), dur, step, end }); wake(); }
 
 // ---- The combat effects (fx.js calls these through the page, at the same moments as its 2D ones) ----
 const refKey = w => (w.k === "h" ? "h:" : w.k === "a" ? "a:" : "m:") + w.id;
@@ -1683,6 +1734,31 @@ function flash(x, y, color) {
   ring.position.set(x + .5, .05, y + .5);
   ring.renderOrder = 4;
   effect(ring, pace(700), k => { ring.scale.setScalar(1 + k * .9); mat.opacity = 1 - k; });
+  if (color === "#e0483f") tint(x, y);         // a red ring is a hit: the figure glows red too
+}
+// The figure on square (x, y) glows red for a moment (issue #59: a hit should show on the figure itself, not only
+// on the floor). Models share their materials between copies, so the glowing one gets its own copies for the
+// flash, and its own are put back and the copies thrown away when it ends.
+function tint(x, y, color = "#ff2a1a") {
+  let g = null;
+  for (const fg of figGroups.values()) if (Math.abs(fg.userData.base.x - x - .5) < .1 && Math.abs(fg.userData.base.z - y - .5) < .1) g = fg;
+  if (!g) return;
+  const red = new THREE.Color(color), swaps = [];
+  g.traverse(o => {
+    if (!o.isMesh || !o.material || Array.isArray(o.material) || o.material === proxyMat || !o.visible) return;
+    const own = o.material.clone();
+    swaps.push({ o, old: o.material, own, c0: own.color ? own.color.clone() : null, e0: own.emissive ? own.emissive.clone() : null });
+    o.material = own;
+  });
+  if (!swaps.length) return;
+  const carrier = new THREE.Object3D();
+  effect(carrier, pace(520), k => {
+    const s = (1 - k) * (1 - k);
+    for (const w of swaps) {
+      if (w.e0) w.own.emissive.copy(w.e0).lerp(red, s * .85);
+      else if (w.c0) w.own.color.copy(w.c0).lerp(red, s * .6);
+    }
+  }, () => { for (const w of swaps) { if (w.o.material === w.own) w.o.material = w.old; w.own.dispose(); } });
 }
 // A number or word that floats up from the figure and fades ("-2", "BLOCKED", "MISS").
 function float(x, y, text, color) {
@@ -1950,7 +2026,8 @@ function update(state, context = {}) {
   hoverKey = null;
   checkFalls();
   build(false);
-  if (!framed && S) { framed = true; focusActive(); saveCamera(); }
+  if (!framed && S) { framed = true; focusActive(); saveCamera(); followed = { active: S.active, round: S.round }; }
+  else follow();
 }
 // Run the frame loop while the view is on screen; stop it when hidden.
 function setRunning(on) {
@@ -1959,6 +2036,7 @@ function setRunning(on) {
 }
 function setOption(key, value) {
   opt[key] = value;
+  if (key === "follow") { if (value) follow(); return; }
   if (key === "camSpeed") { controls.rotateSpeed = controls.zoomSpeed = controls.panSpeed = value; return; }
   build();
 }
@@ -2029,7 +2107,8 @@ const debug = {
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
     reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
-    lights: lightPool.length, lightsUsed, buildMs, fogEdges: fogEdgeCount }),
+    lights: lightPool.length, lightsUsed, buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
+  target: () => ({ x: +controls.target.x.toFixed(2), z: +controls.target.z.toFixed(2) }),
   screenOf, pickAt, portrait,
   // Slide the camera (no turn, no zoom) so it looks at board point (x, z): the tests click a square there, clear
   // of the HUD panels around the edges of the window.
@@ -2046,6 +2125,6 @@ const debug = {
 };
 
 // The combat and movement effects, for the page's fx (js/board/fx.js through view3d.js).
-const fx = { burst, flash, float, lunge, move, shot };
+const fx = { burst, flash, float, lunge, move, shake, shot };
 
 export { canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };

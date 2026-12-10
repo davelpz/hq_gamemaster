@@ -63,6 +63,12 @@ h1 { font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-sp
 .voice-btn.on { color: #231a08; background: var(--brass); border-color: #e7c573; }
 .voice-btn.on .on-w { display: inline; }
 .voice-btn.on .off-x { display: none; }
+/* The Effects button (sfx.js): a die; its pips fill in, and a slash shows when the effects are off. The volume
+   (low, medium, high) is in its tooltip. */
+.sfx-btn .pip { fill: currentColor; stroke: none; }
+.sfx-btn .off-x { display: inline; }
+.sfx-btn.on .off-x { display: none; }
+.sfx-btn { margin-left: 4px; }
 .banner { border-radius: 8px; padding: 7px 10px; background: var(--stone-3); border-left: 5px solid var(--brass); }
 .banner.zargon { border-left-color: var(--blood); background: #3a1f28; }
 .banner .who { font-family: var(--f-display); font-size: 17px; font-weight: 800; }

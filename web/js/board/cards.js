@@ -2,6 +2,7 @@
 // Split out of the single board.js (issue #8); the modules share state through core.js.
 import { $, esc, HERO_META, S, T } from "./core.js";
 import { cap, say, startReading, stopReading, voiceOn } from "./voice.js";
+import { sfx } from "./sfx.js";
 
 // ---------- Cards ----------
 // Files live beside the page at cards/<deck>/<slug>-<year>[-n].svg. When a card exists in several printings, the earliest year wins.
@@ -89,6 +90,7 @@ function showNote(n, auto) {
   $("qnGold").textContent = n.gold ? `+${n.gold} gold` : "";
   v.classList.remove("open"); v.hidden = false; void v.offsetWidth; v.classList.add("open");
   clearTimeout(qnTimer); if (auto && !quest) qnTimer = setTimeout(closeNote, T(9000));
+  if (auto && n.kind === "trap") sfx("trap");
   stopReading();
   if (quest && voiceOn) startReading();
   // A trap scroll is read whole (Dave, 9 Dec 2026): the title alone ("A pit!") did not say who fell in.

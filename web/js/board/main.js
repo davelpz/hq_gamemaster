@@ -12,6 +12,7 @@ import { moveHero, openDoor } from "./turn.js";
 import { openSpells } from "./spells.js";
 import { render3d } from "./view3d.js";
 import { checkDying } from "./dying.js";
+import { checkSfx, sfx } from "./sfx.js";
 
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
@@ -23,10 +24,11 @@ function render() {
   const fx = checkHeroFx();
   checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws
   maybeResume();
-  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote(); checkSpeech(); checkDying();
+  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote(); checkSpeech(); checkDying(); checkSfx();
   for (const [type, id] of fx) {
     const lbl = HERO_META[id].label;
     if (type === "fall") {
+      sfx("fall");
       toast(`The ${lbl} has fallen!`, "Only healing magic or a potion can save them now", "fall");
       if (!fxBusy && !fxQ.length) say(`The ${lbl} has fallen!`);    // otherwise the battle panel's voice says it
     } else if (type === "escape") {
