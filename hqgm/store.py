@@ -196,6 +196,10 @@ class DocStore:
     def paths(self) -> list[str]:
         return sorted(self._docs)
 
+    def versions(self) -> dict[str, int]:
+        """Every stored path with its version, sorted by path (the health check and Claude's list_docs)."""
+        return {p: self._docs[p].version for p in sorted(self._docs)}
+
     # ----- writes -----
 
     async def transaction(self, writes: list[Write]) -> dict[str, Doc]:

@@ -209,7 +209,7 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
 
     @app.get("/api/health")
     async def health() -> JSONResponse:
-        return JSONResponse({"ok": True, "docs": {p: store.get(p).version for p in store.paths()}})
+        return JSONResponse({"ok": True, "docs": store.versions()})
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:

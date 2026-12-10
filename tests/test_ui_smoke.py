@@ -21,6 +21,8 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+pytestmark = pytest.mark.ui        # the slow browser tests: `pytest -m "not ui"` skips them (pyproject.toml)
+
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 

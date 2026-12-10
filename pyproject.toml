@@ -15,7 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "playwright>=1.45", "ruff>=0.6", "mypy>=1.11"]
+# numpy: tests/test_tts.py builds fake clips with it (the voice extra brings it too; CI installs dev only).
+dev = ["pytest>=8", "httpx>=0.27", "playwright>=1.45", "ruff>=0.6", "mypy>=1.11", "numpy>=1.26"]
 # The server voice (hqgm/tts.py): Kokoro on onnxruntime, CPU only. Then run scripts/get_voice.py for the model.
 voice = ["kokoro-onnx>=0.4"]
 
@@ -27,6 +28,8 @@ packages = ["hqgm", "hqgm.rules"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The browser tests (tests/test_ui_smoke.py) take minutes: `pytest -m "not ui"` is the quick run, and what CI runs.
+markers = ["ui: drives the board in a headless browser (Playwright); slow"]
 
 [tool.ruff]
 line-length = 130
@@ -41,10 +44,9 @@ select = ["E", "F", "W", "B", "I", "UP"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["hqgm/rules", "hqgm/roster.py", "hqgm/cards.py", "hqgm/migrations.py", "hqgm/actions.py", "hqgm/quests.py",
-         "hqgm/tts.py"]
+files = ["hqgm"]
 ignore_missing_imports = true
-# game/state, the campaign and the quest map are TypedDicts (hqgm/rules/schema.py, issues #10 and #74).
-# changes.py is where the store's plain dicts become typed (game_state, campaign_of, ensure_quest); the MCP and
-# server layers are not checked yet.
+# The whole package (issue #75). game/state, the campaign and the quest map are TypedDicts
+# (hqgm/rules/schema.py, issues #10 and #74); changes.py is where the store's plain dicts become typed
+# (game_state, campaign_of, ensure_quest).
 check_untyped_defs = true

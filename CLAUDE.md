@@ -19,9 +19,10 @@ py -3.12 -m venv .venv          # Windows (any 3.11+, e.g. py -3.11); python3 -m
 .venv\Scripts\pip install -e ".[dev]"
 .venv\Scripts\pip install -e ".[voice]"; .venv\Scripts\python scripts\get_voice.py   # optional server voice
 .venv\Scripts\python -m hqgm --open        # board at http://127.0.0.1:8765/  MCP at /mcp
-.venv\Scripts\python -m pytest
+.venv\Scripts\python -m pytest -m "not ui"  # the quick run (seconds): everything but the browser tests
+.venv\Scripts\python -m pytest             # everything, with the browser tests (minutes; Playwright)
 .venv\Scripts\ruff check hqgm tests scripts  # lint (config in pyproject.toml)
-.venv\Scripts\mypy                           # type check the rules, actions, roster (pyproject.toml)
+.venv\Scripts\mypy                           # type check the whole package (pyproject.toml)
 .venv\Scripts\python scripts\smoke_mcp.py  # with the server running (it seeds game/state itself since M3)
 ```
 
@@ -36,6 +37,8 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 - Commit only when Dave says so. Then push the branch and open a pull request with `gh pr create`; say what
   changed and how it was checked, and close the issue it fixes (`Closes #4`).
 - Dave merges pull requests. Do not merge one unless he asks.
+- CI (`.github/workflows/ci.yml`) runs ruff, mypy and `pytest -m "not ui"` on Python 3.11 and 3.12 for every
+  pull request. The browser tests are not in CI: run the full suite locally before saying a PR is ready.
 - Refactoring work is tracked as GitHub issues labelled `refactor`.
 
 ## Conventions
@@ -113,6 +116,7 @@ The floor and wall textures are seamless square pictures in `web/models/textures
 
 ## Definition of done for a milestone
 
-Tests green, `ruff check` and `mypy` clean, smoke test passes, the board still plays a full hero turn and a
-Zargon turn in both views (2D and 3D; `tests/test_ui_smoke.py` covers both), docs updated
+Tests green (the full suite, browser tests included; CI green on the PR), `ruff check` and `mypy` clean,
+smoke test passes, the board still plays a full hero turn and a Zargon turn in both views (2D and 3D;
+`tests/test_ui_smoke.py` covers both), docs updated
 (MILESTONES.md status line, DESIGN.md if the design changed, ZARGON_PROJECT_INSTRUCTIONS.md if tools changed).

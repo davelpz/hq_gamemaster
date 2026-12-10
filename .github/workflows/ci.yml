@@ -1,0 +1,44 @@
+# CI (issue #75): lint, type check and the quick tests on every pull request and every push to main.
+# The browser tests (pytest marker "ui", tests/test_ui_smoke.py) are left out: they need Playwright's Chromium
+# with a WebGL fallback and take minutes, so they run locally before a merge (CLAUDE.md, Definition of done).
+# The voice extra (Kokoro) is not installed: tests/test_tts.py covers the server without the engine (with a fake
+# one built on numpy, which the dev extra installs).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint (ruff)
+        run: ruff check hqgm tests scripts
+      - name: Type check (mypy)
+        run: mypy
+      - name: Tests (without the browser tests)
+        run: pytest -q -m "not ui"
