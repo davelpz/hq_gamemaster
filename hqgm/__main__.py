@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import socket
 import sys
 import threading
 import webbrowser
@@ -23,9 +24,23 @@ from . import backups
 from .server import SAVES, create_app
 
 
+def _network_address() -> str:
+    """This computer's address on the home network. Connecting a UDP socket only picks the outgoing interface;
+    no packet is sent. Falls back to the host name's address (or 127.0.0.1) without a network."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))      # TEST-NET-1: never routed anywhere, nothing goes out
+            return str(s.getsockname()[0])
+    except OSError:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except OSError:
+            return "127.0.0.1"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="hqgm", description="HeroQuest table: board + game store + MCP server")
-    ap.add_argument("--host", default="127.0.0.1", help="bind address (keep 127.0.0.1 unless you add auth)")
+    ap.add_argument("--host", default="127.0.0.1", help="bind address: 0.0.0.0 lets other computers at home in (no password)")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--save", type=Path, default=None, help="save file (default saves/session.json)")
     ap.add_argument("--open", action="store_true", help="open the board in the default browser")
@@ -55,9 +70,16 @@ def main() -> None:
         if safety:
             print(f"The previous save was kept as {safety.name}")
 
-    url = f"http://{args.host}:{args.port}/"
+    # Listening on every interface (--host 0.0.0.0, what scripts/run.ps1 does so another computer at home can
+    # open the board): 0.0.0.0 is not an address a browser can open, so show and open this computer's own
+    # address, and print the home-network one for the other computers.
+    everywhere = args.host in ("0.0.0.0", "::")
+    url = f"http://{'127.0.0.1' if everywhere else args.host}:{args.port}/"
     print(f"Board:      {url}   (owner view: {url}#zargon)")
     print(f"MCP:        {url}mcp")
+    if everywhere:
+        print(f"Network:    http://{_network_address()}:{args.port}/   (other computers at home; no password, so"
+              " only on a network you trust)")
     if args.open:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     uvicorn.run(create_app(save), host=args.host, port=args.port, log_level="info")

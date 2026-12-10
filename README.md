@@ -30,7 +30,11 @@ py -3.12 -m venv .venv            # any Python 3.11+ works: py -3.11 if 3.12 is 
 .\scripts\run.ps1                 # or double-click scripts\run.cmd (a .ps1 opens in Notepad)
 ```
 
-The board opens at http://127.0.0.1:8765/ and the MCP endpoint is http://127.0.0.1:8765/mcp. To check the
+The board opens at http://127.0.0.1:8765/ and the MCP endpoint is http://127.0.0.1:8765/mcp. `run.ps1` also
+listens on the home network, so another computer at home can open the board at the "Network:" address the
+server prints (allow Python through the Windows firewall if it asks). Nothing asks for a password and `/mcp`
+can read the quest's secrets, so only do this on a network you trust; `python -m hqgm --open` without
+`--host` stays on this computer. To check the
 MCP side, with the server running:
 
 ```powershell
