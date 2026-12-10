@@ -32,7 +32,7 @@ from . import deck as deckmod
 from .rules import Illegal, intents
 from .rules import campaign as camp
 from .rules.after_change import after_change
-from .rules.schema import Campaign, GameState
+from .rules.schema import Campaign, GameState, Quest
 from .store import Doc, DocStore, VersionConflict, Write
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -71,21 +71,22 @@ def campaign_of(doc: Doc | None) -> Campaign | None:
     return cast(Campaign, copy.deepcopy(doc.data)) if doc else None
 
 
-async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> dict[str, Any]:
+async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> Quest:
     """The private map of quest ``n``, loading it from data/quests/ into the store when missing.
 
     During a quest the stored copy is used, so the map cannot change under a game in progress. ``fresh``
     (when a quest starts) reads the file again: otherwise a copy stored long ago would hide every later fix to
     the quest file (Dave, 7 Dec 2026: Quest 3 replayed from a copy stored before quests had a ``win`` rule, so
     the quest never noticed it was won). Loading the map is its own write, outside any change: it only puts
-    the quest file in the store."""
+    the quest file in the store. This is where the quest map's JSON becomes a typed :class:`Quest`: the file
+    is trusted to have that shape (hqgm.quests checks it, ``scripts/quest_check.py``)."""
     doc = store.get(quest_path(n))
     if doc and not fresh:
-        return doc.data
+        return cast(Quest, doc.data)
     f = DATA / "quests" / f"quest{n}.json"
     if not f.exists():
         raise Illegal(f"Quest {n} is not available (no {f.name}).")
-    quest = json.loads(f.read_text(encoding="utf-8"))
+    quest = cast(Quest, json.loads(f.read_text(encoding="utf-8")))
     await store.set(quest_path(n), quest)
     return quest
 
@@ -96,7 +97,7 @@ class Draft:
     documents through :meth:`read` and :meth:`write`; nothing is stored until :func:`change` commits."""
 
     state: GameState
-    quest: dict[str, Any]
+    quest: Quest
     fx: dict[str, Any]                     # {"id", "ts"} for animations this change writes
     rev: int                               # the rev game/state will have once this change is stored
     store: DocStore
@@ -161,7 +162,7 @@ async def change(store: DocStore, by: By, fn: Callable[[Draft], Any], *, if_vers
 
 
 async def start_quest(store: DocStore, n: int, by: By, *, force: bool = True, create_campaign: bool = True,
-                      clock: int | None = None) -> tuple[Doc, dict[str, Any], dict[str, int] | None, Campaign | None]:
+                      clock: int | None = None) -> tuple[Doc, Quest, dict[str, int] | None, Campaign | None]:
     """Start quest ``n``: a fresh map from the quest file, the party with full Body and Mind and their
     campaign kit, and a new Treasure deck without the potions the heroes carry. Returns (game/state doc,
     quest, cards left out of the deck, campaign).

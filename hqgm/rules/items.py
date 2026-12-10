@@ -44,7 +44,7 @@ from . import effects as fx_
 from .figures import can_see, label
 from .geometry import can_melee
 from .reveal import log
-from .schema import GameState, Hero
+from .schema import GameState, Hero, Quest, QuestItem
 from .turns import end_turn, finish_action
 
 WORN_SLOTS = ("weapon", "armor", "shield", "helmet", "bracers")
@@ -67,7 +67,7 @@ class ItemUse:
     """One use of an item, handed to its handler. A handler changes ``state``, may add to ``caption`` (the card
     reveal's line) and ``result`` (returned to the caller), and raises Illegal when the card says no."""
     state: GameState
-    quest: dict[str, Any]
+    quest: Quest
     hero: str
     item: str
     target: str | None
@@ -119,7 +119,7 @@ def item(*names: str, fallen: bool = False, target: str | None = None) -> Callab
     return deco
 
 
-def use_item(state: GameState, quest: dict[str, Any], hero: str, item: str, target: str | None,
+def use_item(state: GameState, quest: Quest, hero: str, item: str, target: str | None,
              rev: int, now: int) -> dict[str, Any]:
     """Use (drink, invoke) an item the hero carries, as its card says. Returns what happened, or
     ``{"needs_ruling": ...}`` for a card with no handler (Claude applies it with gm_adjust)."""
@@ -152,12 +152,12 @@ def use_item(state: GameState, quest: dict[str, Any], hero: str, item: str, targ
     return c.result
 
 
-def quest_item(quest: dict[str, Any], item: str) -> dict[str, Any] | None:
+def quest_item(quest: Quest, item: str) -> QuestItem | None:
     """The quest's own item called ``item`` (``questItems``; names compared as card names are), or None."""
     return next((v for k, v in (quest.get("questItems") or {}).items() if cards.norm(k) == cards.norm(item)), None)
 
 
-def _use_quest_item(state: GameState, quest: dict[str, Any], hero: str, item: str, rev: int,
+def _use_quest_item(state: GameState, quest: Quest, hero: str, item: str, rev: int,
                     now: int) -> dict[str, Any]:
     """Use a quest item: it is spent, then its ``do`` list runs for this hero. A hero it disables on their own
     turn (stone) has their turn end at once; the rest of the turn passes to the next hero."""

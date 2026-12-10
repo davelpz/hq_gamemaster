@@ -29,7 +29,7 @@ from .rules import effects as fx_
 from .rules.after_change import after_change
 from .rules.figures import label
 from .rules.reveal import log
-from .rules.schema import Campaign, GameState
+from .rules.schema import Campaign, GameState, Quest
 from .store import Doc, DocStore
 
 # ----- argument parsing shared by the handlers -----
@@ -59,7 +59,7 @@ def _hero_turn(state: GameState, args: dict[str, Any], check_defense: bool = Fal
 class Ctx:
     """Everything a handler may need for one action. ``state`` is mutated in place."""
     state: GameState
-    quest: dict[str, Any]
+    quest: Quest
     args: dict[str, Any]
     fx: dict[str, Any]
     from_board: bool
@@ -238,7 +238,7 @@ REGISTRY: dict[str, Action] = {
 ACTIONS: dict[str, str] = {name: a.help for name, a in REGISTRY.items()}
 
 
-def run_action(state: GameState, quest: dict[str, Any], action: str, args: dict[str, Any],
+def run_action(state: GameState, quest: Quest, action: str, args: dict[str, Any],
                fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run one action's handler on ``state`` (mutated in place), without the after-change checks.
     ``new_game``, ``buy`` and ``equip`` are not here (see :class:`Action`).
@@ -255,7 +255,7 @@ def run_action(state: GameState, quest: dict[str, Any], action: str, args: dict[
     return ctx.out
 
 
-def apply_action(state: GameState, quest: dict[str, Any], action: str, args: dict[str, Any],
+def apply_action(state: GameState, quest: Quest, action: str, args: dict[str, Any],
                  fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None) -> dict[str, Any]:
     """:func:`run_action` plus the after-change checks (quest events, the next round, won or lost): what
     :func:`act` does to the state, for a replay without a store. Pure apart from dice."""

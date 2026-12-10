@@ -31,7 +31,7 @@ from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach, monster_route
 from .options import death_saves
 from .reveal import explored, find_secret_door, log
-from .schema import GameState, Monster
+from .schema import GameState, Monster, Quest
 from .spells import cast_dread_spell
 from .traps import in_pit, monster_dice
 from .turns import settle
@@ -44,7 +44,7 @@ def _skips(state: GameState, m: Monster) -> bool:
 
 # ----- looking -----
 
-def _note_here(state: GameState, quest: dict[str, Any], x: int, y: int) -> dict[str, Any] | None:
+def _note_here(state: GameState, quest: Quest, x: int, y: int) -> dict[str, Any] | None:
     """The quest note whose letter is in the same room as (x, y), for resolving a search."""
     room = reg(x, y)
     if not room:
@@ -57,7 +57,7 @@ def _note_here(state: GameState, quest: dict[str, Any], x: int, y: int) -> dict[
     return None
 
 
-def monster_options(state: GameState, quest: dict[str, Any], mid: str) -> dict[str, Any]:
+def monster_options(state: GameState, quest: Quest, mid: str) -> dict[str, Any]:
     m = (state.get("monsters") or {}).get(mid)
     if not m:
         on_board = ", ".join(state.get("monsters") or {}) or "none"
@@ -74,7 +74,7 @@ def monster_options(state: GameState, quest: dict[str, Any], mid: str) -> dict[s
     }
 
 
-def situation(state: GameState, quest: dict[str, Any]) -> dict[str, Any]:
+def situation(state: GameState, quest: Quest) -> dict[str, Any]:
     """Everything Claude needs for a ZT or a resolve, without the full state blob."""
     blockers = static_blockers(quest, state)
     heroes = []
@@ -194,7 +194,7 @@ def next_step(state: GameState) -> dict[str, str]:
 
 # ----- acting -----
 
-def zargon_turn(state: GameState, quest: dict[str, Any], actions: list[dict[str, Any]],
+def zargon_turn(state: GameState, quest: Quest, actions: list[dict[str, Any]],
                 narration: str, fx: dict[str, Any]) -> dict[str, Any]:
     """Run Zargon's whole turn. ``actions`` = [{"monster", "to"?: [x, y], "attack"?: hero}], in order.
 
@@ -374,14 +374,14 @@ TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests
 ALLY_FIELDS = {"x": int, "y": int, "body": int, "alive": bool, "escort": str, "safe": bool}
 
 
-def _check_square(state: GameState, quest: dict[str, Any], x: Any, y: Any, what: str) -> None:
+def _check_square(state: GameState, quest: Quest, x: Any, y: Any, what: str) -> None:
     if not (isinstance(x, int) and isinstance(y, int) and in_bounds(x, y)):
         raise Illegal(f"{what}: {x},{y} is not on the board.")
     if cell_key(x, y) in static_blockers(quest, state):
         raise Illegal(f"{what}: {x},{y} is rock, a blocked square or furniture.")
 
 
-def gm_adjust(state: GameState, quest: dict[str, Any], patch: dict[str, Any], reason: str) -> list[str]:
+def gm_adjust(state: GameState, quest: Quest, patch: dict[str, Any], reason: str) -> list[str]:
     """Apply a GM ruling. Returns what changed. Raises Illegal for unknown ids, fields or bad values.
 
     * ``heroes``: {id: {field: value}} with fields from HERO_FIELDS. Setting body without alive also sets
@@ -491,7 +491,7 @@ def gm_adjust(state: GameState, quest: dict[str, Any], patch: dict[str, Any], re
     return changed
 
 
-def trigger_event(state: GameState, quest: dict[str, Any], letter: str, rev: int, now: int,
+def trigger_event(state: GameState, quest: Quest, letter: str, rev: int, now: int,
                   escort: str | None = None, fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """Play a quest note's effects now (hqgm.rules.events), for a moment the quest leaves to Zargon or to
     replay one the server did not catch. ``escort``: the hero the note concerns (default: the hero whose turn
@@ -515,7 +515,7 @@ def trigger_event(state: GameState, quest: dict[str, Any], letter: str, rev: int
     return out
 
 
-def place_monster(state: GameState, quest: dict[str, Any], kind: str, at: list[int],
+def place_monster(state: GameState, quest: Quest, kind: str, at: list[int],
                   name: str | None = None, mid: str | None = None) -> Monster:
     """Put a monster on a free square, with the stats from its card (quest stats if the quest has that type)."""
     if not is_monster_type(kind):

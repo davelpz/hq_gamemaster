@@ -38,7 +38,7 @@ from . import effects as fx_
 from .combat import attack_now, hero_weapons
 from .figures import free_squares_around, label
 from .reveal import find_secret_door, log, visible_corridor
-from .schema import GameState
+from .schema import GameState, Note, Quest
 from .traps import KIND_NAMES, found_by_search
 from .turns import end_turn
 
@@ -47,7 +47,7 @@ def _note(state: GameState, rev: int, now: int, title: str, text: str, gold: int
     state["note"] = {"id": f"n{rev}", "title": title, "text": text, "gold": gold, "hero": hero, "ts": now}
 
 
-def _room_note(quest: dict[str, Any], x: int, y: int) -> tuple[str, dict[str, Any]] | tuple[None, None]:
+def _room_note(quest: Quest, x: int, y: int) -> tuple[str, Note] | tuple[None, None]:
     room = reg(x, y)
     if not room:
         return None, None
@@ -57,7 +57,7 @@ def _room_note(quest: dict[str, Any], x: int, y: int) -> tuple[str, dict[str, An
     return None, None
 
 
-def _in_view(state: GameState, quest: dict[str, Any], x: int, y: int) -> set[str]:
+def _in_view(state: GameState, quest: Quest, x: int, y: int) -> set[str]:
     """The searcher's room, or the corridor squares in their sight."""
     room = reg(x, y)
     if room:
@@ -69,7 +69,7 @@ def _in_view(state: GameState, quest: dict[str, Any], x: int, y: int) -> set[str
 AUTO_KINDS = frozenset({"treasure", "secret", "traps"})
 
 
-def resolve_now(state: GameState, quest: dict[str, Any], deck: dict[str, Any] | None, rev: int, now: int,
+def resolve_now(state: GameState, quest: Quest, deck: dict[str, Any] | None, rev: int, now: int,
                 fx: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Resolve the request just added (the last one) on the spot. Returns (result, deck patch or None).
 
@@ -91,7 +91,7 @@ def resolve_now(state: GameState, quest: dict[str, Any], deck: dict[str, Any] | 
     return result, patch
 
 
-def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any] | None,
+def resolve_request(state: GameState, quest: Quest, deck: dict[str, Any] | None,
                     index: int | None, ruling: str | None, rev: int, now: int,
                     fx: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Apply one open request. Returns (result for Claude, patch for zargon/deck or None)."""
@@ -216,12 +216,12 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
             text = ruling or ("You find a secret door!" if found else "You search the walls carefully but find no secret doors.")
             result["found"] = found
         else:
-            found = found_by_search(state, quest, view)
-            names = [KIND_NAMES.get(t["kind"], t["kind"]) for t in found]
+            traps_found = found_by_search(state, quest, view)
+            names = [KIND_NAMES.get(t["kind"], t["kind"]) for t in traps_found]
             text = ruling or (f"You find {'a ' + names[0] if len(names) == 1 else str(len(names)) + ' traps'}! "
                               "Jump it, or the Dwarf (or a hero with a Tool Kit) can disarm it."
-                              if found else "You search carefully but find no traps.")
-            result["found"] = found
+                              if traps_found else "You search carefully but find no traps.")
+            result["found"] = traps_found
         _note(state, rev, now, "Secret doors" if kind == "secret" else "Traps", text, 0, hid)
         log(state, f"The {who} searches for {'secret doors' if kind == 'secret' else 'traps'}: {text}", True)
     else:
@@ -230,7 +230,7 @@ def resolve_request(state: GameState, quest: dict[str, Any], deck: dict[str, Any
     return result, deck_patch
 
 
-def _wandering(state: GameState, quest: dict[str, Any], hid: str, fx: dict[str, Any]) -> dict[str, Any]:
+def _wandering(state: GameState, quest: Quest, hid: str, fx: dict[str, Any]) -> dict[str, Any]:
     """The quest's wandering monster appears next to the searcher and attacks at once."""
     kind = quest.get("wandering")
     if kind is None and quest.get("wanderingText"):

@@ -16,10 +16,10 @@ from __future__ import annotations
 from typing import Any
 
 from . import ending, events, fx_rev, turns
-from .schema import GameState
+from .schema import GameState, Quest
 
 
-def after_change(state: GameState, quest: dict[str, Any], fx: dict[str, Any]) -> list[dict[str, Any]]:
+def after_change(state: GameState, quest: Quest, fx: dict[str, Any]) -> list[dict[str, Any]]:
     """Bring ``state`` (mutated in place) up to date after a change, in this order:
 
     1. quest notes whose ``when`` came true play (an event can move figures or reveal rooms, which the

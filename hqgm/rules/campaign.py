@@ -53,7 +53,7 @@ from . import CAMPAIGN_SCHEMA, Illegal, equipment
 from .combat import usable_weapon
 from .ending import survivors
 from .figures import label
-from .schema import Campaign, CampaignHero, GameState, Hero
+from .schema import Campaign, CampaignHero, GameState, Hero, Quest
 
 ARMOR_SLOTS = ("armor", "helmet", "shield", "bracers")
 
@@ -65,7 +65,7 @@ def _card(name: str) -> dict[str, Any]:
     return c
 
 
-def quest_rewards(state: GameState, quest: dict[str, Any], outcome: str) -> dict[str, Any]:
+def quest_rewards(state: GameState, quest: Quest, outcome: str) -> dict[str, Any]:
     """What the quest file's ``reward`` and ``bounty`` (see the module docstring) pay at its end: ``gold``
     {hero: coins}, ``titles`` {hero: [titles]} and ``lines`` (what to tell the players), for the heroes still
     alive. Pure: :func:`end_quest` applies it."""
@@ -77,7 +77,7 @@ def quest_rewards(state: GameState, quest: dict[str, Any], outcome: str) -> dict
     dead = set(state.get("dead") or [])
     for r in raw if isinstance(raw, list) else [raw]:
         when = r.get("when", "won")
-        met = outcome == "won" if when == "won" else all(m in dead for m in when.get("killed", []))
+        met = outcome == "won" if isinstance(when, str) else all(m in dead for m in when.get("killed", []))
         why = f" ({r['condition']})" if r.get("condition") else ""
         if not met or not alive:
             if r.get("gold") or r.get("title"):
@@ -153,7 +153,7 @@ def hero_stats(hid: str, ch: CampaignHero) -> Hero:
     return out
 
 
-def apply_to_state(state: GameState, quest: dict[str, Any], campaign: Campaign) -> None:
+def apply_to_state(state: GameState, quest: Quest, campaign: Campaign) -> None:
     """Put the campaign heroes (stats, gold, items, names) into a fresh game/state. At the start of a quest
     that takes the heroes' equipment (Quest 6), it is then taken (hqgm.rules.equipment); in the armory it is
     all theirs again."""
@@ -196,7 +196,7 @@ def carried_treasure(campaign: Campaign) -> dict[str, int]:
     return out
 
 
-def end_quest(campaign: Campaign, state: GameState, quest: dict[str, Any], outcome: str,
+def end_quest(campaign: Campaign, state: GameState, quest: Quest, outcome: str,
               reward_each: int = 0, give: dict[str, str | None] | None = None) -> dict[str, Any]:
     """Close the quest into the campaign. Returns a summary. ``campaign`` is mutated.
 
@@ -282,7 +282,7 @@ ENDING_TEXT = {"won": "The quest is done. The heroes return to the stairway in t
                "failed": "None of the heroes came back from this quest."}
 
 
-def ending_note(quest: dict[str, Any], outcome: str, summary: dict[str, Any], epilogue: str | None,
+def ending_note(quest: Quest, outcome: str, summary: dict[str, Any], epilogue: str | None,
                 note_id: str, ts: int) -> dict[str, Any]:
     """The scroll every board shows when a quest ends (game/state.note, kind "ending"): the outcome, Claude's
     closing words (``epilogue``; the Quest Book has no ending text, so they are Claude's own, else a plain line
@@ -300,7 +300,7 @@ def ending_note(quest: dict[str, Any], outcome: str, summary: dict[str, Any], ep
             "gold": 0, "hero": None, "ts": ts}
 
 
-def to_armory(state: GameState, quest: dict[str, Any], campaign: Campaign) -> None:
+def to_armory(state: GameState, quest: Quest, campaign: Campaign) -> None:
     """game/state between quests: phase "armory", heroes restored (stats from the campaign)."""
     state["phase"], state["active"], state["pending"], state["requests"] = "armory", None, [], []
     state["zargonDone"], state["dice"] = False, None

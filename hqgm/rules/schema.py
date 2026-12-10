@@ -1,4 +1,4 @@
-"""The shape of game/state and the campaign, as TypedDicts (issue #10).
+"""The shape of game/state, the campaign and the quest map, as TypedDicts (issues #10, #74).
 
 These are type hints only: at run time every record is still the plain dict that goes to JSON, the saves and
 the board, with the field names from the reference doc. The point is that mypy (and an editor) knows the
@@ -9,7 +9,11 @@ describes the same documents in prose.
 matches how the code reads them (``state.get("traps") or {}``). A field added to a document goes here too,
 with a migration step if old saves need it (hqgm/migrations.py).
 
-What it does not own: the quest map (zargon/questN, read-only data checked by hqgm.quests) and the deck.
+The quest map (zargon/questN, :class:`Quest`) is read-only data from data/quests/questN.json: the types say
+what the rules may read from it; hqgm.quests checks a quest file against the same fields, with readable
+messages, and DESIGN.md section 4.2 describes them. A new quest field goes in both places.
+
+What it does not own: the deck, and the fields of each quest event effect (hqgm.rules.events).
 """
 
 from __future__ import annotations
@@ -202,3 +206,162 @@ class Campaign(TypedDict, total=False):
     completed: list[int]
     lostArtifacts: list[str]
     history: list[dict[str, Any]]
+
+
+# ----- the quest map (zargon/questN; issue #74) -----
+
+# One effect in a quest note's (or quest item's) ``do`` list: {"do": "scroll", "title", "text"},
+# {"do": "addAlly", "ally": {...}}, ... Each effect has its own fields (hqgm.rules.events.EFFECTS), so it
+# stays an open dict, like Effect above.
+QuestEffect = dict[str, Any]
+
+
+class Door(TypedDict, total=False):
+    """A door or secret door on the quest map: the edge ``key`` "d:x:y" (hqgm.board.edge_key)."""
+    key: str
+    d: str                    # "V" or "H"
+    x: int
+    y: int
+    false: bool               # a false door: it never opens (Quest 12)
+    search: bool              # a secret door: False when no search finds it, only a note's revealSecretDoor
+
+
+class QuestFurniture(TypedDict, total=False):
+    id: str
+    t: str                    # chest, table, bookcase, ... (hqgm.quests.FURNITURE)
+    x: int
+    y: int
+    w: int                    # default 1
+    h: int                    # default 1
+    note: str                 # the letter of the note about this piece
+
+
+class Blocked(TypedDict, total=False):
+    """A blocked square (a rubble tile)."""
+    id: str
+    x: int
+    y: int
+
+
+class QuestMonster(TypedDict, total=False):
+    """A monster as the quest places it: the monster type's stats, unless the quest gives its own."""
+    id: str
+    t: str                    # monster type (data/monsters.json)
+    x: int
+    y: int
+    name: str                 # a named character (Verag, Sir Ragnar's jailer)
+    body: int
+    attack: int
+    defend: int
+    move: int
+    mind: int
+    spells: dict[str, int]    # Dread spells it knows and how often
+    statue: str               # "asleep" or "awake" (Quests 5, 11)
+    immune: list[str]         # spell schools, or "spells" / "weapons"
+    harmedOnlyBy: str         # the one weapon that harms it
+
+
+class QuestTrap(TypedDict, total=False):
+    """A hidden trap: pit, spear or block on a square, or a chest trap on a note's furniture."""
+    x: int
+    y: int
+    kind: str
+    note: str
+
+
+class NoteTrap(TypedDict, total=False):
+    """A trapped chest (a treasure note's ``trap``)."""
+    damage: int
+    poison: bool
+    text: str
+    do: list[QuestEffect]     # effects instead of damage (Quest 11)
+
+
+class Condition(TypedDict, total=False):
+    """When a note plays (``when``) or what it waits for (``requires``): one fact game/state records."""
+    door: str                 # a door key, opened
+    revealed: str             # a room letter, revealed
+    enter: str                # a room letter, a living hero stands in it
+    killed: list[str]         # monster ids, all dead
+
+
+class Note(TypedDict, total=False):
+    """A quest note, keyed by its letter on the map (DESIGN.md section 4.2). Never sent to a browser."""
+    kind: str                 # treasure, event, rule, carry, search, monster, trap, secret
+    text: str
+    gold: int
+    items: list[str]
+    item: str                 # a carry note's item (Quest 4's chests)
+    hero: str
+    once: bool
+    monster: str
+    noTreasure: bool
+    noTreasureText: str
+    waitingText: str
+    requires: Condition
+    when: Condition
+    do: list[QuestEffect]
+    trap: NoteTrap
+    # Older notes, read as the same effects (hqgm.rules.events): saves keep their quest maps.
+    revealAll: bool
+    openAllDoors: bool
+    ally: dict[str, Any]
+    title: str
+    scroll: str
+
+
+class Reward(TypedDict, total=False):
+    """Gold (and a title) end_quest pays the surviving heroes (hqgm.rules.campaign)."""
+    gold: int
+    split: bool               # divide the gold between them, rounded down
+    title: str
+    when: str | Condition     # "won", or {"killed": [ids]}
+    condition: str            # the Quest Book's wording, for Claude
+
+
+class Carrying(TypedDict, total=False):
+    item: str
+    count: int
+
+
+class WinCondition(TypedDict, total=False):
+    """One way to win a quest (hqgm.rules.ending); a quest's ``win`` is one or a list (any one)."""
+    killed: list[str] | str   # monster ids, or "all"
+    carried: str              # an item a hero holds
+    carrying: Carrying
+    allyHome: str             # an ally id, on the stairway
+    home: bool                # default true: every hero on the board is on the stairway
+
+
+class QuestItem(TypedDict, total=False):
+    """An item that is not a card (Quest 7's flask): what using it does."""
+    do: list[QuestEffect]
+
+
+class Quest(TypedDict, total=False):
+    """The quest map, zargon/questN (data/quests/questN.json). Read-only during a quest."""
+    _comment: str
+    id: int
+    name: str
+    goal: str
+    parchment: str
+    stairs: dict[str, int]    # {"x", "y"}: the top-left square of the 2 x 2 stairway
+    start: list[list[int]]    # [[x, y], ...] in party order, instead of the stairway (Quests 6, 9)
+    rock: list[str]           # "x,y" squares of solid rock
+    letters: dict[str, list[int]]   # note letter -> [x, y] on the map
+    doors: list[Door]
+    secretDoors: list[Door]
+    blocked: list[Blocked]
+    furniture: list[QuestFurniture]
+    monsters: list[QuestMonster]
+    traps: list[QuestTrap]
+    notes: dict[str, Note]
+    wandering: str | None     # the wandering monster's type; None with wanderingText (Quest 10)
+    wanderingText: str
+    escapeTo: list[int]       # [x, y] for the Dread spell Escape
+    escape: bool              # heroes leave the board on the stairway (Quests 6, 9, 10)
+    reward: Reward | list[Reward]
+    win: WinCondition | list[WinCondition]
+    equipmentTaken: dict[str, int]  # {"attack", "defend"}: the bare dice (Quest 6)
+    questItems: dict[str, QuestItem]
+    bounty: dict[str, int]    # monster type -> gold to the hero who destroyed it (Quest 11)

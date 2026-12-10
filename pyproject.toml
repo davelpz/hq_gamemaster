@@ -44,6 +44,7 @@ python_version = "3.11"
 files = ["hqgm/rules", "hqgm/roster.py", "hqgm/cards.py", "hqgm/migrations.py", "hqgm/actions.py", "hqgm/quests.py",
          "hqgm/tts.py"]
 ignore_missing_imports = true
-# game/state and the campaign are TypedDicts (hqgm/rules/schema.py, issue #10). actions.py is where the
-# store's plain dicts become typed (actions.game_state); the MCP and server layers are not checked yet.
+# game/state, the campaign and the quest map are TypedDicts (hqgm/rules/schema.py, issues #10 and #74).
+# changes.py is where the store's plain dicts become typed (game_state, campaign_of, ensure_quest); the MCP and
+# server layers are not checked yet.
 check_untyped_defs = true

@@ -34,7 +34,7 @@ from ..board import cell_key
 from . import Illegal
 from .figures import ally_at, check_step, free_neighbours, hero_at, known_traps, label, on_stairs
 from .reveal import log
-from .schema import Ally, GameState
+from .schema import Ally, GameState, Quest
 from .traps import Victim, spring_square, square_trap
 
 
@@ -96,7 +96,7 @@ def roll(state: GameState, aid: str, hero: str | None = None) -> list[int]:
     return reds
 
 
-def step(state: GameState, quest: dict[str, Any], aid: str, to: list[int] | tuple[int, int],
+def step(state: GameState, quest: Quest, aid: str, to: list[int] | tuple[int, int],
          hero: str | None = None, last: bool = False, fx: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Move the ally one square. He may pass over heroes but not end on one (the stairway excepted), and is
     stopped by walls, closed doors, furniture, rock, monsters and known traps. A hidden trap on the square
@@ -139,7 +139,7 @@ def _damage(state: GameState, a: Ally, n: int, src: str) -> int:
     return n
 
 
-def _spring(state: GameState, quest: dict[str, Any], a: Ally, hid: str,
+def _spring(state: GameState, quest: Quest, a: Ally, hid: str,
             fx: dict[str, Any] | None) -> dict[str, Any] | None:
     """A hidden trap under the ally springs (known ones he never steps on). His move ends; the escort's turn
     does not (their own turn is already over; they still click End turn)."""
