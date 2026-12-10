@@ -124,7 +124,7 @@ function adopt(data, version) {
   return true;
 }
 // Resolves to true when the server applied the intent (S is then the new state), false when the rules
-// said no (the reason shows in the footer).
+// said no, the server failed or the connection dropped (the reason shows in the footer).
 let lastActError = "";
 function act(action, args) {
   const p = acting.then(() => ui.db.act(action, args)).then(res => { adopt(res.data, res.version); lastActError = ""; return true; }, e => {

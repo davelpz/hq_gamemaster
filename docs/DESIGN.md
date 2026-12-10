@@ -324,8 +324,11 @@ client -> server   {"op":"sub",   "path":"game/state"}
 
 server -> client   {"op":"doc", "path":"game/state", "exists":true, "version":13, "data":{...}}   pushed
                    {"op":"ok",  "id":8, "version":13}                       act replies also carry "data": the new public game/state
-                   {"op":"err", "id":8, "code":"conflict"|"permission-denied"|"illegal"|"bad-op", "message":"...", "version":13}
+                   {"op":"err", "id":8, "code":"conflict"|"permission-denied"|"illegal"|"bad-op"|"server-error", "message":"...", "version":13}
 ```
+
+"server-error" means an action raised something the rules did not expect: the server logs it and keeps the socket
+open (issue #72).
 
 Access rules (`server.py: browser_view`, `browser_may_read`, `BROWSER_WRITABLE`):
 
@@ -351,7 +354,8 @@ reveals. On startup, saves from before M3 get `game/state.board` added and furni
 removed (`actions.migrate`).
 
 `js/hqdb.js` wraps this in the artifact-shaped API (`db.doc(path).get/set/merge/onSnapshot`), queues
-requests while disconnected, reconnects with backoff and re-subscribes.
+requests while disconnected, reconnects with backoff and re-subscribes. A request already sent when the socket closes
+is rejected with code "disconnected", because its reply is lost, so the board never waits on it.
 
 ## 6. MCP interface
 

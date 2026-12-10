@@ -268,6 +268,15 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             except VersionConflict as e:
                 await reply(ws, {"op": "err", "id": rid, "code": "conflict", "message": str(e), "version": e.actual})
                 return
+            except Exception as e:
+                # A bug in a handler or the rules (issue #72). Before, the exception closed the socket and the
+                # board waited for this reply forever. Log it for Dave, answer the board, keep the socket open.
+                # game/state is written last, so a failure leaves it as it was (zargon/deck may already have
+                # changed; one write path is issue #73).
+                log.exception("action %r failed", msg.get("action"))
+                await reply(ws, {"op": "err", "id": rid, "code": "server-error",
+                                 "message": f"{type(e).__name__}: {e}"})
+                return
             # The new public state comes back in the reply, so the board can carry on without waiting
             # for the pushed copy (which it ignores while it animates a move).
             await reply(ws, {"op": "ok", "id": rid, "version": doc.version, "data": browser_view("game/state", doc)})

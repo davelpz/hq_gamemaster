@@ -15,10 +15,12 @@
 //   client -> server  {op:"get"|"set"|"merge"|"sub"|"unsub", id, path, data?, ifVersion?}
 //                     {op:"act", id, action, ...args}          new_game | step | open_door
 //   server -> client  {op:"ok", id, exists?, version?, data?}
-//                     {op:"err", id, code, message}           code "illegal" = the rules said no
+//                     {op:"err", id, code, message}           code "illegal" = the rules said no,
+//                                                             "server-error" = a bug on the server (logged there)
 //                     {op:"doc", path, exists, version, data}     pushed for every change to a subscribed path
 //
-// The socket reconnects by itself with backoff. Requests made while it is down wait in a queue.
+// The socket reconnects by itself with backoff. Requests made while it is down wait in a queue; a request
+// already sent when the socket drops is rejected with err.code "disconnected" (its reply is lost).
 // On reconnect every subscription is re-sent, so the server pushes the latest copy of each document.
 "use strict";
 (function () {
@@ -40,12 +42,14 @@
     let ws = null, open = false, nextId = 1, backoff = 500, closedByUser = false;
     const waiting = new Map();          // id -> {resolve, reject}
     const outbox = [];                  // frames queued while disconnected
+    const outboxIds = new Set();        // request ids of the frames in outbox (not sent yet)
     const subs = new Map();             // path -> Set of {cb, errCb}
     const lastDoc = new Map();          // path -> last snapshot message, replayed to late subscribers
 
     function send(frame) {
       const text = JSON.stringify(frame);
-      if (open) ws.send(text); else outbox.push(text);
+      if (open) ws.send(text);
+      else { outbox.push(text); if (frame.id !== undefined) outboxIds.add(frame.id); }
     }
     function request(frame) {
       return new Promise((resolve, reject) => {
@@ -61,6 +65,7 @@
         open = true; backoff = 500; onStatus("Connected");
         for (const path of subs.keys()) ws.send(JSON.stringify({ op: "sub", path }));
         while (outbox.length) ws.send(outbox.shift());
+        outboxIds.clear();
       };
       ws.onmessage = ev => {
         let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
@@ -78,6 +83,14 @@
       };
       ws.onclose = () => {
         const wasOpen = open; open = false;
+        // A request already sent will never get its reply on a new socket: fail it now, so the board's
+        // await returns and its busy flag clears (issue #72). Frames still in the outbox were never sent
+        // and go out on reconnect.
+        for (const [id, w] of waiting) {
+          if (outboxIds.has(id)) continue;
+          waiting.delete(id);
+          const err = new Error("Lost the connection to the server"); err.code = "disconnected"; w.reject(err);
+        }
         if (closedByUser) return;
         if (wasOpen) for (const set of subs.values()) for (const s of set) { try { s.errCb && s.errCb({ code: "disconnected" }); } catch (e) {} }
         onStatus("Disconnected, retrying…");
