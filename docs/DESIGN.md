@@ -283,7 +283,8 @@ Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer nee
 "secretDoors": [], "traps": []
 // secretDoors entries use the door format {x, y, d, key}; traps are {x, y, kind} with kind pit, spear or
 // block (falling block), or {x, y, kind, note} for a chest trap on that note's furniture. An optional
-// "escapeTo": [x, y] is the safe place the quest map marks for the Dread spell Escape (Quest 1 has none).
+// "escapeTo": [x, y] is the safe place the quest map marks for the Dread spell Escape (Quest 1 has none). The caster
+// goes back into the quest map there, hidden until seen; in a room already revealed it appears at once.
 ```
 
 `kind` is `treasure` (optional `gold`, `items`, `once`, and `trap` {damage, poison, text}: a trapped chest that

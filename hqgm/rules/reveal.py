@@ -88,7 +88,7 @@ def add_monster(state: GameState, m: QuestMonster) -> None:
     state.setdefault("seenM", []).append(m["id"])
     rec: dict[str, Any] = {
         "id": m["id"], "t": m["t"], "x": m["x"], "y": m["y"], "name": m.get("name"),
-        "body": m["body"], "maxBody": m["body"], "attack": m["attack"], "defend": m["defend"],
+        "body": m["body"], "maxBody": m.get("maxBody", m["body"]), "attack": m["attack"], "defend": m["defend"],
         "move": m["move"], "mind": m["mind"],
     }
     for k, v in m.items():

@@ -1,0 +1,769 @@
+{
+ "_comment": "Transcribed 10 Dec 2026 from the 2021 Quest Book page 19 (docs/F3649...rulebook.pdf, PDF page 23; text in docs/reference/questbook.md), checked with scripts/quest_check.py and the overlay. Balur stands on the printed X; he is a dread_sorcerer (the Quest Book's Dread sorcerer figure; the type's defaults are his stats) and the 3D board draws him from his own model (balur). He is immune to Fire spells and knows six Dread spells, each once. Escape sends him to the XX square in the middle room (escapeTo), hidden until the heroes see it. Letter B (Balur's note) is not printed on the map; it marks his X. The quest is won when Balur is destroyed and everyone is back on the stairway; each survivor is paid 100.",
+ "id": 8,
+ "name": "The Fire Mage",
+ "goal": "Find and destroy Balur, the fire mage.",
+ "parchment": "The orcs of the Dark Mountains have been using Elemental fire magic in their raids. Balur, the fire mage, is thought to be responsible for helping them. No fire magic can harm Balur and the King's wizards are unable to counter his spells. You have therefore been chosen to enter his lair, deep beneath Darkfire Crag. His Majesty offers each hero a reward of 100 gold coins for Balur's destruction.",
+ "win": {
+  "killed": [
+   "balur"
+  ]
+ },
+ "reward": {
+  "gold": 100,
+  "when": {
+   "killed": [
+    "balur"
+   ]
+  },
+  "condition": "Balur is destroyed"
+ },
+ "stairs": {
+  "x": 21,
+  "y": 7
+ },
+ "escapeTo": [
+  12,
+  9
+ ],
+ "rock": [
+  "5,1",
+  "5,2",
+  "5,3",
+  "5,4",
+  "5,5",
+  "5,6",
+  "5,7",
+  "5,8",
+  "5,10",
+  "5,11",
+  "5,12",
+  "6,1",
+  "6,2",
+  "6,3",
+  "6,4",
+  "6,5",
+  "6,6",
+  "6,7",
+  "6,8",
+  "6,10",
+  "6,11",
+  "6,12",
+  "7,1",
+  "7,2",
+  "7,3",
+  "7,4",
+  "7,5",
+  "7,6",
+  "7,7",
+  "7,8",
+  "8,1",
+  "8,2",
+  "8,3",
+  "8,4",
+  "8,5",
+  "8,6",
+  "8,7",
+  "8,8",
+  "9,1",
+  "9,2",
+  "9,3",
+  "9,4",
+  "9,5",
+  "9,13",
+  "9,14",
+  "9,15",
+  "9,16",
+  "9,17",
+  "10,1",
+  "10,2",
+  "10,3",
+  "10,4",
+  "10,5",
+  "10,13",
+  "10,14",
+  "10,15",
+  "10,16",
+  "10,17",
+  "11,1",
+  "11,2",
+  "11,3",
+  "11,4",
+  "11,5",
+  "11,13",
+  "11,14",
+  "11,15",
+  "11,16",
+  "11,17",
+  "12,2",
+  "12,3",
+  "12,4",
+  "12,5",
+  "12,6",
+  "13,2",
+  "13,3",
+  "13,4",
+  "13,5",
+  "13,6",
+  "14,1",
+  "14,2",
+  "14,3",
+  "14,4",
+  "14,5",
+  "14,6",
+  "15,1",
+  "15,2",
+  "15,3",
+  "15,4",
+  "15,5",
+  "16,1",
+  "16,2",
+  "16,3",
+  "16,4",
+  "16,5",
+  "17,1",
+  "17,2",
+  "17,3",
+  "17,4",
+  "17,5",
+  "17,6",
+  "17,7",
+  "17,8",
+  "18,1",
+  "18,2",
+  "18,3",
+  "18,4",
+  "18,5",
+  "18,6",
+  "18,7",
+  "18,8",
+  "19,1",
+  "19,2",
+  "19,3",
+  "19,4",
+  "19,5",
+  "19,6",
+  "19,7",
+  "19,8",
+  "20,1",
+  "20,2",
+  "20,3",
+  "20,4",
+  "20,5",
+  "20,6",
+  "20,7",
+  "20,8",
+  "21,1",
+  "21,2",
+  "21,3",
+  "21,4",
+  "21,14",
+  "21,15",
+  "21,16",
+  "21,17",
+  "22,1",
+  "22,2",
+  "22,3",
+  "22,4",
+  "22,14",
+  "22,15",
+  "22,16",
+  "22,17",
+  "23,1",
+  "23,2",
+  "23,3",
+  "23,4",
+  "23,14",
+  "23,15",
+  "23,16",
+  "23,17",
+  "24,1",
+  "24,2",
+  "24,3",
+  "24,4",
+  "24,14",
+  "24,15",
+  "24,16",
+  "24,17"
+ ],
+ "doors": [
+  {
+   "x": 2,
+   "y": 1,
+   "d": "H",
+   "key": "H:2:1"
+  },
+  {
+   "x": 3,
+   "y": 4,
+   "d": "H",
+   "key": "H:3:4"
+  },
+  {
+   "x": 1,
+   "y": 6,
+   "d": "V",
+   "key": "V:1:6"
+  },
+  {
+   "x": 2,
+   "y": 9,
+   "d": "H",
+   "key": "H:2:9"
+  },
+  {
+   "x": 4,
+   "y": 10,
+   "d": "H",
+   "key": "H:4:10"
+  },
+  {
+   "x": 3,
+   "y": 14,
+   "d": "H",
+   "key": "H:3:14"
+  },
+  {
+   "x": 2,
+   "y": 18,
+   "d": "H",
+   "key": "H:2:18"
+  },
+  {
+   "x": 5,
+   "y": 18,
+   "d": "H",
+   "key": "H:5:18"
+  },
+  {
+   "x": 7,
+   "y": 18,
+   "d": "H",
+   "key": "H:7:18"
+  },
+  {
+   "x": 16,
+   "y": 9,
+   "d": "V",
+   "key": "V:16:9"
+  },
+  {
+   "x": 19,
+   "y": 10,
+   "d": "H",
+   "key": "H:19:10"
+  },
+  {
+   "x": 25,
+   "y": 6,
+   "d": "V",
+   "key": "V:25:6"
+  },
+  {
+   "x": 25,
+   "y": 11,
+   "d": "V",
+   "key": "V:25:11"
+  },
+  {
+   "x": 19,
+   "y": 14,
+   "d": "H",
+   "key": "H:19:14"
+  },
+  {
+   "x": 19,
+   "y": 18,
+   "d": "H",
+   "key": "H:19:18"
+  },
+  {
+   "x": 15,
+   "y": 18,
+   "d": "H",
+   "key": "H:15:18"
+  }
+ ],
+ "secretDoors": [
+  {
+   "x": 7,
+   "y": 10,
+   "d": "H",
+   "key": "H:7:10"
+  },
+  {
+   "x": 9,
+   "y": 12,
+   "d": "V",
+   "key": "V:9:12"
+  }
+ ],
+ "blocked": [
+  {
+   "id": "b1",
+   "x": 0,
+   "y": 1
+  },
+  {
+   "id": "b2",
+   "x": 12,
+   "y": 1
+  },
+  {
+   "id": "b3",
+   "x": 13,
+   "y": 1
+  },
+  {
+   "id": "b4",
+   "x": 11,
+   "y": 6
+  },
+  {
+   "id": "b5",
+   "x": 15,
+   "y": 6
+  },
+  {
+   "id": "b6",
+   "x": 16,
+   "y": 6
+  },
+  {
+   "id": "b7",
+   "x": 1,
+   "y": 9
+  },
+  {
+   "id": "b8",
+   "x": 8,
+   "y": 9
+  },
+  {
+   "id": "b9",
+   "x": 25,
+   "y": 8
+  },
+  {
+   "id": "b10",
+   "x": 6,
+   "y": 18
+  },
+  {
+   "id": "b11",
+   "x": 9,
+   "y": 18
+  }
+ ],
+ "furniture": [
+  {
+   "id": "f1",
+   "t": "bookcase",
+   "x": 13,
+   "y": 7,
+   "w": 3,
+   "h": 1
+  },
+  {
+   "id": "f2",
+   "t": "sorcerers_table",
+   "x": 10,
+   "y": 8,
+   "w": 2,
+   "h": 3
+  },
+  {
+   "id": "f3",
+   "t": "bookcase",
+   "x": 13,
+   "y": 11,
+   "w": 3,
+   "h": 1
+  },
+  {
+   "id": "f4",
+   "t": "table",
+   "x": 14,
+   "y": 14,
+   "w": 3,
+   "h": 2
+  },
+  {
+   "id": "f5",
+   "t": "chest",
+   "x": 21,
+   "y": 11,
+   "w": 1,
+   "h": 1,
+   "note": "A"
+  }
+ ],
+ "monsters": [
+  {
+   "id": "balur",
+   "t": "dread_sorcerer",
+   "x": 2,
+   "y": 3,
+   "name": "Balur",
+   "move": 8,
+   "attack": 2,
+   "defend": 5,
+   "body": 3,
+   "mind": 7,
+   "immune": [
+    "Fire"
+   ],
+   "spells": {
+    "Ball of Flame": 1,
+    "Firestorm": 1,
+    "Tempest": 1,
+    "Summon Orcs": 1,
+    "Fear": 1,
+    "Escape": 1
+   }
+  },
+  {
+   "id": "zo1",
+   "t": "zombie",
+   "x": 0,
+   "y": 0,
+   "move": 5,
+   "attack": 2,
+   "defend": 3,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "zo2",
+   "t": "zombie",
+   "x": 24,
+   "y": 0,
+   "move": 5,
+   "attack": 2,
+   "defend": 3,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "zo3",
+   "t": "zombie",
+   "x": 3,
+   "y": 6,
+   "move": 5,
+   "attack": 2,
+   "defend": 3,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "zo4",
+   "t": "zombie",
+   "x": 15,
+   "y": 8,
+   "move": 5,
+   "attack": 2,
+   "defend": 3,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "zo5",
+   "t": "zombie",
+   "x": 15,
+   "y": 10,
+   "move": 5,
+   "attack": 2,
+   "defend": 3,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "mu1",
+   "t": "mummy",
+   "x": 12,
+   "y": 8,
+   "move": 4,
+   "attack": 3,
+   "defend": 4,
+   "body": 2,
+   "mind": 0
+  },
+  {
+   "id": "mu2",
+   "t": "mummy",
+   "x": 12,
+   "y": 10,
+   "move": 4,
+   "attack": 3,
+   "defend": 4,
+   "body": 2,
+   "mind": 0
+  },
+  {
+   "id": "sk1",
+   "t": "skeleton",
+   "x": 1,
+   "y": 2,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk2",
+   "t": "skeleton",
+   "x": 2,
+   "y": 2,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk3",
+   "t": "skeleton",
+   "x": 3,
+   "y": 2,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk4",
+   "t": "skeleton",
+   "x": 4,
+   "y": 2,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk5",
+   "t": "skeleton",
+   "x": 4,
+   "y": 10,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk6",
+   "t": "skeleton",
+   "x": 16,
+   "y": 12,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk7",
+   "t": "skeleton",
+   "x": 3,
+   "y": 13,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk8",
+   "t": "skeleton",
+   "x": 3,
+   "y": 14,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk9",
+   "t": "skeleton",
+   "x": 6,
+   "y": 16,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk10",
+   "t": "skeleton",
+   "x": 2,
+   "y": 17,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "sk11",
+   "t": "skeleton",
+   "x": 5,
+   "y": 18,
+   "move": 6,
+   "attack": 2,
+   "defend": 2,
+   "body": 1,
+   "mind": 0
+  },
+  {
+   "id": "or1",
+   "t": "orc",
+   "x": 22,
+   "y": 11,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or2",
+   "t": "orc",
+   "x": 23,
+   "y": 12,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or3",
+   "t": "orc",
+   "x": 15,
+   "y": 13,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or4",
+   "t": "orc",
+   "x": 16,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or5",
+   "t": "orc",
+   "x": 19,
+   "y": 15,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or6",
+   "t": "orc",
+   "x": 20,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  }
+ ],
+ "letters": {
+  "A": [
+   21,
+   10
+  ],
+  "B": [
+   2,
+   3
+  ]
+ },
+ "notes": {
+  "A": {
+   "kind": "treasure",
+   "once": true,
+   "gold": 150,
+   "items": [
+    "Wand of Magic"
+   ],
+   "text": "The treasure chest contains 150 gold coins and the artifact called the Wand of Magic."
+  },
+  "B": {
+   "kind": "monster",
+   "monster": "balur",
+   "text": "Balur, the fire mage (the Dread sorcerer figure). Fire spells do not affect him. He has the following spells, which he may use once during the quest: Ball of Flame, Firestorm, Tempest, Summon Orcs, Fear and Escape. The Escape spell teleports him to the square marked XX in the middle room. If Balur uses the Escape spell, do not put him onto that square until the heroes open the door. Zargon's tactics (the table's own, not the Quest Book's): Balur is a coward with only 3 Body. Cast his spells early from the back of his room, and cast Escape as soon as he is wounded or a hero stands next to him, so the last fight is in the middle room."
+  }
+ },
+ "traps": [
+  {
+   "x": 1,
+   "y": 0,
+   "kind": "pit"
+  },
+  {
+   "x": 9,
+   "y": 6,
+   "kind": "pit"
+  },
+  {
+   "x": 6,
+   "y": 17,
+   "kind": "pit"
+  },
+  {
+   "x": 7,
+   "y": 18,
+   "kind": "pit"
+  },
+  {
+   "x": 0,
+   "y": 5,
+   "kind": "spear"
+  },
+  {
+   "x": 0,
+   "y": 12,
+   "kind": "spear"
+  },
+  {
+   "x": 16,
+   "y": 8,
+   "kind": "spear"
+  },
+  {
+   "x": 25,
+   "y": 9,
+   "kind": "spear"
+  },
+  {
+   "x": 25,
+   "y": 10,
+   "kind": "spear"
+  },
+  {
+   "x": 1,
+   "y": 18,
+   "kind": "spear"
+  }
+ ],
+ "wandering": "abomination"
+}

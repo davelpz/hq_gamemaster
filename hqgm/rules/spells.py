@@ -26,7 +26,10 @@ Dave's rulings (23 Nov 2026):
   defend goes down by 1.
 * Escape needs the quest's ``escapeTo`` [x, y] (marked on the quest map). The caster leaves the board and goes
   back into the private quest map at that square, so it is revealed again when the heroes see it there.
-  Without the field it returns ``{"needs_ruling": ...}`` (nothing is changed).
+  Without the field it returns ``{"needs_ruling": ...}`` (nothing is changed). A room is revealed only once,
+  so when the square is in a room the heroes have already revealed (Quest 8: "do not put him onto that square
+  until the heroes open the door", and they have), the caster appears there at once, on the nearest free square
+  if a figure stands on it.
 * Summon Specters returns needs_ruling until the Specter stat card is in the game data.
 """
 
@@ -42,9 +45,9 @@ from ..roster import has_tag, monster_name, new_monster, spell_schools
 from . import Illegal, equipment, fx_rev
 from . import effects as fx_
 from .combat import hero_weapons
-from .figures import can_see, free_squares_around, label
+from .figures import can_see, free_squares_around, label, occupied
 from .geometry import edge_blocks
-from .reveal import log, open_door_reveal, visible_corridor
+from .reveal import QUEST_MONSTER_FIELDS, log, open_door_reveal, visible_corridor
 from .schema import GameState, Hero, Monster, Quest
 from .turns import end_turn, finish_action
 
@@ -504,16 +507,32 @@ def _escape(c: DreadCast) -> dict[str, Any] | None:
                 "gm_adjust it (__delete__ until it returns)."}
     state, m, caster = c.state, c.m, c.caster
     x, y = c.quest["escapeTo"]
-    # Back into the private quest map at the escape square: hidden again until the heroes see it there.
-    entry: dict[str, Any] = {k: m[k] for k in ("id", "t", "move", "attack", "defend", "body", "mind") if k in m}
+    # Back into the private quest map at the escape square: hidden again until the heroes see it there. It
+    # comes back as it left: its wounds (body, out of maxBody) and its quest fields, so Balur (Quest 8) is still
+    # immune to Fire spells and still knows only his own spells, each once.
+    keep = ("id", "t", "move", "attack", "defend", "body", "maxBody", "mind", *QUEST_MONSTER_FIELDS)
+    entry: dict[str, Any] = {k: v for k, v in m.items() if k in keep and v is not None}
     entry.update(x=int(x), y=int(y))
     if m.get("name"):
         entry["name"] = m["name"]
+    room = reg(int(x), int(y))
+    if room and (state.get("rooms") or {}).get(room):
+        # The room is open already and will not be revealed again: the caster appears in it now.
+        if cell_key(int(x), int(y)) in occupied(state):
+            near = free_squares_around(state, c.quest, int(x), int(y), 1)
+            if not near:
+                return {"needs_ruling": f"The escape square ({x}, {y}) and every square near it are taken. Decide "
+                        "where the caster goes and gm_adjust it there."}
+            x, y = near[0]
+        entry.update(x=int(x), y=int(y))
+        m["x"], m["y"] = int(x), int(y)
+        log(state, f"The {c.name} vanishes, and appears again across the dungeon!", True)
+    else:
+        del state["monsters"][caster]
+        state["seenM"] = [s_ for s_ in (state.get("seenM") or []) if s_ != caster]
+        log(state, f"The {c.name} vanishes!", True)
     qmons = [q for q in c.quest.get("monsters", []) if q["id"] != caster] + [entry]
-    del state["monsters"][caster]
-    state["seenM"] = [s_ for s_ in (state.get("seenM") or []) if s_ != caster]
-    log(state, f"The {c.name} vanishes!", True)
-    c.result.update(questMonsters=qmons, escaped=True)
+    c.result.update(questMonsters=qmons, escaped=True, to=[int(x), int(y)])
     return None
 
 

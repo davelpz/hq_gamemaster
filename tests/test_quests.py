@@ -361,3 +361,85 @@ def test_quest_7_is_won_once_wardoz_is_destroyed_and_everyone_is_home():
     s["dead"].append("wardoz")
     assert ending.outcome(s, Q7)["outcome"] == "won"
     assert Q7["reward"]["gold"] == 100 and not Q7["reward"].get("split")
+
+
+# ----- Quest 8: The Fire Mage -----
+
+from hqgm import roster  # noqa: E402
+from hqgm.rules.spells import cast_dread_spell, cast_hero_spell  # noqa: E402
+
+Q8 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest8.json").read_text(encoding="utf-8"))
+
+
+def test_quest_8_is_valid_and_balur_is_a_dread_sorcerer_with_his_own_spells():
+    assert validate(Q8) == []
+    s = new_game(Q8)
+    assert {(h["x"], h["y"]) for h in s["heroes"].values()} == {(21, 7), (22, 7), (21, 8), (22, 8)}
+    balur = next(m for m in Q8["monsters"] if m["id"] == "balur")
+    assert (balur["t"], balur["name"], balur["immune"]) == ("dread_sorcerer", "Balur", ["Fire"])
+    assert {k: balur[k] for k in ("move", "attack", "defend", "body", "mind")} == roster.monster_stats("dread_sorcerer")
+    assert balur["spells"] == dict.fromkeys(("Ball of Flame", "Firestorm", "Tempest", "Summon Orcs", "Fear", "Escape"), 1)
+    assert Q8["escapeTo"] == [12, 9] and Q8["wandering"] == "abomination"
+    counts = {t: sum(m["t"] == t for m in Q8["monsters"]) for t in ("zombie", "mummy", "skeleton", "orc")}
+    assert counts == {"zombie": 5, "mummy": 2, "skeleton": 11, "orc": 6}
+
+
+def test_quest_8_the_chest_holds_150_gold_and_the_wand_of_magic_once():
+    s = new_game(Q8)
+    s["dead"] += ["or1", "or2"]
+    out = q8_search(s, "dwarf", 22, 10)
+    assert out["gold"] == 150 and out["items"] == ["Wand of Magic"]
+    assert not q8_search(s, "elf", 23, 10).get("items")
+
+
+def q8_search(s: dict, hero: str, x: int, y: int) -> dict:
+    s["active"], s["turn"]["hero"] = hero, hero
+    s["heroes"][hero].update(x=x, y=y)
+    s["monsters"] = {}
+    s["requests"] = [{"hero": hero, "kind": "treasure", "round": 1, "x": x, "y": y}]
+    out, _ = resolve_request(s, Q8, deckmod.new_deck(8), None, None, 8, 0, FX5)
+    return out
+
+
+def test_quest_8_fire_does_not_touch_balur_and_escape_takes_him_to_the_middle_room():
+    s = new_game(Q8)
+    s["active"], s["turn"]["hero"] = "wizard", "wizard"
+    s["heroes"]["wizard"].update(x=4, y=3)
+    reveal_room(s, Q8, "A")
+    assert s["monsters"]["balur"]["immune"] == ["Fire"]
+    body = s["monsters"]["balur"]["body"]
+    with pytest.raises(Illegal, match="no Fire magic"):
+        cast_hero_spell(s, Q8, "wizard", "Ball of Flame", "balur", FX5)
+    assert s["monsters"]["balur"]["body"] == body
+    s.update(phase="zargon", active=None, turn=None, zargonDone=False)
+    out = cast_dread_spell(s, Q8, "balur", "Escape", None, FX5)
+    hidden = next(m for m in out["questMonsters"] if m["id"] == "balur")
+    assert (hidden["x"], hidden["y"]) == (12, 9) and hidden["spells"]["Escape"] == 1 and "balur" not in s["monsters"]
+
+
+def test_quest_8_is_won_once_balur_is_destroyed_and_each_survivor_is_paid():
+    s = new_game(Q8)
+    assert ending.outcome(s, Q8) is None
+    s["dead"].append("balur")
+    assert ending.outcome(s, Q8)["outcome"] == "won"
+    assert Q8["reward"] == {"gold": 100, "when": {"killed": ["balur"]}, "condition": "Balur is destroyed"}
+
+
+def test_quest_8_claude_is_shown_balurs_spells_left_and_his_note_on_zargons_turn():
+    """Playtest (Dave, 10 Dec 2026): Balur had many Zargon turns and never cast a spell, Escape included, because
+    get_situation did not say he had any. It now lists a quest monster's spells left, its immunities and its quest
+    note, whose tactics line tells Zargon to escape once Balur is wounded or a hero is next to him."""
+    s = new_game(Q8)
+    s["heroes"]["wizard"].update(x=4, y=3)
+    reveal_room(s, Q8, "A")
+    s.update(phase="zargon", active=None, turn=None, zargonDone=False)
+    sit = rz.situation(s, Q8)
+    balur = next(m for m in sit["monsters"] if m["id"] == "balur")
+    assert balur["spellsLeft"] == ["Ball of Flame", "Firestorm", "Tempest", "Summon Orcs", "Fear", "Escape"]
+    assert balur["immune"] == ["Fire"] and balur["questNote"]["letter"] == "B"
+    assert "cast Escape as soon as he is wounded" in balur["questNote"]["text"]
+    assert "Dread spells left: Ball of Flame" in sit["summary"] and "Quest note B:" in sit["summary"]
+    cast_dread_spell(s, Q8, "balur", "Fear", "wizard", FX5)
+    assert "Fear" not in rz.spells_left(s, "balur")
+    orc = next(m for m in sit["monsters"] if m["t"] == "orc") if any(m["t"] == "orc" for m in sit["monsters"]) else None
+    assert orc is None or "spellsLeft" not in orc                     # a plain monster has no spell list

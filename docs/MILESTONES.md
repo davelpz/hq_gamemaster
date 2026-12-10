@@ -117,8 +117,8 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
 `load_quest`, campaign document (gold, items, armory), armory shop screen, quest transcription workflow
 (PDF page -> JSON -> overlay check image -> load). Scope: the 2021 base game only (Quests 1 to 14).
 
-- Status (in progress, 10 Dec 2026): campaign, armory and Quests 1 to 7 done (Quests 5 to 7 in the
-  sections below); still to do: Quests 8 to 14, artifact weapon powers.
+- Status (in progress, 10 Dec 2026): campaign, armory and Quests 1 to 8 done (Quests 5 to 8 in the
+  sections below); still to do: Quests 9 to 14, artifact weapon powers.
   Armor found or handed over mid-quest (Quest 7's Borin's Armor) is put on from the hero popup on the hero's own
   turn, without using the action, as Quest 6's heroes put theirs back on (Dave, 10 Dec 2026; `wear_armor`).
 - Log (24 Nov 2026): campaign, armory and Quest 2 done. 423 pytest tests pass.
@@ -250,6 +250,12 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   (each `defend` 5), Borin's Armor in the weapons room (B), the trapped chest with the purple flask (C, a quest
   item), Wardoz's 144 gold only after he is destroyed (D, `requires`), won when Wardoz is destroyed and the
   heroes are home, 100 gold each.
+- Quest 8 (The Fire Mage, PDF page 23) transcribed and checked with the overlay: Balur on the printed X, a new
+  `dread_sorcerer` monster type (the Quest Book's Dread sorcerer figure; no card, so its defaults are Balur's
+  stats, Dave 10 Dec 2026), immune to Fire spells, six Dread spells once each, Escape to the XX square in the
+  middle room (`escapeTo`); 150 gold and the Wand of Magic in the chest (A); won when Balur is destroyed and the
+  heroes are home, 100 gold each. Escape now keeps the caster's spell list, immunities and wounds, and a caster
+  escaping into a room the heroes have already revealed appears there at once (a room is revealed only once).
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 

@@ -252,6 +252,7 @@ class QuestMonster(TypedDict, total=False):
     y: int
     name: str                 # a named character (Verag, Sir Ragnar's jailer)
     body: int
+    maxBody: int              # only for a wounded monster that cast Escape: its full Body (body is what is left)
     attack: int
     defend: int
     move: int

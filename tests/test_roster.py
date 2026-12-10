@@ -39,6 +39,7 @@ def test_monster_cards_names_and_tags():
     assert roster.monster_stats("orc") == {"move": 8, "attack": 3, "defend": 2, "body": 1, "mind": 2}
     assert roster.monster_name({"t": "dread_warrior"}) == "Dread Warrior"
     assert roster.monster_name({"t": "gargoyle", "name": "Verag"}) == "Verag"
+    assert roster.monster_stats("dread_sorcerer") == {"move": 8, "attack": 2, "defend": 5, "body": 3, "mind": 7}
     assert {t for t in roster.monster_types() if roster.has_tag(t, "undead")} == {"skeleton", "zombie", "mummy"}
     m = roster.new_monster("mummy", "wm1", 3, 4)
     assert m == {"id": "wm1", "t": "mummy", "x": 3, "y": 4, "name": None, "body": 2, "maxBody": 2,
