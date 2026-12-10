@@ -10,11 +10,14 @@ What it owns:
   animations use.
 * Occupancy: :func:`hero_squares`, :func:`monster_squares`, :func:`ally_squares`, :func:`occupied`,
   :func:`hero_at`, :func:`ally_at`, :func:`living_allies`, :func:`on_stairs`.
-* Squares nobody may enter: :func:`known_traps`, :func:`rubble`, :func:`furniture_in_place`,
-  :func:`static_blockers` (the full quest map) and :func:`blocker_at` (the same, with a reason a player can
-  read, plus figures).
-* :func:`check_step`: the checks every one-square step shares (orthogonal, no wall or closed door, nothing
-  in the way), for heroes and allies alike.
+* Squares nobody may enter: :func:`known_traps`, :func:`rubble`, :func:`in_pit`, :func:`furniture_in_place`,
+  :func:`blocked_squares` (from the full quest map, or from what the heroes know), and :func:`blocker_at` /
+  :func:`public_blocker_at` (the same per square, with a reason a player can read, plus figures).
+* Refusals shared by an intent (which refuses with the reason) and the board's options (which offer only what
+  the same check allows), so the two never disagree (issue #76, the #62 pattern): :func:`step_refusal` and
+  :func:`check_step` (orthogonal, no wall or closed door, nothing in the way, for heroes and allies alike),
+  :func:`hero_step_refusal`, :func:`move_end_refusal`, :func:`door_refusal`, :func:`search_refusal`. Each
+  takes what it may know as an argument: the server passes the full map, the options pass game/state only.
 * :func:`free_neighbours`: where a figure standing on fallen rubble may step off to, from what the
   players can see.
 * :func:`can_see`: line of sight between two squares (walls, closed doors, blocked squares and figures).
@@ -29,7 +32,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, cast
 
-from ..board import cell_key, in_bounds, reg
+from ..board import cell_key, door_cells, in_bounds, parse_edge, reg
 from ..roster import hero_label
 from . import Illegal
 from .geometry import los, step_edge_blocks
@@ -37,6 +40,10 @@ from .reveal import all_blocked, rock_set
 from .schema import Ally, GameState, Monster, Quest, QuestFurniture, Trap
 
 ORTHOGONAL = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+# What stands on a square, for a refusal: a reason a player can read ("a monster"), or None when it is free.
+# The server passes the full quest map (blocker_at), the board's options what the heroes know (public_blocker_at).
+Blocker = Callable[[int, int], str | None]
 
 
 # ----- names -----
@@ -103,6 +110,12 @@ def known_traps(state: GameState) -> dict[str, Trap]:
     return state.get("traps") or {}
 
 
+def in_pit(state: GameState, x: int, y: int) -> bool:
+    """A hero (or ally) on (x, y) is down in a sprung pit."""
+    t = known_traps(state).get(cell_key(x, y))
+    return bool(t and t.get("kind") == "pit" and t.get("sprung"))
+
+
 def rubble(state: GameState) -> set[str]:
     """Squares under a sprung falling block: blocked for heroes and monsters for the rest of the quest."""
     return {k for k, t in known_traps(state).items() if t.get("kind") == "block" and t.get("sprung")}
@@ -118,18 +131,25 @@ def furniture_in_place(quest: Quest, state: GameState | None = None) -> list[Que
             for f in quest.get("furniture", []) if f["id"] not in gone]
 
 
-def static_blockers(quest: Quest, state: GameState | None = None) -> set[str]:
-    """Squares no figure may enter, from the full quest map: rock, blocked squares, rubble and furniture
-    still in place (whole footprint). Figures are not included."""
-    out = set(rock_set(quest))
-    out |= {cell_key(b["x"], b["y"]) for b in quest.get("blocked", [])}
-    if state:
-        out |= rubble(state)
-    for f in furniture_in_place(quest, state):
-        for y in range(f["y"], f["y"] + f["h"]):
-            for x in range(f["x"], f["x"] + f["w"]):
-                out.add(cell_key(x, y))
-    return out
+def blocked_squares(state: GameState, quest: Quest | None = None) -> set[str]:
+    """Squares no figure may enter: rock, blocked squares, furniture (its whole footprint) and fallen rubble.
+    Figures are not included (each caller decides about those).
+
+    With ``quest``: from the full quest map, revealed or not (the server: Zargon's monsters, summons, a check
+    that refuses). Without: only what the heroes know from game/state (the board's options), so nothing hidden
+    is avoided and given away. One helper for both, so the two lists cannot drift apart (issue #76)."""
+    if quest is not None:
+        out = set(rock_set(quest)) | {cell_key(b["x"], b["y"]) for b in quest.get("blocked", [])}
+        pieces: list[Any] = furniture_in_place(quest, state)
+    else:
+        out = set((state.get("board") or {}).get("rock") or [])
+        out |= {cell_key(b["x"], b["y"]) for b in (state.get("blocked") or {}).values()}
+        pieces = list((state.get("furniture") or {}).values())
+    for f in pieces:
+        for dy in range(f.get("h", 1)):
+            for dx in range(f.get("w", 1)):
+                out.add(cell_key(f["x"] + dx, f["y"] + dy))
+    return out | rubble(state)
 
 
 def blocker_at(state: GameState, quest: Quest, x: int, y: int,
@@ -163,21 +183,97 @@ def blocker_at(state: GameState, quest: Quest, x: int, y: int,
     return None
 
 
-def check_step(state: GameState, quest: Quest, frm: tuple[int, int], to: tuple[int, int], *,
-               through_rock: bool = False, through_monsters: bool = False) -> None:
-    """The checks every one-square step shares, for a hero or an ally. Raises :class:`Illegal`.
+def public_blocker_at(state: GameState, x: int, y: int, through_rock: bool = False,
+                      through_monsters: bool = False) -> str | None:
+    """:func:`blocker_at` from what the heroes know (game/state only), with the same reasons: what the board's
+    options use, so a hidden monster or blocked square is not avoided (the server refuses the step when it is
+    sent, and the board re-renders with it revealed)."""
+    key = cell_key(x, y)
+    if not in_bounds(x, y):
+        return "the edge of the board"
+    if key in set((state.get("board") or {}).get("rock") or []) and not through_rock:
+        return "solid rock"
+    if any((b["x"], b["y"]) == (x, y) for b in (state.get("blocked") or {}).values()):
+        return "a blocked square"
+    if key in rubble(state):
+        return "fallen rubble"
+    for f in (state.get("furniture") or {}).values():
+        if f["x"] <= x < f["x"] + f.get("w", 1) and f["y"] <= y < f["y"] + f.get("h", 1):
+            return "furniture"
+    if not through_monsters and key in monster_squares(state):
+        return "a monster"
+    return None
 
-    Whether the move may END on the square (another hero, an ally, the stairway) differs per mover and is
-    checked by the caller.
-    """
+
+def step_refusal(state: GameState, frm: tuple[int, int], to: tuple[int, int], blocker: Blocker,
+                 through_rock: bool = False) -> str | None:
+    """Why a one-square step may not be taken, or None: the checks every step shares, for a hero or an ally
+    (orthogonal, no wall or closed door unless ``through_rock``, nothing in the way). ``blocker`` says what
+    stands on the square (see :data:`Blocker`), already told about Pass Through Rock and Veil of Mist.
+    Whether the move may END on the square differs per mover (:func:`move_end_refusal` for a hero)."""
     (fx, fy), (x, y) = frm, to
     if abs(x - fx) + abs(y - fy) != 1:
-        raise Illegal("One square at a time, never diagonally.")
+        return "One square at a time, never diagonally."
     if not through_rock and step_edge_blocks(state.get("doors") or {}, fx, fy, x, y):
-        raise Illegal("A wall or a closed door is in the way.")
-    blocker = blocker_at(state, quest, x, y, through_rock=through_rock, through_monsters=through_monsters)
-    if blocker:
-        raise Illegal(f"The way is blocked by {blocker}.")
+        return "A wall or a closed door is in the way."
+    what = blocker(x, y)
+    return f"The way is blocked by {what}." if what else None
+
+
+def check_step(state: GameState, quest: Quest, frm: tuple[int, int], to: tuple[int, int], *,
+               through_rock: bool = False, through_monsters: bool = False) -> None:
+    """:func:`step_refusal` against the full quest map, raising :class:`Illegal` (the step intents)."""
+    why = step_refusal(state, frm, to, lambda x, y: blocker_at(state, quest, x, y, through_rock, through_monsters),
+                       through_rock)
+    if why:
+        raise Illegal(why)
+
+
+def move_end_refusal(state: GameState, hid: str, x: int, y: int) -> str | None:
+    """Why the hero's move may not end on (x, y), or None: never on another hero (except on the stairway, where
+    they all start) and never on an ally. The board offers only squares this allows; the last step checks it."""
+    if hero_at(state, x, y, except_hero=hid) and not on_stairs(state, x, y):
+        return "A move cannot end on another hero."
+    ally = ally_at(state, x, y)
+    if ally:
+        return f"A move cannot end on {ally['name']}."
+    return None
+
+
+def hero_step_refusal(state: GameState, hid: str, frm: tuple[int, int], to: tuple[int, int], blocker: Blocker, *,
+                      last: bool = False, through_rock: bool = False) -> str | None:
+    """Why the hero may not take this one-square step, or None: :func:`step_refusal`, then (on the ``last``
+    step of a move) :func:`move_end_refusal`, then no stepping into a pit another hero is down in. The step
+    intent refuses with it; the board's movement planner passes only steps it allows (issue #76: before, the
+    planner sent heroes through a pit with a hero in it and the server stopped them halfway)."""
+    why = step_refusal(state, frm, to, blocker, through_rock)
+    if why:
+        return why
+    x, y = to
+    if last:
+        why = move_end_refusal(state, hid, x, y)
+        if why:
+            return why
+    if hero_at(state, x, y, except_hero=hid) and in_pit(state, x, y):
+        return "Another hero is down in that pit."
+    return None
+
+
+def door_refusal(state: GameState, hid: str, key: str) -> str | None:
+    """Why the hero may not open door ``key`` from the board now, or None: it must be a door the heroes know
+    about, still closed, with the hero on one of its two squares. (A false door, Quest 12, is in the private
+    map only: the open-door intent refuses it after this.)"""
+    doors = state.get("doors") or {}
+    if key not in doors:
+        return "No known door there."
+    if doors[key] == "open":
+        return "That door is already open."
+    h = state["heroes"][hid]
+    d, x, y = parse_edge(key)
+    ax, ay, bx, by = door_cells(d, x, y)
+    if (h["x"], h["y"]) not in ((ax, ay), (bx, by)):
+        return "Stand next to the door to open it."
+    return None
 
 
 def free_neighbours(state: GameState, x: int, y: int) -> list[tuple[int, int]]:
@@ -188,11 +284,7 @@ def free_neighbours(state: GameState, x: int, y: int) -> list[tuple[int, int]]:
     unusable (a move cannot end on them); the figure on (x, y) itself does not count.
     """
     doors = state.get("doors") or {}
-    blocked = rubble(state) | set((state.get("board") or {}).get("rock") or [])
-    blocked |= {cell_key(b["x"], b["y"]) for b in (state.get("blocked") or {}).values()}
-    blocked |= {cell_key(f["x"] + dx, f["y"] + dy) for f in (state.get("furniture") or {}).values()
-                for dx in range(f.get("w", 1)) for dy in range(f.get("h", 1))}
-    blocked |= occupied(state) - {cell_key(x, y)}
+    blocked = blocked_squares(state) | (occupied(state) - {cell_key(x, y)})
     return [(nx, ny) for nx, ny in ((x + dx, y + dy) for dx, dy in ORTHOGONAL)
             if in_bounds(nx, ny) and cell_key(nx, ny) not in blocked and not step_edge_blocks(doors, x, y, nx, ny)]
 
@@ -238,7 +330,7 @@ def can_see(state: GameState, quest: Quest, a: tuple[int, int], b: tuple[int, in
 def free_squares_around(state: GameState, quest: Quest, x: int, y: int, n: int) -> list[tuple[int, int]]:
     """The ``n`` free squares closest to (x, y), walking out through open edges (summoned and wandering
     monsters). Squares with a figure on them, allies included, are skipped."""
-    blocked = static_blockers(quest, state) | occupied(state)
+    blocked = blocked_squares(state, quest) | occupied(state)
     doors = state.get("doors") or {}
     seen, frontier = {(x, y)}, [(x, y)]
     out: list[tuple[int, int]] = []

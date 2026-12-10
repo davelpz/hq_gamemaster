@@ -24,9 +24,9 @@ from __future__ import annotations
 from typing import Any
 
 from .. import dice, roster
-from ..board import cell_key, door_cells, reg
+from ..board import cell_key, reg
 from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, traps
-from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs, search_refusal
+from .figures import blocker_at, can_see, door_refusal, hero_step_refusal, label, on_stairs, search_refusal
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
 from .schema import GameState, Hero, PublicBoard, Quest, QuestMonster
@@ -183,15 +183,12 @@ def step(state: GameState, quest: Quest, to: list[int] | tuple[int, int],
         raise Illegal("Held fast by the vines. Free yourself (or have a hero next to you do it) first.")
     rock_walk = effects.has(h, "passThroughRock")
     veil = effects.has(h, "veilOfMist")
-    check_step(state, quest, (h["x"], h["y"]), (x, y), through_rock=rock_walk, through_monsters=veil and not last)
-    other = hero_at(state, x, y, except_hero=hid)
-    if last and other and not on_stairs(state, x, y):
-        raise Illegal("A move cannot end on another hero.")
-    ally = ally_at(state, x, y)
-    if last and ally:
-        raise Illegal(f"A move cannot end on {ally['name']}.")
-    if other and traps.in_pit(state, x, y):
-        raise Illegal("Another hero is down in that pit.")
+    # The same check the board's movement planner uses (hqgm.rules.options.hero_reach), here against the full map.
+    why = hero_step_refusal(state, hid, (h["x"], h["y"]), (x, y),
+                            lambda bx, by: blocker_at(state, quest, bx, by, rock_walk, veil and not last),
+                            last=last, through_rock=rock_walk)
+    if why:
+        raise Illegal(why)
     leaving_rubble = turn.get("leaveBlock")
     came_from_stairs = on_stairs(state, h["x"], h["y"])
     h["x"], h["y"] = x, y
@@ -373,17 +370,16 @@ def open_door(state: GameState, quest: Quest, key: str, hero: str | None = None,
     doors = state.setdefault("doors", {})
     if doors.get(key) == "open":
         raise Illegal("That door is already open.")
-    if door.get("false"):
-        raise Illegal("This door is false: it cannot be opened at all.")      # Quest 12's A
     viewer = None
     if check_turn:
         hid, h = _active_hero(state, hero)
-        if key not in doors:
-            raise Illegal("No known door there.")
-        ax, ay, bx, by = door_cells(door["d"], door["x"], door["y"])
-        if (h["x"], h["y"]) not in ((ax, ay), (bx, by)):
-            raise Illegal("Stand next to the door to open it.")
+        why = door_refusal(state, hid, key)        # what the board's options offer (hqgm.rules.options)
+        if why:
+            raise Illegal(why)
         viewer = (h["x"], h["y"])
+    if door.get("false"):
+        raise Illegal("This door is false: it cannot be opened at all.")      # Quest 12's A
+    if check_turn:
         log(state, f"{label(hid)} opens a door.")
     else:
         active = state.get("active")

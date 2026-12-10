@@ -26,7 +26,7 @@ from . import Illegal, events
 from . import effects as fx_
 from .allies import summary_lines
 from .allies import target as ally_target
-from .figures import label, mref, occupied, static_blockers
+from .figures import blocked_squares, label, mref, occupied
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach, monster_route
 from .options import death_saves
@@ -76,7 +76,7 @@ def monster_options(state: GameState, quest: Quest, mid: str) -> dict[str, Any]:
 
 def situation(state: GameState, quest: Quest) -> dict[str, Any]:
     """Everything Claude needs for a ZT or a resolve, without the full state blob."""
-    blockers = static_blockers(quest, state)
+    blockers = blocked_squares(state, quest)
     heroes = []
     for hid in state.get("order", []):
         h = state["heroes"][hid]
@@ -208,7 +208,7 @@ def zargon_turn(state: GameState, quest: Quest, actions: list[dict[str, Any]],
         raise Illegal("Zargon's turn is already done this round.")
     if not isinstance(actions, list):
         raise Illegal('actions must be a list like [{"monster": "or2", "to": [8, 9], "attack": "elf"}].')
-    blockers = static_blockers(quest, state)
+    blockers = blocked_squares(state, quest)
     doors = state.get("doors") or {}
     seen: set[str] = set()
     events: list[dict[str, Any]] = []
@@ -377,7 +377,7 @@ ALLY_FIELDS = {"x": int, "y": int, "body": int, "alive": bool, "escort": str, "s
 def _check_square(state: GameState, quest: Quest, x: Any, y: Any, what: str) -> None:
     if not (isinstance(x, int) and isinstance(y, int) and in_bounds(x, y)):
         raise Illegal(f"{what}: {x},{y} is not on the board.")
-    if cell_key(x, y) in static_blockers(quest, state):
+    if cell_key(x, y) in blocked_squares(state, quest):
         raise Illegal(f"{what}: {x},{y} is rock, a blocked square or furniture.")
 
 

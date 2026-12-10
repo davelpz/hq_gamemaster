@@ -12,7 +12,7 @@ from hqgm import dice
 from hqgm.actions import apply_action
 from hqgm.quests import validate
 from hqgm.rules import Illegal, traps
-from hqgm.rules.figures import static_blockers
+from hqgm.rules.figures import blocked_squares
 from hqgm.rules.intents import hero_end_turn, new_game, step, undo_move
 from hqgm.rules.search import resolve_request
 
@@ -113,7 +113,7 @@ def test_a_falling_block_hurts_then_the_hero_must_step_off_and_the_square_is_rub
         hero_end_turn(s)
     step(s, QT, (4, 15), last=True, fx=FX)                    # ahead, onto a free square: the turn ends
     assert s["active"] == "dwarf"
-    assert "4,16" in static_blockers(QT, s)                    # monsters cannot pass either
+    assert "4,16" in blocked_squares(s, QT)                    # monsters cannot pass either
     s2 = game(at=(4, 17))
     s2["traps"] = s["traps"]
     with pytest.raises(Illegal, match="fallen rubble"):
