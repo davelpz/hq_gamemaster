@@ -443,3 +443,48 @@ def test_quest_8_claude_is_shown_balurs_spells_left_and_his_note_on_zargons_turn
     assert "Fear" not in rz.spells_left(s, "balur")
     orc = next(m for m in sit["monsters"] if m["t"] == "orc") if any(m["t"] == "orc" for m in sit["monsters"]) else None
     assert orc is None or "spellsLeft" not in orc                     # a plain monster has no spell list
+
+
+# ----- Quest 9: Race Against Time -----
+
+Q9 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest9.json").read_text(encoding="utf-8"))
+
+
+def q9_search(s: dict, hero: str, x: int, y: int) -> dict:
+    s["active"], s["turn"]["hero"] = hero, hero
+    s["heroes"][hero].update(x=x, y=y)
+    s["monsters"] = {}
+    s["requests"] = [{"hero": hero, "kind": "treasure", "round": 1, "x": x, "y": y}]
+    out, _ = resolve_request(s, Q9, deckmod.new_deck(9), None, None, 9, 0, FX5)
+    return out
+
+
+def test_quest_9_is_valid_and_the_heroes_start_in_the_room_with_three_doors():
+    assert validate(Q9) == []
+    s = new_game(Q9)
+    assert {(h["x"], h["y"]) for h in s["heroes"].values()} == {(19, 15), (20, 15), (19, 16), (20, 16)}
+    assert s["rooms"] == {"U": True}
+    doors = {d["key"] for d in Q9["doors"]}
+    assert {"H:19:14", "V:18:16", "V:21:16"} <= doors               # the three doors of the parchment
+    assert {d["key"] for d in Q9["secretDoors"]} == {"V:7:11", "H:19:18"}
+    assert Q9["escape"] is True and Q9["win"] == {} and Q9["wandering"] == "abomination"
+    counts = {t: sum(m["t"] == t for m in Q9["monsters"]) for t in ("orc", "goblin", "dread_warrior", "abomination")}
+    assert counts == {"orc": 10, "goblin": 10, "dread_warrior": 2, "abomination": 2}
+
+
+def test_quest_9_two_chests_hold_200_gold_and_the_gas_chest_holds_the_elixir_of_life():
+    s = new_game(Q9)
+    assert q9_search(s, "barbarian", 6, 11)["gold"] == 200
+    body = s["heroes"]["dwarf"]["body"]
+    out = q9_search(s, "dwarf", 7, 11)
+    assert out["trapSprung"]["damage"] == 3 and s["heroes"]["dwarf"]["body"] == body - 3
+    assert out["items"] == ["Elixir of Life"]
+    assert not q9_search(s, "elf", 8, 12).get("items")             # found once
+
+
+def test_quest_9_is_won_when_every_surviving_hero_has_escaped_by_the_stairs():
+    s = new_game(Q9)
+    assert ending.outcome(s, Q9) is None
+    for hid in s["heroes"]:
+        ending.escape(s, hid)
+    assert ending.outcome(s, Q9)["outcome"] == "won"

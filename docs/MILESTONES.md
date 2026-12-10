@@ -117,8 +117,8 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
 `load_quest`, campaign document (gold, items, armory), armory shop screen, quest transcription workflow
 (PDF page -> JSON -> overlay check image -> load). Scope: the 2021 base game only (Quests 1 to 14).
 
-- Status (in progress, 10 Dec 2026): campaign, armory and Quests 1 to 8 done (Quests 5 to 8 in the
-  sections below); still to do: Quests 9 to 14, artifact weapon powers.
+- Status (in progress, 10 Dec 2026): campaign, armory and Quests 1 to 9 done (Quests 5 to 9 in the
+  sections below); still to do: Quests 10 to 14, artifact weapon powers.
   Armor found or handed over mid-quest (Quest 7's Borin's Armor) is put on from the hero popup on the hero's own
   turn, without using the action, as Quest 6's heroes put theirs back on (Dave, 10 Dec 2026; `wear_armor`).
 - Log (24 Nov 2026): campaign, armory and Quest 2 done. 423 pytest tests pass.
@@ -256,6 +256,10 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   middle room (`escapeTo`); 150 gold and the Wand of Magic in the chest (A); won when Balur is destroyed and the
   heroes are home, 100 gold each. Escape now keeps the caster's spell list, immunities and wounds, and a caster
   escaping into a room the heroes have already revealed appears there at once (a room is revealed only once).
+- Quest 9 (Race Against Time, PDF page 24) transcribed and checked with the overlay: the heroes start in the
+  room with three doors (A), not on the stairway; two secret doors; 200 gold in two chests (B) and the Elixir of
+  Life in the chest with the poison gas trap (C); won when every surviving hero has escaped down the stairway
+  (`escape`), with no reward of its own.
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 
