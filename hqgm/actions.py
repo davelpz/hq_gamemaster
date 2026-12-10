@@ -1,77 +1,36 @@
-"""Run a rules intent against the store: load the documents, apply it, write the result.
+"""The players' actions: what a browser (or Claude, for a few) may send, and how each one is parsed.
 
-This is the I/O shell around :mod:`hqgm.rules`. The WebSocket ``act`` op (server.py) and the MCP tools
-(mcp_tools.py) both call :func:`act`, so the board and Claude go through the same code. Since M4 it is
-the only way a browser changes the game.
+The WebSocket ``act`` op (server.py) and some MCP tools (mcp_tools.py) call :func:`act`, so the board and
+Claude go through the same code. Since M4 it is the only way a browser changes the game.
 
 What it owns:
-* finding the quest: ``game/state.quest`` names it (default 1); ``zargon/quest<N>`` is loaded from
-  ``data/quests/quest<N>.json`` into the store the first time it is needed;
-* :data:`REGISTRY`: every action a browser or Claude may send, with its argument help and the function that
-  parses the arguments and calls the rules; :func:`apply_action` runs one (golden-game replays call it
-  directly, without a store). Adding an action is one handler plus one ``REGISTRY`` line;
-* stamping every server write to game/state with ``rev = old rev + 1`` and ``by = "server"``, and giving
-  new ``fx`` events a deterministic id ``s<rev>`` plus the server time;
-* running :func:`hqgm.rules.turns.settle` after every write (here and in :func:`zargon_merge`), so the
-  next round starts as soon as Zargon is done and the last defense is rolled;
+* :data:`REGISTRY`: every action, with its argument help and the handler that parses the arguments and
+  calls the rules. Adding an action is one handler plus one ``REGISTRY`` line;
+* :func:`apply_action`: one action plus the after-change checks on a plain state, without a store (golden-game
+  replays call it directly);
+* the actions that are more than a change to game/state: ``new_game`` (the board's restart) and the armory's
+  ``buy`` and ``equip``.
 
-What it does not own: the rules themselves (hqgm.rules) and who may call what (server.py, mcp_tools.py).
+What it does not own: loading, stamping and storing (hqgm.changes, the one write path; fx ids are
+``s<rev>``, game/state.by is "server"), the rules themselves (hqgm.rules), and who may call what (server.py,
+mcp_tools.py).
 """
 
 from __future__ import annotations
 
-import copy
-import json
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, cast
 
-from . import deck as deckmod
-from .rules import Illegal, allies, combat, ending, events, fx_rev, intents, items, search, spells, traps, turns
+from .changes import Draft, change, quest_number, start_quest
+from .rules import Illegal, allies, combat, fx_rev, intents, items, search, spells, traps
 from .rules import campaign as camp
 from .rules import effects as fx_
+from .rules.after_change import after_change
 from .rules.figures import label
 from .rules.reveal import log
 from .rules.schema import Campaign, GameState
 from .store import Doc, DocStore
-
-DATA = Path(__file__).resolve().parent.parent / "data"
-def quest_path(n: int) -> str:
-    return f"zargon/quest{n}"
-
-
-async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> dict[str, Any]:
-    """The private map of quest ``n``, loading it from data/quests/ into the store when missing.
-
-    During a quest the stored copy is used, so the map cannot change under a game in progress. ``fresh``
-    (load_quest, when a quest starts) reads the file again: otherwise a copy stored long ago would hide every
-    later fix to the quest file (Dave, 7 Dec 2026: Quest 3 replayed from a copy stored before quests had a
-    ``win`` rule, so the quest never noticed it was won)."""
-    doc = store.get(quest_path(n))
-    if doc and not fresh:
-        return doc.data
-    f = DATA / "quests" / f"quest{n}.json"
-    if not f.exists():
-        raise Illegal(f"Quest {n} is not available (no {f.name}).")
-    quest = json.loads(f.read_text(encoding="utf-8"))
-    await store.set(quest_path(n), quest)
-    return quest
-
-
-def quest_number(state: dict[str, Any] | None, requested: Any = None) -> int:
-    if requested is not None:
-        try:
-            return int(requested)
-        except (TypeError, ValueError):
-            raise Illegal(f'"quest" must be a quest number such as 1, not {requested!r}.') from None
-    return int((state or {}).get("quest") or 1)
-
-
-def now_ms() -> int:
-    return int(time.time() * 1000)
-
 
 # ----- argument parsing shared by the handlers -----
 
@@ -85,17 +44,6 @@ def _xy(args: dict[str, Any], field: str, action: str, what: str = "") -> list[i
         return [int(v[0]), int(v[1])]
     except (TypeError, ValueError):
         raise Illegal(f'{action} needs "{field}": [x, y] with whole numbers{what}, not {v!r}.') from None
-
-
-def game_state(doc: Doc) -> GameState:
-    """A private copy of a stored game/state, typed for the rules. The store holds plain JSON dicts; the
-    rules take :class:`hqgm.rules.schema.GameState`, which is the same dict with its keys known to mypy."""
-    return cast(GameState, copy.deepcopy(doc.data))
-
-
-def campaign_of(doc: Doc | None) -> Campaign | None:
-    """A private copy of the stored campaign, typed for the rules (None: no campaign yet)."""
-    return cast(Campaign, copy.deepcopy(doc.data)) if doc else None
 
 
 def _hero_turn(state: GameState, args: dict[str, Any], check_defense: bool = False) -> str:
@@ -290,26 +238,30 @@ REGISTRY: dict[str, Action] = {
 ACTIONS: dict[str, str] = {name: a.help for name, a in REGISTRY.items()}
 
 
-def apply_action(state: GameState, quest: dict[str, Any], action: str, args: dict[str, Any],
-                 fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Run one action on ``state`` (mutated in place). Pure apart from dice. ``new_game``, ``buy`` and
-    ``equip`` are not here (see :class:`Action`).
+def run_action(state: GameState, quest: dict[str, Any], action: str, args: dict[str, Any],
+               fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Run one action's handler on ``state`` (mutated in place), without the after-change checks.
+    ``new_game``, ``buy`` and ``equip`` are not here (see :class:`Action`).
 
-    ``fx`` = {"id", "ts"} for any combat animation the action writes. After every action the round may
-    move on (:func:`hqgm.rules.turns.settle`).
-
-    ``deck`` is zargon/deck's data (a treasure search draws from it). Returns what the action hands back
-    besides game/state: ``{"deck": patch}`` when a card was drawn, else ``{}``.
+    ``fx`` = {"id", "ts"} for any combat animation the action writes. ``deck`` is zargon/deck's data (a
+    treasure search draws from it). Returns what the action hands back besides game/state: ``{"deck": patch}``
+    when a card was drawn, else ``{}``.
     """
     entry = REGISTRY.get(action)
     if entry is None or entry.run is None:
         raise Illegal(f"Unknown action {action!r}.")
     ctx = Ctx(state, quest, args, fx, from_board, deck)
     entry.run(ctx)
-    events.check(state, quest, fx, fx_rev(fx), int(fx["ts"]))      # quest notes with a "when" that came true
-    turns.settle(state)
-    ending.check(state, quest)                                     # won or lost now? (issue #38)
     return ctx.out
+
+
+def apply_action(state: GameState, quest: dict[str, Any], action: str, args: dict[str, Any],
+                 fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None) -> dict[str, Any]:
+    """:func:`run_action` plus the after-change checks (quest events, the next round, won or lost): what
+    :func:`act` does to the state, for a replay without a store. Pure apart from dice."""
+    out = run_action(state, quest, action, args, fx, from_board, deck)
+    after_change(state, quest, fx)
+    return out
 
 
 async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board: bool = True,
@@ -322,60 +274,38 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     """
     if action not in ACTIONS:
         raise Illegal(f"Unknown action {action!r}. Known: {', '.join(ACTIONS)}.")
-    current = store.get("game/state")
-    if action != "new_game" and current is None:
-        raise Illegal("No game yet. Start one with new_game.")
-    # A new game (the board's restart) starts from the quest file as it is now, like load_quest.
-    quest = await ensure_quest(store, quest_number(current.data if current else None, args.get("quest")),
-                               fresh=action == "new_game")
-    # Re-read after the await above: another write may have landed while the quest loaded.
-    current = store.get("game/state")
-    prev_rev = int((current.data.get("rev") if current else 0) or 0)
-    fx: dict[str, Any] = {"id": f"s{prev_rev + 1}", "ts": clock if clock is not None else now_ms()}
-
-    if action in ("buy", "equip"):
-        assert current is not None                 # checked above: only new_game runs without a game
-        return await _armory(store, quest, current, action, args, prev_rev)
     if action == "new_game":
-        campaign = campaign_of(store.get("campaign"))
-        state = intents.new_game(quest, prev_rev, int(fx["ts"]), camp.party(campaign))
-        if campaign:
-            # Restarting a quest mid-campaign: the heroes come in with their campaign kit, not the starter kit.
-            camp.apply_to_state(state, quest, campaign)
-        # A restart is a new attempt: the Treasure deck is shuffled whole again, less the potions the heroes
-        # bring in from the campaign (the same deck load_quest deals). Cards drawn in the abandoned attempt
-        # are not kept.
-        minus = camp.carried_treasure(campaign) if campaign else None
-        await store.set("zargon/deck", deckmod.new_deck(quest["id"], minus))
+        # The board's restart: the same start as Claude's load_quest, keeping the quest in play unless the
+        # call names another. Before any campaign the heroes play the starter kit and no campaign is stored.
+        current = store.get("game/state")
+        n = quest_number(current.data if current else None, args.get("quest"))
+        doc, _, _, _ = await start_quest(store, n, "server", create_campaign=False, clock=clock)
+        return doc
+    if action in ("buy", "equip"):
+        new, _, _ = await change(store, "server", lambda d: _armory(d, action, args), clock=clock)
     else:
-        assert current is not None
-        state = game_state(current)
-        deck_doc = store.get("zargon/deck")
-        out = apply_action(state, quest, action, args, fx, from_board, deck_doc.data if deck_doc else None)
-        if out.get("deck") and deck_doc:
-            # A treasure search drew a card: the deck first, then game/state (as resolve_request does), so a
-            # board flipping the card up never sees a state that has not drawn it.
-            await store.merge("zargon/deck", out["deck"], deck_doc.version)
-    state["rev"] = prev_rev + 1
-    state["by"] = "server"
-    return await store.set("game/state", state, current.version if current else None)
+        def run(d: Draft) -> None:
+            deck = d.read("zargon/deck")
+            out = run_action(d.state, d.quest, action, args, d.fx, from_board, deck)
+            if out.get("deck") and deck is not None:
+                # A treasure search drew a card: zargon/deck is stored with game/state, and the board hears
+                # about the deck first, so it never sees a state that has not drawn the card.
+                d.write("zargon/deck", out["deck"])
+        new, _, _ = await change(store, "server", run, clock=clock)
+    assert new is not None                         # change() stores nothing only when asked to stop on a ruling
+    return new
 
 
-async def _armory(store: DocStore, quest: dict[str, Any], current: Doc, action: str, args: dict[str, Any],
-                  prev_rev: int) -> Doc:
+def _armory(d: Draft, action: str, args: dict[str, Any]) -> None:
     """Buying and equipping between quests: change the campaign, then show the new stats in game/state."""
-    if current.data.get("phase") != "armory":
+    if d.state.get("phase") != "armory":
         raise Illegal("The armory is open between quests only.")
     hero = str(args.get("hero"))
-    if hero not in current.data["heroes"]:
+    if hero not in d.state["heroes"]:
         raise Illegal(f"No hero {hero!r}.")
-    cdoc = store.get("campaign")
-    campaign = campaign_of(cdoc) or camp.new_campaign()
+    campaign = cast(Campaign, d.read("campaign")) or camp.new_campaign()
     item = str(args.get("item"))
     line = camp.buy(campaign, hero, item) if action == "buy" else camp.equip(campaign, hero, item)
-    state = game_state(current)
-    camp.apply_to_state(state, quest, campaign)
-    log(state, line)
-    state["rev"], state["by"] = prev_rev + 1, "server"
-    await store.set("campaign", campaign, cdoc.version if cdoc else None)
-    return await store.set("game/state", state, current.version)
+    camp.apply_to_state(d.state, d.quest, campaign)
+    log(d.state, line)
+    d.write("campaign", campaign, "set")

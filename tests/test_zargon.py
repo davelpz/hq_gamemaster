@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from hqgm import dice
-from hqgm import zargon as zg
+from hqgm import gm_tools as zg
 from hqgm.rules import Illegal
 from hqgm.rules import zargon as rz
 from hqgm.rules.intents import new_game

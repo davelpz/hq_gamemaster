@@ -59,14 +59,18 @@ hq_gamemaster/
     deck.py                 treasure deck
     backups.py              round backups in saves/history/, --restore
     relay.py                stdio MCP relay to /mcp for Claude Desktop without Node
-    actions.py              runs a rules intent against the store (used by /ws act and MCP tools)
+    actions.py              the players' actions: REGISTRY, argument parsing (used by /ws act and MCP tools)
+    changes.py              the one write path: load, rules, after-change checks, stamp, one transaction;
+                            start_quest (section 4.1)
+    gm_tools.py             Zargon's checked tools over the store (was zargon.py); mcp_tools.py wraps them
     tts.py                  the server voice: text to WAV with Kokoro, cached (section 3.2)
     board.py                the fixed 26 x 19 board: rooms, regions, edge keys, walls
     roster.py               heroes and monster types from data/heroes.json and data/monsters.json
     migrations.py           save schema versions and the ordered steps that upgrade an old save
     cards.py                card data from data/cards.json: lookups, properties (flag), name normalisation
     rules/                  pure rules (section 7): figures.py and geometry.py at the bottom, then reveal,
-                            effects, turns, traps, allies, intents, combat, spells, items, search, zargon
+                            effects, turns, traps, allies, intents, combat, spells, items, search, zargon;
+                            after_change.py on top (events, settle, ending after every change)
   web/
     index.html  favicon.svg
     css/board.css
@@ -244,6 +248,19 @@ Store semantics (`hqgm/store.py`), identical to the artifact db:
 - `merge`: objects deep-merge, arrays replace, `{"__delete__": true}` removes a key;
 - `game/state.rev` is the board's own echo filter: the board ignores updates with `by == "board"` and
   `rev <= its rev`. The MCP `write_doc` tool bumps `rev` and sets `by = "zargon"` automatically.
+- `DocStore.transaction([Write...])` writes several documents all-or-nothing: every version is checked
+  first, then all are stored and saved once, then listeners hear about each (issue #73).
+
+**The one write path (issue #73, `hqgm/changes.py`).** Every change to game/state goes through
+`changes.change(store, by, fn)`: read game/state and the quest map, run `fn` on a `Draft` (a private copy of
+the state, the quest, `fx`, and `read`/`write` for other documents such as zargon/deck or the campaign), run
+`rules.after_change.after_change` (quest events, then `turns.settle`, then `ending.check`; nothing in the
+armory), and store game/state stamped `rev = old + 1` and `by` ("server" for the board, "zargon" for Claude)
+together with the draft's other writes in one transaction. The board's actions, the armory, every Zargon tool,
+resolve_request, end_quest and write_doc merges all use it. Two exceptions: a write_doc `set` of game/state
+(a repair or restore, stored stamped without the checks), and starting a quest, `changes.start_quest`
+(Claude's load_quest and the board's restart: deck, new campaign if any, and game/state in one transaction;
+the checks run on the first action).
 
 ### 4.2 Quest file format (`data/quests/questN.json`)
 
@@ -344,8 +361,9 @@ name -> help view of it): `new_game`, `roll_move`, `step` (one square; `last: tr
 move), `undo_move`, `open_door`, `attack`, `defend`, `request`, `end_turn`, `adjust_body`, and the later ones
 listed there (spells, items, traps, allies, the armory).
 The server checks each one (the same limits the board's disabled buttons used to enforce), rolls with
-`hqgm/dice.py`, writes the result with `rev = old + 1`, `by = "server"` and fx id `s<rev>`, then runs
-`rules.turns.settle` (next round once Zargon is done and no defense waits). The reply carries the new
+`hqgm/dice.py`, and stores the result through the one write path (section 4.1): the after-change checks
+(quest events, next round once Zargon is done and no defense waits, won or lost), then `rev = old + 1`,
+`by = "server"` and fx id `s<rev>`. The reply carries the new
 public state; every other tab gets it pushed. The board keeps `Sver` (`ui.Sver`, board/core.js) (the store version of its copy) so
 an older push never replaces a newer reply, and resets it on reconnect.
 
@@ -380,7 +398,7 @@ With these, the procedures in heroquest-gm-reference.md work unchanged: `db_get`
 
 ### 6.2 Target tools (M5 to M7)
 
-Designed so one `ZT` is about two calls and Claude cannot make an illegal move. Shipped in M5 (`hqgm/zargon.py`
+Designed so one `ZT` is about two calls and Claude cannot make an illegal move. Shipped in M5 (`hqgm/gm_tools.py`, named `zargon.py` until #73,
 over the store, pure rules in `hqgm/rules/zargon.py` and `rules/movement.py`, MCP wrappers in `mcp_tools.py`):
 `get_situation`, `monster_options`, `zargon_turn`, `narrate`, `gm_adjust`, `place_monster`. Every write is
 all-or-nothing (rules run on a copy) and stamped `by = "zargon"`; results carry `serverMs`.

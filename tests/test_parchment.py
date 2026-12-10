@@ -65,7 +65,7 @@ def test_starting_a_quest_reads_the_quest_file_again():
     """A copy of the quest stored long ago must not hide later fixes to the file (Dave, 7 Dec 2026: Quest 3 was
     replayed from a copy saved before quests had a ``win`` rule, and never noticed it was won). During a quest
     the stored copy stays, so the map does not change under a game in progress."""
-    from hqgm import zargon as zg
+    from hqgm import gm_tools as zg
     store = DocStore()
     stale = json.loads(QUESTS[0].read_text(encoding="utf-8"))
     stale.pop("win", None)

@@ -21,7 +21,7 @@ import asyncio
 import copy
 from pathlib import Path
 
-from hqgm import zargon
+from hqgm import gm_tools as zargon
 from hqgm.rules.reveal import reveal_all
 from hqgm.server import SAVES
 from hqgm.store import DocStore

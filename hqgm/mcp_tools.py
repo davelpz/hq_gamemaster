@@ -23,9 +23,10 @@ from mcp.server.mcpserver import MCPServer
 
 from . import actions, dice
 from . import deck as deckmod
-from . import zargon as zg
-from .rules import Illegal, turns
-from .store import DocStore, VersionConflict
+from . import gm_tools as zg
+from .changes import Draft, change, commit
+from .rules import Illegal
+from .store import DocStore, VersionConflict, deep_merge
 
 INSTRUCTIONS = """You are Zargon, game master for a HeroQuest (2021) table running on this local server.
 The players see the board in a browser tab served by the same process. They act on the board; the
@@ -73,13 +74,14 @@ def _fill_now(value: Any, now: int) -> Any:
     return value
 
 
-def _stamp_state(old: dict[str, Any], merged: dict[str, Any]) -> None:
-    """Every Zargon write to game/state gets a fresh rev and ``by = "zargon"``, and then the round rule
-    runs: when Zargon marks his turn done and no defense is waiting, the next round starts right away
-    (the board used to do this when it saw the write; since M4 browsers cannot write)."""
-    merged["rev"] = int(old.get("rev") or 0) + 1
-    merged["by"] = "zargon"
-    turns.settle(merged)
+def _raw_merge(data: dict[str, Any]) -> Any:
+    """The change a raw write_doc merge makes to game/state. It goes the one write path like every other change
+    (hqgm.changes): rev and by are stamped, and the after-change checks run, so the next round starts once
+    zargonDone is set and no defense waits, a quest note whose moment came plays, and a won or lost quest is
+    noticed (issue #73)."""
+    def run(d: Draft) -> None:
+        deep_merge(d.state, data)                              # type: ignore[arg-type]
+    return run
 
 
 def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
@@ -110,16 +112,29 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         """
         data = _fill_now(data, _now_ms())
         try:
-            if op == "set":
-                if path == "game/state":
-                    current = store.get(path)
-                    _stamp_state(current.data if current else {}, data)
+            current = store.get(path)
+            if path == "game/state" and op == "merge" and current is not None:
+                new, _, _ = await change(store, "zargon", _raw_merge(data), if_version=if_version)
+                assert new is not None
+                doc = new
+            elif path == "game/state":
+                # Replacing the whole state (or writing the first one) is a repair or a restore, not a move in
+                # the game, and the document may not be a whole game yet: stored stamped, without the
+                # after-change checks, which run on the next change.
+                if if_version is not None and if_version != (current.version if current else 0):
+                    raise VersionConflict(path, if_version, current.version if current else 0)
+                base = current
+                if op == "merge":
+                    data = {**(current.data if current else {}), **data}   # no state yet: nothing to merge into
+                doc = await commit(store, base, data, "zargon")           # type: ignore[arg-type]
+            elif op == "set":
                 doc = await store.set(path, data, if_version)
             else:
-                doc = await store.merge(path, data, if_version,
-                                        transform=_stamp_state if path == "game/state" else None)
+                doc = await store.merge(path, data, if_version)
         except VersionConflict as e:
             return {"ok": False, "error": "version_conflict", "message": str(e), "version": e.actual}
+        except Illegal as e:
+            return {"ok": False, "error": "illegal", "message": str(e)}
         out = {"ok": True, "path": path, "version": doc.version}
         if path == "game/state":
             out["rev"] = doc.data.get("rev")
