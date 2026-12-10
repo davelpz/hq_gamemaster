@@ -11,7 +11,9 @@ What it owns:
 * :func:`on_step`: what happens when a hero moves onto a square (the step itself is
   :func:`hqgm.rules.intents.step`).
 * :func:`jump` and :func:`disarm`: the two hero intents.
-* :func:`in_pit`, :func:`hero_dice`, :func:`monster_dice`: one fewer combat die in a pit.
+* :func:`hero_dice`, :func:`monster_dice`: one fewer combat die in a pit (:func:`hqgm.rules.figures.in_pit`).
+* :func:`jump_refusal`, :func:`disarm_refusal`: why a jump or a disarm is not allowed, shared by the intents
+  and the board's options (issue #76), like :func:`hqgm.rules.figures.search_refusal`.
 * :func:`spring_square`: what a trap does to whoever stands on it, hero or ally (the parts both share);
   :func:`spring` adds the hero's side (turn ends, step off rubble). Allies use it from hqgm.rules.allies.
 
@@ -19,7 +21,7 @@ The trap list lookups (:func:`hqgm.rules.figures.known_traps`, :func:`hqgm.rules
 figures module, because movement and every figure need them.
 
 What it does not own: monsters never spring traps (p.20) and jump pits freely (p.19); monster movement just
-treats rubble as blocked (:func:`hqgm.rules.movement.static_blockers`).
+treats rubble as blocked (:func:`hqgm.rules.figures.blocked_squares`).
 
 The rules as written (p.16-20), and the readings taken where the book is loose:
 * Pit: 1 Body, the pit tile goes down, the turn ends. In a pit a figure rolls one fewer combat die to attack
@@ -51,7 +53,17 @@ from ..board import cell_key
 from ..roster import has_ability
 from . import Illegal
 from . import effects as fx_
-from .figures import blocker_at, free_neighbours, hero_at, known_traps, label, monster_squares, rubble
+from .figures import (
+    ORTHOGONAL,
+    Blocker,
+    blocker_at,
+    free_neighbours,
+    hero_at,
+    in_pit,
+    known_traps,
+    label,
+    monster_squares,
+)
 from .geometry import can_melee, step_edge_blocks
 from .reveal import log, reveal_from
 from .schema import Ally, GameState, Hero, Monster, Quest, QuestTrap, Trap
@@ -83,11 +95,6 @@ def square_trap(state: GameState, quest: Quest, x: int, y: int) -> dict[str, Any
         return None
     k = known_traps(state).get(key)
     return {"kind": t["kind"], "known": bool(k), "sprung": bool(k and k.get("sprung"))}
-
-
-def in_pit(state: GameState, x: int, y: int) -> bool:
-    t = known_traps(state).get(cell_key(x, y))
-    return bool(t and t.get("kind") == "pit" and t.get("sprung"))
 
 
 def hero_dice(state: GameState, h: Hero | Ally, n: int) -> int:
@@ -274,11 +281,70 @@ def must_leave_block(state: GameState, hid: str) -> bool:
 
 # ----- the two intents -----
 
-def _adjacent_trap(state: GameState, quest: Quest, h: Hero, x: int, y: int) -> None:
+def _beside_trap(state: GameState, h: Hero, x: int, y: int) -> str | None:
+    """Why the hero is not right next to the trap on (x, y) (orthogonally, no wall or closed door between)."""
     if abs(x - h["x"]) + abs(y - h["y"]) != 1:
-        raise Illegal("Stand right next to the trap (not diagonally).")
+        return "Stand right next to the trap (not diagonally)."
     if step_edge_blocks(state.get("doors") or {}, h["x"], h["y"], x, y):
-        raise Illegal("A wall or a closed door is between you and the trap.")
+        return "A wall or a closed door is between you and the trap."
+    return None
+
+
+def _live_known_trap(state: GameState, x: int, y: int) -> Trap | None:
+    """The trap the heroes know on (x, y) that a figure can step on (not a chest trap, not disarmed)."""
+    key = cell_key(x, y)
+    t = known_traps(state).get(key)
+    if not t or t.get("kind") not in SQUARE_KINDS or key in (state.get("trapsGone") or []):
+        return None
+    return t
+
+
+def jump_refusal(state: GameState, hid: str, trap: tuple[int, int], to: tuple[int, int], blocker: Blocker) -> str | None:
+    """Why the hero may not jump the trap on ``trap`` to land on ``to``, or None (2 squares of movement; a trap
+    they know of, right next to them; land beside it on another side, on a free square; never over another
+    hero, who would share the pit if the jump fell short: Dave, 8 Dec 2026). ``blocker`` is what may stand on
+    the landing square (hqgm.rules.figures.Blocker): the intent passes the full map, the options game/state."""
+    h = state["heroes"][hid]
+    (tx, ty), (lx, ly) = trap, to
+    if fx_.has(h, "restrained"):
+        return "Held fast by the vines. Free yourself first."
+    if ((state.get("turn") or {}).get("moveLeft") or 0) < 2:
+        return "Jumping a trap takes 2 squares of movement."
+    t = _live_known_trap(state, tx, ty)
+    if not t:
+        return "There is no trap you know of on that square."
+    if t.get("kind") == "block" and t.get("sprung"):
+        return "Fallen rubble cannot be jumped."
+    why = _beside_trap(state, h, tx, ty)
+    if why:
+        return why
+    if abs(lx - tx) + abs(ly - ty) != 1 or (lx, ly) == (h["x"], h["y"]):
+        return "Land on a square right next to the trap, on another side than the one you jump from."
+    if step_edge_blocks(state.get("doors") or {}, tx, ty, lx, ly):
+        return "A wall or a closed door is in the way of that landing square."
+    what = blocker(lx, ly)
+    if what:
+        return f"You cannot land there: {what}."
+    if hero_at(state, lx, ly):
+        return "You cannot land on another hero."
+    if hero_at(state, tx, ty, except_hero=hid):
+        return "Another hero is on that square."
+    return None
+
+
+def jump_targets(state: GameState, hid: str, blocker: Blocker) -> list[dict[str, Any]]:
+    """Every jump the hero may make now: {"trap": [x, y], "to": [x, y]} for each known trap and landing square
+    :func:`jump_refusal` allows (the board's options)."""
+    h = state["heroes"][hid]
+    out = []
+    for t in known_traps(state).values():
+        if abs(t["x"] - h["x"]) + abs(t["y"] - h["y"]) != 1:
+            continue
+        for dx, dy in ORTHOGONAL:
+            to = (t["x"] + dx, t["y"] + dy)
+            if jump_refusal(state, hid, (t["x"], t["y"]), to, blocker) is None:
+                out.append({"trap": [t["x"], t["y"]], "to": list(to)})
+    return out
 
 
 def jump(state: GameState, quest: Quest, trap: list[int], to: list[int], hid: str,
@@ -287,27 +353,11 @@ def jump(state: GameState, quest: Quest, trap: list[int], to: list[int], hid: st
     h = state["heroes"][hid]
     turn = state["turn"]
     tx, ty, lx, ly = int(trap[0]), int(trap[1]), int(to[0]), int(to[1])
-    if fx_.has(h, "restrained"):
-        raise Illegal("Held fast by the vines. Free yourself first.")
-    if (turn.get("moveLeft") or 0) < 2:
-        raise Illegal("Jumping a trap takes 2 squares of movement.")
+    why = jump_refusal(state, hid, (tx, ty), (lx, ly), lambda x, y: blocker_at(state, quest, x, y))
+    if why:
+        raise Illegal(why)
     t = square_trap(state, quest, tx, ty)
-    if not t or not t["known"]:
-        raise Illegal("There is no trap you know of on that square.")
-    if t["kind"] == "block" and t["sprung"]:
-        raise Illegal("Fallen rubble cannot be jumped.")
-    _adjacent_trap(state, quest, h, tx, ty)
-    if abs(lx - tx) + abs(ly - ty) != 1 or (lx, ly) == (h["x"], h["y"]):
-        raise Illegal("Land on a square right next to the trap, on another side than the one you jump from.")
-    if step_edge_blocks(state.get("doors") or {}, tx, ty, lx, ly):
-        raise Illegal("A wall or a closed door is in the way of that landing square.")
-    blocker = blocker_at(state, quest, lx, ly)
-    if blocker or cell_key(lx, ly) in rubble(state):
-        raise Illegal(f"You cannot land there: {blocker or 'fallen rubble'}.")
-    if hero_at(state, lx, ly):
-        raise Illegal("You cannot land on another hero.")
-    if hero_at(state, tx, ty, except_hero=hid):
-        raise Illegal("Another hero is on that square.")
+    assert t is not None                          # jump_refusal found a live trap the heroes know there
     roll = dice.roll_combat(1)
     state["dice"] = {"label": f"{label(hid)} jumps", "combat": roll, "mark": "skull"}
     turn["noUndo"] = True
@@ -338,6 +388,35 @@ def jump(state: GameState, quest: Quest, trap: list[int], to: list[int], hid: st
     return {"jumped": True, "roll": roll, "at": [lx, ly]}
 
 
+def disarm_refusal(state: GameState, hid: str, trap: tuple[int, int]) -> str | None:
+    """Why the hero may not disarm the trap on ``trap`` now, or None: an action, for a hero with the ``disarm``
+    ability (the Dwarf) or a Tool Kit, on a trap they have found that has not been sprung, standing right next
+    to it (a chest trap: next to the chest, diagonally too), with nobody on it. Everything it reads is in
+    game/state, so the intent and the board's options call it the same way (issue #76: the board used to offer
+    a disarm to a hero held by vines)."""
+    h = state["heroes"][hid]
+    if (state.get("turn") or {}).get("actionDone"):
+        return "You have already taken your action this turn."
+    if not has_ability(hid, "disarm") and not _has_tool_kit(state, hid):
+        return "Only the Dwarf, or a hero with a Tool Kit, can disarm traps."
+    tx, ty = trap
+    k = known_traps(state).get(cell_key(tx, ty))
+    if not k or k.get("sprung"):
+        return "You can only disarm a trap you have found and that has not been sprung."
+    if fx_.has(h, "restrained"):
+        return "Held fast by the vines. Free yourself first."
+    if k["kind"] == "chest":
+        if not can_melee(state.get("doors") or {}, h["x"], h["y"], tx, ty):
+            return "Stand right next to the chest to disarm it."
+        return None
+    why = _beside_trap(state, h, tx, ty)
+    if why:
+        return why
+    if hero_at(state, tx, ty) or cell_key(tx, ty) in monster_squares(state):
+        return "Someone is standing on that trap."
+    return None
+
+
 def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
            fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """Disarm a trap the heroes know about (an action). A hero with the ``disarm`` ability (the Dwarf)
@@ -345,25 +424,13 @@ def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
     h = state["heroes"][hid]
     turn = state["turn"]
     who = label(hid)
-    if turn.get("actionDone"):
-        raise Illegal("You have already taken your action this turn.")
-    natural = has_ability(hid, "disarm")
-    if not natural and not _has_tool_kit(state, hid):
-        raise Illegal("Only the Dwarf, or a hero with a Tool Kit, can disarm traps.")
     tx, ty = int(trap[0]), int(trap[1])
+    why = disarm_refusal(state, hid, (tx, ty))
+    if why:
+        raise Illegal(why)
+    natural = has_ability(hid, "disarm")
     key = cell_key(tx, ty)
-    k = known_traps(state).get(key)
-    if not k or k.get("sprung"):
-        raise Illegal("You can only disarm a trap you have found and that has not been sprung.")
-    if fx_.has(h, "restrained"):
-        raise Illegal("Held fast by the vines. Free yourself first.")
-    if k["kind"] == "chest":
-        if not can_melee(state.get("doors") or {}, h["x"], h["y"], tx, ty):
-            raise Illegal("Stand right next to the chest to disarm it.")
-    else:
-        _adjacent_trap(state, quest, h, tx, ty)
-        if hero_at(state, tx, ty) or cell_key(tx, ty) in monster_squares(state):
-            raise Illegal("Someone is standing on that trap.")
+    k = known_traps(state)[key]
     roll = dice.roll_combat(1)
     state["dice"] = {"label": f"{who} disarms", "combat": roll, "mark": "black" if natural else "skull"}
     turn["noUndo"] = True

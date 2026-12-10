@@ -67,7 +67,7 @@ from . import Illegal, equipment
 from . import effects as fx_
 from .allies import add_ally
 from .combat import attack_now, hero_weapons
-from .figures import furniture_in_place, label, occupied, static_blockers
+from .figures import blocked_squares, furniture_in_place, label, occupied
 from .geometry import can_melee
 from .reveal import QUEST_MONSTER_FIELDS, find_secret_door, log, reveal_all
 from .schema import GameState, Monster, Note, Quest, QuestEffect
@@ -195,7 +195,7 @@ def _move_furniture(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     if piece is None:
         raise Illegal(f"Note {c.letter}: there is no furniture {fid!r} on the board.")
     others: Quest = {**c.quest, "furniture": [f for f in c.quest.get("furniture", []) if f["id"] != fid]}
-    taken = static_blockers(others, c.state) | occupied(c.state)
+    taken = blocked_squares(c.state, others) | occupied(c.state)
     for x, y in e["to"]:
         cells = {f"{x + dx},{y + dy}" for dx in range(piece.get("w", 1)) for dy in range(piece.get("h", 1))}
         if not cells & taken:

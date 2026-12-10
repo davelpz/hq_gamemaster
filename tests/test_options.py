@@ -195,3 +195,129 @@ def test_searches_the_rules_forbid_are_greyed_out_with_the_reason():
     assert t["searchWhy"] == {"treasure": "You have already searched this room for treasure.", "secret": None, "traps": None}
     s["heroes"]["dwarf"].update(x=3, y=18)
     assert op.turn_options(s)["searchWhy"]["treasure"] == "Search for treasure inside a room."
+
+
+# ----- the options and the intents agree (issue #76) -----
+# Both call one refusal function per action, the options with what the heroes know and the intents with the full
+# quest map. With nothing hidden (the whole of room O revealed) the two must offer and allow exactly the same.
+
+import copy as _copy  # noqa: E402
+import itertools  # noqa: E402
+
+import pytest  # noqa: E402
+
+from hqgm import dice  # noqa: E402
+from hqgm.rules import Illegal, intents, traps  # noqa: E402
+from hqgm.rules.reveal import reveal_room  # noqa: E402
+
+# Room O of Quest 1 (x 1-4, y 14-17, the stairway at 1-2, 14-15) with a pit, a spear and a falling block.
+QT = _copy.deepcopy(QUEST)
+QT["traps"] = [{"x": 3, "y": 15, "kind": "pit"}, {"x": 3, "y": 16, "kind": "spear"}, {"x": 4, "y": 16, "kind": "block"}]
+TRAPS = {"3,15": "pit", "3,16": "spear", "4,16": "block"}
+
+
+class _White:
+    def choice(self, seq):
+        return "white"
+
+    def randint(self, a, b):
+        return 6
+
+
+@pytest.fixture
+def white_dice():
+    prev = dice.set_rng(_White())
+    yield
+    dice.set_rng(prev)
+
+
+def room_o(hero: str, at: tuple[int, int], *, sprung: str | None = None, others: dict | None = None,
+           moves: int = 4, restrained: bool = False) -> dict:
+    """``hero``'s turn at ``at`` in room O, every trap there found (``sprung``: that one sprung), the room revealed,
+    the other heroes at ``others`` or far away."""
+    s = turn_of(hero, moves=moves)
+    reveal_room(s, QT, "O")
+    s.pop("seenCells", None)                     # no fog: the planner may use every square
+    for hid, xy in zip([h for h in s["order"] if h != hero], [(10, 1), (12, 1), (14, 1)], strict=True):
+        s["heroes"][hid].update(x=xy[0], y=xy[1])
+    for hid, xy in (others or {}).items():
+        s["heroes"][hid].update(x=xy[0], y=xy[1])
+    s["heroes"][hero].update(x=at[0], y=at[1])
+    s["traps"] = {k: {"x": int(k.split(",")[0]), "y": int(k.split(",")[1]), "kind": kind, "sprung": k == sprung}
+                  for k, kind in TRAPS.items()}
+    if restrained:
+        s["heroes"][hero]["effects"] = [{"kind": "restrained", "src": "Creeping Grasp"}]
+    return s
+
+
+def allowed(fn) -> bool:
+    try:
+        fn()
+    except Illegal:
+        return False
+    return True
+
+
+SCENES = [
+    # (hero, where, pit sprung?, other heroes, restrained)
+    ("dwarf", (2, 15), None, {}, False),
+    ("dwarf", (3, 14), None, {}, False),
+    ("dwarf", (4, 15), "3,15", {}, False),
+    ("dwarf", (2, 15), "3,15", {"elf": (3, 15)}, False),       # a hero down in the pit
+    ("dwarf", (3, 17), None, {"elf": (4, 15)}, False),
+    ("dwarf", (2, 16), None, {}, True),                        # held by vines
+    ("barbarian", (4, 15), None, {"wizard": (4, 14)}, False),
+]
+
+
+@pytest.mark.parametrize("hero,at,sprung,others,restrained", SCENES)
+def test_jumps_offered_are_exactly_the_jumps_allowed(white_dice, hero, at, sprung, others, restrained):
+    s = room_o(hero, at, sprung=sprung, others=others, restrained=restrained)
+    offered = {(tuple(j["trap"]), tuple(j["to"])) for j in op.turn_options(s)["jumps"]}
+    tries = [((tx, ty), (tx + dx, ty + dy)) for k in TRAPS for tx, ty in [map(int, k.split(","))]
+             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+    ok = {(t, to) for t, to in tries if allowed(lambda t=t, to=to: traps.jump(_copy.deepcopy(s), QT, list(t), list(to), hero))}
+    assert offered == ok
+
+
+@pytest.mark.parametrize("hero,at,sprung,others,restrained", SCENES)
+def test_disarms_offered_are_exactly_the_disarms_allowed(white_dice, hero, at, sprung, others, restrained):
+    s = room_o(hero, at, sprung=sprung, others=others, restrained=restrained)
+    offered = {(d["x"], d["y"]) for d in op.turn_options(s)["disarm"]}
+    ok = {xy for k in TRAPS for xy in [tuple(map(int, k.split(",")))]
+          if allowed(lambda xy=xy: traps.disarm(_copy.deepcopy(s), QT, list(xy), hero))}
+    assert offered == ok
+
+
+@pytest.mark.parametrize("hero,at,sprung,others,restrained", SCENES)
+def test_first_steps_planned_are_exactly_the_steps_allowed(white_dice, hero, at, sprung, others, restrained):
+    """Every square next to the hero the planner would path through is a step the server takes, and back."""
+    s = room_o(hero, at, sprung=sprung, others=others, restrained=restrained)
+    move = op.turn_options(s)["move"] or {"prev": {}}
+    first = {k for k, p in move["prev"].items() if p == f"{at[0]},{at[1]}"}
+    ok = {f"{x},{y}" for x, y in ((at[0] + dx, at[1] + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+          if allowed(lambda x=x, y=y: intents.step(_copy.deepcopy(s), QT, [x, y], hero))}
+    assert first == ok
+
+
+def test_doors_offered_are_exactly_the_doors_allowed():
+    # Quest 1's doors V:5:2 (squares 4,2 and 5,2) and V:9:2 (8,2 and 9,2); the hero beside one, both or neither.
+    for (x, y), door_state in itertools.product([(4, 2), (5, 2), (8, 2), (6, 2), (3, 17)], ["closed", "open"]):
+        s = corridor()
+        s["heroes"]["barbarian"].update(x=x, y=y)
+        s["doors"] = {"V:5:2": door_state, "V:9:2": "closed"}
+        offered = set(op.turn_options(s)["doors"])
+        ok = {k for k in s["doors"] if allowed(lambda k=k, s=s: intents.open_door(_copy.deepcopy(s), QUEST, k))}
+        assert offered == ok, (x, y, door_state)
+
+
+def test_a_hero_held_by_vines_is_not_offered_a_disarm():
+    """Issue #76: the board offered it and the server refused (the drift this module's shared checks end)."""
+    s = room_o("dwarf", (2, 15), restrained=True)
+    assert op.turn_options(s)["disarm"] == []
+
+
+def test_the_planner_never_paths_through_a_pit_with_a_hero_in_it():
+    """Issue #76: the server refuses that step, so a planned move used to stop halfway."""
+    s = room_o("dwarf", (2, 15), sprung="3,15", others={"elf": (3, 15)})
+    assert "3,15" not in op.turn_options(s)["move"]["prev"]

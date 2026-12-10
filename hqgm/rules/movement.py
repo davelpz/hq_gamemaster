@@ -21,7 +21,7 @@ from collections import deque
 from typing import Any
 
 from ..board import cell_key, door_cells, in_bounds
-from .figures import ally_squares, hero_squares, living_allies, monster_squares, static_blockers
+from .figures import ally_squares, blocked_squares, hero_squares, living_allies, monster_squares
 from .geometry import can_melee, step_edge_blocks
 from .schema import GameState, Quest
 
@@ -57,7 +57,7 @@ def _monster_bfs(state: GameState, quest: Quest, mid: str,
     m = state["monsters"][mid]
     doors = state.get("doors") or {}
     heroes = hero_squares(state) | ally_squares(state)    # an ally (Sir Ragnar) blocks monsters like a hero
-    blocked = (blockers if blockers is not None else static_blockers(quest, state)) | heroes
+    blocked = (blockers if blockers is not None else blocked_squares(state, quest)) | heroes
     start = (m["x"], m["y"])
     dist, prev = {cell_key(*start): 0}, {}
     queue = deque([start])

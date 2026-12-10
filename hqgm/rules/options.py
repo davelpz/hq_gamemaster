@@ -8,8 +8,14 @@ as ``options``; it is never stored.
 
 It reads **only game/state**, never the private quest map, so it cannot tell the players anything they do not
 already know: a hidden monster or blocked square is not avoided here; the server refuses the step when it is
-sent and the board re-renders with it revealed, exactly as before. The step, attack, jump and disarm intents
-still check everything (hqgm.rules.intents, combat, traps); these options are a guide, not the rules.
+sent and the board re-renders with it revealed, exactly as before.
+
+Where a rule decides both what is offered and what is allowed, both sides call one refusal function (issue #76,
+the #62 pattern): a step (:func:`hqgm.rules.figures.hero_step_refusal`, where a move may end), a door, a jump, a
+disarm, a search. Each takes what it may know as an argument: here only game/state (``public_blocker_at``,
+``_public_sight``), in the intent the full map. A few things stay guide-only, never rules: the planner does not
+path through a known trap (step onto it on purpose, or jump it), through fog, or into solid rock at the end of
+a Pass Through Rock move (allowed, and fatal).
 
 Shape (``None`` parts are left out by the board)::
 
@@ -38,40 +44,32 @@ from collections import deque
 from typing import Any
 
 from .. import cards, roster
-from ..board import cell_key, door_cells, in_bounds, parse_edge
+from ..board import cell_key, in_bounds
 from . import effects as fx_
 from . import equipment
 from .combat import FISTS, hero_weapons
 from .figures import (
     ORTHOGONAL,
-    ally_at,
+    door_refusal,
     hero_at,
+    hero_step_refusal,
     known_traps,
     label,
     living_allies,
     monster_squares,
+    move_end_refusal,
     on_stairs,
-    rubble,
+    public_blocker_at,
     search_refusal,
+    step_refusal,
 )
-from .geometry import can_melee, can_melee_diagonal, los, step_edge_blocks
+from .geometry import can_melee, can_melee_diagonal, los
 from .items import ITEMS, WORN_SLOTS
 from .reveal import explored
 from .schema import GameState, Hero, Monster
+from .traps import disarm_refusal, jump_targets
 
 # ----- what the heroes can see of the map -----
-
-
-def _public_blocked(state: GameState) -> set[str]:
-    """Squares the heroes know nobody can enter: rock outside the quest, revealed blocked squares, furniture
-    on the board and fallen rubble. Not monsters or heroes (each caller decides about those)."""
-    out = set((state.get("board") or {}).get("rock") or [])
-    out |= {cell_key(b["x"], b["y"]) for b in (state.get("blocked") or {}).values()}
-    for f in (state.get("furniture") or {}).values():
-        for dy in range(f.get("h", 1)):
-            for dx in range(f.get("w", 1)):
-                out.add(cell_key(f["x"] + dx, f["y"] + dy))
-    return out | rubble(state)
 
 
 def _trap_stops(state: GameState) -> set[str]:
@@ -106,9 +104,10 @@ def _bfs(state: GameState, x0: int, y0: int, left: int, passable: Any) -> tuple[
 def hero_reach(state: GameState, hid: str) -> dict[str, Any] | None:
     """Where the active hero can end a move with what is left of their roll, and the path to each square.
 
-    Vines (Creeping Grasp) hold the hero in place; Pass Through Rock ignores walls (but never ends in solid
-    rock); Veil of Mist passes monsters (but never ends on one). A hero may pass over other heroes and allies
-    but not stop on them, except on the stairway.
+    Each step is one the step intent would take from what the heroes know (:func:`figures.hero_step_refusal`):
+    vines hold the hero in place, Pass Through Rock ignores walls and rock, Veil of Mist passes monsters, and
+    nobody steps into a pit another hero is down in. A move ends where :func:`figures.move_end_refusal` allows
+    (not on another hero but on the stairway, not on an ally), and never on a monster or in solid rock.
     """
     h = state["heroes"][hid]
     turn = state.get("turn") or {}
@@ -116,32 +115,27 @@ def hero_reach(state: GameState, hid: str) -> dict[str, Any] | None:
     if left <= 0:
         return None
     walls_off, veil = fx_.has(h, "passThroughRock"), fx_.has(h, "veilOfMist")
-    doors = state.get("doors") or {}
     rock = set((state.get("board") or {}).get("rock") or [])
-    blocked = _public_blocked(state) - (rock if walls_off else set())
     stops, monsters, known = _trap_stops(state), monster_squares(state), explored(state)
 
+    def blocker(x: int, y: int) -> str | None:
+        return public_blocker_at(state, x, y, through_rock=walls_off, through_monsters=veil)
+
     def passable(x: int, y: int, nx: int, ny: int, d: int) -> bool:
-        k = cell_key(nx, ny)
         if d > 0 and cell_key(x, y) in stops:
-            return False                       # a known trap: step onto it, never through it
-        if not walls_off and step_edge_blocks(doors, x, y, nx, ny):
-            return False
-        if k in blocked or (not veil and k in monsters):
-            return False
-        return not (known is not None and not walls_off and k not in known)
+            return False                       # a known trap: step onto it, never through it (guide only)
+        if known is not None and not walls_off and cell_key(nx, ny) not in known:
+            return False                       # fog: plan only through what the heroes have explored
+        return hero_step_refusal(state, hid, (x, y), (nx, ny), blocker, through_rock=walls_off) is None
 
     dist, prev = _bfs(state, h["x"], h["y"], left, passable)
     ends = []
     for k, d in dist.items():
-        if d == 0:
+        if d == 0 or k in monsters or k in rock:
             continue
         x, y = (int(v) for v in k.split(","))
-        if (hero_at(state, x, y, except_hero=hid) or ally_at(state, x, y)) and not on_stairs(state, x, y):
-            continue
-        if k in monsters or k in rock:
-            continue
-        ends.append(k)
+        if move_end_refusal(state, hid, x, y) is None:
+            ends.append(k)
     return {"ends": ends, "prev": prev}
 
 
@@ -152,16 +146,16 @@ def ally_reach(state: GameState, aid: str) -> dict[str, Any] | None:
     left = int((state.get("turn") or {}).get("allyLeft") or 0)
     if not a or left <= 0:
         return None
-    doors = state.get("doors") or {}
-    blocked = _public_blocked(state) | _trap_stops(state)
-    monsters, known = monster_squares(state), explored(state)
+    stops, known = _trap_stops(state), explored(state)
     allies = {cell_key(o["x"], o["y"]) for o in living_allies(state)}
 
     def passable(x: int, y: int, nx: int, ny: int, d: int) -> bool:
+        # The step every figure shares (hqgm.rules.allies.step checks the same with the full map), then his own:
+        # never onto a known trap or another ally.
         k = cell_key(nx, ny)
-        if step_edge_blocks(doors, x, y, nx, ny) or k in blocked or k in monsters or k in allies:
+        if step_refusal(state, (x, y), (nx, ny), lambda bx, by: public_blocker_at(state, bx, by)) is not None:
             return False
-        return not (known is not None and k not in known)
+        return k not in stops and k not in allies and not (known is not None and k not in known)
 
     dist, prev = _bfs(state, a["x"], a["y"], left, passable)
     ends = []
@@ -175,56 +169,16 @@ def ally_reach(state: GameState, aid: str) -> dict[str, Any] | None:
 # ----- traps -----
 
 def jumps(state: GameState, hid: str) -> list[dict[str, Any]]:
-    """Where the hero can land by jumping a known trap next to them (2 squares of movement)."""
-    h = state["heroes"][hid]
-    if int((state.get("turn") or {}).get("moveLeft") or 0) < 2 or fx_.has(h, "restrained"):
-        return []
-    doors = state.get("doors") or {}
-    blocked, monsters = _public_blocked(state), monster_squares(state)
-    out = []
-    for t in known_traps(state).values():
-        if t.get("kind") == "chest" or (t.get("kind") == "block" and t.get("sprung")):
-            continue
-        if abs(t["x"] - h["x"]) + abs(t["y"] - h["y"]) != 1 or step_edge_blocks(doors, h["x"], h["y"], t["x"], t["y"]):
-            continue
-        # No jumping a trap another hero stands on (a hero in a sprung pit): falling short would put two heroes
-        # in one pit (Dave, 8 Dec 2026). traps.jump refuses it too; the board must not offer it.
-        if hero_at(state, t["x"], t["y"], except_hero=hid):
-            continue
-        for dx, dy in ORTHOGONAL:
-            lx, ly = t["x"] + dx, t["y"] + dy
-            k = cell_key(lx, ly)
-            if not in_bounds(lx, ly) or (lx, ly) == (h["x"], h["y"]):
-                continue
-            if step_edge_blocks(doors, t["x"], t["y"], lx, ly) or k in blocked or k in monsters or hero_at(state, lx, ly):
-                continue
-            out.append({"trap": [t["x"], t["y"]], "to": [lx, ly]})
-    return out
+    """Where the hero can land by jumping a known trap next to them: every jump
+    :func:`hqgm.rules.traps.jump_refusal` allows from what the heroes know."""
+    return jump_targets(state, hid, lambda x, y: public_blocker_at(state, x, y))
 
 
 def disarmable(state: GameState, hid: str) -> list[dict[str, Any]]:
-    """Found, unsprung traps the hero could disarm now: with the ``disarm`` ability (the Dwarf) or a Tool
-    Kit, as their action."""
-    h = state["heroes"][hid]
-    turn = state.get("turn") or {}
-    kit = "Tool Kit" in (state.get("items") or {}).get(hid, [])
-    if turn.get("actionDone") or not (roster.has_ability(hid, "disarm") or kit):
-        return []
-    doors = state.get("doors") or {}
-    monsters = monster_squares(state)
-    out = []
-    for t in known_traps(state).values():
-        if t.get("sprung"):
-            continue
-        if t.get("kind") == "chest":
-            ok = can_melee(doors, h["x"], h["y"], t["x"], t["y"])
-        else:
-            ok = (abs(t["x"] - h["x"]) + abs(t["y"] - h["y"]) == 1
-                  and not step_edge_blocks(doors, h["x"], h["y"], t["x"], t["y"])
-                  and cell_key(t["x"], t["y"]) not in monsters and not hero_at(state, t["x"], t["y"]))
-        if ok:
-            out.append({"x": t["x"], "y": t["y"], "kind": t.get("kind")})
-    return out
+    """Found, unsprung traps the hero could disarm now: every one :func:`hqgm.rules.traps.disarm_refusal`
+    allows (the Dwarf, or a Tool Kit, as their action)."""
+    return [{"x": t["x"], "y": t["y"], "kind": t.get("kind")} for t in known_traps(state).values()
+            if disarm_refusal(state, hid, (t["x"], t["y"])) is None]
 
 
 # ----- attacks -----
@@ -236,7 +190,7 @@ def _weapon_card(name: str) -> dict[str, Any]:
 def _public_sight(state: GameState, a: tuple[int, int], b: tuple[int, int]) -> bool:
     """Line of sight from what the heroes know (walls, doors, revealed blocked squares, figures). The attack
     itself checks against the full map, so a shot past a square nobody has seen yet may still be refused."""
-    blocked = {cell_key(o["x"], o["y"]) for o in (state.get("blocked") or {}).values()}
+    blocked = {cell_key(o["x"], o["y"]) for o in (state.get("blocked") or {}).values()}   # sight: no rock, no furniture
     figures = ({cell_key(h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive")}
                | monster_squares(state) | {cell_key(o["x"], o["y"]) for o in living_allies(state)})
     return los(state.get("doors") or {}, blocked, a[0], a[1], b[0], b[1], figures)
@@ -351,7 +305,7 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
         return out
     doors = state.get("doors") or {}
     out["move"] = hero_reach(state, hid)
-    out["doors"] = [k for k, st in doors.items() if st == "closed" and _beside_door(h, k)]
+    out["doors"] = [k for k in doors if door_refusal(state, hid, k) is None]
     out["jumps"] = jumps(state, hid)
     out["disarm"] = disarmable(state, hid)
     out["attacks"] = {mid: opts for mid, m in (state.get("monsters") or {}).items() if (opts := attacks(state, h, m))}
@@ -370,13 +324,6 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
     out["pickUp"] = [fid for fid, f in (state.get("furniture") or {}).items()
                      if f.get("carry") and not h.get("carrying") and can_melee(doors, h["x"], h["y"], f["x"], f["y"])]
     return out
-
-
-def _beside_door(h: Hero, key: str) -> bool:
-    """Is the hero on one of the two squares either side of the door?"""
-    d, x, y = parse_edge(key)
-    ax, ay, bx, by = door_cells(d, x, y)
-    return (h["x"], h["y"]) in ((ax, ay), (bx, by))
 
 
 def hero_options(state: GameState) -> dict[str, Any]:
