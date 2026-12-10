@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 
-from .actions import ensure_quest, quest_number
+from .changes import ensure_quest, quest_number
 from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, events, intents
 from .rules.allies import add_ally
 from .rules.schema import GameState

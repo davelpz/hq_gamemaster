@@ -35,8 +35,9 @@ async def exercise(s: ClientSession) -> None:
 
     seeded = payload(await s.call_tool("get_doc", {"path": "game/state"}))
     assert seeded["exists"] and seeded["data"]["board"]["name"] == "The Trial"   # the server seeds a game (M3)
+    # A whole-state replace (a repair): a real game, since every later change runs the after-change checks on it.
     created = payload(await s.call_tool("write_doc", {"path": "game/state", "op": "set",
-                                                      "data": {"round": 1, "phase": "heroes", "log": []}}))
+                                                      "data": {**seeded["data"], "round": 1, "log": []}}))
     assert created["ok"] and created["rev"] == seeded["data"]["rev"] + 1
 
     state = payload(await s.call_tool("get_doc", {"path": "game/state"}))

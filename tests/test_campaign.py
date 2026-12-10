@@ -138,7 +138,7 @@ def test_throwing_one_of_two_daggers_keeps_the_other():
 # ----- the whole loop over the server -----
 
 def test_end_quest_armory_and_next_quest_over_the_server(tmp_path):
-    from hqgm import zargon as zg
+    from hqgm import gm_tools as zg
     with TestClient(create_app(tmp_path / "session.json")) as c, c.websocket_connect("/ws") as ws:
         store = c.app.state.store
         c.portal.call(store.merge, "game/state", {"heroes": {"barbarian": {"gold": 300}}})

@@ -15,7 +15,7 @@ A note can also *do* things, as a list of effects, and say *when* they happen:
 * ``{"enter": "D"}``: a living hero stands in the room holding letter D (Quest 12: the Witch Lord wakes);
 * ``{"killed": ["dw1", "dw2"]}``: every one of those monsters is dead (Quests 6, 11, 14: prizes).
 Each is a fact game/state already records, so :func:`check` runs after every action (hqgm.actions,
-hqgm.zargon) and plays each due note once (its letter goes into ``notesTaken``).
+hqgm.gm_tools) and plays each due note once (its letter goes into ``notesTaken``).
 
 ``do`` effects (:data:`EFFECTS`; each takes the effect dict and a :class:`Ctx`):
 * ``revealAll`` (``openDoors``): every room, monster and door appears (Quest 2's alarm);

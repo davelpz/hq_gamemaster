@@ -20,12 +20,12 @@ A quest without ``win`` is left to Claude, as before.
 (:func:`escape`): ``escaped`` and no longer ``alive``, so nothing else treats them as on the board (no turn,
 no blocking, no attacks), but they count as a survivor at the end (hqgm.rules.campaign).
 
-:func:`check` runs after every action (hqgm.actions, hqgm.zargon) and keeps ``questOver`` up to date:
+:func:`check` runs after every action (hqgm.rules.after_change, on every write path) and keeps ``questOver`` up to date:
 {"outcome": "won" | "failed", "why"} while the quest can be ended, gone when it can no longer be (a hero
 stepped off the stairs). The server does not end the quest itself: Claude does, with its closing words, when
 the players say go (hqgm.rules.zargon.next_step says "end_quest"). Every hero dead is "failed".
 
-What it does not own: ending the quest (hqgm.rules.campaign.end_quest, hqgm.zargon.end_quest).
+What it does not own: ending the quest (hqgm.rules.campaign.end_quest, hqgm.gm_tools.end_quest).
 """
 
 from __future__ import annotations

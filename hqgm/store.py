@@ -11,6 +11,9 @@ keep working unchanged:
     - lists and scalars replace wholesale;
     - a value of ``{"__delete__": true}`` removes that key.
 * Both accept ``if_version``. A mismatch raises :class:`VersionConflict` (the old HTTP 409).
+* :meth:`DocStore.transaction` writes several documents all-or-nothing: every version is checked before
+  anything changes, so a conflict on one leaves all of them as they were (issue #73). ``set`` and ``merge``
+  are one-write transactions.
 * Listeners are called after every successful write, which is how browser tabs get live updates.
 * The whole store is saved to one JSON file after each write (atomic replace), and reloaded on start.
 
@@ -29,7 +32,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 log = logging.getLogger("hqgm.store")
 
@@ -59,6 +62,18 @@ class Doc:
     def to_wire(self, path: str) -> dict[str, Any]:
         """Shape used by the WebSocket protocol and the MCP tools."""
         return {"path": path, "exists": True, "version": self.version, "data": self.data}
+
+
+@dataclass(frozen=True)
+class Write:
+    """One write in a :meth:`DocStore.transaction`: replace (``"set"``) or deep-merge (``"merge"``) ``data``
+    into the document at ``path``, refused with :class:`VersionConflict` unless it is at ``if_version``
+    (None: no check)."""
+
+    path: str
+    data: Mapping[str, Any]
+    op: Literal["set", "merge"] = "set"
+    if_version: int | None = None
 
 
 def deep_merge(dst: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -183,42 +198,45 @@ class DocStore:
 
     # ----- writes -----
 
-    def _check(self, path: str, if_version: int | None) -> Doc | None:
-        current = self._docs.get(path)
-        if if_version is not None:
-            actual = current.version if current else 0
-            if actual != if_version:
-                raise VersionConflict(path, if_version, actual)
-        return current
+    async def transaction(self, writes: list[Write]) -> dict[str, Doc]:
+        """Apply ``writes`` all-or-nothing and return the new document at each path written.
+
+        Under the lock: check every ``if_version`` against the store as it was before the transaction, build
+        every new document, and only then put them all in place and save once. A conflict anywhere raises
+        before anything changes. Listeners hear about each path once, after the lock is released, in the
+        order the paths were first written (a board sees zargon/deck before the game/state that drew from it).
+        Two writes to one path apply in order; the version goes up by one per write."""
+        if not writes:
+            return {}
+        async with self._lock:
+            for w in writes:
+                if w.if_version is not None:
+                    current = self._docs.get(w.path)
+                    actual = current.version if current else 0
+                    if actual != w.if_version:
+                        raise VersionConflict(w.path, w.if_version, actual)
+            staged: dict[str, Doc] = {}
+            for w in writes:
+                current = staged.get(w.path) or self._docs.get(w.path)
+                version = (current.version if current else 0) + 1
+                if w.op == "merge":
+                    data = deep_merge(copy.deepcopy(current.data) if current else {}, dict(w.data))
+                else:
+                    data = _strip_deletes(copy.deepcopy(dict(w.data)))
+                staged[w.path] = Doc(data, version)
+            self._docs.update(staged)
+            self._save()
+        for path in staged:
+            await self._notify(path)
+        return staged
 
     async def set(self, path: str, data: Mapping[str, Any], if_version: int | None = None) -> Doc:
         """Replace a document. Creates it when missing. ``data`` may be a TypedDict (hqgm.rules.schema)."""
-        async with self._lock:
-            current = self._check(path, if_version)
-            doc = Doc(_strip_deletes(copy.deepcopy(data)), (current.version if current else 0) + 1)
-            self._docs[path] = doc
-            self._save()
-        await self._notify(path)
-        return doc
+        return (await self.transaction([Write(path, data, "set", if_version)]))[path]
 
-    async def merge(self, path: str, patch: dict[str, Any], if_version: int | None = None,
-                    transform: Callable[[dict[str, Any], dict[str, Any]], None] | None = None) -> Doc:
-        """Deep-merge ``patch`` into a document. Creates it when missing.
-
-        ``transform(old_data, merged_data)`` may adjust the merged result before it is stored
-        (used by the MCP layer to bump ``rev`` and stamp ``by`` on ``game/state``).
-        """
-        async with self._lock:
-            current = self._check(path, if_version)
-            old = current.data if current else {}
-            merged = deep_merge(copy.deepcopy(old), patch)
-            if transform:
-                transform(old, merged)
-            doc = Doc(merged, (current.version if current else 0) + 1)
-            self._docs[path] = doc
-            self._save()
-        await self._notify(path)
-        return doc
+    async def merge(self, path: str, patch: dict[str, Any], if_version: int | None = None) -> Doc:
+        """Deep-merge ``patch`` into a document. Creates it when missing."""
+        return (await self.transaction([Write(path, patch, "merge", if_version)]))[path]
 
     async def delete(self, path: str) -> None:
         async with self._lock:

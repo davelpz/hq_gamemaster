@@ -11,7 +11,7 @@ Transcribing a quest from the Quest Book (docs/DESIGN.md section 4.2 has the for
    an SVG; open it next to the printed map and compare square by square.
 5. ``load_quest`` (MCP) when it is right.
 
-What it does not own: loading quests into the store (hqgm.actions.ensure_quest) and the rules.
+What it does not own: loading quests into the store (hqgm.changes.ensure_quest) and the rules.
 """
 
 from __future__ import annotations

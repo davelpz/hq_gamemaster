@@ -119,7 +119,7 @@ def test_the_quest_checker_knows_rewards_and_bounties():
 def test_end_quest_over_the_server_pays_and_logs_the_reward(tmp_path):
     """Quest 3 with Ulag destroyed: each hero's share is in the campaign, in the tool's result and on the board's
     log."""
-    from hqgm import zargon as zg
+    from hqgm import gm_tools as zg
     with TestClient(create_app(tmp_path / "session.json")) as c:
         store = c.app.state.store
         assert c.portal.call(zg.load_quest, store, 3, True)["ok"]
@@ -149,7 +149,7 @@ def test_the_ending_scroll_has_the_outcome_the_closing_words_rewards_and_the_fal
 
 
 def test_end_quest_puts_up_the_ending_scroll_with_nothing_secret(tmp_path):
-    from hqgm import zargon as zg
+    from hqgm import gm_tools as zg
     with TestClient(create_app(tmp_path / "session.json")) as c:
         store = c.app.state.store
         res = c.portal.call(zg.end_quest, store, "won", 0, None, "Verag is dust. The catacombs are quiet again.")
