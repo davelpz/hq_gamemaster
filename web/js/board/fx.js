@@ -5,6 +5,7 @@ import { defend } from "./turn.js";
 import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
 import { combatLine, prefetch, say } from "./voice.js";
 import { fx3d } from "./view3d.js";
+import { sfx, steps } from "./sfx.js";
 
 // ---------- Combat FX ----------
 // state.fx = { id, ts, ev: [event...] }. Every open board plays a new id once. Events:
@@ -133,6 +134,7 @@ async function tumbleDice(holder, faces, mark, glow, skipped) {
   const spans = faces.map(f => { const s = dieSpan(FACES[Math.floor(Math.random()*6)]); holder.appendChild(s); return s; });
   if (!faces.length) return;
   const land = (s, f) => { s.innerHTML = faceInner(f); s.classList.remove("tumble"); s.classList.add("landed"); if (f === mark) s.classList.add(glow); };
+  sfx("dice", { gain: .8, gap: 150 });
   if (skipped() || reduceMotion()) { spans.forEach((s, i) => land(s, faces[i])); return; }
   spans.forEach(s => s.classList.add("tumble"));
   const iv = setInterval(() => spans.forEach(s => { if (s.classList.contains("tumble")) s.innerHTML = faceInner(FACES[Math.floor(Math.random()*6)]); }), 70);
@@ -151,6 +153,7 @@ function fxFloat(x, y, text, color) {
 }
 function fxFlash(x, y, color) {
   fx3d.flash(x, y, color);
+  sfx({ "#e0483f": "hit", "#5fbf73": "block" }[color] || "", { gap: 120 });
   // Everything is drawn around a local origin inside a translated group, so scale/rotate pivot on the square's centre.
   const g = fxSvg("g", { transform: `translate(${(x+.5)*CS},${(y+.5)*CS})` });
   fxSvg("circle", { cx: 0, cy: 0, r: 17, fill: "none", stroke: color, "stroke-width": 5, class: "fx-flash" }, g);
@@ -158,6 +161,7 @@ function fxFlash(x, y, color) {
 }
 function fxBurst(w) {
   delete held.ghosts[w.id];
+  sfx("slay");
   fx3d.burst(w);
   const who = fxWho(w);
   const g = fxSvg("g", { transform: `translate(${(w.x+.5)*CS},${(w.y+.5)*CS})` });
@@ -173,6 +177,7 @@ function fxBurst(w) {
   setTimeout(() => g.remove(), T(1200));
 }
 function fxLunge(a, d) {
+  if (a && d) sfx(a.ranged ? "shot" : "swing", { gain: .7 });
   if (a && d && a.ranged) fx3d.shot(a, d);
   if (!a || !d || a.ranged) return;      // shooting or throwing: nobody steps forward
   fx3d.lunge(a, d);
@@ -183,6 +188,8 @@ function fxLunge(a, d) {
 async function playFx(e) {
   if (e.type === "move") {               // no battle panel: the monster walks in 3D (2D shows it there already)
     delete held.moves[e.a.id];
+    const n = e.path ? e.path.length - 1 : 1;
+    steps(n, 150);                       // its feet, a square at a time (fx3d.move walks 150 ms a square)
     await fx3d.move(e);
     return;
   }
@@ -233,6 +240,7 @@ async function playFx(e) {
   } else { box.classList.remove("show"); return; }
   R.textContent = res; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
   try { boardFx(); } catch (err) {}
+  if (e.kill || e.fell || (e.type !== "mattack" && e.dmg >= 2)) setTimeout(() => fx3d.shake(e.kill || e.fell ? 1.5 : 1), T(220));
   if (!e.resume) say(combatLine(e.type, e, e.type === "mattack" ? mHits : e, `${e.fx}:${e.pid || ""}:${e.type}`));
   if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {
     // Hold the panel open until this hero rolls Defend, here or in the sidebar.
@@ -254,6 +262,7 @@ async function playFx(e) {
       else { res = `-${dEv.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${dEv.left} Body left`; bfx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${dEv.dmg}`, "#ff7a70"); }; }
       R.textContent = res; void R.offsetWidth; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
       try { bfx(); } catch (err) {}
+      if (dEv.fell || dEv.dmg >= 2) fx3d.shake(dEv.fell ? 1.5 : 1);
       say(combatLine("defend", e, dEv, `${dEv.fx || e.fx}:${e.pid}:defend`));
       await fxWait(skipped ? 350 : T(1500));
     }

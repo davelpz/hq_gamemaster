@@ -639,6 +639,7 @@ def go_3d(page) -> None:
 def click_3d(page, x: float, z: float, y: float = 0) -> None:
     """Click the 3D view where board point (x, z) at height y is on screen (squares are 1 unit, y up)."""
     page.wait_for_timeout(300)                                       # let the camera settle after a rebuild
+    page.wait_for_function("!b3d.stats().panning")                   # and finish gliding after the hero
     # The HUD floats over the 3D view (issue #57). A point under one of its panels is brought into view first, as
     # a player pans; the camera keeps its angle, so a figure in front may then hide the one behind it.
     under = f"(p => (e => e && (e.id || e.className))(document.elementFromPoint(p.x, p.y)))(b3d.screenOf({x}, {z}, {y}))"
@@ -819,6 +820,52 @@ def test_an_empty_room_is_dressed_the_same_every_time_and_furniture_clears_it(pa
     assert page.evaluate("b3d.dressed()") == first
     mcp_merge(live_server.mcp_url, {"furniture": {"t1": {"id": "t1", "t": "table", "x": 2, "y": 15, "w": 2, "h": 1}}})
     page.wait_for_function("b3d.dressed().length === 0")
+
+
+def test_the_camera_follows_the_hero_whose_turn_it_is(page, live_server):
+    """Issue #59: when the turn passes, the camera glides over to the next hero (only the spot it looks at moves).
+    With "Camera follows the hero" off in Settings it stays where the player left it."""
+    go_3d(page)
+    page.evaluate("b3d.centerOn(13, 9)")
+    page.locator("#actions button", has_text="End turn").click()
+    sync_api.expect(page.locator("#banner")).to_contain_text("Dwarf's turn", timeout=15000)
+    dwarf = page.evaluate("S.heroes.dwarf")
+    near = f"(t => Math.hypot(t.x - {dwarf['x'] + .5}, t.z - {dwarf['y'] + .5}) < .2)(b3d.target())"
+    page.wait_for_function(near, timeout=10000)
+    page.locator("#set3dBtn").click()
+    page.locator("#follow3d").uncheck()
+    page.evaluate("b3d.centerOn(13, 9)")
+    page.locator("#actions button", has_text="End turn").click()
+    sync_api.expect(page.locator("#banner")).to_contain_text("Elf's turn", timeout=15000)
+    page.wait_for_timeout(900)
+    assert page.evaluate("b3d.target()") == {"x": 13, "z": 9}
+    assert page.evaluate("JSON.parse(localStorage.getItem('hq.settings3d')).follow") is False
+
+
+def test_sound_effects_button_and_clips(page, live_server):
+    """Issue #59: the Effects button beside the voice button steps Off, Low, Medium, High and is remembered; every
+    clip sfx.js plays is served from web/sounds/ and decodes."""
+    sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    btn = page.locator("#sfxBtn")
+    sync_api.expect(btn).to_have_attribute("data-level", "medium")
+    btn.click()
+    sync_api.expect(btn).to_have_attribute("data-level", "high")
+    btn.click()
+    sync_api.expect(btn).to_have_attribute("data-level", "off")
+    sync_api.expect(btn).not_to_have_class(re.compile(r"(^|\s)on(\s|$)"))
+    assert page.evaluate("localStorage.getItem('hq.sfx')") == "0"
+    page.reload()
+    sync_api.expect(page.locator("#sfxBtn")).to_have_attribute("data-level", "off")
+    bad = page.evaluate("""async () => {
+        const names = ["dice","swing","hit","block","slay","fall","step1","step2","step3","door","shot","trap"];
+        const ac = new OfflineAudioContext(1, 44100, 44100), bad = [];
+        for (const n of names) {
+          try { const r = await fetch(`sounds/${n}.ogg`); await ac.decodeAudioData(await r.arrayBuffer()); }
+          catch (e) { bad.push(n + ": " + e); }
+        }
+        return bad;
+    }""")
+    assert bad == []
 
 
 def test_a_room_filled_with_rock_gets_no_dressing(page, live_server):
