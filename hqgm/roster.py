@@ -39,11 +39,6 @@ def _monsters() -> dict[str, dict[str, Any]]:
 
 # ----- heroes -----
 
-def hero_ids() -> list[str]:
-    """Every hero in heroes.json, in turn order."""
-    return list(_heroes())
-
-
 def default_party() -> list[str]:
     """The heroes a new campaign starts with, in turn order: every hero whose year is in play."""
     return [hid for hid, h in _heroes().items() if int(h.get("year") or 2021) in EDITIONS]

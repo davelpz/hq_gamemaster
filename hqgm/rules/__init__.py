@@ -1,12 +1,39 @@
 """Game rules as pure functions over plain dicts (game/state and the quest map). No I/O in here.
 
+What this package owns: every rule of the game, from one hero step to the end of a campaign. What it does not
+own: storing documents, parsing what the board or Claude sends, and MCP (``hqgm.actions``, ``hqgm.changes``,
+``hqgm.gm_tools``). Each module's own docstring says what it owns.
+
+The bottom layer, imported by everything above it and importing none of it:
+
 * ``geometry``: walls, doors, melee reach and line of sight.
 * ``reveal``: what the heroes discover when they enter a room, look down a corridor or open a door.
-* ``intents``: the server-side actions the board (and Claude) can ask for: new game, one hero step,
-  open a door. They validate against the full private quest map and raise :class:`Illegal`.
+* ``figures``: who stands where, what blocks a square, one-square step checks, ``label()``.
+* ``schema``: the TypedDicts for game/state, the campaign and the quest map (type hints only).
+
+The rules themselves:
+
+* ``effects``: what spells, potions and Dread spells leave on a figure (just above the bottom layer).
+* ``intents``: the hero actions the board (and Claude) can ask for: new game, steps, doors, attacks,
+  requests. They validate against the full private quest map and raise :class:`Illegal`.
+* ``turns``: turn order, ending a turn, starting a round.
+* ``combat``: hero attacks and defense.
+* ``movement``: where a monster can go and whom it can attack from there.
+* ``search``: resolving a hero's request (treasure, secret doors, traps, questions).
+* ``traps``: springing, jumping and disarming traps, and fighting from a pit.
+* ``spells``: hero spells and Dread spells, as their cards say.
+* ``items``: potions and usable artifacts, and handing items over.
+* ``equipment``: equipment taken away until it is found (Quest 6).
+* ``allies``: figures on the heroes' side that are not heroes (Sir Ragnar).
+* ``events``: quest notes that happen by themselves.
+* ``ending``: escaping by the stairs; noticing a quest is won or lost.
+* ``after_change``: what runs after every change, whoever made it.
+* ``zargon``: Claude's view of the game and Zargon's checked actions.
+* ``campaign``: what carries from one quest to the next, and the armory.
+* ``options``: what the players may do right now, for the board to draw.
 
 The functions mutate the ``state`` dict they are given. Callers pass a deep copy and store the result
-(``hqgm.actions`` does that).
+(``hqgm.changes`` does that).
 """
 
 

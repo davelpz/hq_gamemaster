@@ -160,6 +160,8 @@ def test_end_quest_armory_and_next_quest_over_the_server(tmp_path):
         assert state["quest"] == 2 and state["board"]["stairs"] == {"x": 10, "y": 7}
         assert state["phase"] == "heroes" and state["heroes"]["barbarian"]["gold"] == 175
         assert state["heroes"]["barbarian"]["defend"] == 3 and state["heroes"]["barbarian"]["armor"] == "Helmet"
+        # Only the quest in play keeps its map in the save (issue #79).
+        assert [p for p in store.paths() if p.startswith("zargon/quest")] == ["zargon/quest2"]
         res = c.portal.call(zg.load_quest, store, 1, False)
         assert res["ok"] is False and "in progress" in res["message"]
 

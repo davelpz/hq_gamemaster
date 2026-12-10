@@ -129,17 +129,17 @@ def test_attack_needs_an_adjacent_monster_without_a_wall_between():
 def test_request_rules():
     s = game(at=(0, 18))                                 # corridor, not a room
     with pytest.raises(Illegal, match="inside a room"):
-        request(s, "treasure")
+        request(s, "treasure", quest=QUEST)
     with pytest.raises(Illegal, match="casts no spells"):
-        request(s, "spell")
+        request(s, "spell", quest=QUEST)
     with pytest.raises(Illegal, match="Unknown request"):
-        request(s, "dance")
-    request(s, "other")                                  # a question does not use the action
+        request(s, "dance", quest=QUEST)
+    request(s, "other", quest=QUEST)                                  # a question does not use the action
     assert not s["turn"]["actionDone"]
-    request(s, "secret")
+    request(s, "secret", quest=QUEST)
     assert s["turn"]["actionDone"]
     with pytest.raises(Illegal, match="already taken"):
-        request(s, "traps")
+        request(s, "traps", quest=QUEST)
 
 
 def test_a_move_cannot_end_on_another_hero_but_may_pass_over_one():
@@ -170,7 +170,7 @@ def test_undo_and_roll_limits():
 def test_no_hero_actions_while_a_defense_is_waiting():
     s = game(moves=3)
     s["pending"] = [{"id": "p1", "mid": "sk1", "hero": "barbarian", "hits": 1}]
-    for fn in (lambda: roll_move(s), lambda: hero_end_turn(s), lambda: request(s, "other"),
+    for fn in (lambda: roll_move(s), lambda: hero_end_turn(s), lambda: request(s, "other", quest=QUEST),
                lambda: step(s, QUEST, (2, 14))):
         with pytest.raises(Illegal, match="Roll defense"):
             fn()

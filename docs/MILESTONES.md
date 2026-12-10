@@ -117,7 +117,9 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
 `load_quest`, campaign document (gold, items, armory), armory shop screen, quest transcription workflow
 (PDF page -> JSON -> overlay check image -> load). Scope: the 2021 base game only (Quests 1 to 14).
 
-- Status (in progress, 24 Nov 2026): campaign, armory and Quest 2 done. 423 pytest tests pass.
+- Status (in progress, 10 Dec 2026): campaign, armory and Quests 1 to 7 done (Quests 5 to 7 in the
+  sections below); still to do: Quests 8 to 14, artifact weapon powers.
+- Log (24 Nov 2026): campaign, armory and Quest 2 done. 423 pytest tests pass.
   Rulebook read from docs/F3649_en-us_heroquest-game-instructions-rulebook.pdf (p.13 armory, p.21 dead heroes,
   p.22 between quests). `campaign` document; MCP `end_quest`, `load_quest`, `get_campaign` (20 tools);
   board armory screen (buy, choose weapon, equip carried armor) with `buy` / `equip` intents; stats from
@@ -160,7 +162,7 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
   kills, falls, traps and wandering monsters as the dice land, with the browser's own voice (29 Nov 2026). 489 pytest tests pass.
   Dave's rulings (28 Nov 2026): if the escort falls, Claude picks a new one (gm_adjust; players can ask);
   hidden traps spring under Sir Ragnar as under a hero (his move ends; a falling block makes him step off).
-  Still to do: Quests 5 to 14, artifact weapon powers. The Rogue moved to M9 (2022 expansion).
+  The Rogue moved to M9 (2022 expansion).
 
 ## Refactoring (between M7 playtests, 30 Nov 2026)
 

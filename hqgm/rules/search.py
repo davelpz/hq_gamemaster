@@ -27,6 +27,7 @@ Pure apart from dice.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from .. import cards
@@ -38,7 +39,7 @@ from . import effects as fx_
 from .combat import attack_now, hero_weapons
 from .figures import free_squares_around, label
 from .reveal import find_secret_door, log, visible_corridor
-from .schema import GameState, Note, Quest
+from .schema import GameState, Hero, Note, Quest
 from .traps import KIND_NAMES, found_by_search
 from .turns import end_turn
 
@@ -91,6 +92,33 @@ def resolve_now(state: GameState, quest: Quest, deck: dict[str, Any] | None, rev
     return result, patch
 
 
+@dataclass
+class _Search:
+    """One request being resolved: what every kind's resolver needs. ``result`` is what Claude gets back;
+    each resolver adds to it."""
+
+    state: GameState
+    quest: Quest
+    hid: str
+    ruling: str | None
+    rev: int
+    now: int
+    fx: dict[str, Any]
+    result: dict[str, Any]
+
+    @property
+    def hero(self) -> Hero:
+        return self.state["heroes"][self.hid]
+
+    @property
+    def who(self) -> str:
+        return label(self.hid)
+
+    def note(self, title: str, text: str, gold: int = 0) -> None:
+        """The parchment the board shows for this result. Claude's ``ruling`` replaces the text."""
+        _note(self.state, self.rev, self.now, title, self.ruling or text, gold, self.hid)
+
+
 def resolve_request(state: GameState, quest: Quest, deck: dict[str, Any] | None,
                     index: int | None, ruling: str | None, rev: int, now: int,
                     fx: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -102,132 +130,165 @@ def resolve_request(state: GameState, quest: Quest, deck: dict[str, Any] | None,
     if not 0 <= i < len(reqs):
         raise Illegal(f"Request index {i} is out of range (there are {len(reqs)}).")
     req = reqs[i]
+    kind = req["kind"]
+    if kind == "spell":
+        raise Illegal("Spell requests are cast with cast_spell (players can also use the board's spell picker).")
+    if kind not in ("other", "ruling", "treasure", "secret", "traps"):
+        raise Illegal(f"Unknown request kind {kind!r}.")
     # Off the list before anything happens: a card that ends the turn (Hazard!) must find no open request, or
     # turns.end_turn hands an empty board to Claude instead of passing Zargon's turn (Quest 5, 9 Dec 2026).
     state["requests"] = [r for j, r in enumerate(reqs) if j != i]
-    hid, kind = req["hero"], req["kind"]
-    h = state["heroes"][hid]
-    who = label(hid)
-    result: dict[str, Any] = {"hero": hid, "kind": kind}
+    s = _Search(state, quest, req["hero"], ruling, rev, now, fx, {"hero": req["hero"], "kind": kind})
     deck_patch = None
-
-    if kind == "spell":
-        raise Illegal("Spell requests are cast with cast_spell (players can also use the board's spell picker).")
     if kind in ("other", "ruling"):
         if ruling:
             log(state, ruling, True)
-        result["answered"] = bool(ruling)
+        s.result["answered"] = bool(ruling)
     elif kind == "treasure":
-        letter, note = _room_note(quest, req["x"], req["y"])
-        taken = letter in (state.get("notesTaken") or [])
-        waiting = [mid for mid in ((note or {}).get("requires") or {}).get("killed", []) if mid not in (state.get("dead") or [])]
-        if note and note.get("noTreasure"):
-            # Quest 2's cell, Quest 6's cell: the quest says nothing can be found here.
-            text = ruling or note.get("noTreasureText") or "There is no treasure to find here."
-            _note(state, rev, now, "Nothing", text, 0, hid)
-            log(state, f"The {who} searches, but there is nothing to find here.", True)
-            result.update(questNote=letter, noTreasure=True)
-        elif note and note.get("kind") == "treasure" and waiting and not taken:
-            # Quest 7 (Wardoz), Quest 10 (two Dread warriors): the treasure is found only once they are destroyed.
-            _note(state, rev, now, "Nothing yet", ruling or note.get("waitingText") or "You find nothing... yet.", 0, hid)
-            log(state, f"The {who} searches but finds nothing yet.", True)
-            result.update(questNote=letter, waitingFor=waiting)
-        elif note and note.get("kind") == "search":
-            _note(state, rev, now, "Search", ruling or note["text"], 0, hid)
-            log(state, f"The {who} searches: {ruling or note['text']}", True)
-            result.update(questNote=letter, text=note["text"])
-        elif note and note.get("kind") == "treasure" and not taken:
-            trap = note.get("trap")
-            found_first = any(t.get("kind") == "chest" and t.get("furniture") in
-                              {f["id"] for f in quest.get("furniture") or [] if f.get("note") == letter}
-                              for t in (state.get("traps") or {}).values())
-            if trap and letter not in (state.get("trapsDisarmed") or []) and not found_first:
-                # A trapped chest (Quest 2, note A): searching before the trap is disarmed springs it. A trap with
-                # its own effects (Quest 11's B: the gargoyle wakes and attacks) runs those instead of hurting.
-                state["trapsDisarmed"] = (state.get("trapsDisarmed") or []) + [str(letter)]   # sprung: it is spent
-                if trap.get("do") is not None:
-                    if trap.get("text"):
-                        log(state, trap["text"], True)
-                    result["trapSprung"] = {"effects": events.apply(state, quest, str(letter), trap["do"], hid, fx, rev, now)}
-                else:
-                    dmg = fx_.damage_hero(state, hid, int(trap.get("damage") or 1), trap.get("text") or "A trap springs")
-                    if trap.get("poison"):
-                        h["poisonDamage"] = int(h.get("poisonDamage") or 0) + dmg   # Venom Antidote can heal it
-                    result["trapSprung"] = {"damage": dmg, "poison": bool(trap.get("poison"))}
-            gold = int(note.get("gold") or 0)
-            h["gold"] = (h.get("gold") or 0) + gold
-            for item in note.get("items") or []:
-                item_card = cards.find(item, "armory") or cards.find(item, "artifacts") or {}
-                if item_card.get("slot") == "weapon":
-                    # A weapon found (Quest 3's staff) joins the hero's weapons, so they can fight with it at
-                    # once (combat picks a weapon per attack) and keep it after the quest.
-                    h["weapons"] = hero_weapons(h) + [item]
-                else:
-                    state.setdefault("items", {}).setdefault(hid, []).append(item)
-            if note.get("once"):
-                state["notesTaken"] = (state.get("notesTaken") or []) + [str(letter)]
-            _note(state, rev, now, "Treasure", ruling or note["text"], gold, hid)
-            if note.get("do") is not None:
-                # Quest 5's E: Melar's key, and the throne slides aside to reveal a secret door.
-                result["effects"] = events.apply(state, quest, str(letter), note["do"], hid, fx, rev, now)
-            log(state, f"The {who} finds treasure" + (f": {gold} gold." if gold else "."), True)
-            result.update(questNote=letter, gold=gold, items=note.get("items") or [])
-        elif note and note.get("kind") == "treasure" and taken:
-            _note(state, rev, now, "Nothing", ruling or "Someone has already searched here. You find nothing.", 0, hid)
-            log(state, f"The {who} searches but finds nothing more.", True)
-            result.update(questNote=letter, alreadyTaken=True)
-        else:
-            if not deck:
-                raise Illegal("zargon/deck does not exist; call reset_deck first.")
-            try:
-                card, deck_patch = deckmod.draw(deck, hid, state.get("round") or 1)
-            except ValueError as e:
-                raise Illegal(f"{e}. Reset it with reset_deck.") from None
-            ctype = cards.treasure_type(card)
-            result["card"] = card
-            if ctype == "gold":
-                gold = cards.treasure_gold(card)
-                h["gold"] = (h.get("gold") or 0) + gold
-                log(state, f"The {who} draws {card}: {gold} gold.", True)
-                result["gold"] = gold
-            elif ctype == "potion":
-                state.setdefault("items", {}).setdefault(hid, []).append(card)
-                log(state, f"The {who} draws {card} and keeps it.", True)
-            elif ctype == "hazard":
-                fx_.damage_hero(state, hid, 1, f"{card}")
-                if state.get("phase") == "heroes" and state.get("active") == hid:
-                    end_turn(state)
-                    result["turnEnded"] = True
-            elif ctype == "wandering_monster":
-                result.update(_wandering(state, quest, hid, fx))
-            else:
-                log(state, f"The {who} draws {card}.", True)
-    elif kind in ("secret", "traps"):
-        view = _in_view(state, quest, h["x"], h["y"])
-        if kind == "secret":
-            found = []
-            for d in quest.get("secretDoors") or []:
-                if d.get("search") is False:
-                    continue        # only a quest event reveals it (Quest 5's throne: Melar's key, note E)
-                ax, ay, bx, by = door_cells(d["d"], d["x"], d["y"])
-                if (cell_key(ax, ay) in view or cell_key(bx, by) in view) and d["key"] not in (state.get("doors") or {}):
-                    find_secret_door(state, d["key"])
-                    found.append(d["key"])
-            text = ruling or ("You find a secret door!" if found else "You search the walls carefully but find no secret doors.")
-            result["found"] = found
-        else:
-            traps_found = found_by_search(state, quest, view)
-            names = [KIND_NAMES.get(t["kind"], t["kind"]) for t in traps_found]
-            text = ruling or (f"You find {'a ' + names[0] if len(names) == 1 else str(len(names)) + ' traps'}! "
-                              "Jump it, or the Dwarf (or a hero with a Tool Kit) can disarm it."
-                              if traps_found else "You search carefully but find no traps.")
-            result["found"] = traps_found
-        _note(state, rev, now, "Secret doors" if kind == "secret" else "Traps", text, 0, hid)
-        log(state, f"The {who} searches for {'secret doors' if kind == 'secret' else 'traps'}: {text}", True)
+        deck_patch = _search_treasure(s, deck, req["x"], req["y"])
     else:
-        raise Illegal(f"Unknown request kind {kind!r}.")
+        _search_secrets_or_traps(s, kind)
+    return s.result, deck_patch
 
-    return result, deck_patch
+
+def _search_treasure(s: _Search, deck: dict[str, Any] | None, x: int, y: int) -> dict[str, Any] | None:
+    """A treasure search from (x, y): the room's quest note wins; without one, a Treasure card. Returns the
+    deck patch when a card was drawn."""
+    state, who = s.state, s.who
+    letter, note = _room_note(s.quest, x, y)
+    if not note:
+        return _draw_treasure(s, deck)
+    taken = letter in (state.get("notesTaken") or [])
+    waiting = [mid for mid in (note.get("requires") or {}).get("killed", []) if mid not in (state.get("dead") or [])]
+    if note.get("noTreasure"):
+        # Quest 2's cell, Quest 6's cell: the quest says nothing can be found here.
+        s.note("Nothing", note.get("noTreasureText") or "There is no treasure to find here.")
+        log(state, f"The {who} searches, but there is nothing to find here.", True)
+        s.result.update(questNote=letter, noTreasure=True)
+    elif note.get("kind") == "treasure" and waiting and not taken:
+        # Quest 7 (Wardoz), Quest 10 (two Dread warriors): the treasure is found only once they are destroyed.
+        s.note("Nothing yet", note.get("waitingText") or "You find nothing... yet.")
+        log(state, f"The {who} searches but finds nothing yet.", True)
+        s.result.update(questNote=letter, waitingFor=waiting)
+    elif note.get("kind") == "search":
+        s.note("Search", note["text"])
+        log(state, f"The {who} searches: {s.ruling or note['text']}", True)
+        s.result.update(questNote=letter, text=note["text"])
+    elif note.get("kind") == "treasure" and not taken:
+        _quest_treasure(s, str(letter), note)
+    elif note.get("kind") == "treasure":
+        s.note("Nothing", "Someone has already searched here. You find nothing.")
+        log(state, f"The {who} searches but finds nothing more.", True)
+        s.result.update(questNote=letter, alreadyTaken=True)
+    else:
+        return _draw_treasure(s, deck)
+    return None
+
+
+def _quest_treasure(s: _Search, letter: str, note: Note) -> None:
+    """The treasure a quest note puts in the room: its trap first (a trapped chest), then gold and items, and
+    the note's own effects (``do``)."""
+    state, h = s.state, s.hero
+    _spring_chest_trap(s, letter, note)
+    gold = int(note.get("gold") or 0)
+    h["gold"] = (h.get("gold") or 0) + gold
+    for item in note.get("items") or []:
+        item_card = cards.find(item, "armory") or cards.find(item, "artifacts") or {}
+        if item_card.get("slot") == "weapon":
+            # A weapon found (Quest 3's staff) joins the hero's weapons, so they can fight with it at
+            # once (combat picks a weapon per attack) and keep it after the quest.
+            h["weapons"] = hero_weapons(h) + [item]
+        else:
+            state.setdefault("items", {}).setdefault(s.hid, []).append(item)
+    if note.get("once"):
+        state["notesTaken"] = (state.get("notesTaken") or []) + [letter]
+    s.note("Treasure", note["text"], gold)
+    if note.get("do") is not None:
+        # Quest 5's E: Melar's key, and the throne slides aside to reveal a secret door.
+        s.result["effects"] = events.apply(state, s.quest, letter, note["do"], s.hid, s.fx, s.rev, s.now)
+    log(state, f"The {s.who} finds treasure" + (f": {gold} gold." if gold else "."), True)
+    s.result.update(questNote=letter, gold=gold, items=note.get("items") or [])
+
+
+def _spring_chest_trap(s: _Search, letter: str, note: Note) -> None:
+    """A trapped chest (Quest 2, note A): searching before the trap is disarmed, or found by a search for
+    traps (p.16), springs it. A trap with its own effects (Quest 11's B: the gargoyle wakes and attacks) runs
+    those instead of hurting."""
+    state, quest = s.state, s.quest
+    trap = note.get("trap")
+    found_first = any(t.get("kind") == "chest" and t.get("furniture") in
+                      {f["id"] for f in quest.get("furniture") or [] if f.get("note") == letter}
+                      for t in (state.get("traps") or {}).values())
+    if not trap or letter in (state.get("trapsDisarmed") or []) or found_first:
+        return
+    state["trapsDisarmed"] = (state.get("trapsDisarmed") or []) + [letter]   # sprung: it is spent
+    if trap.get("do") is not None:
+        if trap.get("text"):
+            log(state, trap["text"], True)
+        s.result["trapSprung"] = {"effects": events.apply(state, quest, letter, trap["do"], s.hid, s.fx, s.rev, s.now)}
+    else:
+        dmg = fx_.damage_hero(state, s.hid, int(trap.get("damage") or 1), trap.get("text") or "A trap springs")
+        if trap.get("poison"):
+            s.hero["poisonDamage"] = int(s.hero.get("poisonDamage") or 0) + dmg   # Venom Antidote can heal it
+        s.result["trapSprung"] = {"damage": dmg, "poison": bool(trap.get("poison"))}
+
+
+def _draw_treasure(s: _Search, deck: dict[str, Any] | None) -> dict[str, Any]:
+    """No quest treasure here: draw a Treasure card and apply it. Returns the deck patch."""
+    state, hid, who, h = s.state, s.hid, s.who, s.hero
+    if not deck:
+        raise Illegal("zargon/deck does not exist; call reset_deck first.")
+    try:
+        card, deck_patch = deckmod.draw(deck, hid, state.get("round") or 1)
+    except ValueError as e:
+        raise Illegal(f"{e}. Reset it with reset_deck.") from None
+    ctype = cards.treasure_type(card)
+    s.result["card"] = card
+    if ctype == "gold":
+        gold = cards.treasure_gold(card)
+        h["gold"] = (h.get("gold") or 0) + gold
+        log(state, f"The {who} draws {card}: {gold} gold.", True)
+        s.result["gold"] = gold
+    elif ctype == "potion":
+        state.setdefault("items", {}).setdefault(hid, []).append(card)
+        log(state, f"The {who} draws {card} and keeps it.", True)
+    elif ctype == "hazard":
+        fx_.damage_hero(state, hid, 1, f"{card}")
+        if state.get("phase") == "heroes" and state.get("active") == hid:
+            end_turn(state)
+            s.result["turnEnded"] = True
+    elif ctype == "wandering_monster":
+        s.result.update(_wandering(state, s.quest, hid, s.fx))
+    else:
+        log(state, f"The {who} draws {card}.", True)
+    return deck_patch
+
+
+def _search_secrets_or_traps(s: _Search, kind: str) -> None:
+    """A search for secret doors or traps: everything of that kind in the searcher's room, or in sight down
+    their corridor, becomes known."""
+    state, quest, h = s.state, s.quest, s.hero
+    view = _in_view(state, quest, h["x"], h["y"])
+    if kind == "secret":
+        found = []
+        for d in quest.get("secretDoors") or []:
+            if d.get("search") is False:
+                continue        # only a quest event reveals it (Quest 5's throne: Melar's key, note E)
+            ax, ay, bx, by = door_cells(d["d"], d["x"], d["y"])
+            if (cell_key(ax, ay) in view or cell_key(bx, by) in view) and d["key"] not in (state.get("doors") or {}):
+                find_secret_door(state, d["key"])
+                found.append(d["key"])
+        text = s.ruling or ("You find a secret door!" if found else "You search the walls carefully but find no secret doors.")
+        s.result["found"] = found
+    else:
+        traps_found = found_by_search(state, quest, view)
+        names = [KIND_NAMES.get(t["kind"], t["kind"]) for t in traps_found]
+        text = s.ruling or (f"You find {'a ' + names[0] if len(names) == 1 else str(len(names)) + ' traps'}! "
+                            "Jump it, or the Dwarf (or a hero with a Tool Kit) can disarm it."
+                            if traps_found else "You search carefully but find no traps.")
+        s.result["found"] = traps_found
+    s.note("Secret doors" if kind == "secret" else "Traps", text)
+    log(state, f"The {s.who} searches for {'secret doors' if kind == 'secret' else 'traps'}: {text}", True)
 
 
 def _wandering(state: GameState, quest: Quest, hid: str, fx: dict[str, Any]) -> dict[str, Any]:

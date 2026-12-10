@@ -21,6 +21,7 @@ zargon/questN map) and raises :class:`hqgm.rules.Illegal` with a message a playe
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from .. import dice, roster
@@ -118,9 +119,17 @@ def _active_hero(state: GameState, hero: str | None, own_turn: bool = True) -> t
     return active, h
 
 
+def sight(state: GameState, quest: Quest) -> Callable[[tuple[int, int], tuple[int, int]], bool]:
+    """Line of sight between two squares on the full private map, as the ``sees`` that
+    :func:`hqgm.rules.figures.search_refusal` takes. The board's options use the public map instead
+    (options._public_sight), so they never hint at what the heroes have not found."""
+    return lambda a, b: can_see(state, quest, a, b)
+
+
 def monster_in_sight(state: GameState, quest: Quest, x: int, y: int) -> bool:
     """Is any monster on the board in line of sight of (x, y)? (Courage ends the moment none is.)"""
-    return any(can_see(state, quest, (x, y), (m["x"], m["y"])) for m in (state.get("monsters") or {}).values())
+    sees = sight(state, quest)
+    return any(sees((x, y), (m["x"], m["y"])) for m in (state.get("monsters") or {}).values())
 
 
 def active_hero(state: GameState, hero: str | None = None) -> tuple[str, Hero]:
@@ -287,12 +296,13 @@ def no_treasure_here(quest: Quest | None, x: int, y: int) -> bool:
                for letter, at in (quest.get("letters") or {}).items())
 
 
-def request(state: GameState, kind: str, hero: str | None = None, quest: Quest | None = None) -> None:
+def request(state: GameState, kind: str, hero: str | None = None, *, quest: Quest) -> None:
     """A hero asks for a search, a spell or a question. Everything but a question uses the action. The
     request action then resolves searches on the spot (hqgm.rules.search.resolve_now); spells and questions
     stay open for Claude.
-    ``quest`` (the private map) lets the server refuse a treasure search the quest forbids, before the action
-    is spent; nothing about the room is given away beyond what the Quest Book tells the players."""
+    ``quest`` is the private map: line of sight for the monsters-in-sight check, and the treasure search a
+    quest forbids, refused before the action is spent; nothing about the room is given away beyond what the
+    Quest Book tells the players."""
     hid, h = _active_hero(state, hero)
     no_open_defense(state)
     if kind not in REQUEST_LABELS:
@@ -304,9 +314,7 @@ def request(state: GameState, kind: str, hero: str | None = None, quest: Quest |
         raise Illegal(f"The {label(hid)} casts no spells" + (f" (spellcasters: {', '.join(casters)})." if casters else "."))
     if kind in ("treasure", "secret", "traps"):
         # Monsters in the room or in sight, and a second treasure search of the same room (rulebook pp.15-16).
-        # Sight uses the full map when the server has it; without it (a test, an old caller) the board's view.
-        sees = (lambda a, b: can_see(state, quest, a, b)) if quest else (lambda a, b: True)
-        if why := search_refusal(state, hid, kind, sees):
+        if why := search_refusal(state, hid, kind, sight(state, quest)):
             raise Illegal(why)
     if kind == "treasure" and no_treasure_here(quest, h["x"], h["y"]):
         raise Illegal("Heroes cannot search for treasure in this room.")

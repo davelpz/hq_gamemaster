@@ -13,7 +13,7 @@ Store listeners registered here: the WebSocket hub (live board updates) and, aft
 loaded, hqgm.backups.RoundBackups (one backup in saves/history/ per round).
 
 Access rules for browsers (from milestone M4):
-* Browsers cannot write any document. Every change is an ``act`` intent (hqgm.actions.ACTIONS: roll,
+* Browsers cannot write any document. Every change is an ``act`` intent (hqgm.actions.REGISTRY: roll,
   step, undo, door, attack, defend, request, end turn, Body fix, new game) that the server checks
   against the rules and applies.
 * Browsers may read ``game/state`` and ``zargon/deck`` with ``remaining`` hidden. They cannot read the
@@ -67,7 +67,6 @@ WEB = ROOT / "web"
 DATA = ROOT / "data"
 SAVES = ROOT / "saves"
 
-BROWSER_WRITABLE: set[str] = set()   # M4: nothing; browsers send intents (op "act") instead
 BROWSER_READABLE = {"game/state", "zargon/deck", "campaign"}   # campaign: gold and kit, nothing secret
 
 
@@ -245,20 +244,10 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             w = wire(path, store.get(path))
             await reply(ws, {"op": "ok", "id": rid, "exists": w["exists"], "version": w["version"], "data": w["data"]})
         elif op in ("set", "merge"):
-            if path not in BROWSER_WRITABLE:
-                await reply(ws, {"op": "err", "id": rid, "code": "permission-denied",
-                                 "message": f"cannot write {path}: browsers send intents (op \"act\") since M4"})
-                return
-            data = msg.get("data") or {}
-            try:
-                if op == "set":
-                    doc = await store.set(path, data, msg.get("ifVersion"))
-                else:
-                    doc = await store.merge(path, data, msg.get("ifVersion"))
-            except VersionConflict as e:
-                await reply(ws, {"op": "err", "id": rid, "code": "conflict", "message": str(e), "version": e.actual})
-                return
-            await reply(ws, {"op": "ok", "id": rid, "version": doc.version})
+            # Browsers write nothing since M4. The ops are still answered by name, so an old board (or a
+            # stray script) is told what to send instead rather than getting "unknown op".
+            await reply(ws, {"op": "err", "id": rid, "code": "permission-denied",
+                             "message": f"cannot write {path}: browsers send intents (op \"act\") since M4"})
         elif op == "act":
             try:
                 doc = await actions.act(store, str(msg.get("action")), msg)

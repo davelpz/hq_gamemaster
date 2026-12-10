@@ -180,8 +180,11 @@ class DocStore:
         for fn in list(self._listeners):
             try:
                 await fn(path, doc)
-            except Exception:  # a broken socket must never break a write
-                pass
+            except Exception:
+                # A listener must never break a write, but a failing one (the round backups, say) would
+                # otherwise go unnoticed (issue #79). Closed sockets never get here: the WebSocket hub drops
+                # them itself. So anything caught here is a bug: log it with the traceback.
+                log.exception("store listener %r failed on %s", getattr(fn, "__qualname__", fn), path)
 
     # ----- reads -----
 

@@ -13,7 +13,8 @@ The board's actions (hqgm.actions), Claude's tools (hqgm.gm_tools) and Claude's 
 
 Starting a quest (Claude's load_quest and the board's restart) is :func:`start_quest`, for the same reason.
 
-What it owns: finding the quest (``ensure_quest``), the change cycle, stamping, starting a quest. What it
+What it owns: finding the quest (``ensure_quest``), the change cycle, stamping, starting a quest, keeping
+only the map of the quest in play (``drop_other_quest_maps``). What it
 does not own: the rules (hqgm.rules), parsing arguments (hqgm.actions), what each tool returns
 (hqgm.gm_tools), or who may call what (server.py, mcp_tools.py).
 """
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -197,4 +199,17 @@ async def start_quest(store: DocStore, n: int, by: By, *, force: bool = True, cr
     if created is not None:
         also.append(Write("campaign", created, "set", 0))
     doc = await commit(store, current, state, by, also)
+    await drop_other_quest_maps(store, int(n))
     return doc, quest, minus, campaign
+
+
+async def drop_other_quest_maps(store: DocStore, keep: int) -> list[str]:
+    """Delete every stored quest map but quest ``keep``'s, and return the paths deleted (issue #79).
+
+    Only the quest in play is ever read (game/state names it), and a quest that starts again reads its file
+    afresh (:func:`ensure_quest`), so older maps were dead weight in every save. Run after a quest's start is
+    committed, so a refused start leaves the map of the quest still in play, and when a save is loaded."""
+    gone = [p for p in store.paths() if re.fullmatch(r"zargon/quest\d+", p) and p != quest_path(keep)]
+    for p in gone:
+        await store.delete(p)
+    return gone

@@ -360,7 +360,7 @@ server -> client   {"op":"doc", "path":"game/state", "exists":true, "version":13
 "server-error" means an action raised something the rules did not expect: the server logs it and keeps the socket
 open (issue #72).
 
-Access rules (`server.py: browser_view`, `browser_may_read`, `BROWSER_WRITABLE`):
+Access rules (`server.py: browser_view`, `browser_may_read`; a browser's `set` or `merge` is always refused):
 
 | Path | M1-M2 | M3 | M4 (now) |
 |---|---|---|---|
@@ -369,8 +369,7 @@ Access rules (`server.py: browser_view`, `browser_may_read`, `BROWSER_WRITABLE`)
 | `zargon/deck` | read `quest` + `drawn` | read `quest` + `drawn` (the board flips new draws) | same (open question: reveals could come only from `game/state`) |
 | anything else | denied | denied | denied |
 
-`act` intents (`hqgm/actions.py: REGISTRY`, one handler and one help line per action; `ACTIONS` is the
-name -> help view of it): `new_game`, `roll_move`, `step` (one square; `last: true` on the final square of a
+`act` intents (`hqgm/actions.py: REGISTRY`, one handler and one help line per action): `new_game`, `roll_move`, `step` (one square; `last: true` on the final square of a
 move), `undo_move`, `open_door`, `attack`, `defend`, `request`, `end_turn`, `adjust_body`, and the later ones
 listed there (spells, items, traps, allies, the armory).
 The server checks each one (the same limits the board's disabled buttons used to enforce), rolls with
