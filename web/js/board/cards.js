@@ -1,23 +1,30 @@
 // board/cards.js: Cards (full-size view, thumbnails, the reveal flip), the quest note scroll and the deck.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, esc, HERO_META, S, T } from "./core.js";
+import { $, CARD_FILES, esc, HERO_META, S, T } from "./core.js";
 import { cap, say, startReading, stopReading, voiceOn } from "./voice.js";
 import { sfx } from "./sfx.js";
 
 // ---------- Cards ----------
 // Files live beside the page at cards/<deck>/<slug>-<year>[-n].svg. When a card exists in several printings, the earliest year wins.
-const CARD_FILES = ["armory/bandolier-2022","armory/battle-axe-2021","armory/bracers-2021","armory/broadsword-2021","armory/caltrops-2023","armory/chain-mail-2021","armory/crossbow-2021","armory/dagger-2021","armory/dagger-2022","armory/handaxe-2021","armory/handaxe-2023","armory/helmet-2021","armory/helmet-2023","armory/holy-water-2021","armory/longsword-2021","armory/plate-mail-2021","armory/potion-of-battle-2021","armory/potion-of-battle-2022","armory/potion-of-dexterity-2021","armory/potion-of-dexterity-2022","armory/potion-of-restoration-2021","armory/potion-of-restoration-2022","armory/potion-of-speed-2021","armory/reagent-kit-2023","armory/shield-2021","armory/shortsword-2021","armory/smoke-bomb-2023","armory/staff-2021","armory/tool-kit-2021","armory/venom-antidote-2021","armory/venom-antidote-2022","artifacts/borins-armor-2021","artifacts/elixir-of-life-2021","artifacts/fortunes-longsword-2021","artifacts/orcs-bane-2021","artifacts/phantom-blade-2021","artifacts/ring-of-fortitude-2021","artifacts/ring-of-return-2021","artifacts/rod-of-telekinesis-2021","artifacts/spell-ring-2021","artifacts/spirit-blade-2021","artifacts/talisman-of-lore-2021","artifacts/wand-of-magic-2021","artifacts/wizards-cloak-2021","artifacts/wizards-staff-2021","dreadSpells/ball-of-flame-2021","dreadSpells/channel-dread-2024","dreadSpells/cloud-of-dread-2021","dreadSpells/command-2021","dreadSpells/creeping-grasp-2024","dreadSpells/dreadlights-2023","dreadSpells/escape-2021","dreadSpells/fear-2021","dreadSpells/firestorm-2021","dreadSpells/lightning-bolt-2021","dreadSpells/rust-2021","dreadSpells/sleep-2021","dreadSpells/summon-orcs-2021","dreadSpells/summon-specters-2023","dreadSpells/summon-undead-2021","dreadSpells/tempest-2021","spells/ball-of-flame-2021","spells/courage-2021","spells/fire-of-wrath-2021","spells/genie-2021","spells/heal-body-2021","spells/pass-through-rock-2021","spells/rock-skin-2021","spells/sleep-2021","spells/swift-wind-2021","spells/tempest-2021","spells/veil-of-mist-2021","spells/water-of-healing-2021","treasure/gem-2021","treasure/gold-2021","treasure/hazard-2021","treasure/hazard-2021-2","treasure/heroic-brew-2021","treasure/jewels-2021","treasure/potion-of-defense-2021","treasure/potion-of-healing-2021","treasure/potion-of-strength-2021","treasure/wandering-monster-2021"];
+// The list of files comes from the server with the roster (CARD_FILES in core.js, /api/roster "cardFiles": the card
+// pictures of the open campaign's sets, issue #66); the index is built from it on first use.
 const CARD_DECKS = ["artifacts", "armory", "treasure", "spells", "dreadSpells"];
 const CARD_INDEX = {};
-CARD_FILES.forEach(f => {
-  const [deck, file] = f.split("/"), m = file.match(/^(.*)-(\d{4})(?:-(\d+))?$/); if (!m) return;
-  const k = `${deck}/${m[1]}${m[3] ? "#" + m[3] : ""}`, year = +m[2];
-  if (!CARD_INDEX[k] || year < CARD_INDEX[k].year) CARD_INDEX[k] = { src: `cards/${f}.svg`, year };
-});
+let indexedFiles = 0;
+function indexCards() {
+  if (indexedFiles === CARD_FILES.length) return;
+  indexedFiles = CARD_FILES.length;
+  CARD_FILES.forEach(f => {
+    const [deck, file] = f.split("/"), m = file.match(/^(.*)-(\d{4})(?:-(\d+))?$/); if (!m) return;
+    const k = `${deck}/${m[1]}${m[3] ? "#" + m[3] : ""}`, year = +m[2];
+    if (!CARD_INDEX[k] || year < CARD_INDEX[k].year) CARD_INDEX[k] = { src: `cards/${f}.svg`, year };
+  });
+}
 const CARD_ALIAS = { "hazard! (pit)": "treasure/hazard", "hazard! (arrow)": "treasure/hazard#2", "hazard!": "treasure/hazard" };
 function cardSlug(n) { return String(n).toLowerCase().replace(/\(.*?\)/g, "").replace(/[’'!]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
 function cardSrc(name, deck) {
   if (!name) return null;
+  indexCards();
   const a = CARD_ALIAS[String(name).toLowerCase().trim()]; if (a && CARD_INDEX[a]) return CARD_INDEX[a].src;
   const s = cardSlug(name);
   for (const d of deck ? [deck, ...CARD_DECKS] : CARD_DECKS) if (CARD_INDEX[`${d}/${s}`]) return CARD_INDEX[`${d}/${s}`].src;
@@ -149,4 +156,4 @@ function onDeck(d) {
 }
 $("lastCardBtn").addEventListener("click", () => { const r = S && S.reveal; if (r && r.card) showCard(r.card, r.deck, { caption: revealCaption(r) }); });
 
-export { CARD_ALIAS, CARD_DECKS, CARD_FILES, CARD_INDEX, cardFace, cardSlug, cardSrc, cardThumb, checkNote, checkReveal, closeCard, closeNote, cvFlipTimer, cvSeq, cvTimer, deckSeen, lastNoteId, lastPlayed, lastRevealId, onDeck, playReveal, qnTimer, questScroll, revealCaption, showCard, showNote };
+export { CARD_ALIAS, CARD_DECKS, CARD_INDEX, cardFace, cardSlug, cardSrc, cardThumb, checkNote, checkReveal, closeCard, closeNote, cvFlipTimer, cvSeq, cvTimer, deckSeen, lastNoteId, lastPlayed, lastRevealId, onDeck, playReveal, qnTimer, questScroll, revealCaption, showCard, showNote };

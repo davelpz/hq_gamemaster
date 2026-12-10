@@ -45,14 +45,14 @@ proven game flow. Quest 1 (The Trial) was played to the end twice on the artifac
 
 ### 4.2 Game server
 - FR-10 Hold the authoritative game state and the private quest data in one process.
-- FR-11 Save after every change and resume after a restart or crash (saves/session.json).
+- FR-11 Save after every change and resume after a restart or crash (one save per campaign in saves/campaigns/).
 - FR-12 Roll every die on the server with a cryptographic RNG. Neither the browser nor Claude picks results.
 - FR-13 Keep secrets: unrevealed rooms, monsters, quest notes and the treasure deck contents never reach
   the browser. (Since M3 the quest map stays on the server; only `rock`, stairs, name and goal are public.)
 - FR-14 (heroes: done in M4; monsters: done in M5) Enforce HeroQuest movement and combat rules for heroes and monsters (walls, closed doors,
   furniture, blocked squares, rock, figures, orthogonal moves, melee adjacency, line of sight).
 - FR-15 Reveal rooms and corridors automatically as heroes see them, from the private quest map.
-- FR-16 Load quests from `data/quests/questN.json`. Quest 1 ships; more follow the same format.
+- FR-16 Load quests from the campaign's quest book, `data/quests/<book>/questN.json` (the base game: `base`).
 - FR-17 (done in M7) Carry gold, items and potions from one quest to the next (campaign state).
 
 ### 4.3 MCP interface for Claude

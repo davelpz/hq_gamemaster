@@ -1,0 +1,132 @@
+"""Campaign save slots: several campaigns saved side by side (issue #66).
+
+    saves/campaigns.json                    the index: each slot's name, when it was made and last played,
+                                            and which slot was played last ("last")
+    saves/campaigns/<slug>/session.json     the slot's save (the whole store, hqgm.store)
+    saves/campaigns/<slug>/history/         its round backups (hqgm.backups)
+
+What it owns: the index, making a slot (a unique folder name from the campaign's name), remembering the slot
+played last, and the first start after slots arrived, which moves the old ``saves/session.json`` and
+``saves/history/`` into the first slot so nothing is lost.
+
+What it does not own: opening a slot in the running server (hqgm.server switches the store to the slot's save
+file and seeds or migrates it), the save format (hqgm.store) and the backups (hqgm.backups). Claude never
+reaches this module: the MCP tools cannot switch or delete campaigns (Dave, 9 Dec 2026).
+
+Plain file operations, no store and no event loop, so it is easy to test on a temporary folder.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .store import write_json_atomic
+
+SAVE_NAME = "session.json"
+FIRST_NAME = "My campaign"     # the slot an old save moves into on the first start
+
+
+def slugify(name: str) -> str:
+    """A folder name from a campaign name: lower case letters, digits and dashes ("Dave's Quest 1" ->
+    "daves-quest-1"); "campaign" when nothing is left."""
+    s = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "").replace("’", "")).strip("-")
+    return s[:40].strip("-") or "campaign"
+
+
+@dataclass
+class Slots:
+    """The save slots under one saves folder (``root``: saves/)."""
+
+    root: Path
+
+    # ----- the index -----
+
+    @property
+    def index_path(self) -> Path:
+        return self.root / "campaigns.json"
+
+    def index(self) -> dict[str, Any]:
+        """{"slots": [{"slug", "name", "created", "lastPlayed"}], "last": slug or None}. Missing: no slots yet."""
+        if not self.index_path.exists():
+            return {"slots": [], "last": None}
+        raw = json.loads(self.index_path.read_text(encoding="utf-8"))
+        return {"slots": list(raw.get("slots") or []), "last": raw.get("last")}
+
+    def _write(self, index: dict[str, Any]) -> None:
+        write_json_atomic(self.index_path, index)
+
+    def folder(self, slug: str) -> Path:
+        return self.root / "campaigns" / slug
+
+    def save_file(self, slug: str) -> Path:
+        return self.folder(slug) / SAVE_NAME
+
+    def slots(self) -> list[dict[str, Any]]:
+        """Every slot, the one played most recently first."""
+        return sorted(self.index()["slots"], key=lambda s: -float(s.get("lastPlayed") or 0))
+
+    def find(self, slug: str) -> dict[str, Any] | None:
+        return next((s for s in self.index()["slots"] if s["slug"] == slug), None)
+
+    # ----- changes -----
+
+    def create(self, name: str) -> dict[str, Any]:
+        """A new, empty slot (its folder; the save is written when the server opens it). The slug is made unique
+        with -2, -3, ... Returns the slot's index entry."""
+        name = (name or "").strip() or "Campaign"
+        index = self.index()
+        taken = {s["slug"] for s in index["slots"]}
+        base = slug = slugify(name)
+        n = 2
+        while slug in taken or self.folder(slug).exists():
+            slug = f"{base}-{n}"
+            n += 1
+        now = time.time()
+        entry = {"slug": slug, "name": name, "created": now, "lastPlayed": now}
+        self.folder(slug).mkdir(parents=True)
+        index["slots"].append(entry)
+        self._write(index)
+        return entry
+
+    def played(self, slug: str) -> None:
+        """Remember ``slug`` as the slot played last (what Continue opens)."""
+        index = self.index()
+        for s in index["slots"]:
+            if s["slug"] == slug:
+                s["lastPlayed"] = time.time()
+        index["last"] = slug
+        self._write(index)
+
+    def first_start(self) -> str | None:
+        """The first start with slots: move ``saves/session.json`` and its ``saves/history/`` into a new slot
+        and return its slug. None when there is nothing to move or slots already exist (it runs once)."""
+        old_save, old_history = self.root / SAVE_NAME, self.root / "history"
+        if self.index_path.exists() or not old_save.exists():
+            return None
+        slot = self.create(FIRST_NAME)
+        dest = self.folder(slot["slug"])
+        shutil.move(str(old_save), str(dest / SAVE_NAME))
+        if old_history.is_dir():
+            shutil.move(str(old_history), str(dest / "history"))
+        self.played(slot["slug"])
+        return str(slot["slug"])
+
+    def to_open(self) -> str:
+        """The slot to open when the server starts: the old single save moved into a slot on the first start,
+        else the slot played last, else a new one (a brand new table)."""
+        moved = self.first_start()
+        if moved:
+            return moved
+        last = self.index()["last"]
+        if last and self.find(last):
+            return str(last)
+        slots = self.slots()
+        if slots:
+            return str(slots[0]["slug"])
+        return str(self.create(FIRST_NAME)["slug"])

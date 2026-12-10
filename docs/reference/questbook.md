@@ -6,11 +6,11 @@ again. Text is verbatim (parchment, notes, monster stats, wandering monster); he
 lines under each quest are ours.
 
 **Not in here: the maps.** A quest's map (rooms in play, doors, monsters, furniture, traps, letters) lives in
-`data/quests/questN.json` once that quest is transcribed, checked against the printed map with
+`data/quests/base/questN.json` once that quest is transcribed, checked against the printed map with
 `scripts/quest_overlay.py` (see `docs/MILESTONES.md`). To look at a printed map, render its PDF page (table
 below) at about 110 dpi, for example with PyMuPDF in a scratch folder.
 
-| Quest | Title | PDF page | Book page | Map in `data/quests/` |
+| Quest | Title | PDF page | Book page | Map in `data/quests/base/` |
 |---|---|---|---|---|
 | 1 | The Trial | 16 | 5 | quest1.json |
 | 2 | The Rescue of Sir Ragnar | 17 | 7 | quest2.json |

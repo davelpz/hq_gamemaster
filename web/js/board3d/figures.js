@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { K, reg } from "../layout.js";
-import { camera, ctx, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, HERO, MON, opt, renderer, S } from "./core.js";
+import { camera, ctx, FACE_DEFAULT, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, HERO, MON, opt, renderer, S } from "./core.js";
 import { canvasTex, cyl, M, rng } from "./materials.js";
 import { models, piece, pieces } from "./models.js";
 import { toppling, track } from "./anim.js";
@@ -134,7 +134,7 @@ function addFigures() {
     if (!h || h.escaped) continue;          // left by the stairs (an escape quest): off the board
     if (!h.alive && toppling(id) && opt.fig === "model" && models[id]) {
       // Just fell: the model topples over (fall anim), then the remains take its place.
-      track("h:" + id, modelFigure(id, h.x + .5, h.y + .5, null, QUARTER[facing[id] || 0]));
+      track("h:" + id, modelFigure(id, h.x + .5, h.y + .5, null, QUARTER[facing[id] ?? FACE_DEFAULT]));
       continue;
     }
     if (!h.alive) { fallenToken(h.x, h.y, hm.color); continue; }
@@ -260,7 +260,7 @@ const camXZ = new THREE.Vector2();
 // A model faces +z (south) as made; turn it to the monster it faces, else to its facing: north, east, south, west.
 function updateModels() {
   for (const m of modelFigs) {
-    const a = m.aim ?? QUARTER[facing[m.id] || 0];
+    const a = m.aim ?? QUARTER[facing[m.id] ?? FACE_DEFAULT];
     m.group.getObjectByName("model").rotation.y = a;
     placeArrowAt(m.group, a);
   }
@@ -272,7 +272,7 @@ function updateStandees() {
     s.plane.rotation.y = Math.atan2(camXZ.x, camXZ.y);
     s.plane.rotation.x = -Math.atan2(camera.position.y, camXZ.length()) / 3;
     if (!s.views) continue;
-    const f = facing[s.id] || 0;
+    const f = facing[s.id] ?? FACE_DEFAULT;
     const fwd = [[0, -1], [1, 0], [0, 1], [-1, 0]][f];          // facing as a world (x, z) direction
     placeArrow(s.group, f).visible = opt.fig === "views4";
     let view = "front";
@@ -295,13 +295,14 @@ function updateStandees() {
   }
 }
 
-// Turn the hero whose turn it is a quarter turn clockwise (the Barbarian when no hero is active).
+// Turn the hero whose turn it is a quarter turn clockwise (the party's first hero when no hero is active).
 function turnActive() {
-  const id = S && facing[S.active] !== undefined ? S.active : "barbarian";
+  const id = S && S.heroes && S.heroes[S.active] ? S.active : S && S.order && S.order[0];
+  if (!id) return;
   // The first press after facing a monster keeps the quarter turn nearest that way, then turns from there.
   const fig = modelFigs.find(m => m.id === id);
   if (!manual[id] && fig && fig.aim != null) facing[id] = ((Math.round((Math.PI - fig.aim) / (Math.PI / 2)) % 4) + 4) % 4;
-  facing[id] = (facing[id] + 1) % 4;
+  facing[id] = ((facing[id] ?? FACE_DEFAULT) + 1) % 4;
   manual[id] = true;
   build(false);
 }

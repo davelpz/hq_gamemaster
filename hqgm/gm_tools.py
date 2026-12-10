@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from . import sets
 from .changes import Draft, change, ensure_quest, quest_number, start_quest
 from .rules import Illegal, items, search, spells
 from .rules import campaign as camp
@@ -70,8 +71,18 @@ async def get_situation(store: DocStore) -> dict[str, Any]:
     except Illegal as e:
         return _fail(e)
     # "build": which code the server runs (hqgm.version), so a session can tell a server not restarted since a
-    # change from one that has it.
-    return {"ok": True, "version": doc.version, "build": build_label(), **rz.situation(doc.data, quest)}
+    # change from one that has it. "campaign": which campaign is open and the quest book it plays (issue #66).
+    return {"ok": True, "version": doc.version, "build": build_label(), "campaign": campaign_info(store),
+            **rz.situation(doc.data, quest)}
+
+
+def campaign_info(store: DocStore) -> dict[str, Any]:
+    """The open campaign for Claude: its save slot's name (None for a single save file), the quest book played
+    and the sets turned on. Claude cannot switch campaigns; the players do that on the board."""
+    cdoc = store.get("campaign")
+    book = (cdoc.data.get("questBook") if cdoc else None) or sets.BASE
+    return {"name": store.info.get("name"), "slot": store.info.get("slot"), "questBook": book,
+            "questBookTitle": sets.quest_book_title(book), "sets": sets.enabled(cdoc.data if cdoc else None)}
 
 
 async def monster_options(store: DocStore, monster: str) -> dict[str, Any]:

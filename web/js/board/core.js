@@ -15,11 +15,14 @@ const T = ms => Math.round(ms * SLOW);
 // HERO_META[id] = {label, init, color, role, spellSchools, abilities}; MON_META[type] = [name, abbr].
 const HERO_META = {};
 const MON_META = {};
+// The card pictures of the open campaign's sets, "<deck>/<slug>-<year>[-n]" (board/cards.js maps names to them).
+const CARD_FILES = [];
 const spellSchoolsOf = hid => (HERO_META[hid] && HERO_META[hid].spellSchools) || [];
 async function loadRoster() {
   const r = await (await fetch("/api/roster")).json();
   Object.assign(HERO_META, r.heroes);
   for (const [t, m] of Object.entries(r.monsters)) MON_META[t] = [m.name, m.abbr];
+  CARD_FILES.splice(0, CARD_FILES.length, ...(r.cardFiles || []));
 }
 // Allies (playtest, 28 Nov 2026): figures on the heroes' side that are not heroes, in S.allies. Quest 2's Sir
 // Ragnar: his escort (the hero who opened his cell) moves him after their own turn; monsters attack him.
@@ -139,4 +142,4 @@ export const ui = {
   selected: null
 };
 
-export { $, act, acting, adopt, allyMeta, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, TOPT, TRAP_NAME, W };
+export { $, act, acting, adopt, allyMeta, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, TOPT, TRAP_NAME, W };

@@ -17,9 +17,9 @@ from hqgm.rules.intents import hero_end_turn, new_game, step, undo_move
 from hqgm.rules.search import resolve_request
 
 ROOT = Path(__file__).resolve().parent.parent
-Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
-Q2 = json.loads((ROOT / "data" / "quests" / "quest2.json").read_text(encoding="utf-8"))
-Q4 = json.loads((ROOT / "data" / "quests" / "quest4.json").read_text(encoding="utf-8"))
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
+Q2 = json.loads((ROOT / "data" / "quests" / "base" / "quest2.json").read_text(encoding="utf-8"))
+Q4 = json.loads((ROOT / "data" / "quests" / "base" / "quest4.json").read_text(encoding="utf-8"))
 FX = {"id": "s7", "ts": 0}
 
 # Room O of Quest 1 (the stairway room, x 1-4, y 14-17, no monsters) with three traps added.

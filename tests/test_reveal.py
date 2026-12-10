@@ -17,7 +17,7 @@ from hqgm.rules.geometry import can_melee, los
 from hqgm.rules.reveal import all_blocked, open_door_reveal, reveal_from, visible_corridor
 
 ROOT = Path(__file__).resolve().parent.parent
-QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 GOLDEN = json.loads((ROOT / "tests" / "golden" / "quest1_reveal.json").read_text(encoding="utf-8"))
 
 

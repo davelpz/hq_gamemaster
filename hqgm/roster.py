@@ -6,7 +6,8 @@ party; a monster type's stat card, display name, token letters and tags (``undea
 monster type is a data change: no rules code names one.
 
 What it does not own: what the numbers mean in play (hqgm.rules), the printed board (hqgm.board), cards
-(hqgm.cards), and who is in the current party (the campaign's ``party``, hqgm.rules.campaign).
+(hqgm.cards), which set a hero or monster type comes from (hqgm.sets), and who is in the current party (the
+campaign's ``party``, hqgm.rules.campaign).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .cards import EDITIONS
+from . import sets
 from .rules.schema import Monster
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -39,9 +40,10 @@ def _monsters() -> dict[str, dict[str, Any]]:
 
 # ----- heroes -----
 
-def default_party() -> list[str]:
-    """The heroes a new campaign starts with, in turn order: every hero whose year is in play."""
-    return [hid for hid, h in _heroes().items() if int(h.get("year") or 2021) in EDITIONS]
+def default_party(set_ids: list[str] | None = None) -> list[str]:
+    """The heroes a new campaign starts with, in turn order: the first four heroes of ``set_ids`` (default: the
+    base game's Barbarian, Dwarf, Elf and Wizard). A party is 1 to 4 different heroes (Dave, 9 Dec 2026)."""
+    return [h for h in sets.heroes(set_ids or [sets.BASE]) if h in _heroes()][:4]
 
 
 def hero(hid: str) -> dict[str, Any]:

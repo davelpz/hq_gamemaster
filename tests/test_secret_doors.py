@@ -18,7 +18,7 @@ from hqgm.rules.reveal import reveal_room
 from hqgm.rules.search import resolve_request
 
 ROOT = Path(__file__).resolve().parent.parent
-Q2 = json.loads((ROOT / "data" / "quests" / "quest2.json").read_text(encoding="utf-8"))
+Q2 = json.loads((ROOT / "data" / "quests" / "base" / "quest2.json").read_text(encoding="utf-8"))
 SECRET = "H:8:13"
 
 

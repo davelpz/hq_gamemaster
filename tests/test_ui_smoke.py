@@ -36,7 +36,7 @@ ACTION_TIMEOUT = 60_000          # clicks and wait_for_function: was 30 s
 LOAD_3D = 90_000                 # the 3D view loading its models, painted textures and room dressing
 sync_api.expect.set_options(timeout=EXPECT_TIMEOUT)
 
-QUEST1 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST1 = json.loads((Path(__file__).resolve().parents[1] / "data/quests/base/quest1.json").read_text(encoding="utf-8"))
 
 
 class AllSkulls:
@@ -837,7 +837,11 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     expect(page.locator("#set3d")).to_be_hidden()
 
     page.reload()
-    page.locator("#qnote").click()                                   # the parchment again
+    page.wait_for_function("S && S.board")
+    # The parchment opens again only while it is under 45 seconds old (board/cards.js checkNote); on a busy
+    # machine getting into 3D takes longer, so close it only if it is up.
+    if page.locator("#qnote.open").is_visible():
+        page.locator("#qnote").click()
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
     expect(page.locator("#board")).to_be_hidden()                    # still 3D
     assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
@@ -1024,3 +1028,27 @@ def test_the_server_voice_reads_the_story_and_speaks_for_zargon(page, live_serve
     page.wait_for_timeout(500)
     assert asked.count(("zargon", "You hear laughter in the dark.")) == 1
     assert page.evaluate("window.__said || []") == []
+
+
+@pytest.mark.slots
+def test_an_open_board_follows_a_switch_of_campaign_and_back(page, live_server):
+    """Issue #66: opening another campaign sends every board its game, and switching back to the first works
+    though its game/state may have a lower version than the one the board last saw (the board starts over)."""
+    import urllib.request
+
+    def post(path: str, body: dict | None = None) -> dict:
+        req = urllib.request.Request(live_server.url + path.lstrip("/"), data=json.dumps(body or {}).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read())
+
+    page.wait_for_function("S && S.order.length === 4")
+    for hero in ("Dwarf", "Elf", "Wizard"):             # push the first game's version well past a new game's
+        end_turn_and_expect(page, hero)
+    first_version = page.evaluate("ui.Sver")
+    assert post("/api/campaigns", {"name": "Pair", "party": ["elf", "wizard"]})["ok"]
+    page.wait_for_function("S && S.order.join() === 'elf,wizard'")
+    assert page.evaluate("ui.Sver") < first_version
+    assert post("/api/campaigns/my-campaign/open")["ok"]
+    page.wait_for_function("S && S.order.length === 4 && S.active === 'wizard'")
+

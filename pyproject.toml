@@ -32,7 +32,10 @@ version = {attr = "hqgm.__version__"}
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # The browser tests (tests/test_ui_smoke.py) take minutes: `pytest -m "not ui"` is the quick run, and what CI runs.
-markers = ["ui: drives the board in a headless browser (Playwright); slow"]
+markers = [
+    "ui: drives the board in a headless browser (Playwright); slow",
+    "slots: the live_server fixture keeps campaign save slots (hqgm.slots) instead of one save file",
+]
 
 [tool.ruff]
 line-length = 130

@@ -15,8 +15,8 @@ from hqgm.rules.intents import new_game
 from hqgm.store import DocStore
 
 ROOT = Path(__file__).resolve().parent.parent
-Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
-Q2 = json.loads((ROOT / "data" / "quests" / "quest2.json").read_text(encoding="utf-8"))
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
+Q2 = json.loads((ROOT / "data" / "quests" / "base" / "quest2.json").read_text(encoding="utf-8"))
 
 
 def test_new_documents_are_born_at_the_latest_version():
@@ -98,6 +98,13 @@ def test_campaign_step_1_party_from_the_stored_heroes():
     c = {"heroes": {"barbarian": {}, "dwarf": {}, "elf": {}, "wizard": {}}, "completed": []}
     migrations.CAMPAIGN_STEPS[0].run(c, {})
     assert c["party"] == ["barbarian", "dwarf", "elf", "wizard"]
+
+
+def test_campaign_step_2_an_old_campaign_plays_the_base_game():
+    """Issue #66: a campaign names its quest book and the sets its party may come from."""
+    c = {"party": ["elf"], "heroes": {"elf": {}}, "schemaVersion": 1}
+    assert migrations.upgrade(c, {}, migrations.CAMPAIGN_STEPS, CAMPAIGN_SCHEMA) == [migrations.CAMPAIGN_STEPS[1].what]
+    assert (c["questBook"], c["heroSets"], c["schemaVersion"]) == ("base", ["base"], 2)
 
 
 def test_loading_a_save_drops_the_maps_of_quests_no_longer_in_play():

@@ -75,8 +75,10 @@ const reducedMotion = () => { try { return matchMedia("(prefers-reduced-motion: 
 // only the torches nearest the spot looked at, for slower graphics chips (Dave's laptop drew 10 a second in full).
 // tex: "painted" or "drawn" floor and wall textures (see Painted textures in dungeon.js).
 const opt = { all: false, walls: "cut", torches: true, fig: "model", gfx: "full", camSpeed: 1, tex: "painted", follow: true };
-// Each hero's facing, in quarter turns from north: 0 north, 1 east, 2 south, 3 west.
-const facing = { barbarian: 2, dwarf: 2, elf: 2, wizard: 2 };
+// Each hero's facing, in quarter turns from north: 0 north, 1 east, 2 south, 3 west. A hero not in it faces
+// south (FACE_DEFAULT), towards the players, until turned: any hero of any set (issue #66).
+const FACE_DEFAULT = 2;
+const facing = {};
 
 // ---------- Renderer, scene, camera ----------
 const canvas = document.createElement("canvas");   // the page puts it where it wants it (mount)
@@ -148,4 +150,4 @@ new ResizeObserver(resize).observe(canvas);
 let activeUntil = 0;
 function wake(ms = 400) { activeUntil = Math.max(activeUntil, performance.now() + ms); }
 
-export { activeUntil, BASE_MAX_R, BASE_SLICE, BOARD_PIECES, camera, canvas, controls, ctx, cutaway, DECOR_MODELS, dungeon, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, fill, FURN_PAD, FURNITURE_MODELS, HERO, MON, opt, pace, PIT_DEPTH, ready, reducedMotion, renderer, report, resize, S, scene, SCONCE_TURN, SCONCE_Y, setPace, setReady, setReport, setRoster, setState, STAIRS_DEPTH, sun, TORCH_GAP, wake, WALL_FULL, WALL_LOW, WALL_T };
+export { activeUntil, BASE_MAX_R, BASE_SLICE, BOARD_PIECES, camera, canvas, controls, ctx, cutaway, DECOR_MODELS, dungeon, FACE_DEFAULT, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, fill, FURN_PAD, FURNITURE_MODELS, HERO, MON, opt, pace, PIT_DEPTH, ready, reducedMotion, renderer, report, resize, S, scene, SCONCE_TURN, SCONCE_Y, setPace, setReady, setReport, setRoster, setState, STAIRS_DEPTH, sun, TORCH_GAP, wake, WALL_FULL, WALL_LOW, WALL_T };

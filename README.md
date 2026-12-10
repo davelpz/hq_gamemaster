@@ -8,8 +8,8 @@ monsters, answer questions and narrate the quest.
 
 ## Status (7 Dec 2026)
 
-- **Quests 1 to 7** of the 2021 base game are transcribed and playable, and Quests 4 to 7 are being
-  playtested now. Quests 8 to 14 come next (`docs/MILESTONES.md`, M7).
+- **Quests 1 to 9** of the 2021 base game are transcribed and playable, and Quests 4 to 9 are being
+  playtested now. Quests 10 to 14 come next (`docs/MILESTONES.md`, M7).
 - **A whole campaign:** gold, treasure and equipment carry from quest to quest. Between quests the armory opens,
   and a fallen hero's things can go to a friend.
 - **The server applies the rules.** Hero moves, attacks, defense, searches, traps, doors, spells and items
@@ -103,10 +103,13 @@ the next quest (for example "load quest 4"), which calls `load_quest`.
 
 ### Saves and backups
 
-The game saves after every change to `saves/session.json` and resumes when the server restarts. Delete that
+The game saves after every change and resumes when the server restarts. Campaigns are kept side by side in
+`saves/campaigns/<name>/` (`saves/campaigns.json` lists them and remembers the one played last, which opens on
+start); the first start after this moved the old `saves/session.json` into `saves/campaigns/my-campaign/`.
+`--save FILE` plays one save file instead. Delete a campaign's
 file (with the server stopped) for a fresh start, or use **Restart quest** on the board.
 
-At the start of every round (and when a quest starts) a backup goes to `saves/history/`; the newest 50
+At the start of every round (and when a quest starts) a backup goes to the campaign's `history/` folder; the newest 50
 are kept. To go back, stop the server and run:
 
 ```powershell
@@ -114,12 +117,12 @@ are kept. To go back, stop the server and run:
 .\scripts\run.ps1 --restore session-20261123-201500-123456-r4.json    # starts the server afterwards
 ```
 
-The save you replaced is kept in `saves/history/` as `...-prerestore.json`, so a restore can be undone.
+The save you replaced is kept in the campaign's `history/` as `...-prerestore.json`, so a restore can be undone.
 
 ## Adding content
 
 - **A quest:** the text of all 14 quests is in `docs/reference/questbook.md`, with the PDF page of each map.
-  A quest is transcribed into `data/quests/questN.json`. Check it with `python scripts/quest_check.py N`,
+  A quest is transcribed into `data/quests/base/questN.json`. Check it with `python scripts/quest_check.py N`,
   and draw it with `python scripts/quest_overlay.py N` to compare with the printed map. The quest file
   fields are described in `docs/DESIGN.md`.
 - **A 3D model:** see "Adding a 3D model" in `CLAUDE.md`. `scripts/shrink_model.py` shrinks a model and
@@ -144,7 +147,7 @@ Work goes on a feature branch with a pull request to `main`; `CLAUDE.md` has the
 | `hqgm/` | the server: store, MCP tools, dice, Treasure deck, backups, stdio relay |
 | `hqgm/rules/` | the rules, as pure functions over the game state (moves, combat, spells, items, searches, quest events, campaign) |
 | `web/` | the board: plain ES modules in `web/js/board/` (2D) and `web/js/board3d/` (3D), the card art, the 3D models |
-| `data/` | heroes, monsters, cards, and the quests (`quests/quest1.json` to `quest7.json`) |
+| `data/` | heroes, monsters, cards, and the quests (`quests/base/quest1.json` to `quest9.json`) |
 | `docs/` | requirements, design, milestones, Zargon's instructions, the Quest Book text, the screenshots |
 | `scripts/` | start the server, smoke test, quest check and overlay, model shrinking, showcase |
 | `tests/` | pytest suite: rules, MCP over real HTTP, the stdio relay, and the board in a real browser (2D and 3D) |

@@ -202,6 +202,8 @@ class CampaignHero(TypedDict, total=False):
 class Campaign(TypedDict, total=False):
     """The campaign document (hqgm.rules.campaign)."""
     schemaVersion: int
+    questBook: str            # the set whose quest book is played (hqgm.sets; issue #66)
+    heroSets: list[str]       # the sets the party may come from
     party: list[str]
     heroes: dict[str, CampaignHero]
     completed: list[int]

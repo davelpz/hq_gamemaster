@@ -59,11 +59,22 @@ class RoundBackups:
     def __init__(self, store: DocStore, keep: int = KEEP):
         self.store = store
         self.keep = keep
-        state = store.get("game/state")
+        self._follow()
+
+    def _follow(self) -> None:
+        """Take the round from the save now open, so opening it (at start, or switching campaigns) is no new
+        round: the next backup is the next real round start, written into that save's own history folder."""
+        state = self.store.get("game/state")
         self.last_round: Any = state.data.get("round") if state else None
+        self.save_path = self.store.save_path
 
     async def __call__(self, path: str, doc: Doc | None) -> None:
-        if path != "game/state" or doc is None or self.store.save_path is None:
+        if path != "game/state" or self.store.save_path is None:
+            return
+        if self.store.save_path != self.save_path:      # another campaign was opened (DocStore.switch)
+            self._follow()
+            return
+        if doc is None:
             return
         rnd = doc.data.get("round")
         if rnd == self.last_round:

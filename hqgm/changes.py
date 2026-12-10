@@ -13,8 +13,8 @@ The board's actions (hqgm.actions), Claude's tools (hqgm.gm_tools) and Claude's 
 
 Starting a quest (Claude's load_quest and the board's restart) is :func:`start_quest`, for the same reason.
 
-What it owns: finding the quest (``ensure_quest``), the change cycle, stamping, starting a quest, keeping
-only the map of the quest in play (``drop_other_quest_maps``). What it
+What it owns: finding the quest in the campaign's quest book (``ensure_quest``), the change cycle, stamping,
+starting a quest, keeping only the map of the quest in play (``drop_other_quest_maps``). What it
 does not own: the rules (hqgm.rules), parsing arguments (hqgm.actions), what each tool returns
 (hqgm.gm_tools), or who may call what (server.py, mcp_tools.py).
 """
@@ -27,17 +27,15 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Literal, cast
 
 from . import deck as deckmod
+from . import sets
 from .rules import Illegal, intents
 from .rules import campaign as camp
 from .rules.after_change import after_change
 from .rules.schema import Campaign, GameState, Quest
 from .store import Doc, DocStore, VersionConflict, Write
-
-DATA = Path(__file__).resolve().parent.parent / "data"
 
 # Who made a change, stamped into game/state.by; the first letter is the prefix of the change's fx ids
 # (s12, z12: hqgm.rules.fx_rev reads the rev back from them).
@@ -74,7 +72,8 @@ def campaign_of(doc: Doc | None) -> Campaign | None:
 
 
 async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> Quest:
-    """The private map of quest ``n``, loading it from data/quests/ into the store when missing.
+    """The private map of quest ``n``, loading it from the campaign's quest book (data/quests/<book>/, base
+    without a campaign) into the store when missing.
 
     During a quest the stored copy is used, so the map cannot change under a game in progress. ``fresh``
     (when a quest starts) reads the file again: otherwise a copy stored long ago would hide every later fix to
@@ -85,9 +84,11 @@ async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> Quest:
     doc = store.get(quest_path(n))
     if doc and not fresh:
         return cast(Quest, doc.data)
-    f = DATA / "quests" / f"quest{n}.json"
+    cdoc = store.get("campaign")
+    book = (cdoc.data.get("questBook") if cdoc else None) or sets.BASE
+    f = sets.quest_file(book, n)
     if not f.exists():
-        raise Illegal(f"Quest {n} is not available (no {f.name}).")
+        raise Illegal(f"Quest {n} is not available in {sets.quest_book_title(book)} (no {f.name}).")
     quest = cast(Quest, json.loads(f.read_text(encoding="utf-8")))
     await store.set(quest_path(n), quest)
     return quest

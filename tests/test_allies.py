@@ -20,7 +20,7 @@ from hqgm.rules.movement import attack_options, monster_reach
 from hqgm.store import DocStore
 
 ROOT = Path(__file__).resolve().parent.parent
-Q2 = json.loads((ROOT / "data" / "quests" / "quest2.json").read_text(encoding="utf-8"))
+Q2 = json.loads((ROOT / "data" / "quests" / "base" / "quest2.json").read_text(encoding="utf-8"))
 FX = {"id": "s1", "ts": 0}
 
 

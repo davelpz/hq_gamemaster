@@ -17,8 +17,8 @@ from hqgm.rules.allies import add_ally
 from hqgm.rules.intents import new_game
 
 ROOT = Path(__file__).resolve().parent.parent
-Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
-Q2 = json.loads((ROOT / "data" / "quests" / "quest2.json").read_text(encoding="utf-8"))
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
+Q2 = json.loads((ROOT / "data" / "quests" / "base" / "quest2.json").read_text(encoding="utf-8"))
 
 
 def keys(td: Any) -> set[str]:
@@ -92,7 +92,7 @@ def quest_undeclared(q: dict[str, Any]) -> list[str]:
 
 def test_every_quest_file_uses_only_declared_keys():
     """A field added to a quest file must be added to the Quest TypedDict too (and to hqgm.quests' checks)."""
-    files = sorted((ROOT / "data" / "quests").glob("quest*.json"))
+    files = sorted((ROOT / "data" / "quests" / "base").glob("quest*.json"))
     assert files
     bad = {f.name: quest_undeclared(json.loads(f.read_text(encoding="utf-8"))) for f in files}
     assert {k: v for k, v in bad.items() if v} == {}

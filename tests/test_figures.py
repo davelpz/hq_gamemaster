@@ -18,7 +18,7 @@ from hqgm.rules import figures as fg
 from hqgm.rules.intents import new_game
 
 ROOT = Path(__file__).resolve().parent.parent
-Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 
 
 def corridor_state() -> dict:

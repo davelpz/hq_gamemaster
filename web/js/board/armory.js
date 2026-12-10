@@ -7,7 +7,8 @@ import { itemThumb } from "./hero.js";
 // ---------- The armory (M7) ----------
 // Between quests (game/state phase "armory") heroes spend their gold. The campaign document holds what each
 // hero owns; the server checks gold, who may use what and one armor piece per slot (hqgm/rules/campaign.py).
-let armoryCards = null, armoryOpen = false, armoryHero = "barbarian", armoryMsg = "";
+// armoryHero: the hero whose purse and kit are shown; null opens on the party's first hero (any party, issue #66).
+let armoryCards = null, armoryOpen = false, armoryHero = null, armoryMsg = "";
 // Shop filters (Dave, 29 Nov 2026). They stay set while switching heroes and between visits to the armory.
 let armoryKind = "all", armoryBuyable = false;
 const ARMORY_KINDS = [["all", "All"], ["attack", "Attack"], ["defend", "Defend"], ["potion", "Potions"], ["tool", "Tools"]];
@@ -24,7 +25,7 @@ function loadArmoryCards() {
   return fetch("/api/armory").then(r => r.json()).then(c => (armoryCards = c));
 }
 async function openArmory(hero) {
-  armoryOpen = true; if (hero) armoryHero = hero; armoryMsg = "";
+  armoryOpen = true; if (hero) armoryHero = hero; if (!S.order.includes(armoryHero)) armoryHero = S.order[0]; armoryMsg = "";
   await loadArmoryCards(); renderArmory();
 }
 function closeArmory() { armoryOpen = false; $("armoryModal").hidden = true; }

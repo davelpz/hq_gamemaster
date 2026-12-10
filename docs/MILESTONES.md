@@ -306,6 +306,20 @@ flash on the hit figure, a camera shake on big blows, the camera following the a
 sound effects with an Effects volume button beside the voice. The sounds are synthesised by
 scripts/make_sfx.py (the CC0 packs could not be downloaded from here); recorded ones can replace them by name.
 
+## Opening screens and expansions (plan issue #71, from 10 Dec 2026)
+
+Dave's decisions (9 Dec 2026): one quest book per campaign, heroes from every set turned on, a party of 1 to 4
+different heroes, several campaigns saved side by side, and Claude plays Zargon in whichever is open but never
+switches or deletes one. Steps: #66 sets and save slots, #67 title screen, #68 new campaign, #69 quest book
+between quests, #70 settings.
+- #66 (no new screens): `data/sets.json` and `hqgm/sets.py` (the base game is set `base`; quests moved to
+  `data/quests/base/`); the campaign's `questBook` and `heroSets` (campaign schema 2, a migration step); save slots
+  in `saves/campaigns/` (`hqgm/slots.py`; the first start moves the old save and its backups into `my-campaign`);
+  `/api/campaigns` lists, creates and opens them, and an open board follows (`DocStore.switch`); `get_situation`
+  names the open campaign. The board no longer names base-game content: its card pictures come with
+  `/api/roster` (the open campaign's sets), the 3D view turns any hero, the armory opens on the party's first hero.
+  Left for #67: a newly opened campaign does not pop up its parchment on a board that is already open.
+
 ## M9. Expansions (after the 2021 base game is complete)
 
 Dave's plan (24 Nov 2026): play and finish the 2021 base game first, then add expansions one at a time.

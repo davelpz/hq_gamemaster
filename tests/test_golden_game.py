@@ -33,7 +33,7 @@ from hqgm.rules import ending, events, intents, turns
 from hqgm.store import deep_merge
 
 ROOT = Path(__file__).resolve().parent.parent
-QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 GAME = json.loads((ROOT / "tests" / "golden" / "game1.json").read_text(encoding="utf-8"))
 
 

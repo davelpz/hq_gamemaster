@@ -19,7 +19,7 @@ from hqgm.rules.intents import new_game, request
 from hqgm.server import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
-Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 
 
 def test_default_party_is_the_four_2021_heroes_in_turn_order():
@@ -47,7 +47,7 @@ def test_monster_cards_names_and_tags():
 
 
 def test_every_quest_monster_is_a_known_type():
-    for f in sorted((ROOT / "data" / "quests").glob("quest*.json")):
+    for f in sorted((ROOT / "data" / "quests" / "base").glob("quest*.json")):
         q = json.loads(f.read_text(encoding="utf-8"))
         assert "heroStats" not in q, f            # hero cards live in data/heroes.json only
         assert roster.is_monster_type(q["wandering"]), f
