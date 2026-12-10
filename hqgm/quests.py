@@ -230,13 +230,33 @@ def _check_rewards(q: dict[str, Any]) -> list[str]:
 def _check_events(q: dict[str, Any], square: Any) -> list[str]:
     """The issue #6 vocabulary (hqgm/rules/events.py): start squares, false doors, monster fields, note
     triggers and effects, treasure that waits. Every id, letter, door and card named must exist."""
-    out: list[str] = []
-    letters = set(q["letters"])
-    monsters = {m["id"]: m for m in q["monsters"]}
-    doors = {d["key"] for d in q.get("doors", [])}
-    secret = {d["key"] for d in q.get("secretDoors", [])}
-    placed: set[str] = set()       # monsters a placeMonster effect adds (the Witch Lord)
+    out = _check_setup(q, square)
+    quest_items = q.get("questItems") or {}
+    if not isinstance(quest_items, dict):
+        out.append("questItems must be an object: item name -> {\"do\": [effects]}")
+        quest_items = {}
+    fx = _Effects(q, square, quest_items, out)
+    for letter, n in q["notes"].items():
+        _check_note(q, fx, letter, n)
+    for name, spec in quest_items.items():
+        if cards.find(name):
+            out.append(f"quest item {name!r}: a card has that name; give quest items a name of their own")
+        if not isinstance(spec, dict) or not isinstance(spec.get("do"), list):
+            out.append(f"quest item {name!r}: needs a do list (what using it does)")
+        else:
+            fx.check(f"quest item {name!r}", spec["do"])
+    out += _check_equipment(q)
+    for letter, n in q["notes"].items():          # after every placeMonster is known
+        if n.get("when") and "killed" in n["when"]:
+            for mid in n["when"]["killed"]:
+                if not fx.is_monster(mid):
+                    out.append(f"note {letter}: when killed {mid!r}, which is not in the monster list")
+    return out
 
+
+def _check_setup(q: dict[str, Any], square: Any) -> list[str]:
+    """Start squares, false doors, secret doors only a note reveals, and the monsters' own fields."""
+    out: list[str] = []
     starts = q.get("start")
     if starts is not None:
         if not isinstance(starts, list) or len(starts) < 4:
@@ -254,15 +274,57 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
                 e.get("do") == "revealSecretDoor" and e.get("door") == d["key"]
                 for n in q["notes"].values() for e in (n.get("do") or []) + ((n.get("trap") or {}).get("do") or [])):
             out.append(f"secret door {d['key']}: search is false but no note reveals it (revealSecretDoor)")
-    for mid, m in monsters.items():
-        out += _check_monster_fields(f"monster {mid}", m)
+    for m in q["monsters"]:
+        out += _check_monster_fields(f"monster {m['id']}", m)
+    return out
 
-    quest_items = q.get("questItems") or {}
-    if not isinstance(quest_items, dict):
-        out.append("questItems must be an object: item name -> {\"do\": [effects]}")
-        quest_items = {}
 
-    def check_effects(where: str, ops: Any) -> None:
+def _check_note(q: dict[str, Any], fx: _Effects, letter: str, n: dict[str, Any]) -> None:
+    """One quest note: its trigger (``when``), its effects and its trap's, what it waits for, its flags."""
+    out = fx.out
+    where = f"note {letter}"
+    when = n.get("when")
+    if when is not None:
+        keys = [k for k in WHEN_KINDS if k in (when or {})]
+        if len(keys) != 1:
+            out.append(f"{where}: when needs exactly one of {', '.join(WHEN_KINDS)}")
+        elif keys[0] == "door" and when["door"] not in {d["key"] for d in q.get("doors", [])} | fx.secret:
+            out.append(f"{where}: when door {when['door']!r} is not a door of this quest")
+        elif keys[0] in ("revealed", "enter") and when[keys[0]] not in q["letters"]:
+            out.append(f"{where}: when {keys[0]} {when[keys[0]]!r} is not a letter on the map")
+        elif keys[0] in ("revealed", "enter") and not reg(*q["letters"][when[keys[0]]]):
+            out.append(f"{where}: letter {when[keys[0]]} is in a corridor; {keys[0]} needs a room")
+    if n.get("do") is not None:
+        fx.check(where, n["do"])
+    trap = n.get("trap") or {}
+    if trap.get("do") is not None:
+        fx.check(f"{where} trap", trap["do"])
+    for mid in (n.get("requires") or {}).get("killed", []):
+        if not fx.is_monster(mid):
+            out.append(f"{where}: requires killed {mid!r}, which is not in the monster list")
+    if "noTreasure" in n and not isinstance(n["noTreasure"], bool):
+        out.append(f"{where}: noTreasure must be true or false")
+    finds_kit = any(isinstance(e, dict) and e.get("do") == "findEquipment" for e in n.get("do") or [])
+    if finds_kit and letter in q["letters"] and not reg(*q["letters"][letter]):
+        out.append(f"{where}: findEquipment needs the letter in a room (the heroes collect it there)")
+
+
+class _Effects:
+    """Checks quest effect lists (``do``: hqgm/rules/events.py's EFFECTS) and remembers the monsters a
+    placeMonster effect adds (the Witch Lord), so later notes may name them. Problems go into ``out``."""
+
+    def __init__(self, q: dict[str, Any], square: Any, quest_items: dict[str, Any], out: list[str]):
+        self.q, self.square, self.quest_items, self.out = q, square, quest_items, out
+        self.monsters = {m["id"]: m for m in q["monsters"]}
+        self.secret = {d["key"] for d in q.get("secretDoors", [])}
+        self.placed: set[str] = set()
+
+    def is_monster(self, mid: Any) -> bool:
+        """On the quest's monster list, or added by a placeMonster effect checked so far."""
+        return mid in self.monsters or mid in self.placed
+
+    def check(self, where: str, ops: Any) -> None:
+        out = self.out
         if not isinstance(ops, list):
             out.append(f"{where}: do must be a list of effects")
             return
@@ -271,94 +333,62 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
             kind = e.get("do") if isinstance(e, dict) else None
             if kind not in EFFECTS:
                 out.append(f"{w}: unknown effect {kind!r} (known: {', '.join(EFFECTS)})")
-                continue
-            if kind == "scroll" and not e.get("text"):
+            elif kind == "scroll" and not e.get("text"):
                 out.append(f"{w}: a scroll needs text")
             elif kind == "addAlly":
                 a = e.get("ally") or {}
                 if not all(k in a for k in ("id", "name", "x", "y")):
                     out.append(f"{w}: ally needs id, name, x and y")
                 else:
-                    square(w, a["x"], a["y"])
+                    self.square(w, a["x"], a["y"])
             elif kind == "placeMonster":
-                m = e.get("monster") or {}
-                if not all(k in m for k in ("id", "t", "x", "y")):
-                    out.append(f"{w}: monster needs id, t, x and y")
-                    continue
-                if m["id"] in monsters or m["id"] in placed:
-                    out.append(f"{w}: monster id {m['id']!r} is already used")
-                placed.add(m["id"])
-                if not is_monster_type(m["t"]):
-                    out.append(f"{w}: unknown monster type {m['t']!r}")
-                square(w, m["x"], m["y"])
-                out.extend(_check_monster_fields(w, m))
+                self._place_monster(w, e.get("monster") or {})
             elif kind in ("wake", "attack"):
-                if e.get("monster") not in monsters:
+                if e.get("monster") not in self.monsters:
                     out.append(f"{w}: monster {e.get('monster')!r} is not in the monster list")
-                elif kind == "wake" and monsters[e["monster"]].get("statue") != "asleep":
+                elif kind == "wake" and self.monsters[e["monster"]].get("statue") != "asleep":
                     out.append(f"{w}: {e['monster']} is not a sleeping statue (statue: \"asleep\")")
             elif kind == "stone" and not (isinstance(e.get("turns", 5), int) and e.get("turns", 5) > 0):
                 out.append(f"{w}: stone turns must be a whole number above 0")
             elif kind == "moveFurniture":
-                if e.get("furniture") not in {f["id"] for f in q.get("furniture", [])}:
-                    out.append(f"{w}: furniture {e.get('furniture')!r} is not in the furniture list")
-                to = e.get("to")
-                if not (isinstance(to, list) and to and all(isinstance(p, list) and len(p) == 2 for p in to)):
-                    out.append(f"{w}: to must be a list of [x, y] squares")
-                else:
-                    for p in to:
-                        square(w, p[0], p[1])
-            elif kind == "revealSecretDoor" and e.get("door") not in secret:
+                self._move_furniture(w, e)
+            elif kind == "revealSecretDoor" and e.get("door") not in self.secret:
                 out.append(f"{w}: {e.get('door')!r} is not one of the quest's secretDoors")
             elif kind == "give":
-                if not (cards.find(str(e.get("item")), "armory") or cards.find(str(e.get("item")), "artifacts")
-                        or cards.find(str(e.get("item")), "treasure") or str(e.get("item")) in quest_items):
-                    out.append(f"{w}: no card or quest item (questItems) named {e.get('item')!r}")
-                to = e.get("to", "searcher")
-                if to == "killer" and e.get("monster") not in monsters and e.get("monster") not in placed:
-                    out.append(f"{w}: to \"killer\" needs the monster")
-                elif to not in ("killer", "searcher") and not isinstance(to, str):
-                    out.append(f"{w}: to must be \"killer\", \"searcher\" or a hero id")
+                self._give(w, e)
 
-    for letter, n in q["notes"].items():
-        where = f"note {letter}"
-        when = n.get("when")
-        if when is not None:
-            keys = [k for k in WHEN_KINDS if k in (when or {})]
-            if len(keys) != 1:
-                out.append(f"{where}: when needs exactly one of {', '.join(WHEN_KINDS)}")
-            elif keys[0] == "door" and when["door"] not in doors | secret:
-                out.append(f"{where}: when door {when['door']!r} is not a door of this quest")
-            elif keys[0] in ("revealed", "enter") and when[keys[0]] not in letters:
-                out.append(f"{where}: when {keys[0]} {when[keys[0]]!r} is not a letter on the map")
-            elif keys[0] in ("revealed", "enter") and not reg(*q["letters"][when[keys[0]]]):
-                out.append(f"{where}: letter {when[keys[0]]} is in a corridor; {keys[0]} needs a room")
-        if n.get("do") is not None:
-            check_effects(where, n["do"])
-        trap = n.get("trap") or {}
-        if trap.get("do") is not None:
-            check_effects(f"{where} trap", trap["do"])
-        for mid in (n.get("requires") or {}).get("killed", []):
-            if mid not in monsters and mid not in placed:
-                out.append(f"{where}: requires killed {mid!r}, which is not in the monster list")
-        if "noTreasure" in n and not isinstance(n["noTreasure"], bool):
-            out.append(f"{where}: noTreasure must be true or false")
-        if any(isinstance(e, dict) and e.get("do") == "findEquipment" for e in n.get("do") or [])                 and letter in q["letters"] and not reg(*q["letters"][letter]):
-            out.append(f"{where}: findEquipment needs the letter in a room (the heroes collect it there)")
-    for name, spec in quest_items.items():
-        if cards.find(name):
-            out.append(f"quest item {name!r}: a card has that name; give quest items a name of their own")
-        if not isinstance(spec, dict) or not isinstance(spec.get("do"), list):
-            out.append(f"quest item {name!r}: needs a do list (what using it does)")
+    def _place_monster(self, w: str, m: dict[str, Any]) -> None:
+        if not all(k in m for k in ("id", "t", "x", "y")):
+            self.out.append(f"{w}: monster needs id, t, x and y")
+            return
+        if self.is_monster(m["id"]):
+            self.out.append(f"{w}: monster id {m['id']!r} is already used")
+        self.placed.add(m["id"])
+        if not is_monster_type(m["t"]):
+            self.out.append(f"{w}: unknown monster type {m['t']!r}")
+        self.square(w, m["x"], m["y"])
+        self.out.extend(_check_monster_fields(w, m))
+
+    def _move_furniture(self, w: str, e: dict[str, Any]) -> None:
+        if e.get("furniture") not in {f["id"] for f in self.q.get("furniture", [])}:
+            self.out.append(f"{w}: furniture {e.get('furniture')!r} is not in the furniture list")
+        to = e.get("to")
+        if not (isinstance(to, list) and to and all(isinstance(p, list) and len(p) == 2 for p in to)):
+            self.out.append(f"{w}: to must be a list of [x, y] squares")
         else:
-            check_effects(f"quest item {name!r}", spec["do"])
-    out += _check_equipment(q)
-    for letter, n in q["notes"].items():          # after every placeMonster is known
-        if n.get("when") and "killed" in n["when"]:
-            for mid in n["when"]["killed"]:
-                if mid not in monsters and mid not in placed:
-                    out.append(f"note {letter}: when killed {mid!r}, which is not in the monster list")
-    return out
+            for p in to:
+                self.square(w, p[0], p[1])
+
+    def _give(self, w: str, e: dict[str, Any]) -> None:
+        item = str(e.get("item"))
+        if not (cards.find(item, "armory") or cards.find(item, "artifacts") or cards.find(item, "treasure")
+                or item in self.quest_items):
+            self.out.append(f"{w}: no card or quest item (questItems) named {e.get('item')!r}")
+        to = e.get("to", "searcher")
+        if to == "killer" and not self.is_monster(e.get("monster")):
+            self.out.append(f"{w}: to \"killer\" needs the monster")
+        elif to not in ("killer", "searcher") and not isinstance(to, str):
+            self.out.append(f"{w}: to must be \"killer\", \"searcher\" or a hero id")
 
 
 def _check_equipment(q: dict[str, Any]) -> list[str]:

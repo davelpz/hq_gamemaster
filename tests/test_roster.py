@@ -73,7 +73,7 @@ def test_a_party_must_fit_on_the_stairway():
 def test_only_heroes_with_spell_schools_may_ask_for_a_spell():
     s = new_game(Q1)
     with pytest.raises(Illegal, match="casts no spells .spellcasters: Elf, Wizard"):
-        request(s, "spell")
+        request(s, "spell", quest=Q1)
 
 
 def test_campaign_party_and_old_saves_without_one():

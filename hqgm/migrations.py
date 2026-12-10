@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 
-from .changes import ensure_quest, quest_number
+from .changes import drop_other_quest_maps, ensure_quest, quest_number
 from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, events, intents
 from .rules.allies import add_ally
 from .rules.schema import GameState, Quest
@@ -138,11 +138,15 @@ async def migrate_store(store: DocStore) -> list[str]:
     """Bring game/state and the campaign in ``store`` up to date. Returns a line per step run, for the log.
 
     game/state gets ``rev + 1`` and ``by = "server"`` like any server write, so an open board takes it.
+    The maps of quests no longer in play are dropped too (issue #79): saves from before kept every quest map
+    ever loaded. That is no schema step: nothing in game/state changes shape.
     """
     out: list[str] = []
     current = store.get("game/state")
     if current is not None:
         quest = await ensure_quest(store, quest_number(current.data))
+        out += [f"{p}: dropped (only the quest in play keeps its map)"
+                for p in await drop_other_quest_maps(store, quest_number(current.data))]
         current = store.get("game/state")   # re-read after the await
         if current is not None:
             state = copy.deepcopy(current.data)

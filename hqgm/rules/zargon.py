@@ -17,6 +17,7 @@ hqgm.dice. ``fx`` = {"id", "ts"} and ``now`` (epoch ms) are passed in by the cal
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 from .. import dice
@@ -208,16 +209,31 @@ def zargon_turn(state: GameState, quest: Quest, actions: list[dict[str, Any]],
         raise Illegal("Zargon's turn is already done this round.")
     if not isinstance(actions, list):
         raise Illegal('actions must be a list like [{"monster": "or2", "to": [8, 9], "attack": "elf"}].')
-    blockers = blocked_squares(state, quest)
-    doors = state.get("doors") or {}
-    seen: set[str] = set()
-    events: list[dict[str, Any]] = []
-    pending: list[dict[str, Any]] = []
-    results: list[dict[str, Any]] = []
-    last_roll = None
+    turn = _Turn(state, quest, fx, blocked_squares(state, quest))
     # Sleeping monsters try to wake before anything moves (M6 effects).
     asleep = {mid for mid, m in (state.get("monsters") or {}).items() if not fx_.monster_wakes(state, m)}
+    seen: set[str] = set()
     for i, a in enumerate(actions):
+        turn.act(i, a, seen, asleep)
+    return turn.finish(narration)
+
+
+@dataclass
+class _Turn:
+    """Zargon's turn in progress: what :func:`zargon_turn` collects while the monsters act one by one."""
+
+    state: GameState
+    quest: Quest
+    fx: dict[str, Any]
+    blockers: set[str]
+    events: list[dict[str, Any]] = field(default_factory=list)    # the board's animations, in order
+    pending: list[dict[str, Any]] = field(default_factory=list)   # defenses the heroes roll
+    results: list[dict[str, Any]] = field(default_factory=list)   # the summary for Claude
+    last_roll: list[str] | None = None
+
+    def act(self, i: int, a: Any, seen: set[str], asleep: set[str]) -> None:
+        """One monster's action: checked, then its move, its Dread spell and its attack, in that order."""
+        state = self.state
         where = f"action {i + 1}"
         mid = a.get("monster") if isinstance(a, dict) else None
         m = (state.get("monsters") or {}).get(str(mid))
@@ -228,100 +244,126 @@ def zargon_turn(state: GameState, quest: Quest, actions: list[dict[str, Any]],
             raise Illegal(f"{where}: {mid} already acted this turn.")
         seen.add(mid)
         where = f"action {i + 1} ({monster_name(m)} {mid})"
-        to, target, cast = a.get("to"), a.get("attack"), a.get("cast")
-        if target and cast:
-            raise Illegal(f"{where}: a monster attacks or casts a spell, not both.")
-        if _skips(state, m) and (to and list(to) != [m["x"], m["y"]] or target):
-            raise Illegal(f"{where}: it misses this turn (skipRound {m['skipRound']}); leave it out or give no move or attack.")
-        if mid in asleep and (to and list(to) != [m["x"], m["y"]] or target):
-            raise Illegal(f"{where}: it is asleep and cannot move or attack; leave it out.")
-        if m.get("statue") == "asleep" and (to and list(to) != [m["x"], m["y"]] or target or cast):
-            raise Illegal(f"{where}: it is still a stone statue and cannot act until the quest wakes it; leave it out.")
-        if target and m.get("castRound") == state.get("round"):
-            raise Illegal(f"{where}: it cast a Dread spell this turn instead of attacking (it may still move).")
-        steps = 0
-        if to is not None and list(to) != [m["x"], m["y"]]:
-            if not (isinstance(to, (list, tuple)) and len(to) == 2):
-                raise Illegal(f'{where}: "to" must be [x, y].')
-            reach = monster_reach(state, quest, mid, blockers)
-            k = cell_key(int(to[0]), int(to[1]))
-            if k not in reach:
-                raise Illegal(f"{where}: cannot reach {to[0]},{to[1]} with Move {m['move']} (walls, closed doors, "
-                              f"furniture and figures block). Call monster_options('{mid}') for the squares it can reach.")
-            steps = reach[k]
-            # The way it went, for the board to animate (3D board, phase 5). Only over squares the heroes have
-            # explored, so the route gives nothing of the hidden map away; otherwise the board just hops it.
-            route = monster_route(state, quest, mid, (int(to[0]), int(to[1])), blockers)
-            known = explored(state)
-            move_ev: dict[str, Any] = {"type": "move", "a": mref(m)}
-            if route and (known is None or all(cell_key(x, y) in known for x, y in route)):
-                move_ev["path"] = route
-            m["x"], m["y"] = int(to[0]), int(to[1])
-            move_ev["to"] = [m["x"], m["y"]]
-            events.append(move_ev)
-        res = {"monster": mid, "to": [m["x"], m["y"]], "steps": steps}
-        if m.get("statue") == "awake" and (steps or target or cast):
+        to, target, spell = a.get("to"), a.get("attack"), a.get("cast")
+        _check_may_act(state, m, mid in asleep, to, target, spell, where)
+        steps = self.move(mid, m, to, where) if to is not None and list(to) != [m["x"], m["y"]] else 0
+        res: dict[str, Any] = {"monster": mid, "to": [m["x"], m["y"]], "steps": steps}
+        if m.get("statue") == "awake" and (steps or target or spell):
             del m["statue"]       # it has moved or attacked: from now on it can be harmed (Quests 5 and 11)
-        if cast:
-            # Move, then cast (rulebook p.20: move then act). Casting first is cast_spell before zargon_turn.
-            if not isinstance(cast, dict) or not cast.get("spell"):
-                raise Illegal(f'{where}: "cast" must be like {{"spell": "Fear", "target": "elf"}}.')
-            out = cast_dread_spell(state, quest, mid, cast["spell"], cast.get("target"), fx,
-                                   direction=cast.get("direction"), adjacent_casters=int(cast.get("adjacent_casters") or 0),
-                                   item=cast.get("item"), in_turn=True)
-            if out.get("needs_ruling"):
-                raise Illegal(f"{where}: {out['needs_ruling']}")
-            if out.get("questMonsters") is not None:
-                raise Illegal(f"{where}: cast Escape with cast_spell, not inside zargon_turn.")
-            res["cast"] = out
+        if spell:
+            res["cast"] = self.cast(mid, spell, where)
         if target:
-            ally = ally_target(state, target)
-            h = state["heroes"].get(target) or ally
-            if not h:
-                raise Illegal(f"{where}: no hero or ally {target!r}.")
-            if not h.get("alive", True):
-                raise Illegal(f"{where}: {h['name'] if ally else 'the ' + label(target)} has already fallen.")
-            if not ally and (why := fx_.stone_block(state, target)):
-                raise Illegal(f"{where}: {why} Attack someone else or leave the attack out.")
-            if not can_melee(doors, m["x"], m["y"], h["x"], h["y"]):
-                raise Illegal(f"{where}: {h['name'] if ally else 'the ' + label(target)} at {h['x']},{h['y']} is not next to "
-                              f"{m['x']},{m['y']} (or a wall or closed door is between them).")
-            dread = 1 if fx_.has(h, "dreadlights") else 0                    # Dreadlights: +1 die
-            roll = dice.roll_combat(monster_dice(state, m, m["attack"]) + dread)
-            hits = sum(1 for f in roll if f == "skull")
-            last_roll = roll
-            d = {"k": "a", "id": target, "name": ally["name"], "x": h["x"], "y": h["y"]} if ally \
-                else {"k": "h", "id": target, "x": h["x"], "y": h["y"]}
-            ev = {"type": "mattack", "a": mref(m), "d": d, "atk": roll, "hits": hits}
-            if hits:
-                pid = f"{fx['id']}_{len(pending) + 1}"
-                pending.append({"id": pid, "mid": mid, "hero": target, "hits": hits} | ({"ally": True} if ally else {}))
-                ev["pid"] = pid
-            events.append(ev)
-            res.update(attack=target, roll=roll, skulls=hits)
-        results.append(res)
-    # Tempest and similar last one Zargon turn.
-    for m in (state.get("monsters") or {}).values():
-        if _skips(state, m):
-            del m["skipRound"]
-    if narration:
-        log(state, narration, True)
-        speak(state, narration, fx["id"], fx["ts"])
-    for r in results:
-        if "attack" in r:
-            n = r["skulls"]
-            who = (state.get("allies") or {}).get(r["attack"], {}).get("name") or "the " + label(str(r["attack"]))
-            log(state, f"{monster_name(state['monsters'][r['monster']])} attacks {who}: "
-                       + (f"{n} skull{'' if n == 1 else 's'}." if n else "no skulls."), True)
-    state["pending"] = (state.get("pending") or []) + pending
-    if events:
-        state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": events}
-    if last_roll is not None:
-        state["dice"] = {"label": "Zargon attacks", "combat": last_roll, "mark": "skull"}
-    state["zargonDone"] = True
-    next_round = settle(state)
-    return {"results": results, "defensesWaiting": [{"id": p["id"], "hero": p["hero"], "hits": p["hits"]} for p in pending],
-            "nextRoundStarted": next_round}
+            res.update(self.attack(mid, m, target, where))
+        self.results.append(res)
+
+    def move(self, mid: str, m: Monster, to: Any, where: str) -> int:
+        """Move ``m`` to ``to`` if it can reach it this turn. Returns the squares it went."""
+        state, quest = self.state, self.quest
+        if not (isinstance(to, (list, tuple)) and len(to) == 2):
+            raise Illegal(f'{where}: "to" must be [x, y].')
+        reach = monster_reach(state, quest, mid, self.blockers)
+        k = cell_key(int(to[0]), int(to[1]))
+        if k not in reach:
+            raise Illegal(f"{where}: cannot reach {to[0]},{to[1]} with Move {m['move']} (walls, closed doors, "
+                          f"furniture and figures block). Call monster_options('{mid}') for the squares it can reach.")
+        # The way it went, for the board to animate (3D board, phase 5). Only over squares the heroes have
+        # explored, so the route gives nothing of the hidden map away; otherwise the board just hops it.
+        route = monster_route(state, quest, mid, (int(to[0]), int(to[1])), self.blockers)
+        known = explored(state)
+        move_ev: dict[str, Any] = {"type": "move", "a": mref(m)}
+        if route and (known is None or all(cell_key(x, y) in known for x, y in route)):
+            move_ev["path"] = route
+        m["x"], m["y"] = int(to[0]), int(to[1])
+        move_ev["to"] = [m["x"], m["y"]]
+        self.events.append(move_ev)
+        return reach[k]
+
+    def cast(self, mid: str, spell: Any, where: str) -> dict[str, Any]:
+        """A Dread spell after the move (rulebook p.20: move then act). Casting first is cast_spell before
+        zargon_turn."""
+        if not isinstance(spell, dict) or not spell.get("spell"):
+            raise Illegal(f'{where}: "cast" must be like {{"spell": "Fear", "target": "elf"}}.')
+        out = cast_dread_spell(self.state, self.quest, mid, spell["spell"], spell.get("target"), self.fx,
+                               direction=spell.get("direction"), adjacent_casters=int(spell.get("adjacent_casters") or 0),
+                               item=spell.get("item"), in_turn=True)
+        if out.get("needs_ruling"):
+            raise Illegal(f"{where}: {out['needs_ruling']}")
+        if out.get("questMonsters") is not None:
+            raise Illegal(f"{where}: cast Escape with cast_spell, not inside zargon_turn.")
+        return out
+
+    def attack(self, mid: str, m: Monster, target: str, where: str) -> dict[str, Any]:
+        """``m`` attacks a hero or ally next to it. The dice are rolled now; a hit queues a defense roll for
+        the players (``pending``). Returns what goes into this monster's result."""
+        state = self.state
+        ally = ally_target(state, target)
+        h = state["heroes"].get(target) or ally
+        if not h:
+            raise Illegal(f"{where}: no hero or ally {target!r}.")
+        if not h.get("alive", True):
+            raise Illegal(f"{where}: {h['name'] if ally else 'the ' + label(target)} has already fallen.")
+        if not ally and (why := fx_.stone_block(state, target)):
+            raise Illegal(f"{where}: {why} Attack someone else or leave the attack out.")
+        if not can_melee(state.get("doors") or {}, m["x"], m["y"], h["x"], h["y"]):
+            raise Illegal(f"{where}: {h['name'] if ally else 'the ' + label(target)} at {h['x']},{h['y']} is not next to "
+                          f"{m['x']},{m['y']} (or a wall or closed door is between them).")
+        dread = 1 if fx_.has(h, "dreadlights") else 0                    # Dreadlights: +1 die
+        roll = dice.roll_combat(monster_dice(state, m, m["attack"]) + dread)
+        hits = sum(1 for f in roll if f == "skull")
+        self.last_roll = roll
+        d = {"k": "a", "id": target, "name": ally["name"], "x": h["x"], "y": h["y"]} if ally \
+            else {"k": "h", "id": target, "x": h["x"], "y": h["y"]}
+        ev = {"type": "mattack", "a": mref(m), "d": d, "atk": roll, "hits": hits}
+        if hits:
+            pid = f"{self.fx['id']}_{len(self.pending) + 1}"
+            self.pending.append({"id": pid, "mid": mid, "hero": target, "hits": hits} | ({"ally": True} if ally else {}))
+            ev["pid"] = pid
+        self.events.append(ev)
+        return {"attack": target, "roll": roll, "skulls": hits}
+
+    def finish(self, narration: str) -> dict[str, Any]:
+        """After the last monster: narration, the attack lines in the log, the queued defenses and the
+        animations, then the turn ends. Returns the summary for Claude."""
+        state, fx = self.state, self.fx
+        # Tempest and similar last one Zargon turn.
+        for m in (state.get("monsters") or {}).values():
+            if _skips(state, m):
+                del m["skipRound"]
+        if narration:
+            log(state, narration, True)
+            speak(state, narration, fx["id"], fx["ts"])
+        for r in self.results:
+            if "attack" in r:
+                n = r["skulls"]
+                who = (state.get("allies") or {}).get(r["attack"], {}).get("name") or "the " + label(str(r["attack"]))
+                log(state, f"{monster_name(state['monsters'][r['monster']])} attacks {who}: "
+                           + (f"{n} skull{'' if n == 1 else 's'}." if n else "no skulls."), True)
+        state["pending"] = (state.get("pending") or []) + self.pending
+        if self.events:
+            state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": self.events}
+        if self.last_roll is not None:
+            state["dice"] = {"label": "Zargon attacks", "combat": self.last_roll, "mark": "skull"}
+        state["zargonDone"] = True
+        next_round = settle(state)
+        return {"results": self.results,
+                "defensesWaiting": [{"id": p["id"], "hero": p["hero"], "hits": p["hits"]} for p in self.pending],
+                "nextRoundStarted": next_round}
+
+
+def _check_may_act(state: GameState, m: Monster, asleep: bool, to: Any, target: Any, spell: Any, where: str) -> None:
+    """Refuse what this monster may not do this turn: attack and cast both, act while it misses a turn, is
+    asleep or is still a statue, or attack after casting a Dread spell this turn."""
+    moves = bool(to and list(to) != [m["x"], m["y"]])
+    if target and spell:
+        raise Illegal(f"{where}: a monster attacks or casts a spell, not both.")
+    if _skips(state, m) and (moves or target):
+        raise Illegal(f"{where}: it misses this turn (skipRound {m['skipRound']}); leave it out or give no move or attack.")
+    if asleep and (moves or target):
+        raise Illegal(f"{where}: it is asleep and cannot move or attack; leave it out.")
+    if m.get("statue") == "asleep" and (moves or target or spell):
+        raise Illegal(f"{where}: it is still a stone statue and cannot act until the quest wakes it; leave it out.")
+    if target and m.get("castRound") == state.get("round"):
+        raise Illegal(f"{where}: it cast a Dread spell this turn instead of attacking (it may still move).")
 
 
 def _card_deck(cards: dict[str, Any], name: str, deck: str | None) -> str:
@@ -401,15 +443,42 @@ def gm_adjust(state: GameState, quest: Quest, patch: dict[str, Any], reason: str
         raise Illegal(f"Cannot adjust {', '.join(sorted(unknown))}. "
                       f"Allowed: heroes, monsters, allies, {', '.join(sorted(TOP_FIELDS))}.")
     changed: list[str] = []
-    for aid, fields in (patch.get("allies") or {}).items():
+    changed += _adjust_allies(state, quest, patch.get("allies") or {})
+    changed += _adjust_heroes(state, quest, patch.get("heroes") or {})
+    changed += _adjust_monsters(state, quest, patch.get("monsters") or {})
+    changed += _adjust_top(state, quest, patch)
+    log(state, f"Zargon rules: {reason.strip()}", True)
+    settle(state)
+    return changed
+
+
+def _check_fields(fields: dict[str, Any], allowed: dict[str, type], what: str, fid: str) -> None:
+    """Every field of a gm_adjust patch must be one ``allowed`` names, with a value of its type (or None,
+    which removes the field). ``what`` is "Hero", "Monster" or "Ally" for the message."""
+    for k, v in fields.items():
+        if k not in allowed:
+            raise Illegal(f"{what} field {k!r} cannot be adjusted. Allowed: {', '.join(allowed)}.")
+        if v is not None and not isinstance(v, allowed[k]):
+            raise Illegal(f"{what} {fid}.{k} must be {allowed[k].__name__}.")
+
+
+def _apply_fields(record: Any, fields: dict[str, Any]) -> None:
+    """Write checked fields into a hero or monster record; None removes the field."""
+    rd = cast(dict[str, Any], record)       # field names from the patch, checked by _check_fields
+    for k, v in fields.items():
+        if v is None:
+            rd.pop(k, None)
+        else:
+            rd[k] = v
+
+
+def _adjust_allies(state: GameState, quest: Quest, patch: dict[str, Any]) -> list[str]:
+    changed = []
+    for aid, fields in patch.items():
         a = (state.get("allies") or {}).get(aid)
         if a is None:
             raise Illegal(f"No ally {aid!r}. Allies appear with trigger_event (Quest 2's X).")
-        for k, v in fields.items():
-            if k not in ALLY_FIELDS:
-                raise Illegal(f"Ally field {k!r} cannot be adjusted. Allowed: {', '.join(ALLY_FIELDS)}.")
-            if v is not None and not isinstance(v, ALLY_FIELDS[k]):
-                raise Illegal(f"Ally {aid}.{k} must be {ALLY_FIELDS[k].__name__}.")
+        _check_fields(fields, ALLY_FIELDS, "Ally", aid)
         if fields.get("escort") is not None and fields["escort"] not in state["heroes"]:
             raise Illegal(f"escort must be a hero: {', '.join(state['heroes'])}.")
         if "x" in fields or "y" in fields:
@@ -420,23 +489,19 @@ def gm_adjust(state: GameState, quest: Quest, patch: dict[str, Any], reason: str
             if "alive" not in fields:
                 a["alive"] = a["body"] > 0
         changed.append(f"{aid}: {fields}")
-    for hid, fields in (patch.get("heroes") or {}).items():
+    return changed
+
+
+def _adjust_heroes(state: GameState, quest: Quest, patch: dict[str, Any]) -> list[str]:
+    changed = []
+    for hid, fields in patch.items():
         h = state["heroes"].get(hid)
         if h is None:
             raise Illegal(f"No hero {hid!r}. Heroes: {', '.join(state['heroes'])}.")
-        for k, v in fields.items():
-            if k not in HERO_FIELDS:
-                raise Illegal(f"Hero field {k!r} cannot be adjusted. Allowed: {', '.join(HERO_FIELDS)}.")
-            if v is not None and not isinstance(v, HERO_FIELDS[k]):
-                raise Illegal(f"Hero {hid}.{k} must be {HERO_FIELDS[k].__name__}.")
+        _check_fields(fields, HERO_FIELDS, "Hero", hid)
         if "x" in fields or "y" in fields:
             _check_square(state, quest, fields.get("x", h["x"]), fields.get("y", h["y"]), f"hero {hid}")
-        hd = cast(dict[str, Any], h)       # field names from the patch, checked against HERO_FIELDS above
-        for k, v in fields.items():
-            if v is None:
-                hd.pop(k, None)
-            else:
-                hd[k] = v
+        _apply_fields(h, fields)
         if "body" in fields:
             h["body"] = max(0, min(h["maxBody"], h["body"]))
             if "alive" not in fields:
@@ -444,7 +509,12 @@ def gm_adjust(state: GameState, quest: Quest, patch: dict[str, Any], reason: str
                     fx_.fall(state, hid)            # the moment of death: the board offers the ways to save them
                 h["alive"] = h["body"] > 0
         changed.append(f"{hid}: {fields}")
-    for mid, fields in (patch.get("monsters") or {}).items():
+    return changed
+
+
+def _adjust_monsters(state: GameState, quest: Quest, patch: dict[str, Any]) -> list[str]:
+    changed = []
+    for mid, fields in patch.items():
         m = (state.get("monsters") or {}).get(mid)
         if m is None:
             raise Illegal(f"No monster {mid!r} on the board (use place_monster to add one).")
@@ -453,25 +523,23 @@ def gm_adjust(state: GameState, quest: Quest, patch: dict[str, Any], reason: str
             state.setdefault("dead", []).append(mid)
             changed.append(f"{mid} removed")
             continue
-        for k, v in fields.items():
-            if k not in MONSTER_FIELDS:
-                raise Illegal(f"Monster field {k!r} cannot be adjusted. Allowed: {', '.join(MONSTER_FIELDS)}.")
-            if v is not None and not isinstance(v, MONSTER_FIELDS[k]):
-                raise Illegal(f"Monster {mid}.{k} must be {MONSTER_FIELDS[k].__name__}.")
+        _check_fields(fields, MONSTER_FIELDS, "Monster", mid)
         if "x" in fields or "y" in fields:
             _check_square(state, quest, fields.get("x", m["x"]), fields.get("y", m["y"]), f"monster {mid}")
-        md = cast(dict[str, Any], m)       # field names from the patch, checked against MONSTER_FIELDS above
-        for k, v in fields.items():
-            if v is None:
-                md.pop(k, None)
-            else:
-                md[k] = v
+        _apply_fields(m, fields)
         if m["body"] <= 0:
             del state["monsters"][mid]
             state.setdefault("dead", []).append(mid)
             changed.append(f"{mid} destroyed")
         else:
             changed.append(f"{mid}: {fields}")
+    return changed
+
+
+def _adjust_top(state: GameState, quest: Quest, patch: dict[str, Any]) -> list[str]:
+    """The top-level fields (TOP_FIELDS). Doors only open or close a door the quest has; a secret door set
+    this way is found first."""
+    changed = []
     secret_doors = {d["key"] for d in quest.get("secretDoors", [])}
     quest_doors = {d["key"] for d in quest.get("doors", [])} | secret_doors
     for k in TOP_FIELDS & set(patch):
@@ -486,8 +554,6 @@ def gm_adjust(state: GameState, quest: Quest, patch: dict[str, Any], reason: str
         else:
             cast(dict[str, Any], state)[k] = v   # one of TOP_FIELDS
         changed.append(f"{k} set")
-    log(state, f"Zargon rules: {reason.strip()}", True)
-    settle(state)
     return changed
 
 

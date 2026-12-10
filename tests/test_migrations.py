@@ -100,6 +100,23 @@ def test_campaign_step_1_party_from_the_stored_heroes():
     assert c["party"] == ["barbarian", "dwarf", "elf", "wizard"]
 
 
+def test_loading_a_save_drops_the_maps_of_quests_no_longer_in_play():
+    """Issue #79: saves used to keep every quest map ever loaded (zargon/quest1 to quest6 in Dave's)."""
+    store = DocStore()
+    state = new_game(Q1)
+    state["quest"] = 2
+
+    async def go():
+        await store.set("game/state", state)
+        for n in (1, 2, 3):
+            await store.set(f"zargon/quest{n}", {"id": n})
+        return await migrations.migrate_store(store)
+
+    done = asyncio.run(go())
+    assert [p for p in store.paths() if p.startswith("zargon/quest")] == ["zargon/quest2"]
+    assert any("zargon/quest1: dropped" in d for d in done) and any("zargon/quest3: dropped" in d for d in done)
+
+
 def test_migrate_store_writes_both_documents_once():
     store = DocStore()
     old_state = new_game(Q1)

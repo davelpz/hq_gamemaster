@@ -104,7 +104,7 @@ def _defend(c: Ctx) -> None:
 def _request(c: Ctx) -> None:
     """A search resolves on the spot (no "go" in Claude); a spell request or a question stays open."""
     kind = str(c.args.get("kind"))
-    intents.request(c.state, kind, c.hero, c.quest)
+    intents.request(c.state, kind, c.hero, quest=c.quest)
     if kind in search.AUTO_KINDS:
         _, patch = search.resolve_now(c.state, c.quest, c.deck, fx_rev(c.fx), int(c.fx["ts"]), c.fx)
         if patch:
@@ -234,8 +234,6 @@ REGISTRY: dict[str, Action] = {
     "buy": Action('"hero" and "item" (an armory card), between quests', None),
     "equip": Action('"hero" and "item" (a weapon they own, or armor they carry), between quests', None),
 }
-# Action name -> argument help, as before the registry (server.py and the docs refer to it).
-ACTIONS: dict[str, str] = {name: a.help for name, a in REGISTRY.items()}
 
 
 def run_action(state: GameState, quest: Quest, action: str, args: dict[str, Any],
@@ -272,8 +270,8 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     power rather than a player move (opening a door with a Genie spell). ``clock`` fixes the fx time
     (tests); by default it is the server time.
     """
-    if action not in ACTIONS:
-        raise Illegal(f"Unknown action {action!r}. Known: {', '.join(ACTIONS)}.")
+    if action not in REGISTRY:
+        raise Illegal(f"Unknown action {action!r}. Known: {', '.join(REGISTRY)}.")
     if action == "new_game":
         # The board's restart: the same start as Claude's load_quest, keeping the quest in play unless the
         # call names another. Before any campaign the heroes play the starter kit and no campaign is stored.

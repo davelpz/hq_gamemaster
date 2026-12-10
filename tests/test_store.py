@@ -53,6 +53,25 @@ def test_listeners_fire_after_write(tmp_path):
     assert seen == [("game/state", 1)]
 
 
+def test_a_failing_listener_is_logged_and_the_others_still_run(caplog):
+    """Issue #79: a listener's error used to vanish (a broken backup listener would go unnoticed)."""
+    store = DocStore(None)
+    seen = []
+
+    async def broken(path, doc):
+        raise RuntimeError("disk full")
+
+    async def fine(path, doc):
+        seen.append(path)
+
+    store.add_listener(broken)
+    store.add_listener(fine)
+    with caplog.at_level("ERROR", logger="hqgm.store"):
+        doc = run(store.set("game/state", {}))
+    assert doc.version == 1 and seen == ["game/state"]
+    assert "broken" in caplog.text and "disk full" in caplog.text
+
+
 def test_a_save_file_held_open_for_a_moment_is_retried(tmp_path, monkeypatch):
     """Playtest (2 Dec 2026): on Windows the rename into the save file is refused while another program (an
     antivirus scan, the indexer) has it open. A short refusal is waited out."""

@@ -94,7 +94,7 @@ def file_request(state: dict, kind: str, fx: dict) -> None:
     bot also searched with monsters about, which the rulebook forbids (pp.15-16, enforced since 9 Dec 2026), so
     that check is switched off for the replay."""
     with mock.patch.object(intents, "search_refusal", lambda *a: None):
-        intents.request(state, kind, None, QUEST)
+        intents.request(state, kind, None, quest=QUEST)
     events.check(state, QUEST, fx, 0, 0)
     turns.settle(state)
     ending.check(state, QUEST)

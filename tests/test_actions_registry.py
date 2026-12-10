@@ -20,10 +20,6 @@ FX = {"id": "s1", "ts": 0}
 STORE_ACTIONS = {"new_game", "buy", "equip"}
 
 
-def test_actions_help_comes_from_the_registry():
-    assert actions.ACTIONS == {name: a.help for name, a in actions.REGISTRY.items()}
-
-
 def test_every_action_has_a_handler_except_the_ones_act_runs():
     without = {name for name, a in actions.REGISTRY.items() if a.run is None}
     assert without == STORE_ACTIONS
