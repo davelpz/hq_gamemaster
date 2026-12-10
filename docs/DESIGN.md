@@ -314,6 +314,11 @@ Quest notes written before this (`revealAll`, `openAllDoors`, `ally`, `title`, `
 read as the same effects, so quest maps already in a save keep working. `scripts/quest_check.py` checks every
 field above (ids, letters, doors and cards named must exist).
 
+The rules see the quest map as the `Quest` TypedDict (`hqgm/rules/schema.py`, issue #74: `Note`, `Door`,
+`QuestMonster`, `Reward`, `WinCondition`, ...), so mypy catches a misspelled field. A new quest field goes in
+three places: the TypedDict, `hqgm/quests.py`'s checks, and the table above. `tests/test_schema.py` fails on a
+quest file key the TypedDicts do not declare.
+
 ### 4.3 Target model (M3+)
 
 Introduce typed models in `hqgm/models.py` (pydantic) for `GameState`, `Hero`, `Monster`, `Quest`,

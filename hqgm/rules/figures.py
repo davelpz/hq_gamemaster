@@ -27,14 +27,14 @@ geometry and reveal, so every other rules module can import it at the top withou
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from ..board import cell_key, in_bounds, reg
 from ..roster import hero_label
 from . import Illegal
 from .geometry import los, step_edge_blocks
 from .reveal import all_blocked, rock_set
-from .schema import Ally, GameState, Monster, Trap
+from .schema import Ally, GameState, Monster, Quest, QuestFurniture, Trap
 
 ORTHOGONAL = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
@@ -108,17 +108,17 @@ def rubble(state: GameState) -> set[str]:
     return {k for k, t in known_traps(state).items() if t.get("kind") == "block" and t.get("sprung")}
 
 
-def furniture_in_place(quest: dict[str, Any], state: GameState | None = None) -> list[dict[str, Any]]:
+def furniture_in_place(quest: Quest, state: GameState | None = None) -> list[QuestFurniture]:
     """The quest's furniture minus pieces carried off (Quest 4's chests: game/state.furnitureGone), each where
     it stands now: a piece a quest event slid aside (Quest 5's throne: game/state.furnitureMoved) is at its new
     square, so it blocks there and no longer blocks where the quest map put it."""
     gone = set((state or {}).get("furnitureGone") or [])
     moved = (state or {}).get("furnitureMoved") or {}
-    return [{**f, **moved[f["id"]]} if f["id"] in moved else f
+    return [cast(QuestFurniture, {**f, **moved[f["id"]]}) if f["id"] in moved else f
             for f in quest.get("furniture", []) if f["id"] not in gone]
 
 
-def static_blockers(quest: dict[str, Any], state: GameState | None = None) -> set[str]:
+def static_blockers(quest: Quest, state: GameState | None = None) -> set[str]:
     """Squares no figure may enter, from the full quest map: rock, blocked squares, rubble and furniture
     still in place (whole footprint). Figures are not included."""
     out = set(rock_set(quest))
@@ -132,7 +132,7 @@ def static_blockers(quest: dict[str, Any], state: GameState | None = None) -> se
     return out
 
 
-def blocker_at(state: GameState, quest: dict[str, Any], x: int, y: int,
+def blocker_at(state: GameState, quest: Quest, x: int, y: int,
                through_rock: bool = False, through_monsters: bool = False) -> str | None:
     """What stops a hero or an ally from stepping onto (x, y), using the full quest map; None when free.
 
@@ -163,7 +163,7 @@ def blocker_at(state: GameState, quest: dict[str, Any], x: int, y: int,
     return None
 
 
-def check_step(state: GameState, quest: dict[str, Any], frm: tuple[int, int], to: tuple[int, int], *,
+def check_step(state: GameState, quest: Quest, frm: tuple[int, int], to: tuple[int, int], *,
                through_rock: bool = False, through_monsters: bool = False) -> None:
     """The checks every one-square step shares, for a hero or an ally. Raises :class:`Illegal`.
 
@@ -228,14 +228,14 @@ def search_refusal(state: GameState, hid: str, kind: str,
     return None
 
 
-def can_see(state: GameState, quest: dict[str, Any], a: tuple[int, int], b: tuple[int, int]) -> bool:
+def can_see(state: GameState, quest: Quest, a: tuple[int, int], b: tuple[int, int]) -> bool:
     """Line of sight from square ``a`` to square ``b`` (centre to centre): walls, closed doors, blocked
     squares and figures in between (heroes, monsters and allies; Dave, 30 Nov 2026) block it. A square
     always sees itself."""
     return a == b or los(state.get("doors") or {}, all_blocked(quest), a[0], a[1], b[0], b[1], occupied(state))
 
 
-def free_squares_around(state: GameState, quest: dict[str, Any], x: int, y: int, n: int) -> list[tuple[int, int]]:
+def free_squares_around(state: GameState, quest: Quest, x: int, y: int, n: int) -> list[tuple[int, int]]:
     """The ``n`` free squares closest to (x, y), walking out through open edges (summoned and wandering
     monsters). Squares with a figure on them, allies included, are skipped."""
     blocked = static_blockers(quest, state) | occupied(state)

@@ -45,9 +45,10 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 - No em dashes in docs, comments or UI strings.
 - Keep JSON field names from the reference doc (`game/state`, `zargon/questN`, `zargon/deck`). Saves and
   the board depend on them. Add fields; do not rename them without a migration.
-- A new field in game/state or the campaign goes into `hqgm/rules/schema.py` (the TypedDicts mypy checks the
-  rules against). If old saves need it, add a step to `hqgm/migrations.py`, bump `STATE_SCHEMA` /
-  `CAMPAIGN_SCHEMA` in `hqgm/rules/__init__.py`, and test the step (`tests/test_migrations.py`).
+- A new field in game/state, the campaign or a quest file goes into `hqgm/rules/schema.py` (the TypedDicts
+  mypy checks the rules against; a quest field also goes into `hqgm/quests.py`'s checks). If old saves need
+  it, add a step to `hqgm/migrations.py`, bump `STATE_SCHEMA` / `CAMPAIGN_SCHEMA` in
+  `hqgm/rules/__init__.py`, and test the step (`tests/test_migrations.py`).
 - Store semantics are fixed: deep merge, arrays replace, `{"__delete__": true}` deletes, integer versions.
 - All randomness goes through `hqgm/dice.py`. Never roll in the browser for anything new.
 - Rules code is pure functions over plain dicts or pydantic models, no I/O, unit tested.

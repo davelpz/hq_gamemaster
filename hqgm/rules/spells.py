@@ -45,7 +45,7 @@ from .combat import hero_weapons
 from .figures import can_see, free_squares_around, label
 from .geometry import edge_blocks
 from .reveal import log, open_door_reveal, visible_corridor
-from .schema import GameState, Hero, Monster
+from .schema import GameState, Hero, Monster, Quest
 from .turns import end_turn, finish_action
 
 DIRECTIONS = {"N": (0, -1), "S": (0, 1), "E": (1, 0), "W": (-1, 0), "NE": (1, -1), "NW": (-1, -1), "SE": (1, 1), "SW": (-1, 1)}
@@ -72,7 +72,7 @@ class HeroCast:
     """One hero spell being cast, handed to its handler. The handler changes ``state``, may add to ``caption``
     and ``result``, and raises Illegal when the card says no (before changing anything)."""
     state: GameState
-    quest: dict[str, Any]
+    quest: Quest
     caster: str
     spell: str
     target: str | None
@@ -129,7 +129,7 @@ def hero_spell(*names: str) -> Callable[[HeroHandler], HeroHandler]:
     return deco
 
 
-def cast_hero_spell(state: GameState, quest: dict[str, Any], caster: str, spell: str, target: str | None,
+def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, target: str | None,
                     fx: dict[str, Any], *, door: str | None = None, at_death: bool = False) -> dict[str, Any]:
     """Cast ``spell`` by hero ``caster`` on ``target`` (a hero id, a monster id, or None for Genie's door).
 
@@ -316,7 +316,7 @@ def _sleep(c: HeroCast) -> None:
 class DreadCast:
     """One Dread spell being cast by a monster, handed to its handler (like :class:`HeroCast`)."""
     state: GameState
-    quest: dict[str, Any]
+    quest: Quest
     caster: str
     m: Monster
     spell: str
@@ -360,7 +360,7 @@ def dread_spell(*names: str) -> Callable[[DreadHandler], DreadHandler]:
     return deco
 
 
-def cast_dread_spell(state: GameState, quest: dict[str, Any], caster: str, spell: str, target: str | None,
+def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, target: str | None,
                      fx: dict[str, Any], *, direction: str | None = None, adjacent_casters: int = 0,
                      item: str | None = None, in_turn: bool = False) -> dict[str, Any]:
     """Cast a Dread spell by monster ``caster``. ``target`` is a hero id for targeted spells.
@@ -598,7 +598,7 @@ def _cloud_of_dread(c: DreadCast) -> None:
     c.result["victims"] = caught
 
 
-def _summon_around(state: GameState, quest: dict[str, Any], m: Monster, kinds: list[str]) -> list[str]:
+def _summon_around(state: GameState, quest: Quest, m: Monster, kinds: list[str]) -> list[str]:
     squares = free_squares_around(state, quest, m["x"], m["y"], len(kinds))
     used = set(state.get("monsters") or {}) | set(state.get("dead") or []) | {q["id"] for q in quest.get("monsters", [])}
     ids = []

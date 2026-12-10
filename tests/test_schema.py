@@ -60,3 +60,44 @@ def test_every_state_in_the_golden_game_uses_only_declared_keys():
     for rec in [game["initial"]] + [r.get("after") or r.get("state") or {} for r in game["records"]]:
         seen.update(undeclared(rec))
     assert seen == set()
+
+
+# ----- the quest map (issue #74) -----
+
+def quest_undeclared(q: dict[str, Any]) -> list[str]:
+    """Every key in a quest file, and in its doors, furniture, monsters, traps, notes, rewards, win conditions
+    and quest items, that the Quest TypedDicts lack. (Effects in a ``do`` list are open dicts: events.py owns
+    their fields and hqgm.quests checks them.)"""
+    out = [f"quest.{k}" for k in set(q) - keys(schema.Quest)]
+    for group, td in (("doors", schema.Door), ("secretDoors", schema.Door), ("blocked", schema.Blocked),
+                      ("furniture", schema.QuestFurniture), ("monsters", schema.QuestMonster),
+                      ("traps", schema.QuestTrap)):
+        for rec in q.get(group) or []:
+            out += [f"{group}.{rec.get('id') or rec.get('key') or rec.get('x')}.{k}" for k in set(rec) - keys(td)]
+    for letter, note in (q.get("notes") or {}).items():
+        out += [f"notes.{letter}.{k}" for k in set(note) - keys(schema.Note)]
+        for part, td in (("when", schema.Condition), ("requires", schema.Condition), ("trap", schema.NoteTrap)):
+            out += [f"notes.{letter}.{part}.{k}" for k in set(note.get(part) or {}) - keys(td)]
+    for kind, td in (("reward", schema.Reward), ("win", schema.WinCondition)):
+        raw = q.get(kind) or []
+        for i, rec in enumerate(raw if isinstance(raw, list) else [raw]):
+            out += [f"{kind}[{i}].{k}" for k in set(rec) - keys(td)]
+            if isinstance(rec.get("when"), dict):
+                out += [f"{kind}[{i}].when.{k}" for k in set(rec["when"]) - keys(schema.Condition)]
+            out += [f"{kind}[{i}].carrying.{k}" for k in set(rec.get("carrying") or {}) - keys(schema.Carrying)]
+    for name, item in (q.get("questItems") or {}).items():
+        out += [f"questItems.{name}.{k}" for k in set(item) - keys(schema.QuestItem)]
+    return out
+
+
+def test_every_quest_file_uses_only_declared_keys():
+    """A field added to a quest file must be added to the Quest TypedDict too (and to hqgm.quests' checks)."""
+    files = sorted((ROOT / "data" / "quests").glob("quest*.json"))
+    assert files
+    bad = {f.name: quest_undeclared(json.loads(f.read_text(encoding="utf-8"))) for f in files}
+    assert {k: v for k, v in bad.items() if v} == {}
+
+
+def test_an_undeclared_quest_field_is_caught():
+    assert quest_undeclared({**Q1, "wanderng": "orc"}) == ["quest.wanderng"]
+    assert quest_undeclared({**Q1, "notes": {"A": {"txt": "typo"}}}) == ["notes.A.txt"]

@@ -30,11 +30,9 @@ What it does not own: ending the quest (hqgm.rules.campaign.end_quest, hqgm.gm_t
 
 from __future__ import annotations
 
-from typing import Any
-
 from .figures import label, on_stairs
 from .reveal import log
-from .schema import GameState
+from .schema import GameState, Quest, WinCondition
 
 
 def escape(state: GameState, hid: str) -> None:
@@ -54,7 +52,7 @@ def survivors(state: GameState) -> list[str]:
     return [hid for hid, h in state["heroes"].items() if h.get("alive") or h.get("escaped")]
 
 
-def _met(state: GameState, quest: dict[str, Any], cond: dict[str, Any]) -> bool:
+def _met(state: GameState, quest: Quest, cond: WinCondition) -> bool:
     heroes = state["heroes"]
     dead = set(state.get("dead") or [])
     killed = cond.get("killed")
@@ -82,7 +80,7 @@ def _met(state: GameState, quest: dict[str, Any], cond: dict[str, Any]) -> bool:
     return True
 
 
-def outcome(state: GameState, quest: dict[str, Any]) -> dict[str, str] | None:
+def outcome(state: GameState, quest: Quest) -> dict[str, str] | None:
     """{"outcome", "why"} if the quest can be ended now, else None."""
     if not survivors(state):
         return {"outcome": "failed", "why": "every hero has fallen"}
@@ -99,7 +97,7 @@ def outcome(state: GameState, quest: dict[str, Any]) -> dict[str, str] | None:
     return None
 
 
-def check(state: GameState, quest: dict[str, Any]) -> None:
+def check(state: GameState, quest: Quest) -> None:
     """Keep ``questOver`` up to date after an action (see the module docstring); log the moment it is reached."""
     if state.get("phase") == "armory":
         return

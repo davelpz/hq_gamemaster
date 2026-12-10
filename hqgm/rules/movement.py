@@ -23,17 +23,17 @@ from typing import Any
 from ..board import cell_key, door_cells, in_bounds
 from .figures import ally_squares, hero_squares, living_allies, monster_squares, static_blockers
 from .geometry import can_melee, step_edge_blocks
-from .schema import GameState
+from .schema import GameState, Quest
 
 
-def monster_reach(state: GameState, quest: dict[str, Any], mid: str,
+def monster_reach(state: GameState, quest: Quest, mid: str,
                   blockers: set[str] | None = None) -> dict[str, int]:
     """Every square monster ``mid`` can end its move on, with the number of steps (0 = stay put)."""
     dist, _ = _monster_bfs(state, quest, mid, blockers)
     return {k: d for k, d in dist.items() if k not in monster_squares(state, mid)}
 
 
-def monster_route(state: GameState, quest: dict[str, Any], mid: str, to: tuple[int, int],
+def monster_route(state: GameState, quest: Quest, mid: str, to: tuple[int, int],
                   blockers: set[str] | None = None) -> list[list[int]]:
     """The squares monster ``mid`` steps through to reach ``to`` (a shortest way, from its square to ``to``,
     both included), for the board to animate the move. Empty if ``to`` is out of reach."""
@@ -50,7 +50,7 @@ def monster_route(state: GameState, quest: dict[str, Any], mid: str, to: tuple[i
     return out[::-1]
 
 
-def _monster_bfs(state: GameState, quest: dict[str, Any], mid: str,
+def _monster_bfs(state: GameState, quest: Quest, mid: str,
                  blockers: set[str] | None) -> tuple[dict[str, int], dict[str, str]]:
     """Steps from monster ``mid``'s square to every square within its Move, and the square each was reached
     from. Other monsters' squares are passed through (monster_reach leaves them out as places to stop)."""
@@ -77,7 +77,7 @@ def _monster_bfs(state: GameState, quest: dict[str, Any], mid: str,
     return dist, prev
 
 
-def attack_options(state: GameState, quest: dict[str, Any], mid: str,
+def attack_options(state: GameState, quest: Quest, mid: str,
                    reach: dict[str, int] | None = None) -> list[dict[str, Any]]:
     """For each living hero the monster can attack this turn: the closest square to attack from.
 

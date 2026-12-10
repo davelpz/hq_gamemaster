@@ -25,7 +25,7 @@ from .allies import fall as ally_fall
 from .figures import can_see, label, mref
 from .geometry import can_melee, can_melee_diagonal
 from .reveal import log
-from .schema import GameState, Hero, Monster
+from .schema import GameState, Hero, Monster, Quest
 from .traps import hero_dice, monster_dice
 from .turns import end_turn, finish_action, start_round
 
@@ -69,7 +69,7 @@ def hold(h: Hero, name: str) -> None:
 
 
 def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
-             quest: dict[str, Any]) -> tuple[int, bool]:
+             quest: Quest) -> tuple[int, bool]:
     """Ready ``weapon`` against monster ``m``: check it can reach, put it in the hero's hand, and return
     (attack dice, ranged?). A thrown weapon is gone for good once thrown.
 
@@ -130,7 +130,7 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
 
 
 def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str | None = None,
-           quest: dict[str, Any] | None = None) -> None:
+           quest: Quest | None = None) -> None:
     """``hid`` (the active hero, already checked by the caller) attacks monster ``mid``.
 
     ``fx`` carries the new fx ``id`` and ``ts``; the caller makes them (rules stay free of clocks).

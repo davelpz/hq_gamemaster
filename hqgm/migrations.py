@@ -31,7 +31,7 @@ from typing import Any, cast
 from .changes import ensure_quest, quest_number
 from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, events, intents
 from .rules.allies import add_ally
-from .rules.schema import GameState
+from .rules.schema import GameState, Quest
 from .store import DocStore
 
 log = logging.getLogger("hqgm")
@@ -42,12 +42,12 @@ class Step:
     """One migration: takes a document from version ``to - 1`` to ``to``."""
     to: int
     what: str
-    run: Callable[[dict[str, Any], dict[str, Any]], None]   # (document, quest map)
+    run: Callable[[dict[str, Any], Quest], None]   # (document, quest map)
 
 
 # ----- game/state -----
 
-def _m3_public_board(state: dict[str, Any], quest: dict[str, Any]) -> None:
+def _m3_public_board(state: dict[str, Any], quest: Quest) -> None:
     """M3: the board stops reading the private quest map. game/state gets ``board`` (the public part of the
     map), and furniture ``note`` letters, which the old board copied into public state and which tell the
     players which room holds a quest note, are removed."""
@@ -58,7 +58,7 @@ def _m3_public_board(state: dict[str, Any], quest: dict[str, Any]) -> None:
             f.pop("note", None)
 
 
-def _allies_from_events(state: dict[str, Any], quest: dict[str, Any]) -> None:
+def _allies_from_events(state: dict[str, Any], quest: Quest) -> None:
     """Playtest, 28 Nov 2026: an event with an ally (Quest 2's X) played before allies were drawn. Put him on
     the board where the note says, escorted by the hero whose turn it is (gm_adjust can change both)."""
     for letter in state.get("notesTaken") or []:
@@ -71,7 +71,7 @@ def _allies_from_events(state: dict[str, Any], quest: dict[str, Any]) -> None:
                 add_ally(cast(GameState, state), ally, state.get("active") if state.get("phase") == "heroes" else None)
 
 
-def _parchment(state: dict[str, Any], quest: dict[str, Any]) -> None:
+def _parchment(state: dict[str, Any], quest: Quest) -> None:
     """29 Nov 2026: the quest's parchment text joins ``board``, so the board can show it again."""
     board = state.setdefault("board", intents.public_board(quest))
     if quest.get("parchment") and not board.get("parchment"):
@@ -82,7 +82,7 @@ def _parchment(state: dict[str, Any], quest: dict[str, Any]) -> None:
 LEGACY_ALLY_TOKENS = {"ragnar": ("#8a6d1f", "R")}
 
 
-def _ally_tokens(state: dict[str, Any], quest: dict[str, Any]) -> None:
+def _ally_tokens(state: dict[str, Any], quest: Quest) -> None:
     """Issue #6: an ally's token color and letter come from the quest file, not from board.js. Allies already on
     the board in a save get the ones the board used to draw."""
     for aid, a in (state.get("allies") or {}).items():
@@ -103,7 +103,7 @@ STATE_STEPS: list[Step] = [
 
 # ----- campaign -----
 
-def _party(campaign: dict[str, Any], quest: dict[str, Any]) -> None:
+def _party(campaign: dict[str, Any], quest: Quest) -> None:
     """Issue #1: the campaign names who plays and in what order (``party``). Before, the heroes were the four
     2021 heroes, stored in turn order."""
     campaign.setdefault("party", list(campaign.get("heroes") or {}))
@@ -116,7 +116,7 @@ CAMPAIGN_STEPS: list[Step] = [
 
 # ----- running them -----
 
-def upgrade(doc: dict[str, Any], quest: dict[str, Any], steps: list[Step], latest: int) -> list[str]:
+def upgrade(doc: dict[str, Any], quest: Quest, steps: list[Step], latest: int) -> list[str]:
     """Run the steps ``doc`` has not had, in place. Returns what was done (empty: already up to date).
 
     A document from a newer version of the code is left as it is: guessing what it means could lose data.

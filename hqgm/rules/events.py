@@ -70,7 +70,7 @@ from .combat import attack_now, hero_weapons
 from .figures import furniture_in_place, label, occupied, static_blockers
 from .geometry import can_melee
 from .reveal import QUEST_MONSTER_FIELDS, find_secret_door, log, reveal_all
-from .schema import GameState, Monster
+from .schema import GameState, Monster, Note, Quest, QuestEffect
 
 
 @dataclass
@@ -78,7 +78,7 @@ class Ctx:
     """What an effect may need: the state and quest, the note's letter, the hero it concerns (who opened the
     door, entered the room or searched), the fx id for an animation, and the rev and clock for a scroll."""
     state: GameState
-    quest: dict[str, Any]
+    quest: Quest
     letter: str
     hero: str | None
     fx: dict[str, Any]
@@ -194,7 +194,7 @@ def _move_furniture(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     piece = next((f for f in furniture_in_place(c.quest, c.state) if f["id"] == fid), None)
     if piece is None:
         raise Illegal(f"Note {c.letter}: there is no furniture {fid!r} on the board.")
-    others = {**c.quest, "furniture": [f for f in c.quest.get("furniture", []) if f["id"] != fid]}
+    others: Quest = {**c.quest, "furniture": [f for f in c.quest.get("furniture", []) if f["id"] != fid]}
     taken = static_blockers(others, c.state) | occupied(c.state)
     for x, y in e["to"]:
         cells = {f"{x + dx},{y + dy}" for dx in range(piece.get("w", 1)) for dy in range(piece.get("h", 1))}
@@ -247,7 +247,7 @@ def _find_equipment(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
 
 # ----- running notes -----
 
-def effects_of(note: dict[str, Any]) -> list[dict[str, Any]]:
+def effects_of(note: Note) -> list[QuestEffect]:
     """A note's effects: its ``do`` list, or the older flags on the note itself (quest maps in old saves)."""
     if note.get("do") is not None:
         return list(note["do"])
@@ -260,7 +260,7 @@ def effects_of(note: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def apply(state: GameState, quest: dict[str, Any], letter: str, ops: list[dict[str, Any]], hero: str | None,
+def apply(state: GameState, quest: Quest, letter: str, ops: list[dict[str, Any]], hero: str | None,
           fx: dict[str, Any], rev: int, now: int) -> list[dict[str, Any]]:
     """Run a list of effects in order. Returns one result per effect."""
     c = Ctx(state, quest, letter, hero, fx, rev, now)
@@ -273,7 +273,7 @@ def apply(state: GameState, quest: dict[str, Any], letter: str, ops: list[dict[s
     return out
 
 
-def play(state: GameState, quest: dict[str, Any], letter: str, hero: str | None, fx: dict[str, Any],
+def play(state: GameState, quest: Quest, letter: str, hero: str | None, fx: dict[str, Any],
          rev: int, now: int) -> dict[str, Any]:
     """Play note ``letter`` once: its effects, a log line, and the letter into ``notesTaken``."""
     note = (quest.get("notes") or {}).get(letter)
@@ -286,12 +286,12 @@ def play(state: GameState, quest: dict[str, Any], letter: str, hero: str | None,
     return {"event": letter, "effects": apply(state, quest, letter, effects_of(note), hero, fx, rev, now)}
 
 
-def _room_of(quest: dict[str, Any], letter: str) -> str | None:
+def _room_of(quest: Quest, letter: str) -> str | None:
     at = (quest.get("letters") or {}).get(letter)
     return reg(int(at[0]), int(at[1])) if at else None
 
 
-def due(state: GameState, quest: dict[str, Any], letter: str, note: dict[str, Any]) -> tuple[bool, str | None]:
+def due(state: GameState, quest: Quest, letter: str, note: Note) -> tuple[bool, str | None]:
     """Has note ``letter``'s ``when`` come true? Returns (due, the hero it concerns)."""
     when = note.get("when")
     if not when or letter in (state.get("notesTaken") or []):
@@ -313,7 +313,7 @@ def due(state: GameState, quest: dict[str, Any], letter: str, note: dict[str, An
     return False, None
 
 
-def check(state: GameState, quest: dict[str, Any], fx: dict[str, Any], rev: int, now: int) -> list[dict[str, Any]]:
+def check(state: GameState, quest: Quest, fx: dict[str, Any], rev: int, now: int) -> list[dict[str, Any]]:
     """Play every note whose ``when`` has come true, until none is left (one event can set off another), and
     give back taken equipment to any hero now standing where it was found (Quest 6), and put on (or take
     off) artifacts that changed hands. Called after every action; cheap when nothing is due."""

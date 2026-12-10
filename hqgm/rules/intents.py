@@ -29,14 +29,14 @@ from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, traps
 from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs, search_refusal
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
-from .schema import GameState, Hero, PublicBoard
+from .schema import GameState, Hero, PublicBoard, Quest, QuestMonster
 from .turns import end_turn, finish_action, fresh_turn
 
 # Where the four heroes start on the 2 x 2 stairway, in turn order (same as board.js).
 STAIR_OFFSETS = [(0, 0), (1, 0), (0, 1), (1, 1)]
 
 
-def public_board(quest: dict[str, Any]) -> PublicBoard:
+def public_board(quest: Quest) -> PublicBoard:
     """The parts of the quest map the browser needs and the players may know.
 
     ``rock`` (squares outside this quest) is public on purpose: the browser still computes reachable
@@ -48,7 +48,7 @@ def public_board(quest: dict[str, Any]) -> PublicBoard:
             "parchment": quest.get("parchment", ""), "stairs": quest["stairs"], "rock": list(quest.get("rock", []))}
 
 
-def parchment_note(quest: dict[str, Any], rev: int, now: int) -> dict[str, Any] | None:
+def parchment_note(quest: Quest, rev: int, now: int) -> dict[str, Any] | None:
     """The quest's parchment as a scroll (game/state.note, ``kind`` "quest"): every open board shows it as
     the quest starts. None when the quest has no parchment text."""
     if not quest.get("parchment"):
@@ -57,7 +57,7 @@ def parchment_note(quest: dict[str, Any], rev: int, now: int) -> dict[str, Any] 
             "text": quest["parchment"], "gold": 0, "hero": None, "ts": now}
 
 
-def new_game(quest: dict[str, Any], prev_rev: int = 0, now: int | None = None,
+def new_game(quest: Quest, prev_rev: int = 0, now: int | None = None,
              party: list[str] | None = None) -> GameState:
     """The starting state for ``quest``: heroes on the stairs, the first hero's turn, the stairway revealed.
 
@@ -118,7 +118,7 @@ def _active_hero(state: GameState, hero: str | None, own_turn: bool = True) -> t
     return active, h
 
 
-def monster_in_sight(state: GameState, quest: dict[str, Any], x: int, y: int) -> bool:
+def monster_in_sight(state: GameState, quest: Quest, x: int, y: int) -> bool:
     """Is any monster on the board in line of sight of (x, y)? (Courage ends the moment none is.)"""
     return any(can_see(state, quest, (x, y), (m["x"], m["y"])) for m in (state.get("monsters") or {}).values())
 
@@ -164,8 +164,8 @@ def roll_move(state: GameState, hero: str | None = None) -> list[int]:
     return reds
 
 
-def step(state: GameState, quest: dict[str, Any], to: list[int] | tuple[int, int],
-         hero: str | None = None, last: bool = False, fx: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def step(state: GameState, quest: Quest, to: list[int] | tuple[int, int],
+         hero: str | None = None, last: bool = False, fx: dict[str, Any] | None = None) -> list[QuestMonster]:
     """Move the active hero one square to ``to`` and look around. Returns monsters revealed.
 
     Heroes may pass over other heroes but not end a move on one (except on the stairway), so the
@@ -224,7 +224,7 @@ def step(state: GameState, quest: dict[str, Any], to: list[int] | tuple[int, int
     return found
 
 
-def pick_up(state: GameState, quest: dict[str, Any], furniture: str, hero: str | None = None) -> None:
+def pick_up(state: GameState, quest: Quest, furniture: str, hero: str | None = None) -> None:
     """Lift a piece the quest lets heroes carry (Quest 4's royal chests): the active hero stands next to it
     (side, front or rear, no wall between). Picking things up is not an action (rulebook p.12). A hero carries
     one at a time and rolls only 1 red die for movement while carrying it."""
@@ -280,7 +280,7 @@ REQUEST_LABELS = {"treasure": "searches for treasure", "secret": "searches for s
                   "traps": "searches for traps", "spell": "wants to cast a spell", "other": "asks Zargon something"}
 
 
-def no_treasure_here(quest: dict[str, Any] | None, x: int, y: int) -> bool:
+def no_treasure_here(quest: Quest | None, x: int, y: int) -> bool:
     """Does a quest note forbid treasure searches in the room holding (x, y)? (Quest 2's and Quest 6's cells.)
     Only the room's own letters count; a note's ``noTreasure`` says so."""
     room = reg(x, y)
@@ -290,7 +290,7 @@ def no_treasure_here(quest: dict[str, Any] | None, x: int, y: int) -> bool:
                for letter, at in (quest.get("letters") or {}).items())
 
 
-def request(state: GameState, kind: str, hero: str | None = None, quest: dict[str, Any] | None = None) -> None:
+def request(state: GameState, kind: str, hero: str | None = None, quest: Quest | None = None) -> None:
     """A hero asks for a search, a spell or a question. Everything but a question uses the action. The
     request action then resolves searches on the spot (hqgm.rules.search.resolve_now); spells and questions
     stay open for Claude.
@@ -359,8 +359,8 @@ def adjust_body(state: GameState, hero: str, delta: int) -> None:
         end_turn(state)
 
 
-def open_door(state: GameState, quest: dict[str, Any], key: str, hero: str | None = None,
-              check_turn: bool = True) -> list[dict[str, Any]]:
+def open_door(state: GameState, quest: Quest, key: str, hero: str | None = None,
+              check_turn: bool = True) -> list[QuestMonster]:
     """Open a door and reveal both sides.
 
     From the board (``check_turn``): the active hero must stand on one side of a door the heroes know

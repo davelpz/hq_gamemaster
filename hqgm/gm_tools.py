@@ -23,7 +23,7 @@ from .rules import Illegal, items, search, spells
 from .rules import campaign as camp
 from .rules import zargon as rz
 from .rules.reveal import log
-from .rules.schema import Campaign
+from .rules.schema import Campaign, Quest
 from .store import DocStore, VersionConflict
 
 
@@ -35,7 +35,7 @@ def _conflict(e: VersionConflict) -> dict[str, Any]:
     return _fail(e, "version_conflict") | {"message": f"{e}. The board changed at the same moment: call again."}
 
 
-async def _load(store: DocStore) -> tuple[Any, dict[str, Any]]:
+async def _load(store: DocStore) -> tuple[Any, Quest]:
     """game/state and the quest map, for the tools that only read."""
     doc = store.get("game/state")
     if doc is None:

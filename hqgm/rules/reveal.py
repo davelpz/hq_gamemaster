@@ -21,12 +21,13 @@ Log lines match the board's: quiet Zargon lines (``z: true``), log capped at 80 
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from ..board import H, W, cell_key, door_cells, in_bounds, reg
 from ..roster import monster_name
 from .geometry import los
-from .schema import GameState, Monster
+from .schema import Door, GameState, Monster, Quest, QuestMonster
 
 LOG_MAX = 80
 PUBLIC_FURNITURE_KEYS = ("id", "t", "x", "y", "w", "h")
@@ -58,7 +59,7 @@ def log(state: GameState, msg: str, quiet: bool = False) -> None:
         del entries[:-LOG_MAX]
 
 
-def summarize(found: list[dict[str, Any]]) -> str:
+def summarize(found: Sequence[Mapping[str, Any]]) -> str:
     """"2 Goblins, Orc": counts by display name, in first-seen order (like the JS)."""
     counts: dict[str, int] = {}
     for m in found:
@@ -67,13 +68,13 @@ def summarize(found: list[dict[str, Any]]) -> str:
     return ", ".join(f"{k} {n}s" if k > 1 else n for n, k in counts.items())
 
 
-def all_blocked(quest: dict[str, Any]) -> set[str]:
+def all_blocked(quest: Quest) -> set[str]:
     """Every blocked square in the quest, revealed or not. They block sight whether or not the heroes
     know about them yet (that is how a corridor stays dark behind one)."""
     return {cell_key(b["x"], b["y"]) for b in quest.get("blocked", [])}
 
 
-def rock_set(quest: dict[str, Any]) -> set[str]:
+def rock_set(quest: Quest) -> set[str]:
     return set(quest.get("rock", []))
 
 
@@ -82,7 +83,7 @@ def rock_set(quest: dict[str, Any]) -> set[str]:
 QUEST_MONSTER_FIELDS = ("statue", "immune", "harmedOnlyBy", "spells")
 
 
-def add_monster(state: GameState, m: dict[str, Any]) -> None:
+def add_monster(state: GameState, m: QuestMonster) -> None:
     """Put a quest monster on the board (same fields the board created, plus its quest fields)."""
     state.setdefault("seenM", []).append(m["id"])
     rec: dict[str, Any] = {
@@ -90,9 +91,9 @@ def add_monster(state: GameState, m: dict[str, Any]) -> None:
         "body": m["body"], "maxBody": m["body"], "attack": m["attack"], "defend": m["defend"],
         "move": m["move"], "mind": m["mind"],
     }
-    for k in QUEST_MONSTER_FIELDS:
-        if m.get(k) is not None:
-            rec[k] = m[k]
+    for k, v in m.items():
+        if k in QUEST_MONSTER_FIELDS and v is not None:
+            rec[k] = v
     state.setdefault("monsters", {})[m["id"]] = cast(Monster, rec)
 
 
@@ -100,7 +101,7 @@ def _seen(state: GameState, mid: str) -> bool:
     return mid in (state.get("seenM") or [])
 
 
-def reveal_room(state: GameState, quest: dict[str, Any], room: str | None) -> list[dict[str, Any]]:
+def reveal_room(state: GameState, quest: Quest, room: str | None) -> list[QuestMonster]:
     """Reveal a whole room once. Returns the monsters found (also logged)."""
     if not room:
         return []
@@ -115,10 +116,10 @@ def reveal_room(state: GameState, quest: dict[str, Any], room: str | None) -> li
     def in_room(x: int, y: int) -> bool:
         return in_bounds(x, y) and reg(x, y) == room
 
-    found: list[dict[str, Any]] = []
+    found: list[QuestMonster] = []
     for f in quest.get("furniture", []):
         if in_room(f["x"], f["y"]) and f["id"] not in furniture:
-            pub = {k: f[k] for k in PUBLIC_FURNITURE_KEYS if k in f}
+            pub: dict[str, Any] = {k: v for k, v in f.items() if k in PUBLIC_FURNITURE_KEYS}
             if ((quest.get("notes") or {}).get(f.get("note") or "") or {}).get("kind") == "carry":
                 pub["carry"] = True        # a chest the heroes can pick up (Quest 4); not a secret once seen
             furniture[f["id"]] = pub
@@ -138,7 +139,7 @@ def reveal_room(state: GameState, quest: dict[str, Any], room: str | None) -> li
     return found
 
 
-def visible_corridor(state: GameState, quest: dict[str, Any], x: int, y: int) -> set[str]:
+def visible_corridor(state: GameState, quest: Quest, x: int, y: int) -> set[str]:
     """Corridor squares (not rock) a figure at (x, y) can see, plus its own square."""
     doors = state.get("doors") or {}
     blocked = all_blocked(quest)
@@ -163,14 +164,14 @@ def _remember(state: GameState, keys: Any) -> None:
             have.add(k)
 
 
-def reveal_from(state: GameState, quest: dict[str, Any], x: int, y: int) -> list[dict[str, Any]]:
+def reveal_from(state: GameState, quest: Quest, x: int, y: int) -> list[QuestMonster]:
     """A hero looks around from (x, y). Returns every monster found (room and corridor)."""
     found = reveal_room(state, quest, reg(x, y))
     visible = visible_corridor(state, quest, x, y)
     _remember(state, (k for k in visible if not reg(*(int(v) for v in k.split(",")))))
     blocked = state.setdefault("blocked", {})
     doors = state.setdefault("doors", {})
-    spotted: list[dict[str, Any]] = []
+    spotted: list[QuestMonster] = []
     for b in quest.get("blocked", []):
         if cell_key(b["x"], b["y"]) in visible and b["id"] not in blocked:
             blocked[b["id"]] = dict(b)
@@ -189,11 +190,11 @@ def reveal_from(state: GameState, quest: dict[str, Any], x: int, y: int) -> list
     return found + spotted
 
 
-def reveal_all(state: GameState, quest: dict[str, Any], open_doors: bool = False) -> list[dict[str, Any]]:
+def reveal_all(state: GameState, quest: Quest, open_doors: bool = False) -> list[QuestMonster]:
     """Put everything on the board (a quest event such as Quest 2's alarm): every room with its furniture,
     blocked squares and monsters, every corridor monster and blocked square, and every door (opened when
     ``open_doors``). Secret doors stay hidden unless already found. Returns the monsters revealed."""
-    found: list[dict[str, Any]] = []
+    found: list[QuestMonster] = []
     rooms: set[str] = {r for y in range(H) for x in range(W) if (r := reg(x, y))}
     for room in sorted(rooms):
         found += reveal_room(state, quest, room)
@@ -216,7 +217,7 @@ def reveal_all(state: GameState, quest: dict[str, Any], open_doors: bool = False
     return found
 
 
-def quest_door(quest: dict[str, Any], key: str) -> dict[str, Any] | None:
+def quest_door(quest: Quest, key: str) -> Door | None:
     """The door ``key`` of this quest: an ordinary door, or a secret door (once a search finds one it is in
     game/state.doors and opens like any other). Room and corridor reveals still only list ordinary doors:
     a secret door is never shown until it is found."""
@@ -237,8 +238,8 @@ def find_secret_door(state: GameState, key: str) -> bool:
     return new
 
 
-def open_door_reveal(state: GameState, quest: dict[str, Any], key: str,
-                     viewer: tuple[int, int] | None) -> list[dict[str, Any]]:
+def open_door_reveal(state: GameState, quest: Quest, key: str,
+                     viewer: tuple[int, int] | None) -> list[QuestMonster]:
     """Open a door, reveal both sides, and let ``viewer`` (the active hero's square) look again."""
     d = quest_door(quest, key)
     if d is None:

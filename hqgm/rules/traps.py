@@ -54,7 +54,7 @@ from . import effects as fx_
 from .figures import blocker_at, free_neighbours, hero_at, known_traps, label, monster_squares, rubble
 from .geometry import can_melee, step_edge_blocks
 from .reveal import log, reveal_from
-from .schema import Ally, GameState, Hero, Monster, Trap
+from .schema import Ally, GameState, Hero, Monster, Quest, QuestTrap, Trap
 from .turns import end_turn, finish_action
 
 SQUARE_KINDS = ("pit", "spear", "block")
@@ -65,14 +65,14 @@ TOOL_KIT = "Tool Kit"
 # ----- lookups -----
 
 
-def _quest_trap(quest: dict[str, Any], key: str) -> dict[str, Any] | None:
+def _quest_trap(quest: Quest, key: str) -> QuestTrap | None:
     for t in quest.get("traps") or []:
         if cell_key(t["x"], t["y"]) == key:
             return t
     return None
 
 
-def square_trap(state: GameState, quest: dict[str, Any], x: int, y: int) -> dict[str, Any] | None:
+def square_trap(state: GameState, quest: Quest, x: int, y: int) -> dict[str, Any] | None:
     """The live trap on (x, y) that a hero can step on: {"kind", "known", "sprung"}, or None (no trap, spent,
     or a chest trap, which is under furniture)."""
     key = cell_key(x, y)
@@ -122,7 +122,7 @@ def _gone(state: GameState, key: str) -> None:
         state["trapsGone"] = (state.get("trapsGone") or []) + [key]
 
 
-def found_by_search(state: GameState, quest: dict[str, Any], view: set[str]) -> list[Trap]:
+def found_by_search(state: GameState, quest: Quest, view: set[str]) -> list[Trap]:
     """A search for traps: every live trap in ``view`` becomes known (shown on the board, not sprung).
     Returns the newly found ones, as they appear in ``game/state.traps``."""
     out = []
@@ -237,7 +237,7 @@ def spring(state: GameState, hid: str, key: str, kind: str, how: str,
     return out
 
 
-def on_step(state: GameState, quest: dict[str, Any], hid: str, fx: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def on_step(state: GameState, quest: Quest, hid: str, fx: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The hero has just moved onto their square. Spring a live trap there, or fall into a sprung pit."""
     h = state["heroes"][hid]
     turn = state.get("turn") or {}
@@ -274,14 +274,14 @@ def must_leave_block(state: GameState, hid: str) -> bool:
 
 # ----- the two intents -----
 
-def _adjacent_trap(state: GameState, quest: dict[str, Any], h: Hero, x: int, y: int) -> None:
+def _adjacent_trap(state: GameState, quest: Quest, h: Hero, x: int, y: int) -> None:
     if abs(x - h["x"]) + abs(y - h["y"]) != 1:
         raise Illegal("Stand right next to the trap (not diagonally).")
     if step_edge_blocks(state.get("doors") or {}, h["x"], h["y"], x, y):
         raise Illegal("A wall or a closed door is between you and the trap.")
 
 
-def jump(state: GameState, quest: dict[str, Any], trap: list[int], to: list[int], hid: str,
+def jump(state: GameState, quest: Quest, trap: list[int], to: list[int], hid: str,
          fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """Jump over the trap on ``trap`` (next to the hero) to land on ``to`` (next to the trap)."""
     h = state["heroes"][hid]
@@ -338,7 +338,7 @@ def jump(state: GameState, quest: dict[str, Any], trap: list[int], to: list[int]
     return {"jumped": True, "roll": roll, "at": [lx, ly]}
 
 
-def disarm(state: GameState, quest: dict[str, Any], trap: list[int], hid: str,
+def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
            fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """Disarm a trap the heroes know about (an action). A hero with the ``disarm`` ability (the Dwarf)
     needs no Tool Kit and fails only on a black shield; with a Tool Kit a skull fails."""

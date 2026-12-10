@@ -39,7 +39,7 @@ from .. import cards, roster
 from ..board import reg
 from .figures import label
 from .reveal import log
-from .schema import GameState, Hero
+from .schema import GameState, Hero, Quest
 
 # What the kit changes on the hero record, saved in ``taken`` and put back by :func:`give_back`.
 KIT_FIELDS = ("weapon", "weapons", "armor", "attack", "defend", "moveDice", "diagonal", "spellRing", "worn")
@@ -107,7 +107,7 @@ def taken(h: Hero) -> bool:
     return bool(h.get("taken"))
 
 
-def take(state: GameState, quest: dict[str, Any]) -> None:
+def take(state: GameState, quest: Quest) -> None:
     """At the start of a quest with ``equipmentTaken``: every hero's kit goes into ``taken``, and they are left
     with the quest's bare dice, no weapon, no armor, no items, and the Body and Mind of their character card
     (an artifact's bonus point is in the cupboard too). Does nothing in other quests or to a hero already
