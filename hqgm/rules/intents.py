@@ -26,7 +26,7 @@ from typing import Any
 from .. import dice, roster
 from ..board import cell_key, door_cells, reg
 from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, traps
-from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs
+from .figures import ally_at, can_see, check_step, hero_at, label, on_stairs, search_refusal
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
 from .schema import GameState, Hero, PublicBoard
@@ -305,10 +305,18 @@ def request(state: GameState, kind: str, hero: str | None = None, quest: dict[st
     if kind == "spell" and not roster.spell_schools(hid):
         casters = [label(h) for h in state.get("order") or [] if roster.spell_schools(h)]
         raise Illegal(f"The {label(hid)} casts no spells" + (f" (spellcasters: {', '.join(casters)})." if casters else "."))
-    if kind == "treasure" and not reg(h["x"], h["y"]):
-        raise Illegal("Search for treasure inside a room.")
+    if kind in ("treasure", "secret", "traps"):
+        # Monsters in the room or in sight, and a second treasure search of the same room (rulebook pp.15-16).
+        # Sight uses the full map when the server has it; without it (a test, an old caller) the board's view.
+        sees = (lambda a, b: can_see(state, quest, a, b)) if quest else (lambda a, b: True)
+        if why := search_refusal(state, hid, kind, sees):
+            raise Illegal(why)
     if kind == "treasure" and no_treasure_here(quest, h["x"], h["y"]):
         raise Illegal("Heroes cannot search for treasure in this room.")
+    if kind == "treasure":
+        room = reg(h["x"], h["y"])
+        assert room   # search_refusal checked it
+        state.setdefault("searched", {}).setdefault(room, []).append(hid)
     state.setdefault("requests", []).append({"hero": hid, "kind": kind, "round": state.get("round"), "x": h["x"], "y": h["y"]})
     # Searches resolve at once (hqgm.rules.search.resolve_now, run by the request action); only a spell
     # request or a question waits for Claude.

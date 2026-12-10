@@ -26,9 +26,10 @@ geometry and reveal, so every other rules module can import it at the top withou
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
-from ..board import cell_key, in_bounds
+from ..board import cell_key, in_bounds, reg
 from ..roster import hero_label
 from . import Illegal
 from .geometry import los, step_edge_blocks
@@ -197,6 +198,35 @@ def free_neighbours(state: GameState, x: int, y: int) -> list[tuple[int, int]]:
 
 
 # ----- sight and space -----
+
+def search_refusal(state: GameState, hid: str, kind: str,
+                   sees: Callable[[tuple[int, int], tuple[int, int]], bool]) -> str | None:
+    """Why the hero may not make this search now, or None when they may (rulebook p.15 and p.16):
+
+    * treasure: only inside a room, only "if the room is uninhabited by monsters", and "each individual hero
+      may only search the room once";
+    * secret doors and traps: only "if there are no monsters visible to you".
+
+    ``sees(a, b)`` is the line of sight to use: the server passes the full map (``can_see``), the board's
+    options pass what the heroes know (hqgm.rules.options). Monsters on the board are the ones the heroes
+    have seen, so nothing hidden is given away. Shared by the request intent (which refuses) and the options
+    (which grey the button out with the same words), so the two never disagree (Dave, 9 Dec 2026: since
+    searches resolve on the server nothing checked this; Claude used to, as game master)."""
+    h = state["heroes"][hid]
+    monsters = list((state.get("monsters") or {}).values())
+    if kind == "treasure":
+        room = reg(h["x"], h["y"])
+        if not room:
+            return "Search for treasure inside a room."
+        if any(reg(m["x"], m["y"]) == room for m in monsters):
+            return "A monster is in this room."
+        if hid in (state.get("searched") or {}).get(room, []):
+            return "You have already searched this room for treasure."
+    elif kind in ("secret", "traps"):
+        if any(sees((h["x"], h["y"]), (m["x"], m["y"])) for m in monsters):
+            return "A monster is in sight."
+    return None
+
 
 def can_see(state: GameState, quest: dict[str, Any], a: tuple[int, int], b: tuple[int, int]) -> bool:
     """Line of sight from square ``a`` to square ``b`` (centre to centre): walls, closed doors, blocked

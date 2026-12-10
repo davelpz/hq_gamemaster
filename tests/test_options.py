@@ -175,3 +175,23 @@ def test_worn_artifacts_are_marked_for_the_equipment_section():
     o = op.hero_options(s)
     assert [i["worn"] for i in o["heroes"]["wizard"]["items"]] == [False, True, True]
     assert o["heroes"]["elf"]["items"][0]["worn"] is False
+
+
+def test_searches_the_rules_forbid_are_greyed_out_with_the_reason():
+    """Rulebook pp.15-16 (hqgm.rules.figures.search_refusal): the board gets the server's own reason."""
+    s = turn_of("dwarf", orc("or1", 3, 18), moves=0)
+    s["heroes"]["dwarf"].update(x=3, y=17)
+    s["doors"] = {"H:3:18": "open"}
+    t = op.turn_options(s)
+    assert t["searchWhy"] == {"treasure": None, "secret": "A monster is in sight.", "traps": "A monster is in sight."}
+    assert t["searchTreasure"] is True
+    s["monsters"]["or1"].update(x=4, y=14)             # now in the room, behind the Barbarian's corner
+    s["searched"] = {}
+    t = op.turn_options(s)
+    assert t["searchWhy"]["treasure"] == "A monster is in this room." and t["searchTreasure"] is False
+    s["monsters"] = {}
+    s["searched"] = {"O": ["dwarf"]}
+    t = op.turn_options(s)
+    assert t["searchWhy"] == {"treasure": "You have already searched this room for treasure.", "secret": None, "traps": None}
+    s["heroes"]["dwarf"].update(x=3, y=18)
+    assert op.turn_options(s)["searchWhy"]["treasure"] == "Search for treasure inside a room."

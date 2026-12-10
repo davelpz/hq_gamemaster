@@ -38,11 +38,22 @@ from collections import deque
 from typing import Any
 
 from .. import cards, roster
-from ..board import cell_key, door_cells, in_bounds, parse_edge, reg
+from ..board import cell_key, door_cells, in_bounds, parse_edge
 from . import effects as fx_
 from . import equipment
 from .combat import FISTS, hero_weapons
-from .figures import ORTHOGONAL, ally_at, hero_at, known_traps, label, living_allies, monster_squares, on_stairs, rubble
+from .figures import (
+    ORTHOGONAL,
+    ally_at,
+    hero_at,
+    known_traps,
+    label,
+    living_allies,
+    monster_squares,
+    on_stairs,
+    rubble,
+    search_refusal,
+)
 from .geometry import can_melee, can_melee_diagonal, los, step_edge_blocks
 from .items import ITEMS, WORN_SLOTS
 from .reveal import explored
@@ -349,7 +360,11 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
     # crossbow shot did not show, because only monsters next to him were marked).
     out["near"] = list(out["attacks"])
     out["canCast"] = bool(roster.spell_schools(hid)) and not equipment.taken(h)
-    out["searchTreasure"] = bool(reg(h["x"], h["y"]))
+    # Why each search is not allowed now (None: allowed), in the words the server would refuse with, so the
+    # board greys the button out and shows the reason (rulebook pp.15-16, hqgm.rules.figures.search_refusal).
+    out["searchWhy"] = {k: search_refusal(state, hid, k, lambda a, b: _public_sight(state, a, b))
+                        for k in ("treasure", "secret", "traps")}
+    out["searchTreasure"] = out["searchWhy"]["treasure"] is None
     out["freeVines"] = [vid for vid, v in state["heroes"].items() if v.get("alive") and fx_.has(v, "restrained")
                         and (vid == hid or abs(v["x"] - h["x"]) + abs(v["y"] - h["y"]) == 1)]
     out["pickUp"] = [fid for fid, f in (state.get("furniture") or {}).items()
