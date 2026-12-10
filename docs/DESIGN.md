@@ -64,6 +64,7 @@ hq_gamemaster/
                             start_quest (section 4.1)
     gm_tools.py             Zargon's checked tools over the store (was zargon.py); mcp_tools.py wraps them
     tts.py                  the server voice: text to WAV with Kokoro, cached (section 3.2)
+    version.py              the build running: hqgm.__version__ plus the git commit (/api/version, get_situation)
     board.py                the fixed 26 x 19 board: rooms, regions, edge keys, walls
     roster.py               heroes and monster types from data/heroes.json and data/monsters.json
     migrations.py           save schema versions and the ordered steps that upgrade an old save

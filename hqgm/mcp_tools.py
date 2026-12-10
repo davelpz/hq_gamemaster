@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import actions, dice
+from . import __version__, actions, dice
 from . import deck as deckmod
 from . import gm_tools as zg
 from .changes import Draft, change, commit
@@ -77,7 +77,7 @@ def _raw_merge(data: dict[str, Any]) -> Any:
 
 def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
     """Create the MCP server bound to ``store``."""
-    mcp = MCPServer(name="heroquest", title="HeroQuest Table", instructions=INSTRUCTIONS)
+    mcp = MCPServer(name="heroquest", title="HeroQuest Table", instructions=INSTRUCTIONS, version=__version__)
     cards = json.loads(cards_path.read_text(encoding="utf-8"))
 
     @mcp.tool()

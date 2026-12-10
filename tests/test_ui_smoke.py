@@ -264,6 +264,17 @@ def test_spells_and_items_from_the_board(page, live_server):
     expect(page.locator('#heroes [data-hero="wizard"] .fxchip')).to_contain_text("+2 attack")
 
 
+def test_the_version_shows_in_the_2d_footer_and_on_the_3d_settings_panel(page, live_server):
+    """Dave, 10 Dec 2026: a way to see the version on the board (hqgm/version.py, /api/version)."""
+    from hqgm import __version__
+    expect = sync_api.expect
+    expect(page.locator("#appVersion2d")).to_contain_text("v" + __version__, timeout=15000)
+    go_3d(page)
+    expect(page.locator("#appVersion2d")).to_be_hidden()
+    page.locator("#set3dBtn").click()
+    expect(page.locator("#appVersion3d")).to_contain_text("v" + __version__)
+
+
 def test_armor_found_mid_quest_is_put_on_from_the_hero_popup(page, live_server):
     """Dave, 10 Dec 2026: Borin's Armor found in Quest 7 sat in the Dwarf's items until the armory. Now the hero
     popup offers Put on, on the hero's own turn."""

@@ -68,7 +68,7 @@ window.addEventListener("hashchange", render);
   if (!window.HQDB) { $("banner").innerHTML = `<div class="who">Store client missing</div><div class="what">js/hqdb.js did not load. Start the board with "python -m hqgm".</div>`; return; }
   // After a reconnect the server re-sends the latest game/state. Its version may be lower than ours (the
   // server was restarted from a backup or a fresh save), so forget the old version and take what comes.
-  ui.db = HQDB.connect({ onStatus: t => { if (t === "Connected") ui.Sver = 0; setStatus(t); } });
+  ui.db = HQDB.connect({ onStatus: t => { if (t === "Connected") { ui.Sver = 0; showVersion(); } setStatus(t); } });
   loadArmoryCards().then(() => { if (S) render(); }).catch(() => {});   // weapon facts for the attack buttons
   const timer = setTimeout(() => showMsg("The game server isn't answering yet. Is \"python -m hqgm\" running?"), 10000);
   // Hero and monster names, colors and spell schools: needed by every render, so wait for them.
@@ -92,6 +92,15 @@ window.addEventListener("hashchange", render);
     render();
   }, err => { clearTimeout(timer); showMsg("Lost connection to the game server (" + err.code + "). Reconnecting…"); });
 })();
+
+// The build the server runs (/api/version, hqgm/version.py), on the 3D Settings panel and the 2D sidebar's
+// footer. Asked again on every reconnect: a restarted server may run newer code than the page was loaded from.
+async function showVersion() {
+  try {
+    const v = await (await fetch("/api/version")).json();
+    document.querySelectorAll(".app-version").forEach(el => { el.textContent = "v" + v.label; });
+  } catch (e) {}
+}
 
 // For the console and the Playwright tests (tests/test_ui_smoke.py): modules keep their names to themselves,
 // so the few the tests drive are put on window. S and db are read live (they change with every update).

@@ -45,6 +45,7 @@ from .rules import Illegal
 from .rules.options import hero_options
 from .rules.schema import GameState
 from .store import Doc, DocStore, VersionConflict
+from .version import build_info, build_label
 
 
 class BoardFiles(StaticFiles):
@@ -141,6 +142,7 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        log.info("HeroQuest table %s", build_label())
         loaded = store.load()
         # Registered after load (so the round in progress gets no duplicate backup) but before seeding
         # (so a brand new game gets its round 1 backup).
@@ -205,6 +207,11 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             log.exception("could not speak %r", text[:80])
             return JSONResponse({"ok": False, "error": "voice-failed", "message": str(e)}, status_code=500)
         return Response(data, media_type="audio/wav", headers={"Cache-Control": "max-age=86400"})
+
+    @app.get("/api/version")
+    async def version_api() -> JSONResponse:
+        """The build the server runs (hqgm.version): the board's Settings panel shows it."""
+        return JSONResponse(build_info() | {"label": build_label()}, headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hqgm"
-version = "0.1.0"
+dynamic = ["version"]           # hqgm.__version__ (tool.setuptools.dynamic below)
 description = "HeroQuest table: local browser board + game store + MCP server so Claude can be Zargon"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,6 +25,9 @@ hqgm = "hqgm.__main__:main"
 
 [tool.setuptools]
 packages = ["hqgm", "hqgm.rules"]
+
+[tool.setuptools.dynamic]
+version = {attr = "hqgm.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
