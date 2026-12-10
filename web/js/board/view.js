@@ -361,9 +361,16 @@ function renderSide() {
     opts.forEach((o, i) => btn(o.label, () => send("attack", { hero: S.active, monster: target.id, weapon: o.weapon }),
       t.actionDone || ui.busy, i === 0 ? "primary" : ""));
     btn("Cast spell", () => openSpells(), t.actionDone || ui.busy || !to.canCast);
-    btn("Search treasure", () => request("treasure"), t.actionDone || ui.busy || !to.searchTreasure);
-    btn("Search doors", () => request("secret"), t.actionDone || ui.busy);
-    btn("Search traps", () => request("traps"), t.actionDone || ui.busy);
+    // Searches the rules forbid right now (a monster in the room or in sight, a room this hero has already
+    // searched for treasure) are greyed out, with the server's reason as the tooltip (hqgm/rules/options.py).
+    const why = to.searchWhy || {};
+    const search = (label, kind) => {
+      const x = btn(label, () => request(kind), t.actionDone || ui.busy || !!why[kind]);
+      if (why[kind]) x.title = `${label}: ${why[kind]}`;
+    };
+    search("Search treasure", "treasure");
+    search("Search doors", "secret");
+    search("Search traps", "traps");
     btn("Ask Zargon", () => request("other"), ui.busy);
     // Creeping Grasp: the held hero, or a hero next to them, can spend the action to tear the vines away.
     for (const vid of to.freeVines || [])

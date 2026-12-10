@@ -131,3 +131,43 @@ def test_a_search_the_server_cannot_finish_waits_for_a_ruling():
     assert next_step(s)["do"] == "resolve"
     resolve_request(s, q, None, None, "A shadow passes over you, and is gone.", 10, 0, FX)
     assert s["requests"] == [] and s["log"][-1]["m"] == "A shadow passes over you, and is gone."
+
+
+# ----- when a hero may search (rulebook pp.15-16; Dave, 9 Dec 2026) -----
+# Room O is the stairway (1..4, 14..17); the door H:3:18 leads from its square 3,17 to the corridor square 3,18.
+
+def test_no_treasure_search_with_a_monster_in_the_room():
+    """p.15: "you may search a room for treasure only if the room is uninhabited by monsters"."""
+    s = turn_of("elf", orc("or1", 4, 14))
+    s["heroes"]["elf"].update(x=2, y=16)
+    with pytest.raises(Illegal, match="monster is in this room"):
+        apply_action(s, QUEST, "request", {"kind": "treasure"}, FX, deck=_one_card("Gold!"))
+    assert not s["turn"].get("actionDone") and not s.get("searched")
+
+
+def test_each_hero_searches_a_room_for_treasure_once():
+    """p.15: "each individual hero may only search the room once". Another hero still may."""
+    s = turn_of("elf")
+    s["heroes"]["elf"].update(x=2, y=16)
+    apply_action(s, QUEST, "request", {"kind": "treasure"}, FX, deck=_one_card("Gold!"))
+    assert s["searched"] == {"O": ["elf"]}
+    s["turn"]["actionDone"] = False                    # as if it were the Elf's next turn
+    with pytest.raises(Illegal, match="already searched this room"):
+        apply_action(s, QUEST, "request", {"kind": "treasure"}, FX, deck=_one_card("Gold!"))
+    s["active"] = "dwarf"
+    s["turn"].update(hero="dwarf", actionDone=False)
+    apply_action(s, QUEST, "request", {"kind": "treasure"}, FX, deck=_one_card("Gold!"))
+    assert s["searched"] == {"O": ["elf", "dwarf"]}
+
+
+@pytest.mark.parametrize("kind", ["secret", "traps"])
+def test_no_door_or_trap_search_with_a_monster_in_sight(kind):
+    """p.16: secret doors and traps only "if there are no monsters visible to you". A closed door hides it."""
+    s = turn_of("dwarf", orc("or1", 3, 18))
+    s["heroes"]["dwarf"].update(x=3, y=17)
+    s["doors"] = {"H:3:18": "open"}
+    with pytest.raises(Illegal, match="monster is in sight"):
+        apply_action(s, QUEST, "request", {"kind": kind}, FX)
+    s["doors"] = {"H:3:18": "closed"}
+    apply_action(s, QUEST, "request", {"kind": kind}, FX)
+    assert s["turn"]["actionDone"] and s["requests"] == []

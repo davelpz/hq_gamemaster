@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -58,7 +59,7 @@ class DiceStream:
 def normalize(state: dict, keep_log: int | None = None) -> dict:
     s = copy.deepcopy(state)
     added = ("rev", "by", "board", "notesTaken", "seenCells", "schemaVersion", "killedBy", "killedType", "dying",
-             "questOver")
+             "questOver", "searched")   # searched: who searched which room for treasure (9 Dec 2026)
     for k in added:   # added after M2
         s.pop(k, None)
     if s.get("fx"):
@@ -89,8 +90,11 @@ def zargon_patch(state: dict, patch: dict) -> dict:
 
 
 def file_request(state: dict, kind: str, fx: dict) -> None:
-    """The request action as it was when the game was recorded: filed for Zargon, not resolved."""
-    intents.request(state, kind, None, QUEST)
+    """The request action as it was when the game was recorded: filed for Zargon, not resolved. The recording's
+    bot also searched with monsters about, which the rulebook forbids (pp.15-16, enforced since 9 Dec 2026), so
+    that check is switched off for the replay."""
+    with mock.patch.object(intents, "search_refusal", lambda *a: None):
+        intents.request(state, kind, None, QUEST)
     events.check(state, QUEST, fx, 0, 0)
     turns.settle(state)
     ending.check(state, QUEST)

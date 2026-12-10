@@ -160,6 +160,7 @@ class GameState(TypedDict, total=False):
     killedType: dict[str, str]  # monster id -> its type, for those in killedBy (a bounty by type, Quest 11)
     pending: list[dict[str, Any]]    # defenses waiting to be rolled
     requests: list[dict[str, Any]]   # requests for Zargon
+    searched: dict[str, list[str]]   # room letter -> heroes who have searched it for treasure (p.15: once each)
     items: dict[str, list[str]]      # hero id -> items carried
     itemsUsed: dict[str, list[str]]
     lostItems: dict[str, list[str]]  # destroyed for good (Rust, thrown)
