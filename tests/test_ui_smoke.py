@@ -28,6 +28,14 @@ from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
 from hqgm import backups, dice  # noqa: E402
 
+# Room to breathe (Dave's machine runs his own server and its voice while the suite runs; the 3D view renders
+# in software, on the CPU, so a busy machine makes everything slower). The defaults only cap how long a test waits
+# for something that does happen, so a passing test is no slower; a broken one fails later, not never.
+EXPECT_TIMEOUT = 20_000          # expect(...): was Playwright's 5 s
+ACTION_TIMEOUT = 60_000          # clicks and wait_for_function: was 30 s
+LOAD_3D = 90_000                 # the 3D view loading its models, painted textures and room dressing
+sync_api.expect.set_options(timeout=EXPECT_TIMEOUT)
+
 QUEST1 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
 
 
@@ -53,7 +61,7 @@ def mcp_call(url: str, tool: str, args: dict) -> dict:
 
     t = threading.Thread(target=lambda: asyncio.run(go()))
     t.start()
-    t.join(timeout=20)
+    t.join(timeout=ACTION_TIMEOUT / 1000)
     return out
 
 
@@ -74,7 +82,7 @@ def mcp_merge(url: str, patch: dict) -> dict:
 
     t = threading.Thread(target=lambda: asyncio.run(go()))
     t.start()
-    t.join(timeout=20)
+    t.join(timeout=ACTION_TIMEOUT / 1000)
     assert out.get("ok"), out
     return out
 
@@ -97,12 +105,13 @@ def page(live_server):
         # (Only when nothing is saved yet: a test that picks 3D and reloads keeps it.)
         ctx.add_init_script("if (localStorage.getItem('hq.boardView') === null) localStorage.setItem('hq.boardView', '2d')")
         pg = ctx.new_page()
+        pg.set_default_timeout(ACTION_TIMEOUT)
         errors: list[str] = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(live_server.url)
         # A new game opens with the quest's parchment (read aloud to all players); it stays up until clicked.
         expect_ = sync_api.expect
-        expect_(pg.locator("#qnote.parchment.open")).to_be_visible(timeout=15000)
+        expect_(pg.locator("#qnote.parchment.open")).to_be_visible()
         expect_(pg.locator("#qnTitle")).to_have_text("Quest 1: The Trial")
         expect_(pg.locator("#qnText")).to_contain_text("You have learned well, my friends.")
         pg.locator("#qnote").click()
@@ -121,7 +130,7 @@ def end_turn_and_expect(page, banner_text: str) -> None:
 
 def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
 
     # Hero turn: roll to move fills the dice tray with two red dice.
     page.locator("#actions button", has_text="Roll to move").click()
@@ -169,8 +178,8 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
             "narration": "A skeleton rattles out of the dark."})
         assert res["ok"] and res["defensesWaiting"][0]["hits"] == 2, res
         # The battle panel holds the Defend button; the defense is an intent, then the server starts round 2.
-        page.locator("#cbx button.cbbtn").click(timeout=15000)
-        expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+        page.locator("#cbx button.cbbtn").click()
+        expect(page.locator("#round")).to_have_text("Round 2")
     finally:
         dice.set_rng(previous)
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
@@ -201,7 +210,7 @@ def test_the_board_recovers_when_the_connection_drops_during_an_action(page, liv
     """Issue #72: a request whose socket closed before the reply never settled, so every later action queued
     behind it and the board froze until a reload. Now it fails with "disconnected" and the next one goes through."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     # The next action frame closes the socket instead of going out, as if the network dropped mid-action.
     page.evaluate("""() => {
       const send = WebSocket.prototype.send;
@@ -211,7 +220,7 @@ def test_the_board_recovers_when_the_connection_drops_during_an_action(page, liv
       };
     }""")
     page.locator("#actions button", has_text="Roll to move").click()
-    expect(page.locator("#status")).to_contain_text("Synced", timeout=15000)      # reconnected and resynced
+    expect(page.locator("#status")).to_contain_text("Synced")      # reconnected and resynced
     expect(page.locator("#dice .die.red")).to_have_count(0)
     page.locator("#actions button", has_text="Roll to move").click()
     expect(page.locator("#dice .die.red")).to_have_count(2)
@@ -220,7 +229,7 @@ def test_the_board_recovers_when_the_connection_drops_during_an_action(page, liv
 def test_spells_and_items_from_the_board(page, live_server):
     """M6: the spell picker, the Use and Give buttons in the hero popup, and effect badges."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]      # wm1
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 14]})["ok"]      # wm2
     assert mcp_call(live_server.mcp_url, "gm_adjust", {
@@ -268,7 +277,7 @@ def test_the_version_shows_in_the_2d_footer_and_on_the_3d_settings_panel(page, l
     """Dave, 10 Dec 2026: a way to see the version on the board (hqgm/version.py, /api/version)."""
     from hqgm import __version__
     expect = sync_api.expect
-    expect(page.locator("#appVersion2d")).to_contain_text("v" + __version__, timeout=15000)
+    expect(page.locator("#appVersion2d")).to_contain_text("v" + __version__)
     go_3d(page)
     expect(page.locator("#appVersion2d")).to_be_hidden()
     page.locator("#set3dBtn").click()
@@ -279,7 +288,7 @@ def test_armor_found_mid_quest_is_put_on_from_the_hero_popup(page, live_server):
     """Dave, 10 Dec 2026: Borin's Armor found in Quest 7 sat in the Dwarf's items until the armory. Now the hero
     popup offers Put on, on the hero's own turn."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"items": {"barbarian": ["Helmet"]}},
                                                        "reason": "Test kit."})["ok"]
     defend = page.evaluate("S.heroes.barbarian.defend")
@@ -293,7 +302,7 @@ def test_armor_found_mid_quest_is_put_on_from_the_hero_popup(page, live_server):
 
 def close_ending(page) -> None:
     """The ending scroll end_quest puts up stays until clicked (the players read it before the armory)."""
-    sync_api.expect(page.locator("#qnote.ending")).to_be_visible(timeout=10000)
+    sync_api.expect(page.locator("#qnote.ending")).to_be_visible()
     page.locator("#qnote").click()
     sync_api.expect(page.locator("#qnote")).to_be_hidden()
 
@@ -301,7 +310,7 @@ def close_ending(page) -> None:
 def test_armory_between_quests(page, live_server):
     """M7: after end_quest the board opens the armory; buying a Helmet raises the Barbarian's defend."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"barbarian": {"gold": 300}}},
                                                        "reason": "The heroes found a chest."})["ok"]
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
@@ -321,7 +330,7 @@ def test_the_armory_filters_by_use_and_what_the_hero_can_buy(page, live_server):
     """Playtest (Dave, 29 Nov 2026): filter the shop by Attack, Defend, Potions, Tools, and hide what the
     hero cannot buy (too dear, owned, or not for them)."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"wizard": {"gold": 200}}},
                                                        "reason": "The heroes found a chest."})["ok"]
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
@@ -353,13 +362,13 @@ def test_the_ending_scroll_shows_when_claude_ends_the_quest(page, live_server):
     """Dave, 3 Dec 2026: Quest 1 ended with only a log line. end_quest now puts up a scroll on every board: the
     outcome, Claude's closing words (epilogue), and the rewards and the fallen. It stays until clicked."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"alive": False, "body": 0}}})
     page.wait_for_function("S.heroes.elf.alive === false")
     res = mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won", "give": {"elf": "dwarf"},
                                                       "epilogue": "Verag is dust. The catacombs fall quiet."})
     assert res["ok"], res
-    expect(page.locator("#qnote")).to_be_visible(timeout=10000)
+    expect(page.locator("#qnote")).to_be_visible()
     expect(page.locator("#qnEye")).to_have_text("Victory!")
     expect(page.locator("#qnTitle")).to_have_text("Quest 1: The Trial")
     expect(page.locator("#qnText")).to_have_text("Verag is dust. The catacombs fall quiet.")
@@ -376,10 +385,10 @@ def test_a_fallen_hero_is_offered_a_save_at_the_moment_of_death(page, live_serve
     """Dave, 3 Dec 2026: the Wizard fell and nobody was offered his own Water of Healing. Now the board asks:
     one button per way to save the hero, and Let them fall."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"wizard": {"body": 0}}},
                                                        "reason": "Verag's claws."})["ok"]
-    expect(page.locator("#dyingModal")).to_be_visible(timeout=10000)
+    expect(page.locator("#dyingModal")).to_be_visible()
     expect(page.locator("#dyingTitle")).to_have_text("The Wizard has fallen!")
     page.locator("#dyingModal button", has_text="Cast Water of Healing on themself").click()
     expect(page.locator("#dyingModal")).to_be_hidden()
@@ -393,7 +402,7 @@ def test_a_fallen_hero_is_offered_a_save_at_the_moment_of_death(page, live_serve
     # The Elf can still cast her own Heal Body: asked, and let fall this time.
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"elf": {"body": 0}}},
                                                        "reason": "An arrow."})["ok"]
-    expect(page.locator("#dyingModal button", has_text="Cast Heal Body on themself")).to_be_visible(timeout=10000)
+    expect(page.locator("#dyingModal button", has_text="Cast Heal Body on themself")).to_be_visible()
     page.locator("#dyingModal button", has_text="Let the Elf fall").click()
     expect(page.locator("#dyingModal")).to_be_hidden()
     page.wait_for_function("(S.options.dying || []).length === 0 && S.heroes.elf.alive === false")
@@ -403,7 +412,7 @@ def test_the_board_says_when_the_quest_can_be_ended(page, live_server):
     """Issue #38: with Verag destroyed and every hero on the stairway, the banner says the quest is complete
     and to type go; an escaped hero is stamped ESCAPED, not FALLEN, and leaves no token behind."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"escaped": True, "alive": False}}})
     page.wait_for_function("S.heroes.elf.escaped === true")
     expect(page.locator('#heroes [data-hero="elf"]')).to_have_class(re.compile(r"(^|\s)escaped(\s|$)"))
@@ -413,7 +422,7 @@ def test_the_board_says_when_the_quest_can_be_ended(page, live_server):
     mcp_merge(live_server.mcp_url, {"dead": ["ga1"]})
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"barbarian": {"x": 1}}},
                                                        "reason": "back on the stairs"})["ok"]
-    expect(page.locator("#banner")).to_contain_text("Quest complete!", timeout=10000)
+    expect(page.locator("#banner")).to_contain_text("Quest complete!")
     expect(page.locator("#banner")).to_contain_text("Type go in Claude to end the quest")
 
 
@@ -422,7 +431,7 @@ def test_a_crossbow_shot_is_offered_without_picking_the_monster(page, live_serve
     only monsters next to the hero were ringed. Every monster in reach of any weapon carried is ringed now, and
     when there is only one it is the target straight away."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"weapons": ["Broadsword", "Crossbow"]},
                                                "dwarf": {"x": 1, "y": 17}, "elf": {"x": 2, "y": 17},
                                                "wizard": {"x": 3, "y": 17}}})
@@ -437,7 +446,7 @@ def test_a_crossbow_shot_is_offered_without_picking_the_monster(page, live_serve
 def test_the_hero_panel_shows_a_title_the_hero_earned(page, live_server):
     """Issue #39: Quest 14 names the surviving heroes Champion; the campaign keeps it and the hero popup shows it."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"titles": ["Champion"]}}})
     page.wait_for_function("(S.heroes.elf.titles || []).length === 1")
     page.locator('#heroes [data-hero="elf"]').click()
@@ -450,7 +459,7 @@ def test_the_hero_panel_shows_a_title_the_hero_earned(page, live_server):
 def test_the_hero_panel_shows_every_weapon_the_hero_owns(page, live_server):
     """Playtest (Dave, 24 Nov 2026): the Wizard bought a Staff; the panel showed it but not his Dagger."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     mcp_merge(live_server.mcp_url, {"heroes": {"wizard": {"weapons": ["Dagger", "Staff"], "weapon": "Staff"}}})
     page.wait_for_function("S.heroes.wizard.weapon === 'Staff'")
     page.locator('#heroes [data-hero="wizard"]').click()
@@ -464,7 +473,7 @@ def test_the_hero_panel_shows_every_weapon_the_hero_owns(page, live_server):
 def test_throwing_a_dagger_from_the_board(page, live_server):
     """M7: a hero picks the weapon for each attack; the Wizard throws his dagger and is left bare-handed."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]
     end_turn_and_expect(page, "Dwarf's turn")
     end_turn_and_expect(page, "Elf's turn")
@@ -480,7 +489,7 @@ def test_throwing_a_dagger_from_the_board(page, live_server):
 def test_a_found_trap_on_the_board_jump_squares_and_disarm(page, live_server):
     """M7 traps: a found trap is drawn, jump landings are offered, and the Dwarf disarms it with a button."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     # A found, unsprung pit east of the Dwarf (2,14), as a search for traps would leave it.
     mcp_merge(live_server.mcp_url, {"traps": {"3,14": {"x": 3, "y": 14, "kind": "pit", "sprung": False}}})
     end_turn_and_expect(page, "Dwarf's turn")
@@ -502,7 +511,7 @@ def test_a_found_trap_on_the_board_jump_squares_and_disarm(page, live_server):
 def test_sir_ragnar_is_drawn_and_his_escort_moves_him(page, live_server):
     """Playtest (Dave, 28 Nov 2026): the escort rolls 1 red die after their own turn and clicks his square."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     mcp_merge(live_server.mcp_url, {"allies": {"ragnar": {
         "id": "ragnar", "name": "Sir Ragnar", "x": 3, "y": 14, "body": 2, "maxBody": 2, "defend": 2,
         "moveDice": 1, "escort": "barbarian", "alive": True}}})
@@ -528,10 +537,10 @@ def test_sir_ragnar_is_drawn_and_his_escort_moves_him(page, live_server):
     try:
         res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "ragnar"}]})
         assert res["ok"] and res["defensesWaiting"][0]["hero"] == "ragnar", res
-        expect(page.locator("#cbx button.cbbtn")).to_have_text("Sir Ragnar: roll 2 Defend dice", timeout=15000)
+        expect(page.locator("#cbx button.cbbtn")).to_have_text("Sir Ragnar: roll 2 Defend dice")
         expect(page.locator("#pending")).to_contain_text("attacks Sir Ragnar")
         page.locator("#cbx button.cbbtn").click()
-        expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+        expect(page.locator("#round")).to_have_text("Round 2")
     finally:
         dice.set_rng(previous)
     assert page.evaluate("S.allies.ragnar.alive") is False
@@ -576,7 +585,7 @@ def test_the_quest_story_is_read_aloud_when_the_voice_is_on(page, live_server):
     n = len(page.evaluate("window.__said"))
     page.locator("#resetBtn").click()
     page.locator("#resetBtn").click()
-    expect(page.locator("#qnote.parchment.open")).to_be_visible(timeout=15000)
+    expect(page.locator("#qnote.parchment.open")).to_be_visible()
     page.wait_for_function(f"window.__said.length > {n}")
     assert page.evaluate("window.__said")[n].startswith("Quest 1: The Trial.")
 
@@ -585,7 +594,7 @@ def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(pag
     """Playtest (Dave, 29 Nov 2026): short spoken lines for attacks, kills, falls and traps. Off by default
     and remembered per browser. The test stands in for the speech engine and checks what it was asked."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     page.evaluate("""() => { window.__said = [];
         speechSynthesis.speak = u => { window.__said.push(u.text); setTimeout(() => u.onend && u.onend(), 0); };
         speechSynthesis.cancel = () => {}; }""")
@@ -610,11 +619,11 @@ def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(pag
     try:
         res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "dwarf"}]})
         assert res["ok"], res
-        expect(page.locator("#cbx button.cbbtn")).to_be_visible(timeout=15000)
+        expect(page.locator("#cbx button.cbbtn")).to_be_visible()
         page.wait_for_function("window.__said.length >= 2")
         assert say_lines()[1] == "The Orc attacks the Dwarf! Three skulls."
         page.locator("#cbx button.cbbtn").click()
-        page.wait_for_function("window.__said.length >= 3", timeout=15000)
+        page.wait_for_function("window.__said.length >= 3")
     finally:
         dice.set_rng(previous)
     assert say_lines()[2] == "The Dwarf loses three Body."            # all skulls: nothing blocked
@@ -635,7 +644,7 @@ def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(pag
 def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
     """Fog of war: only room O (the stairway) is explored at the start; the move highlights stay out of the fog."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert page.evaluate("exploredSet().size") == 16                 # room O, 4 x 4
     assert page.locator("#board path.fog").count() == 1
     previous = dice.set_rng(AllSkulls())
@@ -651,12 +660,12 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     """Phase 2 of the 3D board (issue #23): the 2D / 3D switch draws the same game in three.js, follows state
     pushes, remembers the choice in this browser, and goes back to the SVG board."""
     expect = sync_api.expect
-    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
         pytest.skip("no WebGL 2 in this headless browser")
     assert page.evaluate("window.b3d") is None                      # three.js is not loaded until 3D is chosen
     page.locator("#view3dBtn").click()
-    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=30000)
+    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=LOAD_3D)
     expect(page.locator("#board")).to_be_hidden()
     expect(page.locator("#view3dBox canvas")).to_be_visible()
     assert page.evaluate("b3d.stats().running") is True
@@ -678,15 +687,30 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
 # (b3d.screenOf), so the picking is tested as a player uses it.
 
 def go_3d(page) -> None:
-    sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
         pytest.skip("no WebGL 2 in this headless browser")
     page.locator("#view3dBtn").click()
-    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=30000)
+    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=LOAD_3D)
 
 
-def click_3d(page, x: float, z: float, y: float = 0) -> None:
-    """Click the 3D view where board point (x, z) at height y is on screen (squares are 1 unit, y up)."""
+def click_3d(page, x: float, z: float, y: float = 0, *, until: str) -> None:
+    """Click the 3D view where board point (x, z) at height y is on screen (squares are 1 unit, y up), until
+    ``until`` (a JS condition: the board took the click) holds. The screen point is worked out just before the
+    click; on a busy machine the view can still be settling then, and the click lands on nothing. So it is tried
+    again, a few times. ``until`` must also be true once the click's work is done (or under way), so a click
+    that did land is never repeated as a second move."""
+    for attempt in range(4):
+        _click_3d_once(page, x, z, y)
+        try:
+            page.wait_for_function(until, timeout=15_000)
+            return
+        except sync_api.TimeoutError:
+            if attempt == 3:
+                raise
+
+
+def _click_3d_once(page, x: float, z: float, y: float) -> None:
     page.wait_for_timeout(300)                                       # let the camera settle after a rebuild
     page.wait_for_function("!b3d.stats().panning")                   # and finish gliding after the hero
     # The HUD floats over the 3D view (issue #57). A point under one of its panels is brought into view first, as
@@ -712,11 +736,11 @@ def test_a_hero_turn_and_a_door_from_the_3d_view(page, live_server):
     hover = page.evaluate("b3d.screenOf(3.5, 17.5)")
     page.mouse.move(hover["x"], hover["y"])
     sync_api.expect(page.locator(".hover3d")).to_contain_text("Move here")
-    click_3d(page, 3.5, 17.5)
+    click_3d(page, 3.5, 17.5, until="ui.busy || (S.heroes.barbarian.x === 3 && S.heroes.barbarian.y === 17)")
     page.wait_for_function("S.heroes.barbarian.x === 3 && S.heroes.barbarian.y === 17 && !ui.busy")
     assert page.evaluate("S.turn.moveLeft") == 3
     assert page.evaluate("S.options.turn.doors").count("H:3:18") == 1
-    click_3d(page, 3.5, 18, 0.45)                                    # the door in the wall south of him
+    click_3d(page, 3.5, 18, 0.45, until="ui.busy || S.doors['H:3:18'] === 'open'")   # the door south of him
     page.wait_for_function("S.doors['H:3:18'] === 'open'")
 
 
@@ -728,7 +752,7 @@ def test_selecting_and_attacking_a_monster_from_the_3d_view(page, live_server):
     page.wait_for_function("b3d.state().monsters && b3d.state().monsters.wm1")
     assert page.evaluate("S.options.turn.near").count("wm1") == 1     # next to the Barbarian
     page.wait_for_function("b3d.stats().marks > 0")                  # its red ring
-    click_3d(page, 3.5, 14.5, 0.5)
+    click_3d(page, 3.5, 14.5, 0.5, until="ui.selected === 'wm1'")
     page.wait_for_function("ui.selected === 'wm1'")
     previous = dice.set_rng(AllSkulls())
     try:
@@ -754,13 +778,13 @@ def test_a_hero_who_falls_to_a_monster_gets_no_rises_banner(page, live_server):
     try:
         res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "elf"}]})
         assert res["ok"], res
-        page.locator("#cbx button.cbbtn").click(timeout=15000)
-        expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+        page.locator("#cbx button.cbbtn").click()
+        expect(page.locator("#round")).to_have_text("Round 2")
     finally:
         dice.set_rng(previous)
     assert page.evaluate("S.heroes.elf.alive") is False
     # Toasts queue one after another; the round's toast is queued after the fall's, so wait for it.
-    page.wait_for_function("toasts.includes(\"Zargon's turn is over\")", timeout=20000)
+    page.wait_for_function("toasts.includes(\"Zargon's turn is over\")", timeout=LOAD_3D)
     toasts = page.evaluate("toasts")
     assert "The Elf has fallen!" in toasts and not [t for t in toasts if "rises" in t], toasts
 
@@ -780,8 +804,8 @@ def test_a_zargon_turn_plays_in_the_3d_view(page, live_server):
         assert res["ok"], res
         assert page.evaluate("S.fx.ev.map(e => e.type)") == ["move", "mattack"]
         assert page.evaluate("S.fx.ev[0].path.length") == 4                  # three steps: start, two between, end
-        page.locator("#cbx button.cbbtn").click(timeout=15000)
-        sync_api.expect(page.locator("#round")).to_have_text("Round 2", timeout=15000)
+        page.locator("#cbx button.cbbtn").click()
+        sync_api.expect(page.locator("#round")).to_have_text("Round 2")
     finally:
         dice.set_rng(previous)
     assert page.evaluate("[b3d.state().monsters.wm1.x, b3d.state().monsters.wm1.y]") == [3, 15]
@@ -796,7 +820,7 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     all of it, and 3D itself, survives a reload."""
     expect = sync_api.expect
     go_3d(page)
-    page.wait_for_function("b3d.painted().length === 3", timeout=30000)   # the painted textures, by default
+    page.wait_for_function("b3d.painted().length === 3", timeout=LOAD_3D)   # the painted textures, by default
     assert page.evaluate("b3d.opt.tex") == "painted"
     expect(page.locator("#set3d")).to_be_hidden()
     page.locator("#set3dBtn").click()
@@ -814,7 +838,7 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
 
     page.reload()
     page.locator("#qnote").click()                                   # the parchment again
-    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=30000)
+    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
     expect(page.locator("#board")).to_be_hidden()                    # still 3D
     assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
     page.locator("#set3dBtn").click()
@@ -839,13 +863,13 @@ def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(pa
             if broken:
                 pg.route("**/js/board3d/board3d.js", lambda route: route.abort())
             pg.goto(live_server.url)
-            expect(pg.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+            expect(pg.locator("#banner")).to_contain_text("Barbarian's turn")
             if not broken:
-                pg.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=30000)
+                pg.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
                 expect(pg.locator("#board")).to_be_hidden()
                 expect(pg.locator("#view3dBtn")).to_have_attribute("aria-pressed", "true")
             else:
-                expect(pg.locator("#board")).to_be_visible(timeout=15000)
+                expect(pg.locator("#board")).to_be_visible()
                 expect(pg.locator("#view2dBtn")).to_have_attribute("aria-pressed", "true")
                 expect(pg.locator("#toast .big")).to_have_text("The 3D view could not start")
                 expect(pg.locator("#view3dBtn")).to_have_attribute("title", re.compile("3D could not start"))
@@ -860,7 +884,7 @@ def test_an_empty_room_is_dressed_the_same_every_time_and_furniture_clears_it(pa
     and the same after every rebuild. Furniture in the room takes the dressing away. Only for show: nothing of it
     is in game/state."""
     go_3d(page)
-    page.wait_for_function("b3d.decor().length === 4", timeout=30000)
+    page.wait_for_function("b3d.decor().length === 4", timeout=LOAD_3D)
     page.wait_for_function("b3d.dressed().length > 0")
     first = page.evaluate("b3d.dressed()")
     assert all(0.9 <= d["x"] <= 5.1 and 13.9 <= d["z"] <= 18.1 for d in first), first
@@ -877,15 +901,15 @@ def test_the_camera_follows_the_hero_whose_turn_it_is(page, live_server):
     go_3d(page)
     page.evaluate("b3d.centerOn(13, 9)")
     page.locator("#actions button", has_text="End turn").click()
-    sync_api.expect(page.locator("#banner")).to_contain_text("Dwarf's turn", timeout=15000)
+    sync_api.expect(page.locator("#banner")).to_contain_text("Dwarf's turn")
     dwarf = page.evaluate("S.heroes.dwarf")
     near = f"(t => Math.hypot(t.x - {dwarf['x'] + .5}, t.z - {dwarf['y'] + .5}) < .2)(b3d.target())"
-    page.wait_for_function(near, timeout=10000)
+    page.wait_for_function(near)
     page.locator("#set3dBtn").click()
     page.locator("#follow3d").uncheck()
     page.evaluate("b3d.centerOn(13, 9)")
     page.locator("#actions button", has_text="End turn").click()
-    sync_api.expect(page.locator("#banner")).to_contain_text("Elf's turn", timeout=15000)
+    sync_api.expect(page.locator("#banner")).to_contain_text("Elf's turn")
     page.wait_for_timeout(900)
     assert page.evaluate("b3d.target()") == {"x": 13, "z": 9}
     assert page.evaluate("JSON.parse(localStorage.getItem('hq.settings3d')).follow") is False
@@ -894,7 +918,7 @@ def test_the_camera_follows_the_hero_whose_turn_it_is(page, live_server):
 def test_sound_effects_button_and_clips(page, live_server):
     """Issue #59: the Effects button beside the voice button steps Off, Low, Medium, High and is remembered; every
     clip sfx.js plays is served from web/sounds/ and decodes."""
-    sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     btn = page.locator("#sfxBtn")
     sync_api.expect(btn).to_have_attribute("data-level", "medium")
     btn.click()
@@ -921,7 +945,7 @@ def test_a_room_filled_with_rock_gets_no_dressing(page, live_server):
     """Dave, 9 Dec 2026: at the end of Quest 2 every room counts as seen, and the rooms the quest leaves out of
     play (filled with rock) got hangings and skull heaps floating in the dark. A rock room is not dressed."""
     go_3d(page)
-    page.wait_for_function("b3d.decor().length === 4", timeout=30000)
+    page.wait_for_function("b3d.decor().length === 4", timeout=LOAD_3D)
     page.wait_for_function("b3d.dressed().length > 0")
     room_o = [f"{x},{y}" for y in range(14, 18) for x in range(1, 5)]
     mcp_merge(live_server.mcp_url, {"board": {"rock": room_o}})
@@ -933,7 +957,7 @@ def test_every_figure_fits_its_square_and_its_rings_show_round_the_base(page, li
     now at most 0.46 squares across from the centre (the model scaled down if needed), and the rings round a
     figure (selected, in reach, the active hero) start just outside its base."""
     go_3d(page)
-    page.wait_for_function("b3d.models().includes('verag') && b3d.models().includes('gargoyle')", timeout=60000)
+    page.wait_for_function("b3d.models().includes('verag') && b3d.models().includes('gargoyle')", timeout=LOAD_3D)
     bases = page.evaluate("b3d.bases()")
     assert max(bases.values()) <= 0.46 + 1e-3, bases
     for key in ("verag", "gargoyle", "dread_warrior", "elf"):
@@ -951,7 +975,7 @@ def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):
     page.wait_for_function("S.heroes.barbarian.y === 17")
     page.evaluate("async () => { await openDoor('H:3:18'); }")
     page.wait_for_function("b3d.stats().effects > 0")               # the veils over the new squares
-    page.wait_for_function("b3d.stats().effects === 0", timeout=10000)
+    page.wait_for_function("b3d.stats().effects === 0")
     assert page.evaluate("b3d.stats().fogEdges") > 0                 # the corridor runs on into the dark
 
 
@@ -968,7 +992,7 @@ def test_the_server_voice_reads_the_story_and_speaks_for_zargon(page, live_serve
     expect = sync_api.expect
     live_server.speaker.set_engine(Tone())
     page.reload()                                                     # the board asks the server once, at load
-    expect(page.locator("#qnote.parchment.open")).to_be_visible(timeout=15000)
+    expect(page.locator("#qnote.parchment.open")).to_be_visible()
     page.locator("#qnote").click()
     asked: list[tuple[str, str]] = []
 
