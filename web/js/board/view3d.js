@@ -68,7 +68,7 @@ function load() {
 }
 
 // The HUD's rail (issue #57) shows each hero, and Zargon, as a picture of their 3D model: photographed once each
-// model has loaded (board3d.js portrait()), kept in ui.portraits, and drawn by the next render. No model, no
+// model has loaded (board3d/portraits.js portrait()), kept in ui.portraits, and drawn by the next render. No model, no
 // picture: the card keeps its letter (or Zargon's hooded shape).
 // Asked for from render3d, because the hero list (the roster) may arrive after the 3D view has loaded.
 const asked = new Set();

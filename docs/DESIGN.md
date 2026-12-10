@@ -86,7 +86,15 @@ hq_gamemaster/
                               main.js   render(), restart, Escape, boot
                               view3d.js the 2D / 3D switch over the map (section 3.1)
                             renders, animates, sends intents; draws S.options (no rules)
-    js/board3d/             the 3D view (section 3.1): board3d.js (scene, camera, frame loop, update(state))
+    js/layout.js            the printed board (size, rooms, walls), shared by js/board/ and js/board3d/
+    js/board3d/             the 3D view (section 3.1), ES modules (split in issue #77):
+                              board3d.js  the entry: init, update(state), build(), the frame loop, debug
+                              core.js     shared state (S, opt, facing), renderer, scene, camera, wake()
+                              materials.js drawn textures, materials, box/cyl; models.js loading the .glb models
+                              dungeon.js  floors, walls, doors, torches, traps, cutaway; furniture.js; dressing.js
+                              lights.js   the torch light pool; reveal.js veils and fog edges
+                              figures.js  models, standees, facing; anim.js glides and combat effects
+                              camera.js   orbit, follow, shake; pick.js marks, picking, hover; portraits.js
     vendor/three/           three.js r187 and the add-ons it needs, stored in the repo (README.md there)
     models/                 3D models (.glb): heroes, monster types and named characters; furniture/ and
                             board/ (doors, stairway, traps, wall torch). Made by Dave (image to 3D), then
@@ -122,7 +130,7 @@ session manager runs inside the app lifespan (`server.py`). No threads, no extra
 The map has two views over the same `game/state` (tracking issue #30). Both are drawing only: the rules, the
 options (`S.options`) and every intent stay on the server, as for the SVG board.
 
-- **3D**: `js/board3d/board3d.js`, a three.js scene, the default view (phase 8, issue #29). A 2D / 3D switch
+- **3D**: `js/board3d/` (entry `board3d.js`), a three.js scene, the default view (phase 8, issue #29). A 2D / 3D switch
   over the map (`js/board/view3d.js`) swaps the SVG for its canvas. `render()` hands each new state to it
   (`update(state)`) while 3D is on screen.
   - Game HUD (issue #57): in 3D the canvas fills the window and the sidebar's parts float over it (board.css,
@@ -131,7 +139,7 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     turn changes), an icon action bar at the bottom centre showing only what can be done now, the quest
     title and view buttons top right, and the log as a drawer bottom right (Log, or L). Same elements and
     ids as the 2D sidebar; the `hud-*` wrappers are `display: contents` in 2D, so the sidebar is unchanged.
-  - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d.js, a small
+  - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d/portraits.js, a small
     second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
     `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model
     when there is one, else a hooded shape drawn in hud.js.

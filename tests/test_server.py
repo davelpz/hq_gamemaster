@@ -1,11 +1,12 @@
 """Browser access rules and the ``act`` intents over the WebSocket (M3: no quest map; M4: no writes)."""
 
 import json
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from hqgm import actions
+from hqgm import actions, board
 from hqgm import deck as deckmod
 from hqgm.server import create_app
 
@@ -35,7 +36,9 @@ def test_the_3d_view_three_js_and_every_listed_model_are_served(tmp_path):
     (web/models/models.json, phase 8), every model it names (room dressing too) and the painted floor and wall textures."""
     c = TestClient(create_app(tmp_path / "session.json"))
     listed = c.get("/models/models.json").json()
-    paths = ["/js/board3d/board3d.js", "/js/board/view3d.js", "/vendor/three/three.module.js",
+    modules = sorted(f"/js/board3d/{f.name}" for f in (Path(__file__).parent.parent / "web/js/board3d").glob("*.js"))
+    assert len(modules) > 10                                # split into modules (issue #77)
+    paths = [*modules, "/js/layout.js", "/js/board/view3d.js", "/vendor/three/three.module.js",
              "/vendor/three/three.core.js", "/vendor/three/OrbitControls.js", "/vendor/three/loaders/GLTFLoader.js",
              "/vendor/three/utils/BufferGeometryUtils.js", "/vendor/three/utils/SkeletonUtils.js",
              *(f"/figures/barbarian-{v}.png" for v in ("front", "back", "left", "right")),
@@ -47,6 +50,18 @@ def test_the_3d_view_three_js_and_every_listed_model_are_served(tmp_path):
     for path in paths:
         assert c.get(path).status_code == 200, path
     assert c.get("/board3d.html").status_code == 404        # the phase 1 prototype page is gone (phase 8)
+
+
+def test_the_browsers_board_layout_matches_the_servers():
+    """web/js/layout.js (the 2D board and the 3D view share it, issue #77) is the browser's copy of the printed
+    board; hqgm/board.py is the server's. Same size, same rooms, so the walls the board draws are the walls the
+    rules use."""
+    js = (Path(__file__).parent.parent / "web/js/layout.js").read_text(encoding="utf-8")
+    assert re.search(r"const W = (\d+), H = (\d+);", js).groups() == (str(board.W), str(board.H))
+    body = re.search(r"const ROOMS = \{(.*?)\};", js, re.S).group(1)
+    rooms = {k: [tuple(int(n) for n in r.split(",")) for r in re.findall(r"\[(\d+,\d+,\d+,\d+)\]", v)]
+             for k, v in re.findall(r"(\w):\[(\[.*?\])\]", body)}
+    assert rooms == board.ROOMS
 
 
 def test_every_hero_monster_and_furniture_type_has_a_3d_model():
