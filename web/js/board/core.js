@@ -2,22 +2,13 @@
 // effects chips and talking to the server (adopt, act, send).
 // Split out of the single board.js (issue #8); the modules share state through core.js.
 import { render } from "./main.js";
+import { H, isWallEdge, K, reg, REGION, ROOMS, W } from "../layout.js";
 
 // ---------- Fixed gameboard (the printed board, same for every quest) ----------
-const W = 26, H = 19, CS = 40, PAD = 0;
+// Its size, rooms and walls (W, H, ROOMS, REGION, reg, isWallEdge, K) are js/layout.js, shared with the 3D view.
+const CS = 40, PAD = 0;
 const SLOW = 1.1;                       // global animation slow-down (1 = original speed); keep --slow in the CSS in step
 const T = ms => Math.round(ms * SLOW);
-const ROOMS = {
-  A:[[1,1,4,3]], B:[[5,1,8,3]], C:[[1,4,4,8]], D:[[5,4,8,8]], E:[[9,1,11,5]],
-  F:[[14,1,16,5]], G:[[17,1,20,4]], H:[[21,1,24,4]], I:[[17,5,20,8]], J:[[21,5,24,8]],
-  K:[[10,7,15,11]],
-  L:[[1,10,4,13]], M:[[5,10,6,12]], N:[[7,10,8,12]], O:[[1,14,4,17]], P:[[5,13,8,17]], Q:[[9,13,11,17]],
-  R:[[14,13,17,17]], S:[[17,10,20,12],[18,13,20,13]], T:[[21,10,24,13]], U:[[18,14,20,17]], V:[[21,14,24,17]]
-};
-const REGION = Array.from({length:H}, () => Array(W).fill(null));
-for (const [k, rects] of Object.entries(ROOMS)) for (const [x1,y1,x2,y2] of rects)
-  for (let y=y1; y<=y2; y++) for (let x=x1; x<=x2; x++) REGION[y][x] = k;
-const reg = (x,y) => REGION[y][x];
 
 // Heroes and monster types come from the server (/api/roster, hqgm/roster.py: data/heroes.json and
 // data/monsters.json), loaded once at boot before the first render (loadRoster).
@@ -52,17 +43,12 @@ let S = null;   // S = game/state. The private quest map never reaches the brows
 // animating a move
 const peek = () => location.hash === "#zargon";
 const $ = id => document.getElementById(id);
-const K = (x,y) => x + "," + y;
 const edgeKey = (d,x,y) => d + ":" + x + ":" + y;  // V:x:y = between (x-1,y)|(x,y); H:x:y = between (x,y-1)/(x,y)
 
 function setStatus(t) { $("status").textContent = t; }
 function showMsg(t) { const m = $("msg"); if (!t) { m.hidden = true; return; } m.hidden = false; m.textContent = t; }
 
 // ---------- Geometry helpers ----------
-function isWallEdge(d,x,y) {           // true if the printed board has a wall here
-  if (d === "V") { if (x<=0 || x>=W) return true; return reg(x-1,y) !== reg(x,y); }
-  if (y<=0 || y>=H) return true; return reg(x,y-1) !== reg(x,y);
-}
 // The public part of the quest map lives in S.board (name, goal, stairs, rock); the server puts it there.
 const rockSet = () => new Set((S && S.board && S.board.rock) || []);
 // What the players may do right now comes from the server with game/state (S.options, worked out by

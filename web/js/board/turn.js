@@ -7,7 +7,7 @@ import { render } from "./main.js";
 
 // ---------- Movement ----------
 // The pause between one square and the next as a hero or ally walks (Dave, 2 Dec 2026: 25% slower than the
-// first 110 ms). The 3D view's glide per square (STEP_MS in js/board3d/board3d.js) matches it.
+// first 110 ms). The 3D view's glide per square (STEP_MS in js/board3d/anim.js) matches it.
 const STEP_PAUSE = 140;
 // S.options.turn.move = {ends: ["x,y"...], prev: {"x,y": "x,y"}}: where the hero can end the move, and the
 // path to each square (follow prev back to the hero). The ally's move (options.turn.ally) has the same shape.

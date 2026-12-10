@@ -107,12 +107,12 @@ draws a lettered stand-in or a box.
    (`witch_lord`). It writes `web/models/...` (aim for 3 to 5 MB; `--ratio` keeps more or fewer triangles)
    and adds or updates the line in `models.json`, whose `_comment` explains the fields.
 3. Ctrl+F5 and look at it in 3D next to the others; adjust `height` in `models.json` by eye.
-4. A new board piece also needs its drawing code in `board3d.js` (look for `pieces.`). A new `decor` piece
+4. A new board piece also needs its drawing code in `web/js/board3d/` (look for `pieces.`). A new `decor` piece
    (room dressing: `--wall` for a hanging, otherwise a heap for a corner) needs nothing more; the board picks
    it up. Prompt for the object alone, never "on a wall", or the image tool paints the wall in too.
 
 The floor and wall textures are seamless square pictures in `web/models/textures/` (JPEG, 1024 pixels;
-`PAINTED` in `board3d.js` says how many squares each covers). Replace one with a picture of the same name.
+`PAINTED` in `web/js/board3d/dungeon.js` says how many squares each covers). Replace one with a picture of the same name.
 
 ## Definition of done for a milestone
 

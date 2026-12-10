@@ -3,7 +3,7 @@
 // ("Game HUD") places the sidebar's parts over the 3D board; view.js draws them and asks here for the extras.
 //
 // What it does not own: what a button does or whether it is offered (view.js, from S.options), and the portraits'
-// pictures, which view3d.js photographs from the 3D models (board3d.js portrait()) into ui.portraits.
+// pictures, which view3d.js photographs from the 3D models (board3d/portraits.js portrait()) into ui.portraits.
 // The icons are our own simple line drawings (24 x 24, stroke = currentColor), not taken from any game.
 import { $, ui } from "./core.js";
 

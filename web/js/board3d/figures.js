@@ -1,0 +1,309 @@
+// board3d/figures.js: the figures layer, rebuilt on every update: heroes, monsters and allies as 3D models (or
+// picture standees and lettered stand-ins), their labels, the fallen remains, which way each faces (a hero by
+// hand with R, else toward the nearest monster), and turning standees and models every frame. Split out of
+// board3d.js (issue #77).
+
+import * as THREE from "three";
+import { K, reg } from "../layout.js";
+import { camera, ctx, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, HERO, MON, opt, renderer, S } from "./core.js";
+import { canvasTex, cyl, M, rng } from "./materials.js";
+import { models, piece, pieces } from "./models.js";
+import { toppling, track } from "./anim.js";
+import { monsterProxy, pickProxy, ringFor } from "./pick.js";
+import { build } from "./board3d.js";
+
+const loader = new THREE.TextureLoader();
+const texCache = {};
+function pictureTex(url) {
+  if (!texCache[url]) {
+    const t = loader.load(url, () => {});
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    texCache[url] = t;
+  }
+  return texCache[url];
+}
+// A lettered stand-in picture: a round (or square, for allies) token on a post, drawn on a canvas.
+function tokenTex(text, color, square, stroke) {
+  const key = [text, color, square, stroke].join("|");
+  if (!texCache[key]) texCache[key] = canvasTex(128, 192, (g, w, h) => {
+    g.fillStyle = "#2a221d"; g.fillRect(w / 2 - 6, 90, 12, 100);
+    g.fillStyle = color; g.strokeStyle = stroke || "#f2ebdb"; g.lineWidth = 7;
+    g.beginPath();
+    if (square) g.roundRect(14, 4, 100, 100, 16); else g.arc(64, 56, 52, 0, Math.PI * 2);
+    g.fill(); g.stroke();
+    g.fillStyle = "#fff"; g.font = "800 60px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(text, 64, 58);
+  });
+  return texCache[key];
+}
+function labelSprite(name, pips) {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 64;
+  const g = c.getContext("2d");
+  g.font = "700 26px system-ui, sans-serif"; g.textAlign = "center";
+  if (name) { g.lineWidth = 6; g.strokeStyle = "#14100e"; g.strokeText(name, 128, 28); g.fillStyle = "#f2ebdb"; g.fillText(name, 128, 28); }
+  if (pips) for (let i = 0; i < pips[1]; i++) {
+    g.fillStyle = i < pips[0] ? "#6fae6a" : "#4b3f3f";
+    g.fillRect(128 - pips[1] * 9 + i * 18, 40, 14, 10);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
+  s.scale.set(1.2, .3, 1);
+  return s;
+}
+
+// A standee: a picture on an upright plane whose bottom edge stands on the floor, plus a dark base disc. The
+// plane turns about y to face the camera every frame (in animate). Shadows follow the picture's outline.
+function standee(x, z, tex, height, aspect, extra) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  figures.add(g);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: .5, side: THREE.DoubleSide, roughness: .85,
+    emissive: "#ffffff", emissiveMap: tex, emissiveIntensity: .28 });
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.translate(0, .5, 0);
+  const plane = new THREE.Mesh(geo, mat);
+  plane.scale.set(height * aspect, height, 1);
+  plane.rotation.order = "YXZ";             // turn to the camera first, then lean back (updateStandees)
+  plane.castShadow = true;
+  plane.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: .5 });
+  g.add(plane);
+  const base = cyl(M.base, .3, .03, 0, 0, 0, g, 24);
+  base.castShadow = false;
+  standees.push(Object.assign({ group: g, plane, mat, height }, extra));
+  return g;
+}
+
+// Which model a monster uses: its own if its name has one (Ulag, the Witch Lord), else its type's.
+function figureKey(m) {
+  const named = m.name && m.name.toLowerCase().replace(/[^a-z]+/g, "_");
+  return named && models[named] ? named : m.t;
+}
+
+function addFigures() {
+  const held = ctx.held || {};
+  // A killed monster stays standing until its burst plays (held.ghosts, from fx.js).
+  const ghosts = Object.values(held.ghosts || {}).filter(g => !(S.monsters || {})[g.id])
+    .map(g => ({ id: g.id, t: g.t, name: g.name, x: g.x, y: g.y, body: 0, maxBody: 1, ghost: true }));
+  const mons = [...Object.values(S.monsters || {}), ...ghosts];
+  for (const m0 of mons) {
+    // A monster whose move has not played yet stays on its old square (held.moves, from fx.js).
+    const hold = (held.moves || {})[m0.id];
+    const m = hold ? { ...m0, x: hold[0], y: hold[1] } : m0;
+    const mm = MON[m.t] || { abbr: "?" };
+    const key = figureKey(m);
+    if (opt.fig === "model" && models[key]) {
+      // A monster has no facing in game/state: it turns to the nearest living hero.
+      const g = modelFigure(key, m.x + .5, m.y + .5, null);
+      g.getObjectByName("model").rotation.y = towardNearestHero(m.x, m.y);
+      track("m:" + m.id, g);
+      if (m.ghost) continue;
+      if (m.name || m.maxBody > 1) {
+        const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null);
+        l.position.y = FIGURE_MODELS[key].height + .2; g.add(l);
+      }
+      monsterProxy(g, m, FIGURE_MODELS[key].height);
+      continue;
+    }
+    const g = standee(m.x + .5, m.y + .5, tokenTex(mm.abbr || "?", m.statue ? "#6b6f74" : m.name ? "#1f4d2c" : "#2f6a3c", false, m.statue ? "#c9ced3" : "#0f2416"), .75, 128 / 192);
+    track("m:" + m.id, g);
+    if (m.ghost) continue;
+    if (m.name || m.maxBody > 1) { const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null); l.position.y = 1.0; g.add(l); }
+    monsterProxy(g, m, .9);
+  }
+  for (const a of Object.values(S.allies || {})) {
+    if (a.alive === false) { fallenToken(a.x, a.y, a.color || "#8a6d1f"); continue; }
+    if (opt.fig === "model" && models[a.id]) {
+      const g = modelFigure(a.id, a.x + .5, a.y + .5, null);
+      g.getObjectByName("model").rotation.y = towardNearestMonster(a.x, a.y, mons) ?? 0;
+      track("a:" + a.id, g);
+      const l = labelSprite(a.name, [a.body, a.maxBody]); l.position.y = FIGURE_MODELS[a.id].height + .2; g.add(l);
+      pickProxy(g, FIGURE_MODELS[a.id].height, { kind: "figure", label: `${a.name}: Body ${a.body}/${a.maxBody}` });
+      continue;
+    }
+    const g = standee(a.x + .5, a.y + .5, tokenTex(a.init || (a.name || "A")[0], a.color || "#8a6d1f", true), .75, 128 / 192);
+    track("a:" + a.id, g);
+    const l = labelSprite(a.name, [a.body, a.maxBody]); l.position.y = 1.0; g.add(l);
+    pickProxy(g, .9, { kind: "figure", label: `${a.name}: Body ${a.body}/${a.maxBody}` });
+  }
+  const placed = {};
+  for (const id of S.order || []) {
+    const h = S.heroes[id], hm = HERO[id] || { color: "#888", init: "?" };
+    if (!h || h.escaped) continue;          // left by the stairs (an escape quest): off the board
+    if (!h.alive && toppling(id) && opt.fig === "model" && models[id]) {
+      // Just fell: the model topples over (fall anim), then the remains take its place.
+      track("h:" + id, modelFigure(id, h.x + .5, h.y + .5, null, QUARTER[facing[id] || 0]));
+      continue;
+    }
+    if (!h.alive) { fallenToken(h.x, h.y, hm.color); continue; }
+    const n = placed[K(h.x, h.y)] = (placed[K(h.x, h.y)] || 0) + 1;
+    const off = [[0, 0], [.22, -.22], [-.22, .22], [.22, .22]][n - 1] || [0, 0];
+    const x = h.x + .5 + off[0], z = h.y + .5 + off[1];
+    let g;
+    if (opt.fig === "model" && models[id]) {
+      g = modelFigure(id, x, z, id, manual[id] ? null : towardNearestMonster(h.x, h.y, mons));
+      g.add(facingArrow());
+    } else if (FIGURE_VIEWS[id]) {
+      const views = Object.fromEntries(FIGURE_VIEWS[id].map(v => [v, pictureTex(`figures/${id}-${v}.png`)]));
+      g = standee(x, z, views.front, FIG_H, .78, { id, views });
+      g.add(facingArrow());
+    } else {
+      g = standee(x, z, tokenTex(hm.init, hm.color), .8, 128 / 192);
+    }
+    if ((h.effects || []).some(e => e.kind === "stone")) petrify(g);   // Quest 7: a stone statue for a while
+    if (S.active === id) {
+      const ring = new THREE.Mesh(ringFor(id), M.ring);
+      ring.position.y = .015;
+      ring.userData.shared = true;
+      g.add(ring);
+    }
+    pickProxy(g, (FIGURE_MODELS[id] || { height: 1 }).height, { kind: "figure", label: `${hm.label || id}: Body ${h.body}` });
+    track("h:" + id, g);
+  }
+}
+// A hero turned to stone (Quest 7's purple flask): every surface of the figure in grey, its painted detail kept
+// as shades of grey. Each material is cloned (models share theirs) with a grey step after the texture is read.
+function petrify(g) {
+  g.traverse(o => {
+    if (!o.isMesh || !o.material || o.name === "facing") return;
+    const m = o.material.clone();
+    m.onBeforeCompile = sh => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>",
+        "#include <map_fragment>\n  diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(.299, .587, .114))) * vec3(.95, .94, .9);");
+    };
+    m.customProgramCacheKey = () => "stone";
+    o.material = m;
+  });
+}
+// An arrow on the floor shows which way a figure faces (4-view pictures and models depend on it).
+function facingArrow() {
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(.09, .22, 3), M.ring);
+  arrow.name = "facing";
+  return arrow;
+}
+function placeArrow(group, f) { return placeArrowAt(group, QUARTER[f]); }
+// The arrow for a facing given as a rotation about y (0 is south, as a model is made).
+function placeArrowAt(group, a) {
+  const arrow = group.getObjectByName("facing");
+  arrow.position.set(Math.sin(a) * .45, .03, Math.cos(a) * .45);
+  arrow.rotation.set(Math.PI / 2, 0, Math.PI - a);
+  return arrow;
+}
+const QUARTER = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];   // facing north, east, south, west as a rotation
+
+// A model figure at world (x, z). With an id it is a hero: updateModels turns it to facing[id] every frame.
+// aim: the rotation to face a monster (towardNearestMonster), or null to use facing[id].
+function modelFigure(type, x, z, id, aim = null) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  const m = models[type].clone();
+  m.name = "model";
+  g.add(m);
+  figures.add(g);
+  if (id) modelFigs.push({ group: g, id, aim });
+  return g;
+}
+// A hero model turns to face the nearest monster in its own room (or corridor square's neighbours), else
+// the nearest within three squares; null if there is none, and the hero keeps its facing. R turns a hero by
+// hand and stops this for that hero (manual) until the page is reloaded.
+const manual = {};
+function towardNearestMonster(x, y, mons) {
+  const room = reg(x, y);
+  let best = null, bd = Infinity;
+  for (const m of mons) {
+    const d = (m.x - x) ** 2 + (m.y - y) ** 2;
+    const ok = (room && reg(m.x, m.y) === room) || d <= 9;
+    if (ok && d < bd) { bd = d; best = m; }
+  }
+  return best ? Math.atan2(best.x - x, best.y - y) : null;
+}
+// The model rotation (about y) that turns a figure on square (x, y) to the nearest living hero; south if none.
+function towardNearestHero(x, y) {
+  let best = null, bd = Infinity;
+  for (const h of Object.values(S.heroes || {})) {
+    if (!h.alive) continue;
+    const d = (h.x - x) ** 2 + (h.y - y) ** 2;
+    if (d < bd) { bd = d; best = h; }
+  }
+  return best ? Math.atan2(best.x - x, best.y - y) : 0;   // a model faces +z (south) as made
+}
+
+const modelFigs = [];                       // {group, id}: model figures to turn to their facing every frame
+const standees = [];                      // picture standees to turn every frame
+
+function fallenToken(x, y, color) {
+  if (pieces.remains) {
+    const g = new THREE.Group();
+    g.position.set(x + .5, 0, y + .5);
+    g.rotation.y = rng(x * 31 + y)() * Math.PI * 2;
+    g.add(piece("remains", .85, .3, .85, true));
+    figures.add(g);
+    return;
+  }
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, .06, 24), new THREE.MeshStandardMaterial({ color, roughness: .7, transparent: true, opacity: .75 }));
+  m.position.set(x + .5, .03, y + .5);
+  m.rotation.z = .12;
+  figures.add(m);
+  const s = labelSprite("☠", null);
+  s.position.set(x + .5, .35, y + .5);
+  s.scale.set(.9, .22, 1);
+  figures.add(s);
+}
+
+// Each frame: turn every standee to face the camera (about y only, so it stays upright) and, for 4-view
+// figures, pick the picture from the camera's angle to the figure's facing.
+// Standees also lean back by a third of the camera's elevation, so they do not go paper thin when seen from
+// high up; their feet stay on the floor.
+const camXZ = new THREE.Vector2();
+// A model faces +z (south) as made; turn it to the monster it faces, else to its facing: north, east, south, west.
+function updateModels() {
+  for (const m of modelFigs) {
+    const a = m.aim ?? QUARTER[facing[m.id] || 0];
+    m.group.getObjectByName("model").rotation.y = a;
+    placeArrowAt(m.group, a);
+  }
+}
+function updateStandees() {
+  for (const s of standees) {
+    const p = s.group.position;
+    camXZ.set(camera.position.x - p.x, camera.position.z - p.z);
+    s.plane.rotation.y = Math.atan2(camXZ.x, camXZ.y);
+    s.plane.rotation.x = -Math.atan2(camera.position.y, camXZ.length()) / 3;
+    if (!s.views) continue;
+    const f = facing[s.id] || 0;
+    const fwd = [[0, -1], [1, 0], [0, 1], [-1, 0]][f];          // facing as a world (x, z) direction
+    placeArrow(s.group, f).visible = opt.fig === "views4";
+    let view = "front";
+    if (opt.fig === "views4") {
+      // The figure's left is up x forward = (fz, -fx) in (x, z). Front within 45 degrees of facing, back
+      // within 45 degrees of behind, otherwise the side the camera is on.
+      const len = camXZ.length() || 1, cx = camXZ.x / len, cz = camXZ.y / len;
+      const ahead = cx * fwd[0] + cz * fwd[1], left = cx * fwd[1] - cz * fwd[0];
+      view = ahead > Math.SQRT1_2 ? "front" : ahead < -Math.SQRT1_2 ? "back" : left > 0 ? "left" : "right";
+    }
+    const tex = s.views[view];
+    if (s.mat.map !== tex) {
+      s.mat.map = s.mat.emissiveMap = tex;
+      s.plane.customDepthMaterial.map = tex;
+      s.mat.needsUpdate = s.plane.customDepthMaterial.needsUpdate = true;
+    }
+    const img = tex.image;
+    if (img && img.width) s.plane.scale.x = s.height * img.width / img.height;
+    s.view = view;
+  }
+}
+
+// Turn the hero whose turn it is a quarter turn clockwise (the Barbarian when no hero is active).
+function turnActive() {
+  const id = S && facing[S.active] !== undefined ? S.active : "barbarian";
+  // The first press after facing a monster keeps the quarter turn nearest that way, then turns from there.
+  const fig = modelFigs.find(m => m.id === id);
+  if (!manual[id] && fig && fig.aim != null) facing[id] = ((Math.round((Math.PI - fig.aim) / (Math.PI / 2)) % 4) + 4) % 4;
+  facing[id] = (facing[id] + 1) % 4;
+  manual[id] = true;
+  build(false);
+}
+
+export { addFigures, figureKey, modelFigs, standees, towardNearestHero, turnActive, updateModels, updateStandees };
