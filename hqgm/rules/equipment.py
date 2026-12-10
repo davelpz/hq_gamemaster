@@ -24,6 +24,12 @@ quest's start), and ``heroes[id].worn`` records what is already counted. One pic
 ``give``, a friend's ``give_item``, a GM adjustment) is put on by :func:`wear` after every action, and one given
 away comes off. A robbed hero wears nothing, even an artifact found on the way, until they collect their kit.
 
+Armor found or handed over mid-quest (Quest 7's Borin's Armor, a fallen friend's chain mail) is put on with
+:func:`put_on`, on the hero's own turn and without using the action, as Quest 6's heroes put theirs back on
+(Dave, 10 Dec 2026). The piece it replaces goes into the hero's items. ``heroes[id].armorPieces`` lists every
+armor piece the hero wears (the campaign's ``armor``; ``armor`` is only the display text of the ones that
+count), so the quest's end can carry the change home.
+
 A hero who leaves the quest without collecting it still takes it home: :func:`kit` is what
 hqgm.rules.campaign.end_quest reads. The Quest Book does not say otherwise; Zargon can rule it lost.
 
@@ -37,12 +43,15 @@ from typing import Any, cast
 
 from .. import cards, roster
 from ..board import reg
+from . import Illegal
 from .figures import label
 from .reveal import log
 from .schema import GameState, Hero, Quest
 
 # What the kit changes on the hero record, saved in ``taken`` and put back by :func:`give_back`.
-KIT_FIELDS = ("weapon", "weapons", "armor", "attack", "defend", "moveDice", "diagonal", "spellRing", "worn")
+KIT_FIELDS = ("weapon", "weapons", "armor", "armorPieces", "attack", "defend", "moveDice", "diagonal", "spellRing",
+              "worn")
+ARMOR_SLOTS = ("armor", "helmet", "shield", "bracers")     # one piece per slot (the armory's rule)
 BONUS_FIELDS = ("defend", "body", "mind")
 
 
@@ -128,7 +137,7 @@ def take(state: GameState, quest: Quest) -> None:
         card = roster.hero(hid)
         for k in KIT_FIELDS:
             h.pop(k, None)
-        h["weapon"], h["weapons"], h["armor"] = None, [], None
+        h["weapon"], h["weapons"], h["armor"], h["armorPieces"] = None, [], None, []
         h["attack"], h["defend"] = int(bare.get("attack", 1)), int(bare.get("defend", card["defend"]))
         h["maxBody"], h["maxMind"] = int(card["body"]), int(card["mind"])
         h["body"], h["mind"] = min(h.get("body", h["maxBody"]), h["maxBody"]), min(h.get("mind", h["maxMind"]), h["maxMind"])
@@ -189,16 +198,18 @@ def collect(state: GameState) -> list[str]:
 
 
 def kit(state: GameState, hid: str) -> dict[str, Any]:
-    """What the hero owns in this quest, collected or not: ``weapons``, ``weapon`` and ``items`` (their own
-    kit, if it is still in the cupboard, plus whatever they carry). For the campaign at the quest's end."""
+    """What the hero owns in this quest, collected or not: ``weapons``, ``weapon``, ``items`` (their own
+    kit, if it is still in the cupboard, plus whatever they carry) and ``armor`` (the pieces worn; None in a
+    game started before ``armorPieces`` existed, when the campaign's own list still holds). For the campaign
+    at the quest's end."""
     h = state["heroes"][hid]
     carried = list((state.get("items") or {}).get(hid, []))
     weapons = list(h.get("weapons") or [])
     t = h.get("taken")
     if not t:
-        return {"weapons": weapons, "weapon": h.get("weapon"), "items": carried}
+        return {"weapons": weapons, "weapon": h.get("weapon"), "items": carried, "armor": h.get("armorPieces")}
     return {"weapons": list(t.get("weapons") or []) + [w for w in weapons if w not in (t.get("weapons") or [])],
-            "weapon": t.get("weapon"), "items": list(t.get("items") or []) + carried}
+            "weapon": t.get("weapon"), "items": list(t.get("items") or []) + carried, "armor": t.get("armorPieces")}
 
 
 def spell_block(h: Hero, hid: str) -> str | None:
@@ -213,3 +224,86 @@ def item_block(h: Hero, hid: str) -> str | None:
     if taken(h):
         return f"The {label(hid)} cannot use any equipment until they collect their own."
     return None
+
+
+# ----- armor put on mid-quest -----
+
+def _armor_card(name: str) -> dict[str, Any]:
+    return cards.find(name, "armory") or cards.find(name, "artifacts") or {}
+
+
+def armor_pieces(h: Hero) -> list[str]:
+    """The armor pieces the hero wears. A game started before ``armorPieces`` existed has only the display
+    text, which leaves out a shield that does not count with the weapon in hand; good enough there."""
+    if h.get("armorPieces") is not None:
+        return list(h["armorPieces"])
+    return [a for a in (h.get("armor") or "").split(", ") if a]
+
+
+def _set_pieces(h: dict[str, Any], pieces: list[str]) -> None:
+    """Record the armor worn: ``armorPieces``, and ``armor``, the display text of the pieces that count (a
+    shield does not with a Battle Axe or Staff in hand), as campaign.hero_stats writes it."""
+    held = (cards.find(h["weapon"]) or {}) if h.get("weapon") else {}
+    counted = [a for a in pieces if not (_armor_card(a).get("slot") == "shield" and "Shield" in (held.get("notWith") or []))]
+    h["armorPieces"] = pieces
+    h["armor"] = ", ".join(counted) or None
+
+
+def take_off(hero: Hero, piece: str) -> bool:
+    """Take ``piece`` off the armor the hero wears, for good (Rust destroys a helmet). Defend is the caller's
+    to change. Returns False when the hero does not wear it."""
+    pieces = armor_pieces(hero)
+    if piece not in pieces:
+        return False
+    pieces.remove(piece)
+    _set_pieces(cast(dict[str, Any], hero), pieces)
+    return True
+
+
+def wear_refusal(state: GameState, hid: str, item: str) -> str | None:
+    """Why the hero cannot put on ``item`` now, or None. Only armor the hero carries and may use; not while
+    their own equipment is taken (Quest 6); no shield with a weapon in hand that forbids one (Battle Axe,
+    Staff: the armory's rule)."""
+    h = state["heroes"][hid]
+    card = _armor_card(item)
+    if card.get("slot") not in ARMOR_SLOTS:
+        return f"{item} is not armor."
+    if item not in ((state.get("items") or {}).get(hid) or []):
+        return f"The {label(hid)} does not carry {item}."
+    if hid in (card.get("notFor") or []):
+        return f"The {label(hid)} may not use {item}."
+    if taken(h):
+        return f"The {label(hid)} cannot use any equipment until they collect their own."
+    if item in armor_pieces(h):
+        return f"The {label(hid)} already wears {item}."
+    held = h.get("weapon")
+    if card["slot"] == "shield" and held and "Shield" in (cards.find(held) or {}).get("notWith", []):
+        return f"No shield with the {held}."
+    return None
+
+
+def put_on(state: GameState, hid: str, item: str) -> str:
+    """Put on armor the hero carries (Borin's Armor found in Quest 7). The piece worn in the same slot comes
+    off into the hero's items. Defend changes by the difference, so spells and potions on top of it stay;
+    plate mail's slow movement comes and goes with it. Returns the log line. Raises Illegal with the reason."""
+    if why := wear_refusal(state, hid, item):
+        raise Illegal(why)
+    h = cast(dict[str, Any], state["heroes"][hid])
+    slot = _armor_card(item)["slot"]
+    pieces = armor_pieces(state["heroes"][hid])
+    off = [a for a in pieces if _armor_card(a).get("slot") == slot]
+    bag = state.setdefault("items", {}).setdefault(hid, [])
+    bag.remove(item)
+    bag.extend(off)
+    pieces = [a for a in pieces if a not in off] + [item]
+    h["defend"] = h.get("defend", 0) + int(_armor_card(item).get("defendBonus") or 0) \
+        - sum(int(_armor_card(a).get("defendBonus") or 0) for a in off)
+    if item == "Plate Mail":
+        h["moveDice"] = 1                                   # 1 red die for movement (campaign.hero_stats)
+    elif "Plate Mail" in off:
+        h.pop("moveDice", None)
+    _set_pieces(h, pieces)
+    line = f"The {label(hid)} puts on {item}" + (f" and takes off {', '.join(off)}" if off else "") \
+        + f": Defend {h['defend']}."
+    log(state, line)
+    return line

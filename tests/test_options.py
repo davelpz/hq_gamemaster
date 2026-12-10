@@ -134,10 +134,10 @@ def test_cards_each_hero_holds():
     assert [c["name"] for c in book if c["used"]] == ["Tempest"]
     assert next(c for c in book if c["name"] == "Genie")["target"] == "any"
     assert o["barbarian"]["spells"] == []
-    assert o["elf"]["items"] == [{"name": "Potion of Healing", "use": True, "target": None, "worn": False},
-                                 {"name": "Wizard’s Cloak", "use": False, "target": None, "worn": False},
-                                 {"name": "Holy Water", "use": True, "target": "monster", "worn": False},
-                                 {"name": "Mystery Brew", "use": False, "target": None, "worn": False}]
+    assert o["elf"]["items"] == [{"name": "Potion of Healing", "use": True, "target": None, "worn": False, "wear": False},
+                                 {"name": "Wizard’s Cloak", "use": False, "target": None, "worn": False, "wear": False},
+                                 {"name": "Holy Water", "use": True, "target": "monster", "worn": False, "wear": False},
+                                 {"name": "Mystery Brew", "use": False, "target": None, "worn": False, "wear": False}]
 
 
 def test_doors_vines_chests_and_treasure_searches():

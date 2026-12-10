@@ -55,7 +55,7 @@ from .ending import survivors
 from .figures import label
 from .schema import Campaign, CampaignHero, GameState, Hero, Quest
 
-ARMOR_SLOTS = ("armor", "helmet", "shield", "bracers")
+ARMOR_SLOTS = equipment.ARMOR_SLOTS
 
 
 def _card(name: str) -> dict[str, Any]:
@@ -145,7 +145,8 @@ def hero_stats(hid: str, ch: CampaignHero) -> Hero:
     defend += worn_art.get("defend", 0)
     body, mind = int(base["body"]) + worn_art.get("body", 0), int(base["mind"]) + worn_art.get("mind", 0)
     out: Hero = {"attack": attack, "defend": defend, "body": body, "maxBody": body, "mind": mind, "maxMind": mind,
-           "weapon": weapon, "armor": ", ".join(worn) or None}
+           "weapon": weapon, "armor": ", ".join(worn) or None,
+           "armorPieces": list(ch.get("armor", []))}     # all of them, a shield not counted too (equipment.put_on)
     if "Plate Mail" in worn:
         out["moveDice"] = 1                                    # plate mail: 1 red die for movement
     if wcard and (wcard.get("diagonal") or "diagonally" in wcard.get("text", "")):
@@ -218,6 +219,8 @@ def end_quest(campaign: Campaign, state: GameState, quest: Quest, outcome: str,
         ch["gold"] = int(sh.get("gold") or 0)
         own = equipment.kit(state, hid)            # Quest 6: equipment never collected still goes home
         ch["items"] = list(own["items"])
+        if own["armor"] is not None:
+            ch["armor"] = list(own["armor"])       # armor put on mid-quest (equipment.put_on) goes home
         if sh.get("carrying") in ch["items"]:
             ch["items"].remove(sh["carrying"])     # Quest 4: the King's chests are not the heroes' to keep
         weapons_kept = sh.get("weapons") is not None
@@ -243,8 +246,8 @@ def end_quest(campaign: Campaign, state: GameState, quest: Quest, outcome: str,
             hh = campaign["heroes"][heir]
             hh["gold"] += ch["gold"]
             # Weapons the heir may use join their weapons (any can be used next quest); armor and the rest go
-            # into their items, to put on in the armory. A second copy of a weapon they own, or one they may
-            # not use, goes into items too.
+            # into their items, to put on in the armory or during the next quest (equipment.put_on). A second
+            # copy of a weapon they own, or one they may not use, goes into items too.
             usable = [w for w in ch["weapons"] if usable_weapon(heir, w) and w not in hh["weapons"]]
             hh["weapons"] += usable
             hh["items"] += [w for w in ch["weapons"] if w not in usable] + ch["armor"] + ch["items"]

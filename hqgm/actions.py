@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 from .changes import Draft, change, quest_number, start_quest
-from .rules import Illegal, allies, combat, fx_rev, intents, items, search, spells, traps
+from .rules import Illegal, allies, combat, equipment, fx_rev, intents, items, search, spells, traps
 from .rules import campaign as camp
 from .rules import effects as fx_
 from .rules.after_change import after_change
@@ -158,6 +158,11 @@ def _use_item(c: Ctx) -> None:
         raise Illegal("Ask Zargon: " + res["needs_ruling"])
 
 
+def _wear_armor(c: Ctx) -> None:
+    hid = _hero_turn(c.state, c.args, check_defense=True)
+    equipment.put_on(c.state, hid, str(c.args.get("item")))
+
+
 def _give_item(c: Ctx) -> None:
     hid = _hero_turn(c.state, c.args)
     items.give_item(c.state, hid, str(c.args.get("to")), str(c.args.get("item")))
@@ -221,6 +226,8 @@ REGISTRY: dict[str, Action] = {
     "cast_spell": Action('"spell", "target" (hero or monster id), or "door" for Genie opening a door', _cast_spell),
     "let_fall": Action('"hero": a hero at the moment of death (game/state.dying) who is not saved', _let_fall),
     "use_item": Action('"item", optional "target" (Holy Water, Elixir of Life, Rod of Telekinesis)', _use_item),
+    "wear_armor": Action('"item": armor the hero carries (found or handed over), on their own turn; no action used',
+                         _wear_armor),
     "give_item": Action('"item" and "to" (another hero), on the giver\'s turn', _give_item),
     "free_hero": Action('"target": the hero held by vines (yourself or a hero next to you)', _free_hero),
     "pick_up": Action('"furniture": the id of a piece the quest lets heroes carry (Quest 4\'s chests)', _pick_up),

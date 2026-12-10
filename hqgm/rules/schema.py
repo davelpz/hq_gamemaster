@@ -40,6 +40,7 @@ class Hero(TypedDict, total=False):
     weapon: str | None        # the weapon in use
     weapons: list[str]        # every weapon carried
     armor: str | None         # worn armor, for display ("Helmet, Shield")
+    armorPieces: list[str]    # every armor piece worn, as in the campaign (hqgm.rules.equipment.put_on)
     moveDice: int             # plate mail: 1 red die
     diagonal: bool            # a long weapon attacks diagonally
     effects: list[Effect]

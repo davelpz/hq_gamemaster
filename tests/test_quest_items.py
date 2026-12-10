@@ -49,7 +49,8 @@ def test_the_effect_stays_secret_until_the_flask_is_drunk():
     events.apply(s, Q, "C", [{"do": "give", "item": FLASK, "to": "wizard"}], "wizard", FX, 5, 0)
     assert s["items"]["wizard"] == [FLASK] and s["questItems"] == [FLASK]
     assert "stone" not in json.dumps(s)                              # nothing in game/state says what it does
-    assert hero_options(s)["heroes"]["wizard"]["items"] == [{"name": FLASK, "use": True, "target": None, "worn": False}]
+    assert hero_options(s)["heroes"]["wizard"]["items"] == [
+        {"name": FLASK, "use": True, "target": None, "worn": False, "wear": False}]
 
 
 def test_drinking_it_on_your_own_turn_turns_you_to_stone_and_ends_the_turn():

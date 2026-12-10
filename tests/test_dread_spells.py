@@ -98,6 +98,23 @@ def test_rust_destroys_a_metal_sword_or_a_helmet_but_not_artifacts():
     assert out["destroyed"] == "Helmet" and dwarf["defend"] == 2 and dwarf["weapon"] == "Spirit Blade"
 
 
+def test_rust_finds_a_helmet_worn_with_other_armor():
+    """Before 10 Dec 2026 Rust looked for armor == "Helmet", so a hero in "Helmet, Shield, Chain Mail" wore none.
+    The helmet also leaves armorPieces, or the quest's end would bring it home (hqgm.rules.equipment)."""
+    s = zturn(orc("or9", 3, 15))
+    s["heroes"]["dwarf"].update(armor="Helmet, Shield, Chain Mail", armorPieces=["Helmet", "Shield", "Chain Mail"],
+                                defend=5, weapon="Spirit Blade")
+    out = cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)
+    dwarf = s["heroes"]["dwarf"]
+    assert out["destroyed"] == "Helmet" and dwarf["defend"] == 4
+    assert dwarf["armorPieces"] == ["Shield", "Chain Mail"] and dwarf["armor"] == "Shield, Chain Mail"
+    s = zturn(orc("or9", 3, 15))                                            # a carried helmet adds no Defend die
+    s["heroes"]["dwarf"].update(armor=None, armorPieces=[], defend=2, weapon="Spirit Blade")
+    s.setdefault("items", {})["dwarf"] = ["Helmet"]
+    cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)
+    assert s["items"]["dwarf"] == [] and s["heroes"]["dwarf"]["defend"] == 2
+
+
 def test_escape_hides_the_caster_at_the_quests_escape_square():
     quest = dict(QUEST, escapeTo=[12, 18])
     s = zturn(orc("or9", 4, 17))
