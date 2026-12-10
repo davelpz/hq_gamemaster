@@ -390,8 +390,11 @@ is rejected with code "disconnected", because its reply is lost, so the board ne
 
 ## 6. MCP interface
 
-Endpoint `http://127.0.0.1:8765/mcp`. Server name `heroquest`. `INSTRUCTIONS` in `mcp_tools.py`
-tells Claude the write rules.
+Endpoint `http://127.0.0.1:8765/mcp`. Server name `heroquest`. `INSTRUCTIONS` in `mcp_tools.py` (what every
+MCP client is told on connecting) is a few lines: who Zargon is, "go" means `get_situation` then its `next`,
+never reveal the map, and a pointer to `docs/ZARGON_PROJECT_INSTRUCTIONS.md`, the one place the procedures
+live (issue #78). `tests/test_mcp.py` checks that file names every tool as `name(` and no tool that is gone;
+when it changes, it has to be pasted into the claude.ai Project again.
 
 ### 6.1 M1 tools (shipped and tested)
 

@@ -6,21 +6,52 @@ game/state on first run.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import sys
+from pathlib import Path
 
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
+from hqgm.mcp_tools import INSTRUCTIONS, build_mcp
 from hqgm.relay import DOWN_MESSAGE
+from hqgm.store import DocStore
 
 pytestmark = pytest.mark.anyio
 
 TOOLS = {"get_doc", "write_doc", "list_docs", "roll_dice", "draw_treasure", "reset_deck", "lookup_card", "open_door",
          "get_situation", "monster_options", "zargon_turn", "narrate", "gm_adjust", "place_monster",
          "resolve_request", "cast_spell", "use_item"}
+
+ROOT = Path(__file__).parent.parent
+
+
+def _tool_names() -> set[str]:
+    mcp = build_mcp(DocStore(), ROOT / "data/cards.json")
+    return {t.name for t in asyncio.run(mcp.list_tools())}
+
+
+def test_the_project_instructions_name_every_tool_and_no_other():
+    """docs/ZARGON_PROJECT_INSTRUCTIONS.md is the one place Claude learns the procedures (issue #78). Every MCP
+    tool is in it as `name(`, and every `name(` in it is a tool, so a removed or renamed tool cannot linger
+    there. When this fails, fix the doc and remind Dave to paste it into the claude.ai Project again."""
+    tools = _tool_names()
+    doc = (ROOT / "docs/ZARGON_PROJECT_INSTRUCTIONS.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"`([a-z_]+)\(", doc))
+    assert tools - named == set(), "tools missing from the project instructions"
+    assert named - tools == set(), "the project instructions name tools that do not exist"
+
+
+def test_the_mcp_instructions_stay_short_and_name_only_real_tools():
+    """INSTRUCTIONS (every MCP client) is a pointer to the project instructions, not a second copy of them."""
+    assert len(INSTRUCTIONS.splitlines()) <= 16
+    assert "ZARGON_PROJECT_INSTRUCTIONS.md" in INSTRUCTIONS and "get_situation" in INSTRUCTIONS
+    snake = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", INSTRUCTIONS))
+    assert snake <= _tool_names()
 
 
 def payload(result):
