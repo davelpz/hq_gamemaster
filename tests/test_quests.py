@@ -10,7 +10,7 @@ import pytest
 
 from hqgm.quests import overlay_svg, validate
 
-QUEST = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 
 
 def test_quest_1_is_valid():
@@ -50,7 +50,7 @@ from hqgm.rules import zargon as rz  # noqa: E402
 from hqgm.rules.intents import new_game  # noqa: E402
 from hqgm.rules.search import resolve_request  # noqa: E402
 
-Q2 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest2.json").read_text(encoding="utf-8"))
+Q2 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest2.json").read_text(encoding="utf-8"))
 
 
 def test_quest_2_is_valid_and_starts_in_the_central_room():
@@ -88,7 +88,7 @@ def test_quest_2_alarm_reveals_everything_and_opens_the_doors():
 
 # ----- Quest 3: Lair of the Orc Warlord (Quest Book page 9) -----
 
-Q3 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest3.json").read_text(encoding="utf-8"))
+Q3 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest3.json").read_text(encoding="utf-8"))
 
 
 def test_quest_3_is_valid_with_ulag_and_starts_in_room_e():
@@ -119,7 +119,7 @@ from hqgm.rules.intents import pick_up, roll_move, step  # noqa: E402
 from hqgm.rules.items import give_item  # noqa: E402
 from hqgm.rules.reveal import reveal_room  # noqa: E402
 
-Q4 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest4.json").read_text(encoding="utf-8"))
+Q4 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest4.json").read_text(encoding="utf-8"))
 
 
 def q4_at_the_chests(hero="barbarian", at=(11, 8)):
@@ -178,7 +178,7 @@ from hqgm.rules import events  # noqa: E402
 from hqgm.rules.figures import blocker_at  # noqa: E402
 from hqgm.rules.intents import open_door  # noqa: E402
 
-Q5 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest5.json").read_text(encoding="utf-8"))
+Q5 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest5.json").read_text(encoding="utf-8"))
 FX5 = {"id": "s5", "ts": 0}
 
 
@@ -244,7 +244,7 @@ from hqgm import deck as deckmod  # noqa: E402
 from hqgm.rules import ending  # noqa: E402
 from hqgm.rules.intents import request  # noqa: E402
 
-Q6 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest6.json").read_text(encoding="utf-8"))
+Q6 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest6.json").read_text(encoding="utf-8"))
 
 
 def q6_search(s: dict, hero: str, x: int, y: int) -> dict:
@@ -307,7 +307,7 @@ def test_quest_6_a_search_by_the_stairs_draws_from_the_deck_and_the_stairway_is_
 from hqgm.rules import effects  # noqa: E402
 from hqgm.rules.items import use_item  # noqa: E402
 
-Q7 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest7.json").read_text(encoding="utf-8"))
+Q7 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest7.json").read_text(encoding="utf-8"))
 FLASK = "Flask of Purple Liquid"
 
 
@@ -368,7 +368,7 @@ def test_quest_7_is_won_once_wardoz_is_destroyed_and_everyone_is_home():
 from hqgm import roster  # noqa: E402
 from hqgm.rules.spells import cast_dread_spell, cast_hero_spell  # noqa: E402
 
-Q8 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest8.json").read_text(encoding="utf-8"))
+Q8 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest8.json").read_text(encoding="utf-8"))
 
 
 def test_quest_8_is_valid_and_balur_is_a_dread_sorcerer_with_his_own_spells():
@@ -447,7 +447,7 @@ def test_quest_8_claude_is_shown_balurs_spells_left_and_his_note_on_zargons_turn
 
 # ----- Quest 9: Race Against Time -----
 
-Q9 = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest9.json").read_text(encoding="utf-8"))
+Q9 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest9.json").read_text(encoding="utf-8"))
 
 
 def q9_search(s: dict, hero: str, x: int, y: int) -> dict:

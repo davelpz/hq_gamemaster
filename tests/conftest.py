@@ -33,13 +33,17 @@ def free_port() -> int:
 
 
 @pytest.fixture
-def live_server(tmp_path: Path) -> Iterator[LiveServer]:
+def live_server(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveServer]:
+    """The game server on a free port, playing one save file; with ``@pytest.mark.slots`` it keeps campaign save
+    slots in the test's folder instead (``save`` is then the first slot's file)."""
     port = free_port()
-    save = tmp_path / "session.json"
+    slots = request.node.get_closest_marker("slots") is not None
+    save = tmp_path / ("campaigns/my-campaign/session.json" if slots else "session.json")
     # The server voice points at an empty model folder, so the board uses the browser's voice whatever is
     # installed on this machine; a test that wants the server voice calls speaker.set_engine().
     speaker = tts.Speaker(tts.load_config(), cache_dir=tmp_path / "tts", model_dir=tmp_path / "no-model")
-    server = uvicorn.Server(uvicorn.Config(create_app(save, speaker), host="127.0.0.1", port=port, log_level="warning"))
+    app = create_app(None, speaker, saves_dir=tmp_path) if slots else create_app(save, speaker)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.time() + 10

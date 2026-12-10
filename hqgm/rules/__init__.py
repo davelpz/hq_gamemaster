@@ -40,7 +40,7 @@ The functions mutate the ``state`` dict they are given. Callers pass a deep copy
 # The schemaVersion new documents are born with. Bump one together with a new step in hqgm/migrations.py
 # (tests/test_migrations.py checks they match).
 STATE_SCHEMA = 4       # game/state
-CAMPAIGN_SCHEMA = 1    # campaign
+CAMPAIGN_SCHEMA = 2    # campaign
 
 
 def fx_rev(fx: dict) -> int:

@@ -13,7 +13,7 @@ from hqgm.rules import Illegal, fx_rev
 from hqgm.rules.intents import new_game
 
 ROOT = Path(__file__).resolve().parent.parent
-Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 FX = {"id": "s1", "ts": 0}
 
 # Handled by act() itself, not apply_action: they do more than change game/state.

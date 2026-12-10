@@ -16,7 +16,7 @@ Version 0.1, 23 Nov 2026. Read REQUIREMENTS.md first. MILESTONES.md says what to
  | (Dave types "ZT") |             |  (relay)   |   |                                           |
  +-------------------+             +------------+   |   DocStore  (game/state, zargon/*)        |
  +-------------------+   http transport             |   rules/    (geometry, reveals, intents)  |
- | Claude Code (dev) | -----------------------------|   saves/session.json                      |
+ | Claude Code (dev) | -----------------------------|   saves/campaigns/<slot>/session.json     |
  +-------------------+                              +-------------------------------------------+
 ```
 
@@ -57,7 +57,9 @@ hq_gamemaster/
     mcp_tools.py            MCP server and tools
     dice.py                 combat and red dice (SystemRandom)
     deck.py                 treasure deck
-    backups.py              round backups in saves/history/, --restore
+    backups.py              round backups in the save's history/, --restore
+slots.py                campaign save slots: saves/campaigns.json + saves/campaigns/<slug>/ (#66)
+sets.py                 game sets (data/sets.json): what a campaign turns on, where its quest book is
     relay.py                stdio MCP relay to /mcp for Claude Desktop without Node
     actions.py              the players' actions: REGISTRY, argument parsing (used by /ws act and MCP tools)
     changes.py              the one write path: load, rules, after-change checks, stamp, one transaction;
@@ -271,7 +273,7 @@ resolve_request, end_quest and write_doc merges all use it. Two exceptions: a wr
 (Claude's load_quest and the board's restart: deck, new campaign if any, and game/state in one transaction;
 the checks run on the first action).
 
-### 4.2 Quest file format (`data/quests/questN.json`)
+### 4.2 Quest file format (`data/quests/<book>/questN.json`)
 
 Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer needs the quest PDF open:
 
@@ -500,7 +502,18 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
 
 ## 9. Persistence and recovery
 
-- `saves/session.json` rewritten atomically after every write (fine at this size).
+- One save per campaign, `saves/campaigns/<slug>/session.json`, rewritten atomically after every write (fine at this
+  size). `saves/campaigns.json` lists the slots (name, created, last played) and the one played last, which the server
+  opens on start; `/api/campaigns` lists, creates and opens them (the opening screens, #67 to #69), switching the one
+  store to the slot's file (`DocStore.switch`: boards are told every old document is gone, then sent the new ones,
+  so they take the new game whatever its version). The first start after issue #66 moved `saves/session.json` and
+  `saves/history/` into the slot `my-campaign`. `--save FILE` plays one file with no slots (tests, screenshots).
+  Claude cannot switch or delete campaigns; `get_situation` names the one open (`campaign`).
+- Game sets (`data/sets.json`, `hqgm/sets.py`, issue #66): a set brings heroes, monster types, card printings (by
+  year) and a quest book (`data/quests/<folder>/`). A campaign plays one quest book (`campaign.questBook`) and takes
+  its party, 1 to 4 different heroes, from the sets it turns on (`campaign.heroSets`). Lookups by id see every set
+  (a save always finds what it names); what is offered (armory, default party, the board's card pictures) follows
+  the open campaign's sets.
 - Rolling backups (M2, `hqgm/backups.py`): a store listener writes the whole store to
   `saves/history/<save stem>-<YYYYmmdd-HHMMSS-micro>-r<round>.json` whenever `game/state.round` changes
   (new round, quest restart, new game), keeping the newest 50 per save. Same format as the save file.

@@ -16,7 +16,7 @@ from hqgm.rules.intents import new_game
 from hqgm.server import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
-QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 
 
 def played_state(**heroes) -> dict:

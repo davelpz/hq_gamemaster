@@ -10,7 +10,8 @@ Claude act as the game master. Read these first, in order:
    still follows it)
 5. `docs/reference/questbook.md` when working on a quest: the text of all 14 quests (parchment, notes,
    special monsters, wandering monster) transcribed from the Quest Book, with the PDF page of each map. Use it
-   instead of re-reading the PDF; the maps are transcribed into `data/quests/questN.json` one quest at a time.
+   instead of re-reading the PDF; the maps are transcribed into `data/quests/base/questN.json` one quest at a time (an expansion's quest book
+   gets its own folder; `data/sets.json` lists the game sets).
 
 ## Run
 

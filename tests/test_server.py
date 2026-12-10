@@ -11,7 +11,7 @@ from hqgm import deck as deckmod
 from hqgm.server import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
-QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 SECRET_KEYS = {"notes", "letters", "heroStats", "secretDoors", "traps", "wandering", "_comment"}
 
 
@@ -71,7 +71,7 @@ def test_every_hero_monster_and_furniture_type_has_a_3d_model():
     heroes = [h["id"] for h in json.loads((ROOT / "data" / "heroes.json").read_text(encoding="utf-8"))["heroes"]]
     monsters = [m["id"] for m in json.loads((ROOT / "data" / "monsters.json").read_text(encoding="utf-8"))["monsters"]]
     assert [k for k in heroes + monsters if k not in listed["figures"]] == []
-    furniture = {f["t"] for q in sorted((ROOT / "data" / "quests").glob("quest*.json"))
+    furniture = {f["t"] for q in sorted((ROOT / "data" / "quests" / "base").glob("quest*.json"))
                  for f in json.loads(q.read_text(encoding="utf-8"))["furniture"]}
     assert sorted(furniture - set(listed["furniture"])) == []
     for k in listed["figures"]:

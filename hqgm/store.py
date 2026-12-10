@@ -16,6 +16,8 @@ keep working unchanged:
   are one-write transactions.
 * Listeners are called after every successful write, which is how browser tabs get live updates.
 * The whole store is saved to one JSON file after each write (atomic replace), and reloaded on start.
+* :meth:`DocStore.switch` saves and closes that file and opens another: the campaign save slots (hqgm.slots,
+  issue #66). Every listener then hears about every path of both saves, so open boards load the new game.
 
 Rules (who may move where, dice, reveals) are NOT in here. They belong in ``hqgm.rules`` from
 milestone M3 on. See docs/DESIGN.md.
@@ -133,6 +135,9 @@ class DocStore:
         self._lock = asyncio.Lock()
         self._listeners: list[Listener] = []
         self._save_path = save_path
+        # What is open, for reports (get_situation): {"slot", "name"} of the campaign save slot; empty for a
+        # single save file (--save, tests). Set by whoever opens a slot (hqgm.server).
+        self.info: dict[str, Any] = {}
 
     # ----- persistence -----
 
@@ -147,6 +152,27 @@ class DocStore:
     @property
     def save_path(self) -> Path | None:
         return self._save_path
+
+    async def switch(self, save_path: Path) -> bool:
+        """Save the open file, then open ``save_path`` instead (another campaign's slot). Returns True when it
+        had a save to load (False: a new slot, empty until someone seeds it).
+
+        Under the lock, so no write lands half in one save and half in the other. Listeners are then told that
+        every document of the old save is gone (None), and then about every document of the new one. A board
+        keeps the newest version it has seen and ignores older ones; the "gone" lets it start over, because the
+        other save's game/state may well have a lower version."""
+        async with self._lock:
+            self._save()
+            before = sorted(self._docs)
+            self._save_path = save_path
+            self._docs = {}
+            loaded = self.load()
+            after = sorted(self._docs)
+        for p in before:
+            await self._notify(p, gone=True)
+        for p in after:
+            await self._notify(p)
+        return loaded
 
     def snapshot(self) -> dict[str, Any]:
         """The whole store in save-file format. Used by the save file itself and by round backups
@@ -175,8 +201,10 @@ class DocStore:
     def add_listener(self, fn: Listener) -> None:
         self._listeners.append(fn)
 
-    async def _notify(self, path: str) -> None:
-        doc = self._docs.get(path)
+    async def _notify(self, path: str, gone: bool = False) -> None:
+        """Tell every listener about ``path``: its document now, or None when it was deleted (or, ``gone``, when
+        the save it was in was closed by :meth:`switch`)."""
+        doc = None if gone else self._docs.get(path)
         for fn in list(self._listeners):
             try:
                 await fn(path, doc)

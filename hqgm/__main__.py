@@ -1,11 +1,15 @@
-"""Start the HeroQuest table:  python -m hqgm  [--port 8765] [--open] [--save saves/session.json]
+"""Start the HeroQuest table:  python -m hqgm  [--port 8765] [--open] [--save FILE]
 
-Also the maintenance entry points for saves:
-    python -m hqgm --list-backups            show the round backups in saves/history/
+Saves: without ``--save`` the campaigns are kept side by side in saves/campaigns/ (hqgm.slots, issue #66) and the
+one played last opens. The first start moves an old saves/session.json and saves/history/ into a slot.
+``--save FILE`` plays that one file instead, with its backups beside it in history/ (no slots).
+
+Also the maintenance entry points for saves (on the campaign played last, or on ``--save FILE``):
+    python -m hqgm --list-backups            show its round backups
     python -m hqgm --restore <file> [--open] make a backup the current save, then start as usual
 
 This module only parses arguments and starts uvicorn. The app lives in hqgm.server, backups in
-hqgm.backups.
+hqgm.backups, the slots in hqgm.slots.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import uvicorn
 
 from . import backups
 from .server import SAVES, create_app
+from .slots import Slots
 from .version import build_label
 
 
@@ -43,15 +48,20 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="hqgm", description="HeroQuest table: board + game store + MCP server")
     ap.add_argument("--host", default="127.0.0.1", help="bind address: 0.0.0.0 lets other computers at home in (no password)")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--save", type=Path, default=None, help="save file (default saves/session.json)")
+    ap.add_argument("--save", type=Path, default=None,
+                    help="play this one save file (default: the campaign save slots in saves/campaigns/)")
     ap.add_argument("--open", action="store_true", help="open the board in the default browser")
     ap.add_argument("--restore", metavar="FILE", default=None,
-                    help="restore a round backup (path, or a file name from saves/history/) before starting")
+                    help="restore a round backup (path, or a file name from the save's history/ folder) before starting")
     ap.add_argument("--list-backups", action="store_true", help="list round backups for this save and exit")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    save = args.save or (SAVES / "session.json")
+    # The save to list or restore: --save, or the campaign that will open (the first start moves the old
+    # saves/session.json into a slot here, before anything reads it).
+    slots = None if args.save else Slots(SAVES)
+    slug = slots.to_open() if slots else None
+    save = args.save or (slots.save_file(slug) if slots and slug else SAVES / "session.json")
 
     if args.list_backups:
         files = backups.list_backups(save)
@@ -77,6 +87,7 @@ def main() -> None:
     everywhere = args.host in ("0.0.0.0", "::")
     url = f"http://{'127.0.0.1' if everywhere else args.host}:{args.port}/"
     print(f"Version:    {build_label()}")
+    print(f"Save:       {save}" + (f"   (campaign slot {slug}; others in {SAVES / 'campaigns'})" if slug else ""))
     print(f"Board:      {url}   (owner view: {url}#zargon)")
     print(f"MCP:        {url}mcp")
     if everywhere:
@@ -84,7 +95,7 @@ def main() -> None:
               " only on a network you trust)")
     if args.open:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    uvicorn.run(create_app(save), host=args.host, port=args.port, log_level="info")
+    uvicorn.run(create_app(args.save), host=args.host, port=args.port, log_level="info")
 
 
 if __name__ == "__main__":

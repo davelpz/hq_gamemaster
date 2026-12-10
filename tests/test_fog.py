@@ -10,8 +10,8 @@ from hqgm.rules.intents import new_game, step
 from hqgm.rules.reveal import reveal_all, visible_corridor
 
 ROOT = Path(__file__).resolve().parent.parent
-Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
-Q2 = json.loads((ROOT / "data" / "quests" / "quest2.json").read_text(encoding="utf-8"))
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
+Q2 = json.loads((ROOT / "data" / "quests" / "base" / "quest2.json").read_text(encoding="utf-8"))
 
 
 def test_the_start_sees_only_the_stairway_room_no_corridor():

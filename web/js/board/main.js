@@ -81,7 +81,10 @@ window.addEventListener("hashchange", render);
   ui.db.doc("game/state").onSnapshot(snap => {
     clearTimeout(timer); showMsg("");
     if (!snap.exists) {
-      // The server seeds a game on first run, so this only happens if game/state was deleted.
+      // The server seeds a game on first run, so this only happens if game/state was deleted, or when another
+      // campaign is opened (hqgm.store DocStore.switch, issue #66): its game/state follows at once, maybe with a
+      // lower version, so the version starts over and the next game/state is taken whatever its version.
+      ui.Sver = 0;
       if (!S && !ui.busy) newGame();
       return;
     }

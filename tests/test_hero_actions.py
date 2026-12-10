@@ -14,7 +14,7 @@ from hqgm.rules import Illegal, combat, turns
 from hqgm.rules.figures import blocker_at as hidden_blocker
 from hqgm.rules.intents import adjust_body, hero_end_turn, new_game, open_door, request, roll_move, step, undo_move
 
-QUEST = json.loads((Path(__file__).resolve().parent.parent / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 
 
 def game(moves: int = 0, at: tuple[int, int] | None = None) -> dict:

@@ -4,7 +4,8 @@ What it owns: reading the file and simple lookups (by name, by deck, a spell's s
 type), card properties the rules ask for (:func:`flag`: ``passive`` artifacts that work while carried,
 ``rusts`` for the metal swords the Rust spell destroys, ``atDeath`` for the healing spells a fallen hero may
 cast), and one name normalisation (:func:`norm`). What it does not own: what a card does (the handler
-registries in hqgm.rules.spells and items, and hqgm.rules.search).
+registries in hqgm.rules.spells and items, and hqgm.rules.search), and which set a card belongs to
+(hqgm.sets: :func:`in_play` asks it).
 
 Card names in game/state are the display names exactly as in cards.json, curly apostrophes included
 ("Wizard’s Cloak"). Lookups accept either apostrophe, so a name typed by Claude or a player still matches.
@@ -13,20 +14,23 @@ Card names in game/state are the display names exactly as in cards.json, curly a
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from . import sets
+
 CARDS_FILE = Path(__file__).resolve().parent.parent / "data" / "cards.json"
 DECKS = ("treasure", "spells", "dreadSpells", "armory", "artifacts")
-# The game in play: the 2021 base game until it is complete (Dave, 24 Nov 2026). Expansion cards (2022 and
-# later) stay in cards.json for M9 but are not sold in the armory. Add years here when an expansion joins.
-EDITIONS = {2021}
 
 
-def in_play(card: dict[str, Any]) -> bool:
-    """Is this printing part of the editions being played?"""
-    return int(card.get("year") or 2021) in EDITIONS
+def in_play(card: dict[str, Any], set_ids: Iterable[str] | None = None) -> bool:
+    """Is this printing part of a set being played: one of ``set_ids`` (a campaign's sets, hqgm.sets.enabled),
+    or with None any set in data/sets.json? Expansion cards already in cards.json that belong to no set yet
+    (2022 and later, Dave, 24 Nov 2026) are never in play."""
+    sid = sets.set_of_card(card)
+    return sid is not None and (set_ids is None or sid in set_ids)
 
 
 @lru_cache(maxsize=1)

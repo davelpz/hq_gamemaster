@@ -48,7 +48,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .. import cards, roster
+from .. import cards, roster, sets
 from . import CAMPAIGN_SCHEMA, Illegal, equipment
 from .combat import usable_weapon
 from .ending import survivors
@@ -114,10 +114,33 @@ def fresh_hero(hid: str) -> CampaignHero:
     return {"name": None, "gold": 0, "items": [], "weapons": [w] if w else [], "weapon": w, "armor": []}
 
 
-def new_campaign() -> Campaign:
-    party_ = roster.default_party()
-    return {"party": party_, "heroes": {h: fresh_hero(h) for h in party_}, "completed": [], "lostArtifacts": [],
+def new_campaign(quest_book: str = sets.BASE, hero_sets: list[str] | None = None,
+                 party: list[str] | None = None) -> Campaign:
+    """A campaign at its start: which quest book is played, which sets the party may come from (issue #66),
+    and the party in turn order (default: the first heroes of those sets), each with their starting kit."""
+    hero_sets = list(hero_sets or [quest_book])
+    party_ = list(party or roster.default_party(hero_sets))
+    return {"questBook": quest_book, "heroSets": hero_sets, "party": party_,
+            "heroes": {h: fresh_hero(h) for h in party_}, "completed": [], "lostArtifacts": [],
             "history": [], "schemaVersion": CAMPAIGN_SCHEMA}
+
+
+def party_refusal(quest_book: Any, hero_sets: Any, party: Any) -> str | None:
+    """Why a new campaign's choices cannot be played (None: they can): a quest book that is a set with one,
+    hero sets that exist, and 1 to 4 different heroes from those sets (Dave, 9 Dec 2026)."""
+    if quest_book not in sets.quest_books():
+        return f"questBook must be one of {', '.join(sets.quest_books())}, not {quest_book!r}."
+    if not isinstance(hero_sets, list) or not hero_sets or not all(sets.is_set(s) for s in hero_sets):
+        return f"heroSets must be a list of sets from {', '.join(sets.ids())}."
+    if party is None:
+        return None
+    if not isinstance(party, list) or not 1 <= len(party) <= 4 or len(set(party)) != len(party):
+        return "party must be 1 to 4 different heroes, in turn order."
+    allowed = sets.heroes(hero_sets)
+    stray = [h for h in party if h not in allowed]
+    if stray:
+        return f"{', '.join(map(str, stray))} is not a hero of {', '.join(hero_sets)}. Heroes: {', '.join(allowed)}."
+    return None
 
 
 def party(campaign: Campaign | None) -> list[str]:
@@ -316,9 +339,10 @@ def to_armory(state: GameState, quest: Quest, campaign: Campaign) -> None:
 
 def buy(campaign: Campaign, hid: str, item: str) -> str:
     """Buy one armory item. Returns a log line. Raises Illegal (not enough gold, not for this hero, ...)."""
-    c = next((x for x in cards.all_cards().get("armory", []) if x["name"] == item and cards.in_play(x)), None)
+    in_play = sets.enabled(campaign)
+    c = next((x for x in cards.all_cards().get("armory", []) if x["name"] == item and cards.in_play(x, in_play)), None)
     if not c:
-        raise Illegal(f"The armory has no {item!r} (only the 2021 base game's armory is in play).")
+        raise Illegal(f"The armory has no {item!r} (it sells the cards of {', '.join(in_play)}).")
     ch = campaign["heroes"][hid]
     cost = int(c.get("cost") or 0)
     if hid in (c.get("notFor") or []):

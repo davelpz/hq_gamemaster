@@ -28,6 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 
+from . import sets
 from .changes import drop_other_quest_maps, ensure_quest, quest_number
 from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, events, intents
 from .rules.allies import add_ally
@@ -109,8 +110,16 @@ def _party(campaign: dict[str, Any], quest: Quest) -> None:
     campaign.setdefault("party", list(campaign.get("heroes") or {}))
 
 
+def _sets(campaign: dict[str, Any], quest: Quest) -> None:
+    """Issue #66: a campaign names the quest book it plays and the sets its party may come from. Every campaign
+    from before sets plays the base game."""
+    campaign.setdefault("questBook", sets.BASE)
+    campaign.setdefault("heroSets", [sets.BASE])
+
+
 CAMPAIGN_STEPS: list[Step] = [
     Step(1, "party (who plays, in turn order) added", _party),
+    Step(2, "quest book and hero sets (the base game) added", _sets),
 ]
 
 

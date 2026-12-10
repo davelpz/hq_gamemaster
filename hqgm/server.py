@@ -10,7 +10,12 @@ Everything runs on one asyncio event loop, so there is no threading and no locki
 store's own asyncio.Lock.
 
 Store listeners registered here: the WebSocket hub (live board updates) and, after the save is
-loaded, hqgm.backups.RoundBackups (one backup in saves/history/ per round).
+loaded, hqgm.backups.RoundBackups (one backup per round in the save's own history/ folder).
+
+Saves (issue #66): without ``--save`` the server keeps several campaigns side by side (hqgm.slots,
+saves/campaigns/<slug>/) and opens the one played last; the first start moves the old saves/session.json into a
+slot. Opening another slot switches the one store to that slot's file (DocStore.switch), so the boards, the MCP
+tools and the backups all follow. With ``--save FILE`` (and in tests) it is one save file, as before: no slots.
 
 Access rules for browsers (from milestone M4):
 * Browsers cannot write any document. Every change is an ``act`` intent (hqgm.actions.REGISTRY: roll,
@@ -21,6 +26,10 @@ Access rules for browsers (from milestone M4):
   (name, goal, stairs, rock) is in ``game/state.board``.
 * ``/api/tts`` turns text the board sends into speech (hqgm.tts). It reads no document: the board only
   sends text it already shows, so it cannot be used to hear anything secret.
+* ``/api/campaigns`` lists, creates and opens campaign save slots (the opening screens, issues #67 to #69). It
+  answers with slot names and dates only; what a slot holds reaches a browser only through the documents above,
+  once it is open. Claude has no tool for it: Claude cannot switch or delete campaigns (Dave, 9 Dec 2026).
+  Anyone who can open the board can use it (scripts/run.ps1 opens it to the home network with no password).
 """
 
 from __future__ import annotations
@@ -36,14 +45,16 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, migrations, roster, tts
+from . import actions, migrations, roster, sets, tts
 from . import cards as cardmod
 from . import deck as deckmod
 from .backups import RoundBackups
 from .mcp_tools import build_mcp
 from .rules import Illegal
+from .rules import campaign as camp
 from .rules.options import hero_options
-from .rules.schema import GameState
+from .rules.schema import Campaign, GameState
+from .slots import Slots
 from .store import Doc, DocStore, VersionConflict
 from .version import build_info, build_label
 
@@ -123,15 +134,41 @@ class Hub:
                     self.subs.pop(ws, None)
 
 
-async def seed(store: DocStore) -> None:
-    """First run (no save file): Quest 1, a full Treasure deck and the starting game/state."""
+async def seed(store: DocStore, campaign: Campaign | None = None) -> None:
+    """A new save: Quest 1, a full Treasure deck and the starting game/state. With ``campaign`` (a new campaign
+    slot: its quest book, sets and party) the campaign is stored first, so the party plays it from round 1."""
+    if campaign is not None:
+        await store.set("campaign", campaign)
     await store.set("zargon/deck", deckmod.new_deck(1))
     await actions.act(store, "new_game", {"quest": 1})
     log.info("seeded zargon/quest1, zargon/deck and game/state")
 
 
-def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None) -> FastAPI:
-    store = DocStore(save_file or (SAVES / "session.json"))
+def card_files(set_ids: list[str]) -> list[str]:
+    """The card pictures of these sets, as "<deck>/<slug>-<year>[-n]" (web/cards/<deck>/...svg): the board maps a
+    card name to its picture from this list. Before issue #66 the board kept its own copy of the list."""
+    years = {y for sid in set_ids for y in sets.get(sid).get("cardYears", [])}
+    out = []
+    for f in sorted((WEB / "cards").glob("*/*.svg")):
+        parts = f.stem.split("-")
+        year = next((int(p) for p in reversed(parts) if len(p) == 4 and p.isdigit()), None)
+        if year in years:
+            out.append(f"{f.parent.name}/{f.stem}")
+    return out
+
+
+def enabled_sets(store: DocStore) -> list[str]:
+    """The sets of the campaign that is open (the base game before there is a campaign)."""
+    cdoc = store.get("campaign")
+    return sets.enabled(cdoc.data if cdoc else None)
+
+
+def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None,
+               saves_dir: Path | None = None) -> FastAPI:
+    """The app. ``save_file``: play that one save (``--save``, tests). Without it the campaign save slots under
+    ``saves_dir`` (default saves/) are used and the slot played last is opened."""
+    slots = None if save_file else Slots(saves_dir or SAVES)
+    store = DocStore(save_file)
     voice = speaker or tts.Speaker()
     hub = Hub()
     store.add_listener(hub.broadcast)
@@ -140,18 +177,38 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     # router (a Mount would answer only /mcp/ and send a bare /mcp to the static files).
     mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp")
 
-    @contextlib.asynccontextmanager
-    async def lifespan(app: FastAPI):
-        log.info("HeroQuest table %s", build_label())
-        loaded = store.load()
-        # Registered after load (so the round in progress gets no duplicate backup) but before seeding
-        # (so a brand new game gets its round 1 backup).
-        store.add_listener(RoundBackups(store))
+    async def open_slot(slug: str, campaign: Campaign | None = None) -> None:
+        """Open a campaign slot: switch the store to its save, then seed it (a new slot, with ``campaign``) or
+        bring it up to date (migrations), and remember it as the slot played last."""
+        assert slots is not None
+        entry = slots.find(slug) or {"name": slug}
+        loaded = await store.switch(slots.save_file(slug))
+        store.info = {"slot": slug, "name": entry["name"]}
         if not loaded:
-            await seed(store)
+            await seed(store, campaign)
         else:
             for line in await migrations.migrate_store(store):
                 log.info("migrated %s", line)
+        slots.played(slug)
+        log.info("campaign %r open (%s)", entry["name"], store.save_path)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        log.info("HeroQuest table %s", build_label())
+        if slots is not None:
+            # RoundBackups follows the store from slot to slot (it takes the round of each save it opens).
+            store.add_listener(RoundBackups(store))
+            await open_slot(slots.to_open())
+        else:
+            loaded = store.load()
+            # Registered after load (so the round in progress gets no duplicate backup) but before seeding
+            # (so a brand new game gets its round 1 backup).
+            store.add_listener(RoundBackups(store))
+            if not loaded:
+                await seed(store)
+            else:
+                for line in await migrations.migrate_store(store):
+                    log.info("migrated %s", line)
         why = voice.unavailable_reason()
         if why:
             log.info("server voice off (the board uses the browser's voice): %s", why)
@@ -173,8 +230,9 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         """The armory deck for the board's shop screen (public card data: name, cost, slot, dice, who may use it).
         One entry per card name (the earliest printing)."""
         seen: dict[str, dict[str, Any]] = {}
+        in_play = enabled_sets(store)
         for c in cardmod.all_cards().get("armory", []):
-            if c["name"] not in seen and cardmod.in_play(c):     # 2021 base game only for now
+            if c["name"] not in seen and cardmod.in_play(c, in_play):     # the campaign's sets only
                 seen[c["name"]] = {k: c.get(k) for k in ("name", "cost", "slot", "attack", "defendBonus", "notFor",
                                                          "notWith", "diagonal", "ranged", "thrown", "text", "year")}
         return JSONResponse(sorted(seen.values(), key=lambda c: (c["slot"] != "weapon", c["slot"], c["cost"] or 0)))
@@ -182,8 +240,55 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     @app.get("/api/roster")
     async def roster_api() -> JSONResponse:
         """Heroes and monster types for the board to draw and label figures (hqgm.roster.public_catalog):
-        names, token colors and letters, spell schools, abilities. Public card facts only."""
-        return JSONResponse(roster.public_catalog(), headers={"Cache-Control": "no-cache"})
+        names, token colors and letters, spell schools, abilities. Public card facts only. ``cardFiles``: the
+        card pictures of the open campaign's sets (:func:`card_files`)."""
+        return JSONResponse(roster.public_catalog() | {"cardFiles": card_files(enabled_sets(store))},
+                            headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/sets")
+    async def sets_api() -> JSONResponse:
+        """The game sets (data/sets.json): titles, heroes and quest books, for the opening screens."""
+        return JSONResponse(sets.public(), headers={"Cache-Control": "no-cache"})
+
+    def no_slots() -> JSONResponse:
+        return JSONResponse({"ok": False, "error": "no-slots",
+                             "message": "This server plays one save file (--save): it has no campaign slots."},
+                            status_code=409)
+
+    @app.get("/api/campaigns")
+    async def campaigns_api() -> JSONResponse:
+        """The campaign save slots, the one played most recently first, and the slot open now."""
+        if slots is None:
+            return no_slots()
+        return JSONResponse({"ok": True, "slots": slots.slots(), "current": store.info.get("slot")},
+                            headers={"Cache-Control": "no-cache"})
+
+    @app.post("/api/campaigns")
+    async def new_campaign_api(body: dict[str, Any]) -> JSONResponse:
+        """Start a new campaign in a new slot and open it: {"name", "questBook", "heroSets", "party"} (all
+        optional: the base game, its four heroes). Quest 1 of the quest book is set up and ready."""
+        if slots is None:
+            return no_slots()
+        book = body.get("questBook") or sets.BASE
+        hero_sets = body.get("heroSets") or [book]
+        party = body.get("party")
+        why = camp.party_refusal(book, hero_sets, party)
+        if why:
+            return JSONResponse({"ok": False, "error": "bad-campaign", "message": why}, status_code=400)
+        entry = slots.create(str(body.get("name") or "Campaign"))
+        await open_slot(entry["slug"], camp.new_campaign(book, hero_sets, party))
+        return JSONResponse({"ok": True, "slot": slots.find(entry["slug"])})
+
+    @app.post("/api/campaigns/{slug}/open")
+    async def open_campaign_api(slug: str) -> JSONResponse:
+        """Open a saved campaign: every board switches to it (they are sent its documents)."""
+        if slots is None:
+            return no_slots()
+        if not slots.find(slug):
+            return JSONResponse({"ok": False, "error": "no-campaign", "message": f"No campaign slot {slug!r}."},
+                                status_code=404)
+        await open_slot(slug)
+        return JSONResponse({"ok": True, "slot": slots.find(slug)})
 
     @app.get("/api/tts/status")
     async def tts_status() -> JSONResponse:

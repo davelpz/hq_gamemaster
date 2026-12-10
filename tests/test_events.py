@@ -22,8 +22,8 @@ from hqgm.rules.search import resolve_request
 from hqgm.rules.spells import cast_dread_spell, cast_hero_spell
 
 ROOT = Path(__file__).resolve().parent.parent
-Q1 = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
-Q2 = json.loads((ROOT / "data" / "quests" / "quest2.json").read_text(encoding="utf-8"))
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
+Q2 = json.loads((ROOT / "data" / "quests" / "base" / "quest2.json").read_text(encoding="utf-8"))
 
 
 def quest(base: dict, **extra) -> dict:

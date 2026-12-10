@@ -17,7 +17,7 @@ from hqgm.rules.movement import attack_options, monster_reach
 from hqgm.store import DocStore
 
 ROOT = Path(__file__).resolve().parent.parent
-QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 CARDS = json.loads((ROOT / "data" / "cards.json").read_text(encoding="utf-8"))
 FX = {"id": "z9", "ts": 0}
 # Heroes start on the stairway in room O: barbarian 1,14  dwarf 2,14  elf 1,15  wizard 2,15.

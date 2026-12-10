@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def quest(n: int) -> dict:
-    return json.loads((ROOT / "data" / "quests" / f"quest{n}.json").read_text(encoding="utf-8"))
+    return json.loads((ROOT / "data" / "quests" / "base" / f"quest{n}.json").read_text(encoding="utf-8"))
 
 
 def ended(q: dict, outcome: str, dead_heroes=(), **state) -> tuple[dict, dict]:

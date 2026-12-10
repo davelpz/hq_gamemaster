@@ -21,7 +21,7 @@ from hqgm.rules.intents import new_game
 from hqgm.rules.options import hero_options
 
 ROOT = Path(__file__).resolve().parent.parent
-Q7 = json.loads((ROOT / "data" / "quests" / "quest7.json").read_text(encoding="utf-8"))
+Q7 = json.loads((ROOT / "data" / "quests" / "base" / "quest7.json").read_text(encoding="utf-8"))
 BORIN = "Borin’s Armor"
 
 

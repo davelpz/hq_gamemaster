@@ -9,7 +9,7 @@ from pathlib import Path
 from hqgm.rules.intents import new_game
 
 ROOT = Path(__file__).resolve().parent.parent
-QUEST = json.loads((ROOT / "data" / "quests" / "quest1.json").read_text(encoding="utf-8"))
+QUEST = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 FX = {"id": "s5", "ts": 0}
 # Room O (the stairway) holds all four heroes at the start: barbarian 1,14  dwarf 2,14  elf 1,15  wizard 2,15.
 
