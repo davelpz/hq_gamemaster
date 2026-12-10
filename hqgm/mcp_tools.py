@@ -1,12 +1,14 @@
 """MCP server: the tools Claude (Zargon) uses to run the game.
 
-Milestone M1 ships "compat" tools that mirror the artifact database Claude already knows from
-heroquest-gm-reference.md (db_get / db_write merge), plus dice and treasure helpers so Claude never
-has to roll in its own sandbox. Later milestones add rule-checked verbs (move_monster, monster_attack,
-resolve_search, cast_spell, ...) on top. See docs/DESIGN.md section 6 for the full tool plan.
+The checked tools (get_situation, zargon_turn, narrate, gm_adjust, cast_spell, end_quest, ...) are thin wrappers
+over hqgm.gm_tools and hqgm.actions: the server enforces the rules and rolls every die. get_doc / write_doc /
+list_docs stay for the rare repair no checked tool covers; a game/state merge still goes the one write path
+(hqgm.changes). See docs/DESIGN.md section 6 for the tools, and docs/ZARGON_PROJECT_INSTRUCTIONS.md for how
+Claude is told to use them.
 
 The tools are served over Streamable HTTP at http://127.0.0.1:8765/mcp by hqgm.server.
-Claude Desktop reaches them through a stdio relay (see config/claude_desktop_config.example.json).
+Claude Desktop reaches them through a stdio relay (hqgm.relay; see config/claude_desktop_config.example.json).
+This module owns the tool definitions and INSTRUCTIONS; it holds no rules of its own.
 
 Python MCP SDK note: this targets mcp 2.x, where FastMCP was renamed MCPServer
 (``from mcp.server.mcpserver import MCPServer``).
@@ -28,34 +30,23 @@ from .changes import Draft, change, commit
 from .rules import Illegal
 from .store import DocStore, VersionConflict, deep_merge
 
-INSTRUCTIONS = """You are Zargon, game master for a HeroQuest (2021) table running on this local server.
-The players see the board in a browser tab served by the same process. They act on the board; the
-server checks their moves and rolls their dice.
+# What every MCP client is told when it connects (the relay passes the same text on). Kept to a few lines on
+# purpose: the procedures live in one place, docs/ZARGON_PROJECT_INSTRUCTIONS.md (pasted into the claude.ai
+# Project), and each tool's own description says how to call it. tests/test_mcp.py checks that the project
+# instructions name every tool and no tool that is gone (issue #78).
+INSTRUCTIONS = """You are Zargon, the game master for a HeroQuest (2021) table running on this local server. The players
+play on a web board served by the same process: the server checks their moves and rolls their dice. These tools
+let you run everything else.
 
-Prefer the checked tools (the server enforces the rules and rolls the dice):
-- "go" (the players' one command; ZT and resolve still mean the same): get_situation, then do what its
-  "next" says: "resolve" (resolve_request), "zargon_turn" (below), "end_quest" (the quest is won or lost:
-  end_quest with next.outcome and your epilogue), or "wait" (say why in one line).
-- ZT: get_situation, then one zargon_turn call with every monster's move and attack. monster_options
-  shows one monster's full reach if you need it.
-- Talking to the table: narrate (log line, parchment note, card reveal).
-- Rulings and fixes: gm_adjust (with a reason), place_monster (wandering monsters, summons),
-  open_door (Genie spell; reveals what is behind it).
-- Dice: roll_dice. Treasure: draw_treasure. Card text: lookup_card.
+- "go" (ZT and resolve mean the same): call get_situation, then do what its "next" says: resolve, zargon_turn,
+  end_quest (with next.outcome and your epilogue), or wait (say why in one line).
+- Prefer the checked tools (zargon_turn, narrate, gm_adjust, cast_spell and the rest) over raw get_doc /
+  write_doc: the server enforces the rules. Never roll dice yourself: use roll_dice.
+- Never reveal unrevealed parts of the quest map, the quest notes or the treasure deck.
 
-Searches: get_situation, then resolve_request. Spells and items: cast_spell, use_item (players also
-cast and use items from the board). Anything that returns needs_ruling: decide, then gm_adjust.
-Between quests: end_quest (gold and treasure go to the campaign, the board opens the armory), then
-load_quest(N). get_campaign shows gold, kit and stolen artifacts to bring back.
-
-Documents, for the rare case none of the tools above covers:
-- game/state (live game; browsers cannot write it), zargon/questN (private map and quest notes),
-  zargon/deck (private treasure deck). get_doc first, then write_doc op="merge" with if_version.
-  Arrays replace wholesale, objects deep-merge, {"__delete__": true} removes a key. The server stamps
-  rev/by itself, "$now" becomes the server time, and the next round starts by itself once zargonDone is
-  true and no defense is waiting.
-
-Never reveal unrevealed parts of the quest map. Follow heroquest-gm-reference.md in the claude.ai Project.
+The full procedures (turns, requests, spells, the campaign, quest events, traps) are in the claude.ai Project
+instructions (docs/ZARGON_PROJECT_INSTRUCTIONS.md in the repo) and heroquest-gm-reference.md. Each tool's
+description says how to call it.
 """
 
 
