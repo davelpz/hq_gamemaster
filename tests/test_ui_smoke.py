@@ -264,6 +264,22 @@ def test_spells_and_items_from_the_board(page, live_server):
     expect(page.locator('#heroes [data-hero="wizard"] .fxchip')).to_contain_text("+2 attack")
 
 
+def test_armor_found_mid_quest_is_put_on_from_the_hero_popup(page, live_server):
+    """Dave, 10 Dec 2026: Borin's Armor found in Quest 7 sat in the Dwarf's items until the armory. Now the hero
+    popup offers Put on, on the hero's own turn."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"items": {"barbarian": ["Helmet"]}},
+                                                       "reason": "Test kit."})["ok"]
+    defend = page.evaluate("S.heroes.barbarian.defend")
+    page.locator('#heroes [data-hero="barbarian"]').click()
+    page.locator('#heroModal button[data-wear="0"]').click()
+    page.wait_for_function("S.heroes.barbarian.armorPieces && S.heroes.barbarian.armorPieces.includes('Helmet')")
+    assert page.evaluate("S.heroes.barbarian.defend") == defend + 1
+    assert page.evaluate("S.items.barbarian") == []
+    expect(page.locator('#heroModal button[data-wear]')).to_have_count(0)
+
+
 def close_ending(page) -> None:
     """The ending scroll end_quest puts up stays until clicked (the players read it before the armory)."""
     sync_api.expect(page.locator("#qnote.ending")).to_be_visible(timeout=10000)

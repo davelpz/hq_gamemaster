@@ -67,7 +67,8 @@ $("heroModalBody").addEventListener("click", e => {
   const id = openHeroId;
   if (b.dataset.card !== undefined) { showCard(b.dataset.card, b.dataset.deck || null, { stamp: b.dataset.stamp || "" }); return; }
   if (b.dataset.school) { openSchool = b.dataset.school; openHero(id); return; }
-  if (b.dataset.use !== undefined || b.dataset.give !== undefined || b.dataset.pick !== undefined) { itemClick(id, b); return; }
+  if (b.dataset.use !== undefined || b.dataset.wear !== undefined || b.dataset.give !== undefined
+      || b.dataset.pick !== undefined) { itemClick(id, b); return; }
   const act = b.dataset.act;
   if (act === "close") closeHero();
   else if (act === "body-") adjustBody(id, -1);
@@ -95,6 +96,8 @@ function itemCells(id, items, worn) {
     const acts = [], opt = io[i] || {};
     if (!!opt.worn !== worn) return "";
     if (opt.use) acts.push(`<button type="button" class="mini" data-use="${i}">Use</button>`);
+    // Armor found or handed over is put on mid-quest, on the hero's own turn (S.options: hqgm.rules.equipment).
+    if (mine && opt.wear) acts.push(`<button type="button" class="mini" data-wear="${i}">Put on</button>`);
     if (mine && others.length) acts.push(`<button type="button" class="mini" data-give="${i}">Give</button>`);
     let pick = "";
     if (itemPick && itemPick.hero === id && itemPick.idx === i) {
@@ -113,6 +116,8 @@ async function itemClick(id, b) {
     const i = +b.dataset.use, it = items[i];
     if ((heroOpt(id).items[i] || {}).target) { itemPick = { hero: id, idx: i, mode: "use" }; itemMsg = ""; openHero(id); return; }
     itemMsg = (await send("use_item", { hero: id, item: it })) ? "" : lastActError;
+  } else if (b.dataset.wear !== undefined) {
+    itemMsg = (await send("wear_armor", { hero: id, item: items[+b.dataset.wear] })) ? "" : lastActError;
   } else if (b.dataset.give !== undefined) {
     itemPick = { hero: id, idx: +b.dataset.give, mode: "give" }; itemMsg = ""; openHero(id); return;
   } else if (b.dataset.pick !== undefined && itemPick) {

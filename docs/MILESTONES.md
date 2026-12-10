@@ -119,6 +119,8 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
 
 - Status (in progress, 10 Dec 2026): campaign, armory and Quests 1 to 7 done (Quests 5 to 7 in the
   sections below); still to do: Quests 8 to 14, artifact weapon powers.
+  Armor found or handed over mid-quest (Quest 7's Borin's Armor) is put on from the hero popup on the hero's own
+  turn, without using the action, as Quest 6's heroes put theirs back on (Dave, 10 Dec 2026; `wear_armor`).
 - Log (24 Nov 2026): campaign, armory and Quest 2 done. 423 pytest tests pass.
   Rulebook read from docs/F3649_en-us_heroquest-game-instructions-rulebook.pdf (p.13 armory, p.21 dead heroes,
   p.22 between quests). `campaign` document; MCP `end_quest`, `load_quest`, `get_campaign` (20 tools);

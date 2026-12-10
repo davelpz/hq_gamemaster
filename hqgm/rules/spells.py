@@ -463,7 +463,10 @@ def _rust(c: DreadCast) -> None:
     state = c.state
     tid, t = c.hero_target()
     hero_items = state.setdefault("items", {}).setdefault(tid, [])
-    has_helmet = t.get("armor") == "Helmet" or "Helmet" in hero_items
+    # A worn helmet is one of the hero's armor pieces ("Helmet, Shield, Chain Mail" wears one too); a carried
+    # one (a fallen friend's) rusts as well.
+    worn_helmet = "Helmet" in equipment.armor_pieces(t)
+    has_helmet = worn_helmet or "Helmet" in hero_items
     sword = t.get("weapon") if cards.flag(t.get("weapon"), "rusts", "armory") else None
     choice = c.item or ("sword" if sword else "helmet" if has_helmet else None)
     if choice == "sword":
@@ -480,11 +483,11 @@ def _rust(c: DreadCast) -> None:
     elif choice == "helmet":
         if not has_helmet:
             raise Illegal(f"The {label(tid)} wears no helmet.")
-        if t.get("armor") == "Helmet":
-            t["armor"] = None
+        if worn_helmet:
+            equipment.take_off(t, "Helmet")
+            t["defend"] = max(0, t["defend"] - 1)
         else:
-            hero_items.remove("Helmet")
-        t["defend"] = max(0, t["defend"] - 1)
+            hero_items.remove("Helmet")                     # carried, not worn: it added no Defend die
         state.setdefault("lostItems", {}).setdefault(tid, []).append("Helmet")
         log(state, f"The {label(tid)}'s Helmet rusts away (defend {t['defend']}).", True)
         c.result.update(target=tid, destroyed="Helmet")
