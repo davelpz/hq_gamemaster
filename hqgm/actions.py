@@ -62,7 +62,10 @@ async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> dict[str
 
 def quest_number(state: dict[str, Any] | None, requested: Any = None) -> int:
     if requested is not None:
-        return int(requested)
+        try:
+            return int(requested)
+        except (TypeError, ValueError):
+            raise Illegal(f'"quest" must be a quest number such as 1, not {requested!r}.') from None
     return int((state or {}).get("quest") or 1)
 
 
@@ -77,7 +80,11 @@ def _xy(args: dict[str, Any], field: str, action: str, what: str = "") -> list[i
     v = args.get(field)
     if not (isinstance(v, (list, tuple)) and len(v) == 2):
         raise Illegal(f'{action} needs "{field}": [x, y]{what}.')
-    return [int(v[0]), int(v[1])]
+    # A pair of the wrong kind (["a", 1]) is the caller's mistake too: say so instead of crashing (issue #72).
+    try:
+        return [int(v[0]), int(v[1])]
+    except (TypeError, ValueError):
+        raise Illegal(f'{action} needs "{field}": [x, y] with whole numbers{what}, not {v!r}.') from None
 
 
 def game_state(doc: Doc) -> GameState:

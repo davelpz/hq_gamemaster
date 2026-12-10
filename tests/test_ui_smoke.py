@@ -195,6 +195,26 @@ def dismiss_card(page, card: str) -> None:
     sync_api.expect(view).to_be_hidden()
 
 
+def test_the_board_recovers_when_the_connection_drops_during_an_action(page, live_server):
+    """Issue #72: a request whose socket closed before the reply never settled, so every later action queued
+    behind it and the board froze until a reload. Now it fails with "disconnected" and the next one goes through."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn", timeout=15000)
+    # The next action frame closes the socket instead of going out, as if the network dropped mid-action.
+    page.evaluate("""() => {
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (text) {
+        if (/"op":"act"/.test(text)) { WebSocket.prototype.send = send; this.close(); return; }
+        return send.call(this, text);
+      };
+    }""")
+    page.locator("#actions button", has_text="Roll to move").click()
+    expect(page.locator("#status")).to_contain_text("Synced", timeout=15000)      # reconnected and resynced
+    expect(page.locator("#dice .die.red")).to_have_count(0)
+    page.locator("#actions button", has_text="Roll to move").click()
+    expect(page.locator("#dice .die.red")).to_have_count(2)
+    assert page.evaluate("ui.busy") is False
+
 def test_spells_and_items_from_the_board(page, live_server):
     """M6: the spell picker, the Use and Give buttons in the hero popup, and effect badges."""
     expect = sync_api.expect

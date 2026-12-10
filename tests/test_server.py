@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from hqgm import actions
 from hqgm import deck as deckmod
 from hqgm.server import create_app
 
@@ -228,3 +229,33 @@ def test_a_treasure_search_from_the_board_draws_from_the_deck(tmp_path):
         deck = ws.receive_json()["data"]
         assert len(deck["drawn"]) == 1 and deck["drawn"][0]["hero"] == "barbarian"
         assert "remaining" not in deck
+
+
+def test_a_malformed_square_is_refused_and_the_socket_stays_open(tmp_path):
+    """Issue #72: ["a", 1] used to raise ValueError in actions._xy, which closed the socket."""
+    with client(tmp_path) as c, c.websocket_connect("/ws") as ws:
+        ws.send_json({"op": "act", "id": 1, "action": "step", "to": ["a", 1]})
+        err = ws.receive_json()
+        assert err["id"] == 1 and err["code"] == "illegal" and "whole numbers" in err["message"]
+        ws.send_json({"op": "act", "id": 2, "action": "new_game", "quest": "one"})
+        err = ws.receive_json()
+        assert err["id"] == 2 and err["code"] == "illegal" and '"quest"' in err["message"]
+        ws.send_json({"op": "get", "id": 3, "path": "game/state"})
+        assert ws.receive_json()["op"] == "ok"
+
+
+def test_an_unexpected_server_error_is_answered_and_the_socket_stays_open(tmp_path, monkeypatch, caplog):
+    """Issue #72: a bug in a handler answers the board with code "server-error" instead of closing the socket,
+    and leaves game/state as it was."""
+    def broken(c):
+        raise KeyError("boom")
+    monkeypatch.setitem(actions.REGISTRY, "roll_move", actions.Action("", broken))
+    with client(tmp_path) as c, c.websocket_connect("/ws") as ws:
+        ws.send_json({"op": "get", "id": 1, "path": "game/state"})
+        before = ws.receive_json()["version"]
+        ws.send_json({"op": "act", "id": 2, "action": "roll_move"})
+        err = ws.receive_json()
+        assert err["id"] == 2 and err["code"] == "server-error" and "boom" in err["message"]
+        assert "action 'roll_move' failed" in caplog.text
+        ws.send_json({"op": "get", "id": 3, "path": "game/state"})
+        assert ws.receive_json()["version"] == before
