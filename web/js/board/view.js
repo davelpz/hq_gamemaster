@@ -9,6 +9,7 @@ import { openSpells } from "./spells.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
 import { render } from "./main.js";
 import { actionIcon, renderZargonCard, statHtml, sweepBanner } from "./hud.js";
+import { sfx } from "./sfx.js";
 
 // ---------- Rendering ----------
 const svgNS = "http://www.w3.org/2000/svg";
@@ -42,6 +43,8 @@ function renderDice() {
   if (d.vs && d.vs.length) faces += `<span style="align-self:center;color:var(--ink-dim)">vs</span>` + d.vs.map(f => faceHtml(f, f===d.vsMark)).join("");
   box.innerHTML = `<span class="label">${esc(d.label)}</span><div class="faces">${faces}</div>`;
   const sig = JSON.stringify(d);
+  // A new movement roll rattles (combat dice rattle in the battle panel, fx.js).
+  if (lastDiceSig !== undefined && sig !== lastDiceSig && d.red) sfx("dice", { gain: .8, gap: 150 });
   if (lastDiceSig !== undefined && sig !== lastDiceSig && !reduceMotion()) {
     box.querySelectorAll(".die").forEach((die, i) => {
       const fin = die.innerHTML, red = die.classList.contains("red");

@@ -131,6 +131,15 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
     `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model
     when there is one, else a hooded shape drawn in hud.js.
+  - Game feel (issue #59): a hit figure glows red for a moment, a big blow (2+ Body, a kill, a hero falling)
+    shakes the camera, and the camera glides to the hero whose turn it is and keeps them in view as they
+    walk (Settings: "Camera follows the hero"; only the spot looked at moves, never while the player drags).
+- **Sound effects** (issue #59, `js/board/sfx.js`, both views): dice, swings and shots, hits, blocks, a monster
+  slain, a hero falling, footsteps, doors and traps, played through Web Audio at the moments the battle panel
+  and the scrolls already show (a step and a door are noticed as changes in game/state). The clips in
+  `web/sounds/` are made by `scripts/make_sfx.py` (synthesised, so they are ours); any can be replaced by a
+  recorded CC0 clip of the same name, and a missing one is silent. The Effects button beside the voice button
+  steps Off, Low, Medium, High (localStorage `hq.sfx`).
 - **2D**: the SVG board (`js/board/view.js`): one click away, and the fallback. A browser without WebGL 2
   starts in 2D with the 3D button off; if the 3D view fails to start (its script, or the WebGL context), the
   board shows 2D with a toast for that visit only, so 3D is tried again next time.
