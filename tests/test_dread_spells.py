@@ -8,6 +8,7 @@ from rigs import FX, QUEST, orc, zturn
 from hqgm.actions import apply_action
 from hqgm.rules import Illegal, effects
 from hqgm.rules import zargon as rz
+from hqgm.rules.reveal import add_monster
 from hqgm.rules.spells import cast_dread_spell
 
 
@@ -122,6 +123,43 @@ def test_escape_hides_the_caster_at_the_quests_escape_square():
     assert "or9" not in s["monsters"] and "or9" not in s["seenM"]
     hidden = next(m for m in out["questMonsters"] if m["id"] == "or9")
     assert (hidden["x"], hidden["y"]) == (12, 18)
+
+
+def balur_like(x: int, y: int) -> dict:
+    return orc("balur", x, y, name="Balur", body=1, maxBody=3, immune=["Fire"], spells={"Escape": 1, "Fear": 1})
+
+
+def test_escape_keeps_the_casters_spells_immunities_and_wounds():
+    """Balur (Quest 8) comes back from Escape still immune to Fire, knowing only his own spells, and still wounded."""
+    quest = dict(QUEST, escapeTo=[12, 9])
+    s = zturn(balur_like(4, 17))
+    out = cast_dread_spell(s, quest, "balur", "Escape", None, FX)
+    assert "balur" not in s["monsters"]                       # the middle room is not revealed yet: hidden
+    hidden = next(m for m in out["questMonsters"] if m["id"] == "balur")
+    assert hidden["immune"] == ["Fire"] and hidden["spells"] == {"Escape": 1, "Fear": 1} and hidden["name"] == "Balur"
+    add_monster(s, hidden)                                    # the heroes open the door and see him
+    back = s["monsters"]["balur"]
+    assert (back["body"], back["maxBody"], back["immune"]) == (1, 3, ["Fire"])
+    s["round"] += 1
+    with pytest.raises(Illegal, match="does not know Sleep"):
+        cast_dread_spell(s, quest, "balur", "Sleep", "wizard", FX)
+
+
+def test_escape_into_a_room_already_revealed_appears_there_at_once():
+    """A room is revealed only once, so a caster hidden in an open room would never be found again."""
+    quest = dict(QUEST, escapeTo=[12, 9])
+    s = zturn(balur_like(4, 17))
+    s.setdefault("rooms", {})["K"] = True
+    out = cast_dread_spell(s, quest, "balur", "Escape", None, FX)
+    b = s["monsters"]["balur"]
+    assert (b["x"], b["y"]) == (12, 9) and out["to"] == [12, 9] and "balur" in s["seenM"]
+    assert next(m for m in out["questMonsters"] if m["id"] == "balur")["x"] == 12
+    s = zturn(balur_like(4, 17))                              # a hero stands on the escape square: the next square
+    s.setdefault("rooms", {})["K"] = True
+    s["heroes"]["elf"].update(x=12, y=9)
+    out = cast_dread_spell(s, quest, "balur", "Escape", None, FX)
+    b = s["monsters"]["balur"]
+    assert (b["x"], b["y"]) != (12, 9) and abs(b["x"] - 12) + abs(b["y"] - 9) == 1
 
 
 def test_zargon_turn_move_then_cast():

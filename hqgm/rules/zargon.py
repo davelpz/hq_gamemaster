@@ -45,6 +45,22 @@ def _skips(state: GameState, m: Monster) -> bool:
 
 # ----- looking -----
 
+def spells_left(state: GameState, mid: str) -> list[str]:
+    """The Dread spells a quest monster with its own spell list can still cast this quest (each as often as its
+    list says, less what ``dreadUsed`` holds). Empty for a monster without a list."""
+    m = (state.get("monsters") or {}).get(mid) or {}
+    used = (state.get("dreadUsed") or {}).get(mid) or []
+    return [s for s, n in (m.get("spells") or {}).items() if used.count(s) < int(n)]
+
+
+def _monster_note(quest: Quest, mid: str) -> dict[str, Any] | None:
+    """The quest note about one monster (kind "monster", e.g. Quest 8's B for Balur), for Claude only."""
+    for letter, n in (quest.get("notes") or {}).items():
+        if n.get("kind") == "monster" and n.get("monster") == mid:
+            return {"letter": letter, "text": n.get("text")}
+    return None
+
+
 def _note_here(state: GameState, quest: Quest, x: int, y: int) -> dict[str, Any] | None:
     """The quest note whose letter is in the same room as (x, y), for resolving a search."""
     room = reg(x, y)
@@ -109,6 +125,17 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
             e["effects"] = m["effects"]
         if (state.get("dreadUsed") or {}).get(mid):
             e["dreadUsed"] = state["dreadUsed"][mid]
+        # A quest monster's own spells and powers (Balur, Grak, the Witch Lord): what it can still cast, what
+        # cannot harm it, and its quest note, so Claude plays it as the Quest Book means without having to
+        # remember the quest map (Quest 8 playtest, 10 Dec 2026: Balur never cast a spell, Escape included).
+        left = spells_left(state, mid)
+        if left:
+            e["spellsLeft"] = left
+        if m.get("immune"):
+            e["immune"] = list(m["immune"])
+        note = _monster_note(quest, mid)
+        if note:
+            e["questNote"] = note
         if in_pit(state, m["x"], m["y"]):
             e["inPit"] = True
         monsters.append(e)
@@ -131,7 +158,10 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
                          f"({o['steps']} steps)" for o in mv["canAttack"])
         lines.append(f"{mv['name']} ({mv['id']}) at {mv['at'][0]},{mv['at'][1]}: Body {mv['body']}, Move {mv['move']}, "
                      f"Attack {mv['attack']}" + (" SKIPS THIS TURN" if mv.get("skipsThisTurn") else "")
-                     + (f". {opts}" if opts else ". No hero in reach."))
+                     + (f". {opts}" if opts else ". No hero in reach.")
+                     + (f" Dread spells left: {', '.join(mv['spellsLeft'])} (cast_spell before zargon_turn)."
+                        if mv.get("spellsLeft") else "")
+                     + (f" Quest note {mv['questNote']['letter']}: {mv['questNote']['text']}" if mv.get("questNote") else ""))
     lines += summary_lines(state)
     known_traps = list((state.get("traps") or {}).values())
     if known_traps:
