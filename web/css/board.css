@@ -204,6 +204,9 @@ h1 { font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-sp
 .log .r { color: var(--ink-dim); font-size: 13px; }
 .footer { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; color: var(--ink-dim); }
 .status { font-size: 13px; color: var(--ink-dim); }
+/* The build the server runs (main.js showVersion): in the 2D sidebar's footer; the 3D view shows it on Settings. */
+.ver2d { display: block; text-align: right; font-size: 11px; color: var(--ink-dim); opacity: .7; }
+body.is3d .ver2d { display: none; }
 .toast { position: absolute; left: 50%; top: 42%; transform: translate(-50%,-50%); background: rgba(23,20,28,.95); border: 2px solid var(--brass); border-radius: 12px; padding: 18px 34px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .35s; box-shadow: 0 10px 40px #000a; }
 .toast.show { opacity: 1; }
 .toast .big { font-family: var(--f-display); font-weight: 800; font-size: 30px; color: var(--brass); }

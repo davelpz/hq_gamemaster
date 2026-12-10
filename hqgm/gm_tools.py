@@ -25,6 +25,7 @@ from .rules import zargon as rz
 from .rules.reveal import log
 from .rules.schema import Campaign, Quest
 from .store import DocStore, VersionConflict
+from .version import build_label
 
 
 def _fail(e: Exception, code: str = "illegal") -> dict[str, Any]:
@@ -68,7 +69,9 @@ async def get_situation(store: DocStore) -> dict[str, Any]:
         doc, quest = await _load(store)
     except Illegal as e:
         return _fail(e)
-    return {"ok": True, "version": doc.version, **rz.situation(doc.data, quest)}
+    # "build": which code the server runs (hqgm.version), so a session can tell a server not restarted since a
+    # change from one that has it.
+    return {"ok": True, "version": doc.version, "build": build_label(), **rz.situation(doc.data, quest)}
 
 
 async def monster_options(store: DocStore, monster: str) -> dict[str, Any]:

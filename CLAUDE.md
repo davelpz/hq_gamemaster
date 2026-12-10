@@ -41,6 +41,18 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
   pull request. The browser tests are not in CI: run the full suite locally before saying a PR is ready.
 - Refactoring work is tracked as GitHub issues labelled `refactor`.
 
+## Versioning
+
+The version is `__version__` in `hqgm/__init__.py`, the one place it is written (pyproject.toml reads it).
+The board shows it with the git commit (3D Settings panel, under the 2D sidebar), the server prints it at
+start, and Claude's `get_situation` returns it as `build`; "changed" in it means the server runs uncommitted
+code. `hqgm/version.py` builds that label.
+
+- The minor number follows the milestone in progress (0.7: M7); a milestone marked DONE starts the next one.
+- Bump the patch in the PR of a fix or feature Dave plays with (0.7.0 -> 0.7.1), not for docs or tests only.
+- After Dave merges a PR that bumped it: on an up-to-date `main`, tag the merge (`git tag v0.7.1; git push origin
+  v0.7.1`) and make a release (`gh release create v0.7.1 --generate-notes`), so each version lists its PRs.
+
 ## Conventions
 
 - Comment code thoroughly: every module gets a docstring that says what it owns and what it does not;

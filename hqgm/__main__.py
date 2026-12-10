@@ -22,6 +22,7 @@ import uvicorn
 
 from . import backups
 from .server import SAVES, create_app
+from .version import build_label
 
 
 def _network_address() -> str:
@@ -75,6 +76,7 @@ def main() -> None:
     # address, and print the home-network one for the other computers.
     everywhere = args.host in ("0.0.0.0", "::")
     url = f"http://{'127.0.0.1' if everywhere else args.host}:{args.port}/"
+    print(f"Version:    {build_label()}")
     print(f"Board:      {url}   (owner view: {url}#zargon)")
     print(f"MCP:        {url}mcp")
     if everywhere:
