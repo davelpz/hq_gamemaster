@@ -143,7 +143,7 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
     @mcp.tool()
     def list_docs() -> dict[str, Any]:
         """List every stored document path with its version."""
-        return {"docs": [{"path": p, "version": store.get(p).version} for p in store.paths()]}
+        return {"docs": [{"path": p, "version": v} for p, v in store.versions().items()]}
 
     @mcp.tool()
     def roll_dice(combat: int = 0, red: int = 0) -> dict[str, Any]:
@@ -194,7 +194,8 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         Do not open doors by writing game/state.doors yourself: that skips the reveal.
         Returns the new game/state version and the monsters revealed.
         """
-        before = set((store.get("game/state").data.get("seenM") or []) if store.get("game/state") else [])
+        current = store.get("game/state")
+        before = set((current.data.get("seenM") or []) if current else [])
         try:
             doc = await actions.act(store, "open_door", {"key": key}, from_board=False)
         except Illegal as e:
