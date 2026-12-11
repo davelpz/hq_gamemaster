@@ -278,15 +278,16 @@ def test_spells_and_items_from_the_board(page, live_server):
     expect(page.locator('#heroes [data-hero="wizard"] .fxchip')).to_contain_text("+2 attack")
 
 
-def test_the_version_shows_in_the_2d_footer_and_on_the_3d_settings_panel(page, live_server):
-    """Dave, 10 Dec 2026: a way to see the version on the board (hqgm/version.py, /api/version)."""
+def test_the_version_shows_in_the_2d_footer_and_on_the_title_screen(page, live_server):
+    """Dave, 10 Dec 2026: a way to see the version on the board (hqgm/version.py, /api/version). In 3D the
+    footer is hidden; the title screen (Menu) shows it in either view."""
     from hqgm import __version__
     expect = sync_api.expect
     expect(page.locator("#appVersion2d")).to_contain_text("v" + __version__)
     go_3d(page)
     expect(page.locator("#appVersion2d")).to_be_hidden()
-    page.locator("#set3dBtn").click()
-    expect(page.locator("#appVersion3d")).to_contain_text("v" + __version__)
+    page.locator("#menuBtn").click()
+    expect(page.locator("#appVersionTitle")).to_contain_text("v" + __version__)
 
 
 def test_armor_found_mid_quest_is_put_on_from_the_hero_popup(page, live_server):
@@ -697,14 +698,15 @@ def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
 
 
 def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
-    """Phase 2 of the 3D board (issue #23): the 2D / 3D switch draws the same game in three.js, follows state
-    pushes, remembers the choice in this browser, and goes back to the SVG board."""
+    """Phase 2 of the 3D board (issue #23): choosing 3D (Menu > Settings) draws the same game in three.js, follows
+    state pushes, remembers the choice in this browser, and goes back to the SVG board."""
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
         pytest.skip("no WebGL 2 in this headless browser")
     assert page.evaluate("window.b3d") is None                      # three.js is not loaded until 3D is chosen
-    page.locator("#view3dBtn").click()
+    expect(page.locator("#view3dBtn")).to_have_count(0)             # no switch on the game screen (Dave, 10 Dec)
+    choose_view(page, "3d")
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=LOAD_3D)
     expect(page.locator("#board")).to_be_hidden()
     expect(page.locator("#view3dBox canvas")).to_be_visible()
@@ -715,7 +717,7 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 16}}})
     page.wait_for_function("b3d.state().heroes.barbarian.y === 16")
 
-    page.locator("#view2dBtn").click()
+    choose_view(page, "2d")
     expect(page.locator("#board")).to_be_visible()
     expect(page.locator("#view3dBox")).to_be_hidden()
     assert page.evaluate("b3d.stats().running") is False            # no frame loop while hidden
@@ -730,8 +732,29 @@ def go_3d(page) -> None:
     sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
         pytest.skip("no WebGL 2 in this headless browser")
-    page.locator("#view3dBtn").click()
+    choose_view(page, "3d")
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=LOAD_3D)
+
+
+def open_settings(page) -> None:
+    """Menu > Settings: the one place the view and the 3D options are chosen (the game screen has no switch)."""
+    if not page.locator("#title").is_visible():
+        page.locator("#menuBtn").click()
+    page.locator("#tsSettingsBtn").click()
+    sync_api.expect(page.locator("#tsSettings")).to_be_visible()
+
+
+def back_to_game(page) -> None:
+    """Back from Settings to the menu (Escape), then Continue."""
+    page.keyboard.press("Escape")
+    page.locator("#tsContinue").click()
+    sync_api.expect(page.locator("#title")).to_be_hidden()
+
+
+def choose_view(page, view: str) -> None:
+    open_settings(page)
+    page.select_option("#stView", view)
+    back_to_game(page)
 
 
 def click_3d(page, x: float, z: float, y: float = 0, *, until: str) -> None:
@@ -855,26 +878,25 @@ SETTINGS_NOW = "[b3d.opt.gfx, b3d.opt.walls, b3d.opt.torches, b3d.controls.rotat
 
 
 def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
-    """Phase 8 (issue #29): the Settings panel. Light graphics keep only the nearest torches (Dave's laptop: 10
-    frames a second in full); walls, camera speed, torchlight and the painted or simple textures go to the 3D view;
-    all of it, and 3D itself, survives a reload."""
+    """Phase 8 (issue #29): the 3D options, set on the Settings screen (Menu > Settings; the in-game panel is gone,
+    Dave 10 Dec 2026). Light graphics keep only the nearest torches (Dave's laptop: 10 frames a second in full);
+    walls, camera speed, torchlight and the painted or simple textures go to the 3D view; all of it, and 3D itself,
+    survives a reload."""
     expect = sync_api.expect
     go_3d(page)
     page.wait_for_function("b3d.painted().length === 3", timeout=LOAD_3D)   # the painted textures, by default
     assert page.evaluate("b3d.opt.tex") == "painted"
-    expect(page.locator("#set3d")).to_be_hidden()
-    page.locator("#set3dBtn").click()
-    expect(page.locator("#set3d")).to_be_visible()
-    page.select_option("#gfx3d", "light")
+    expect(page.locator("#set3dBtn")).to_have_count(0)
+    open_settings(page)
+    page.select_option("#stGfx", "light")
     page.wait_for_function("b3d.stats().lightsUsed <= 10 && b3d.stats().lights <= 12")
-    page.select_option("#walls3d", "low")
-    page.select_option("#cam3d", "1.6")
-    page.locator("#torch3d").uncheck()
-    page.select_option("#tex3d", "drawn")
+    page.select_option("#stWalls", "low")
+    page.select_option("#stCam", "1.6")
+    page.locator("#stTorch").uncheck()
+    page.select_option("#stTex", "drawn")
     assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
     assert page.evaluate("b3d.stats().torches") == 0
-    page.keyboard.press("Escape")
-    expect(page.locator("#set3d")).to_be_hidden()
+    back_to_game(page)
 
     page.reload()
     page.wait_for_function("S && S.board")
@@ -885,12 +907,11 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
     expect(page.locator("#board")).to_be_hidden()                    # still 3D
     assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
-    page.locator("#set3dBtn").click()
-    expect(page.locator("#walls3d")).to_have_value("low")
-    expect(page.locator("#torch3d")).not_to_be_checked()
-    expect(page.locator("#tex3d")).to_have_value("drawn")
-    page.mouse.click(700, 500)                                       # a click elsewhere closes the panel
-    expect(page.locator("#set3d")).to_be_hidden()
+    open_settings(page)
+    expect(page.locator("#stWalls")).to_have_value("low")
+    expect(page.locator("#stTorch")).not_to_be_checked()
+    expect(page.locator("#stTex")).to_have_value("drawn")
+    back_to_game(page)
 
 
 def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(page, live_server):
@@ -911,12 +932,12 @@ def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(pa
             if not broken:
                 pg.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
                 expect(pg.locator("#board")).to_be_hidden()
-                expect(pg.locator("#view3dBtn")).to_have_attribute("aria-pressed", "true")
+                expect(pg.locator("body")).to_have_class(re.compile(r"\bis3d\b"))
             else:
                 expect(pg.locator("#board")).to_be_visible()
-                expect(pg.locator("#view2dBtn")).to_have_attribute("aria-pressed", "true")
+                expect(pg.locator("body")).not_to_have_class(re.compile(r"\bis3d\b"))
                 expect(pg.locator("#toast .big")).to_have_text("The 3D view could not start")
-                expect(pg.locator("#view3dBtn")).to_have_attribute("title", re.compile("3D could not start"))
+                expect(pg.locator("#toast .small")).to_contain_text("Menu, Settings")
                 assert pg.evaluate("localStorage.getItem('hq.boardView')") is None
         finally:
             ctx.close()
@@ -949,8 +970,9 @@ def test_the_camera_follows_the_hero_whose_turn_it_is(page, live_server):
     dwarf = page.evaluate("S.heroes.dwarf")
     near = f"(t => Math.hypot(t.x - {dwarf['x'] + .5}, t.z - {dwarf['y'] + .5}) < .2)(b3d.target())"
     page.wait_for_function(near)
-    page.locator("#set3dBtn").click()
-    page.locator("#follow3d").uncheck()
+    open_settings(page)
+    page.locator("#stFollow").uncheck()
+    back_to_game(page)
     page.evaluate("b3d.centerOn(13, 9)")
     page.locator("#actions button", has_text="End turn").click()
     sync_api.expect(page.locator("#banner")).to_contain_text("Elf's turn")
@@ -1180,7 +1202,7 @@ def test_the_title_screen_loads_starts_and_deletes_campaigns(page, live_server):
 
 
 def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_server):
-    """Issue #70: Settings on the title screen (from the menu, or the in-game 3D panel's All settings) sets the
+    """Issue #70: Settings on the title screen (Menu > Settings, the only place since Dave, 10 Dec 2026) sets the
     view, the voice, the sound effects and the 3D options. Each applies at once, shows on the in-game controls,
     and is still set after a reload (stored where it always was)."""
     expect = sync_api.expect
@@ -1193,8 +1215,6 @@ def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_se
     expect(page.locator("#voiceBtn")).to_have_attribute("aria-pressed", "true")
     page.select_option("#stWalls", "low")
     page.locator("#stTorch").uncheck()
-    expect(page.locator("#walls3d")).to_have_value("low")                 # the in-game panel shows the same
-    expect(page.locator("#torch3d")).not_to_be_checked()
     page.select_option("#stView", "3d")
     page.wait_for_function("document.body.classList.contains('is3d')")
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
@@ -1210,8 +1230,6 @@ def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_se
     expect(page.locator("#stTorch")).not_to_be_checked()
     page.keyboard.press("Escape")
     page.locator("#tsContinue").click()
-    if page.locator("#qnote.open").is_visible():                          # the parchment, while under 45 s old
-        page.locator("#qnote").click()
-    page.locator("#set3dBtn").click()                                     # the in-game panel's way in
-    page.locator("#set3dAll").click()
-    expect(page.locator("#tsSettings")).to_be_visible()
+    expect(page.locator("#title")).to_be_hidden()
+    expect(page.locator("#view2dBtn, #view3dBtn, #set3dBtn, #set3d")).to_have_count(0)   # the game screen keeps Menu
+    expect(page.locator("#menuBtn")).to_be_visible()

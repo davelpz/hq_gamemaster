@@ -10,8 +10,9 @@
 // starts as fast as before.
 //
 // Phase 8 (issue #29): 3D is the default view where the browser has WebGL 2 (2D when it does not, or when the 3D
-// view fails to start). The Settings panel (graphics, walls, camera speed, torchlight) is remembered per browser
-// with the 2D / 3D choice and the camera.
+// view fails to start). The 3D options (graphics, walls, camera speed, torchlight, textures, follow) are remembered
+// per browser with the 2D / 3D choice and the camera. Both are chosen on the Settings screen (board/settings.js,
+// Menu > Settings); the game screen keeps only the camera buttons (orbit, Focus), which are play, not settings.
 import { $, HERO_META, S, send, setStatus, T, TOPT, ui } from "./core.js";
 import { held, toast } from "./fx.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
@@ -59,8 +60,7 @@ function load() {
       // for this visit only, so a passing problem does not turn 3D off for good.
       view = null; loading = null;
       const why = String(err.message || err);
-      toast("The 3D view could not start", "Showing the 2D board. " + why);
-      $("view3dBtn").title = "3D could not start (" + why + "). Click to try again.";
+      toast("The 3D view could not start", "Showing the 2D board. " + why + " To try again: Menu, Settings, View 3D.");
       setMode("2d", false);
     });
   }
@@ -85,11 +85,8 @@ function setMode(m, remember = true) {
   mode = m;
   if (remember) store.set(MODE_KEY, m);
   const is3d = m === "3d";
-  if (!is3d) showSettings(false);
   document.body.classList.toggle("is3d", is3d);
   $("view3dBox").hidden = !is3d;
-  $("view2dBtn").setAttribute("aria-pressed", String(!is3d));
-  $("view3dBtn").setAttribute("aria-pressed", String(is3d));
   if (is3d) load();
   if (view) { view.setRunning(is3d); if (is3d && S) view.update(S, context()); }
   if (S) render();                        // the sidebar or the HUD: the action bar and rail draw a little differently
@@ -147,50 +144,21 @@ document.addEventListener("keydown", e => {
   else if (k === "-" || k === "_") view.zoomBy(1.25);
 });
 
-$("view2dBtn").addEventListener("click", () => setMode("2d"));
-$("view3dBtn").addEventListener("click", () => setMode("3d"));
 $("orbitL").addEventListener("click", () => view && view.orbitBy(-Math.PI / 4));
 $("orbitR").addEventListener("click", () => view && view.orbitBy(Math.PI / 4));
 $("focus3d").addEventListener("click", () => view && view.focus());
-// ---------- Settings (the panel under the view bar) ----------
+// ---------- The 3D options (set from the Settings screen, board/settings.js) ----------
 // Graphics: full or light (light: fewer pixels, smaller shadows, only the nearest torches). Walls: cutaway, full
 // height or low. Camera speed: drag and wheel. Torchlight: the flickering lights (off: the fill light only).
 // Follow: the camera glides to the hero whose turn it is and keeps them in view as they walk (issue #59).
 // Textures: the painted floor and wall pictures, or the simple drawn ones.
-function showSettings(on) {
-  $("set3d").hidden = !on;
-  $("set3dBtn").setAttribute("aria-expanded", String(on));
-}
 function saveSetting(key, value) {
   settings[key] = value;
   store.set(SETTINGS_KEY, JSON.stringify(settings));
-  showSettingValues();                    // the panel follows a change made on the Settings screen (board/settings.js)
   if (!view) return;
   if (key === "gfx") view.setGraphics(value); else view.setOption(key, value);
 }
-function showSettingValues() {
-  $("gfx3d").value = settings.gfx;
-  $("walls3d").value = settings.walls;
-  $("cam3d").value = String(settings.camSpeed);
-  $("torch3d").checked = settings.torches;
-  $("tex3d").value = settings.tex;
-  $("follow3d").checked = settings.follow;
-}
-showSettingValues();
-$("gfx3d").addEventListener("change", e => saveSetting("gfx", e.target.value));
-$("walls3d").addEventListener("change", e => saveSetting("walls", e.target.value));
-$("cam3d").addEventListener("change", e => saveSetting("camSpeed", Number(e.target.value)));
-$("torch3d").addEventListener("change", e => saveSetting("torches", e.target.checked));
-$("tex3d").addEventListener("change", e => saveSetting("tex", e.target.value));
-$("follow3d").addEventListener("change", e => saveSetting("follow", e.target.checked));
-$("set3dBtn").addEventListener("click", () => showSettings($("set3d").hidden));
-// Closed by Escape or a click anywhere else.
-document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("set3d").hidden) showSettings(false); });
-document.addEventListener("pointerdown", e => {
-  if (!$("set3d").hidden && !e.target.closest("#set3d, #set3dBtn")) showSettings(false);
-});
 
-if (!hasWebGL2) { $("view3dBtn").disabled = true; $("view3dBtn").title = "This browser has no WebGL 2 (check that hardware acceleration is on)"; }
 setMode(mode, false);
 
 // For the Settings screen (board/settings.js, issue #70): the view and the 3D options, read and set here so they

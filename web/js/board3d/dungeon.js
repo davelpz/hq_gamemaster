@@ -17,7 +17,7 @@ import { build } from "./board3d.js";
 
 // ---------- Painted textures ----------
 // opt.tex "painted" (the default) dresses the floors and walls in the hand-painted pictures in
-// web/models/textures/ instead of the drawn ones (materials.js); "drawn" goes back (the Settings panel's Textures).
+// web/models/textures/ instead of the drawn ones (materials.js); "drawn" goes back (the Settings screen's Textures).
 // Each picture tiles seamlessly, so it is laid across the floor rather than once per square: the stones run on
 // from square to square. A room picture covers 2 by 2 squares and a corridor picture 4 by 4 (its cobbles are
 // small), so a square shows one part of it: one material per part (a clone of the texture with its own offset;
