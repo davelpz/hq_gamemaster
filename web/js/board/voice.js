@@ -16,8 +16,13 @@ import { $, S } from "./core.js";
 import { fxWho } from "./fx.js";
 
 // ---------- Where the sound comes from ----------
+// ``server``: whether lines are made by the server now; ``serverOk``: whether it can. A player may prefer the
+// browser's voice even when the server has one (the Settings screen, issue #70; localStorage "hq.voiceSource").
 let server = null;                                    // null until /api/tts/status answers, then true or false
-fetch("/api/tts/status").then(r => r.json()).then(j => { server = !!j.ok; })
+let serverOk = false;
+let preferBrowser = false;
+try { preferBrowser = localStorage.getItem("hq.voiceSource") === "browser"; } catch (e) {}
+fetch("/api/tts/status").then(r => r.json()).then(j => { serverOk = !!j.ok; server = serverOk && !preferBrowser; })
   .catch(() => { server = false; }).finally(() => setVoiceBtn());
 function canRead() { return "speechSynthesis" in window && typeof SpeechSynthesisUtterance === "function"; }
 function canSpeak() { return !!server || canRead(); }
@@ -174,13 +179,23 @@ function setVoiceBtn() {
   b.setAttribute("aria-label", voiceOn ? "Voice on" : "Voice off");
   b.hidden = !canSpeak();
 }
-$("voiceBtn").addEventListener("click", () => {
-  voiceOn = !voiceOn;
+function setVoice(on) {
+  voiceOn = !!on;
   try { localStorage.setItem("hqVoice", voiceOn ? "on" : "off"); } catch (e) {}
   if (!voiceOn) stopAll();
   setVoiceBtn();
   if (voiceOn) say("Voice on.");
-});
+}
+$("voiceBtn").addEventListener("click", () => setVoice(!voiceOn));
+// For the Settings screen: where the voice can come from, and which one is used.
+function voiceSources() { return { server: serverOk, browser: canRead(), using: server ? "server" : "browser" }; }
+function setVoiceSource(src) {
+  preferBrowser = src === "browser";
+  try { localStorage.setItem("hq.voiceSource", preferBrowser ? "browser" : "server"); } catch (e) {}
+  stopAll();
+  server = serverOk && !preferBrowser;
+  setVoiceBtn();
+}
 setVoiceBtn();
 // The same event picks the same wording on every screen: a hash of a seed (the fx id), not a dice roll.
 function pick(lines, seed) {
@@ -214,4 +229,4 @@ function combatLine(stage, e, r, seed) {
   return `${cap(D)} loses ${num(r.dmg).toLowerCase()} Body.`;
 }
 
-export { canRead, canSpeak, cap, checkSpeech, combatLine, NUM, num, pick, prefetch, reading, say, sentences, setVoiceBtn, startReading, stopReading, storyVoice, voiceOn, who };
+export { canRead, canSpeak, cap, checkSpeech, combatLine, NUM, num, pick, prefetch, reading, say, sentences, setVoice, setVoiceBtn, setVoiceSource, startReading, stopReading, storyVoice, voiceOn, voiceSources, who };

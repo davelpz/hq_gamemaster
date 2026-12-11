@@ -120,7 +120,7 @@ function nextFx() {
   waitOverlays().then(() => playFx(e)).then(after, after);
 }
 // Hold combat animations while a card reveal or quest-note scroll is up, so the overlay never hides them.
-function overlayUp() { return !$("cardView").hidden || !$("qnote").hidden; }
+function overlayUp() { return !$("cardView").hidden || !$("qnote").hidden || !$("title").hidden; }
 function waitOverlays() {
   return new Promise(res => {
     const tick = () => { if (overlayUp()) setTimeout(tick, 150); else res(); };

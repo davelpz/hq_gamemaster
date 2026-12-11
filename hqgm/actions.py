@@ -22,7 +22,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from .changes import Draft, change, quest_number, start_quest
+from . import sets
+from .changes import Draft, campaign_of, change, quest_number, start_quest
 from .rules import Illegal, allies, combat, equipment, fx_rev, intents, items, search, spells, traps
 from .rules import campaign as camp
 from .rules import effects as fx_
@@ -239,6 +240,7 @@ REGISTRY: dict[str, Action] = {
     "finish_attack": Action('"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
                             _finish_attack),
     "buy": Action('"hero" and "item" (an armory card), between quests', None),
+    "start_quest": Action('"quest": the next quest of the book, or one the party lost, between quests', None),
     "equip": Action('"hero" and "item" (a weapon they own, or armor they carry), between quests', None),
 }
 
@@ -246,7 +248,7 @@ REGISTRY: dict[str, Action] = {
 def run_action(state: GameState, quest: Quest, action: str, args: dict[str, Any],
                fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run one action's handler on ``state`` (mutated in place), without the after-change checks.
-    ``new_game``, ``buy`` and ``equip`` are not here (see :class:`Action`).
+    ``new_game``, ``buy``, ``equip`` and ``start_quest`` are not here (see :class:`Action`).
 
     ``fx`` = {"id", "ts"} for any combat animation the action writes. ``deck`` is zargon/deck's data (a
     treasure search draws from it). Returns what the action hands back besides game/state: ``{"deck": patch}``
@@ -285,6 +287,18 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
         current = store.get("game/state")
         n = quest_number(current.data if current else None, args.get("quest"))
         doc, _, _, _ = await start_quest(store, n, "server", create_campaign=False, clock=clock)
+        return doc
+    if action == "start_quest":
+        # The quest book between quests (issue #69): the next quest or a replay of a lost one, as Claude's
+        # load_quest would start it (the campaign's heroes and kit, a new deck).
+        current, campaign = store.get("game/state"), campaign_of(store.get("campaign"))
+        book = (campaign or {}).get("questBook") or sets.BASE
+        want = args.get("quest")
+        why = camp.quest_start_refusal(campaign, current.data.get("phase") if current else "over", want,
+                                       sets.quest_book_size(book), sets.quests_ready(book))
+        if why:
+            raise Illegal(why)
+        doc, _, _, _ = await start_quest(store, cast(int, want), "server", force=False, clock=clock)
         return doc
     if action in ("buy", "equip"):
         new, _, _ = await change(store, "server", lambda d: _armory(d, action, args), clock=clock)

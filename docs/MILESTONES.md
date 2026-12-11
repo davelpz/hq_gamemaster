@@ -318,7 +318,27 @@ between quests, #70 settings.
   `/api/campaigns` lists, creates and opens them, and an open board follows (`DocStore.switch`); `get_situation`
   names the open campaign. The board no longer names base-game content: its card pictures come with
   `/api/roster` (the open campaign's sets), the 3D view turns any hero, the armory opens on the party's first hero.
-  Left for #67: a newly opened campaign does not pop up its parchment on a board that is already open.
+- #67 title screen (`web/js/board/title.js`): Continue, New campaign (#68), Load
+  campaign (one card per slot: portraits, quest book, quests completed, the quest in play, last played; Delete asks
+  twice and moves the slot to `saves/deleted/`; the open campaign cannot be deleted), Credits, and a Menu button
+  on the board. It shows in a new tab; a reload in the same tab goes straight back to the game; `#zargon` skips it.
+  Opening another campaign reloads every open board, so nothing of the old game replays and the new parchment
+  opens.
+- #68 New campaign (`web/js/board/newcampaign.js`): quest book (with its quest count), party (hero cards with their
+  card stats from the sets turned on, 1 to 4, turn order with up and down), name, Start. What it offers comes from
+  `GET /api/campaigns/new` (`rules/campaign.new_campaign_options`); `POST /api/campaigns` checks it again. Not done:
+  naming each hero (every log line, voice line and Claude's text name heroes by type through `label(hid)`; a
+  follow-up if Dave wants it).
+- #69 quest book between quests (`web/js/board/questbook.js`): opens by itself once the ending scroll is read, from
+  the sidebar between quests and from the title menu. Each quest's status from `rules/campaign.quest_book_status`
+  (done, next, lost and replayable, locked, not transcribed); the next quest follows the highest one played, won or
+  lost. Start is the board's `start_quest` action (refused unless between quests and offered; Claude's load_quest
+  is not held to it). The party's gold and kit, and the armory, are on the same screen. `data/sets.json` gives the
+  book's size (14).
+- #70 Settings screen (`web/js/board/settings.js`, a panel of the title screen; also from the in-game 3D panel's
+  All settings): view, voice on or off and (when the server has Kokoro) server or browser voice, sound effects,
+  and every 3D option. Each setting is still stored and applied by the module that owns it (`view3d.js`,
+  `voice.js`, `sfx.js`), under the same localStorage keys; the one new key is `hq.voiceSource`.
 
 ## M9. Expansions (after the 2021 base game is complete)
 

@@ -89,3 +89,21 @@ def test_the_armory_sells_only_the_campaigns_sets():
     camp.buy(c, "barbarian", "Helmet")
     with pytest.raises(Illegal, match="armory has no"):
         camp.buy(c, "barbarian", "Bandolier")                              # a 2022 card: in no set yet
+
+
+def test_the_new_campaign_screen_is_offered_what_the_server_accepts():
+    """Issue #68: the options (hqgm.rules.campaign.new_campaign_options) list the quest books with their quest
+    counts and every set's heroes with their card stats; the defaults pass party_refusal."""
+    opts = camp.new_campaign_options()
+    assert opts["books"][0] == {"id": "base", "title": "The Quest Book", "quests": sets.quest_count("base")}
+    assert opts["books"][0]["quests"] >= 7
+    base = opts["heroSets"][0]
+    assert base["id"] == "base" and [h["id"] for h in base["heroes"]] == ["barbarian", "dwarf", "elf", "wizard"]
+    assert base["heroes"][0] == {"id": "barbarian", "label": "Barbarian", "role": "Mighty Warrior",
+                                 "body": 8, "mind": 2, "attack": 3, "defend": 2}
+    assert opts["party"] == {"min": 1, "max": 4}
+    d = opts["default"]
+    assert camp.party_refusal(d["questBook"], d["heroSets"], d["party"]) is None
+    every = [h["id"] for s in opts["heroSets"] for h in s["heroes"]]
+    assert camp.party_refusal("base", [s["id"] for s in opts["heroSets"]], every[:4]) is None
+

@@ -109,8 +109,13 @@ def page(live_server):
         errors: list[str] = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(live_server.url)
-        # A new game opens with the quest's parchment (read aloud to all players); it stays up until clicked.
+        # A new tab opens on the title screen (issue #67); Continue goes into the game. A reload in the same tab
+        # goes straight back to the game, so the tests' page.reload() calls never see it again.
         expect_ = sync_api.expect
+        expect_(pg.locator("#title")).to_be_visible()
+        pg.locator("#tsContinue").click()
+        expect_(pg.locator("#title")).to_be_hidden()
+        # A new game opens with the quest's parchment (read aloud to all players); it stays up until clicked.
         expect_(pg.locator("#qnote.parchment.open")).to_be_visible()
         expect_(pg.locator("#qnTitle")).to_have_text("Quest 1: The Trial")
         expect_(pg.locator("#qnText")).to_contain_text("You have learned well, my friends.")
@@ -301,10 +306,14 @@ def test_armor_found_mid_quest_is_put_on_from_the_hero_popup(page, live_server):
 
 
 def close_ending(page) -> None:
-    """The ending scroll end_quest puts up stays until clicked (the players read it before the armory)."""
+    """The ending scroll end_quest puts up stays until clicked (the players read it before the armory). Then the
+    quest book opens by itself (issue #69); close it too, as a player going to the armory first would."""
     sync_api.expect(page.locator("#qnote.ending")).to_be_visible()
     page.locator("#qnote").click()
     sync_api.expect(page.locator("#qnote")).to_be_hidden()
+    sync_api.expect(page.locator("#qbModal")).to_be_visible()
+    page.locator("#qbClose").click()
+    sync_api.expect(page.locator("#qbModal")).to_be_hidden()
 
 
 def test_armory_between_quests(page, live_server):
@@ -324,6 +333,36 @@ def test_armory_between_quests(page, live_server):
     expect(page.locator('#armoryModal button[data-buy="Plate Mail"]')).to_be_disabled()
     campaign = mcp_call(live_server.mcp_url, "get_campaign", {})
     assert campaign["heroes"]["barbarian"]["armor"] == ["Helmet"] and campaign["completed"] == [1]
+
+
+def test_the_quest_book_starts_the_next_quest_between_quests(page, live_server):
+    """Issue #69: when a quest ends, the quest book opens once its scroll is read: Quest 1 done, Quest 2 next with
+    Start, later quests locked, the party's gold at a glance. Start sets up Quest 2 with the campaign's heroes."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    page.locator("#menuBtn").click()                                  # mid-quest it can be read, not started from
+    page.locator("#tsBook").click()
+    expect(page.locator("#qbSub")).to_have_text("Quest 1 is in progress.")
+    expect(page.locator("#qbBody [data-start]")).to_have_count(0)
+    page.locator("#qbClose").click()
+    assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
+    expect(page.locator("#qnote.ending")).to_be_visible()
+    page.locator("#qnote").click()
+    book = page.locator("#qbModal")
+    expect(book).to_be_visible()
+    rows = book.locator(".qb-q")
+    expect(rows).to_have_count(14)
+    expect(rows.nth(0)).to_contain_text("Completed")
+    expect(rows.nth(1)).to_contain_text("The Rescue of Sir Ragnar")
+    expect(rows.nth(1)).to_contain_text("Next quest")
+    expect(rows.nth(2)).to_contain_text("Locked")
+    expect(book.locator("[data-start]")).to_have_count(1)
+    expect(book.locator(".qb-hero")).to_have_count(4)
+    expect(book.locator(".qb-hero").first).to_contain_text("gold")
+    book.locator("[data-start='2']").click()
+    expect(book).to_be_hidden()
+    expect(page.locator("#qnTitle")).to_have_text("Quest 2: The Rescue of Sir Ragnar")   # its parchment
+    page.wait_for_function("S.quest === 2 && S.phase === 'heroes'")
 
 
 def test_the_armory_filters_by_use_and_what_the_hero_can_buy(page, live_server):
@@ -377,6 +416,7 @@ def test_the_ending_scroll_shows_when_claude_ends_the_quest(page, live_server):
     expect(page.locator("#qnote")).to_be_visible()                    # no auto-close
     page.locator("#qnote").click()
     expect(page.locator("#qnote")).to_be_hidden()
+    page.locator("#qbClose").click()                                  # the quest book opened by itself (#69)
     page.locator("#lastNoteBtn").click()                              # it can be read again
     expect(page.locator("#qnLines li")).to_have_count(1)
 
@@ -1030,25 +1070,148 @@ def test_the_server_voice_reads_the_story_and_speaks_for_zargon(page, live_serve
     assert page.evaluate("window.__said || []") == []
 
 
-@pytest.mark.slots
-def test_an_open_board_follows_a_switch_of_campaign_and_back(page, live_server):
-    """Issue #66: opening another campaign sends every board its game, and switching back to the first works
-    though its game/state may have a lower version than the one the board last saw (the board starts over)."""
+def post_json(base: str, path: str, body: dict | None = None, method: str = "POST") -> dict:
+    """A JSON request to the test server (the campaign endpoints, hqgm.server /api/campaigns)."""
+    import urllib.error
     import urllib.request
-
-    def post(path: str, body: dict | None = None) -> dict:
-        req = urllib.request.Request(live_server.url + path.lstrip("/"), data=json.dumps(body or {}).encode(),
-                                     headers={"Content-Type": "application/json"}, method="POST")
+    data = json.dumps(body).encode() if body is not None else (b"{}" if method == "POST" else None)
+    req = urllib.request.Request(base + path.lstrip("/"), data=data, headers={"Content-Type": "application/json"},
+                                 method=method)
+    try:
         with urllib.request.urlopen(req) as r:
             return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read())
 
+
+@pytest.mark.slots
+def test_an_open_board_follows_a_switch_of_campaign_and_back(page, live_server):
+    """Issues #66 and #67: opening another campaign reloads every open board with the new game (so nothing of the
+    old game replays, and the new campaign's parchment opens), and switching back to the first works though its
+    game/state has a lower version than the one the board last saw. A board in the game stays past the title."""
+    expect = sync_api.expect
     page.wait_for_function("S && S.order.length === 4")
     for hero in ("Dwarf", "Elf", "Wizard"):             # push the first game's version well past a new game's
         end_turn_and_expect(page, hero)
-    first_version = page.evaluate("ui.Sver")
-    assert post("/api/campaigns", {"name": "Pair", "party": ["elf", "wizard"]})["ok"]
+    assert post_json(live_server.url, "/api/campaigns", {"name": "Pair", "party": ["elf", "wizard"]})["ok"]
+    expect(page.locator("#qnote.parchment.open")).to_be_visible()        # the new campaign's parchment, after the reload
+    expect(page.locator("#title")).to_be_hidden()
     page.wait_for_function("S && S.order.join() === 'elf,wizard'")
-    assert page.evaluate("ui.Sver") < first_version
-    assert post("/api/campaigns/my-campaign/open")["ok"]
+    page.locator("#qnote").click()
+    assert post_json(live_server.url, "/api/campaigns/my-campaign/open")["ok"]
+    expect(page.locator("#banner")).to_contain_text("Wizard's turn")
     page.wait_for_function("S && S.order.length === 4 && S.active === 'wizard'")
 
+
+@pytest.mark.slots
+def test_the_title_screen_loads_starts_and_deletes_campaigns(page, live_server):
+    """Issues #67 and #68: the menu button brings back the title screen; New campaign walks through the quest
+    book, the party (picked from hero cards, in turn order) and a name, then goes into the new campaign; Load
+    lists every campaign with its party and progress and switches to one; Delete asks first, refuses the open
+    campaign and keeps a copy in saves/deleted/."""
+    expect = sync_api.expect
+    page.locator("#menuBtn").click()
+    expect(page.locator("#title")).to_be_visible()
+    expect(page.locator("#tsContinueSub")).to_have_text("My campaign · Quest 1: The Trial")
+    page.locator("#tsNew").click()
+    expect(page.locator(".nc-book[aria-pressed=true]")).to_contain_text("The Quest Book")
+    expect(page.locator(".nc-book")).to_contain_text("quests ready")
+    page.locator("#ncNext").click()
+    heroes = page.locator(".nc-hero")
+    expect(heroes).to_have_count(4)
+    expect(page.locator(".nc-hero[aria-pressed=true]")).to_have_count(4)  # the four base heroes, to start with
+    expect(page.locator(".nc-hero[data-hero=barbarian]")).to_contain_text("Body 8")
+    for hid in ("barbarian", "dwarf"):                                     # leave two out
+        page.locator(f".nc-hero[data-hero={hid}]").click()
+    expect(page.locator(".nc-order li")).to_have_count(2)
+    page.locator(".nc-order [data-down='0']").click()                     # the Wizard goes first
+    expect(page.locator(".nc-order li").first).to_contain_text("Wizard")
+    page.locator(".nc-hero[data-hero=elf]").click()
+    page.locator(".nc-hero[data-hero=wizard]").click()
+    expect(page.locator("#ncNext")).to_be_disabled()                      # nobody chosen
+    page.locator(".nc-hero[data-hero=wizard]").click()
+    page.locator(".nc-hero[data-hero=elf]").click()
+    page.locator("#ncNext").click()
+    expect(page.locator(".nc-sum")).to_contain_text("Wizard, Elf")
+    page.locator("#ncName").fill("Second run")
+    page.locator("#ncNext").click()
+    expect(page.locator("#qnote.parchment.open")).to_be_visible()        # in the new campaign, past the title
+    expect(page.locator("#title")).to_be_hidden()
+    page.wait_for_function("S && S.order.join() === 'wizard,elf' && S.active === 'wizard'")
+    page.locator("#qnote").click()
+
+    page.locator("#menuBtn").click()
+    expect(page.locator("#tsContinueSub")).to_contain_text("Second run")
+    page.locator("#tsLoadBtn").click()
+    slots = page.locator("#tsSlots .ts-slot")
+    expect(slots).to_have_count(2)
+    expect(slots.first).to_contain_text("Second run")
+    expect(slots.first).to_contain_text("Open now")
+    expect(slots.first.locator(".ts-del")).to_have_count(0)               # the open campaign cannot be deleted
+    expect(slots.first.locator(".ts-pt")).to_have_count(2)
+    expect(slots.nth(1)).to_contain_text("The Quest Book · 0 quests completed · Quest 1: The Trial")
+    expect(slots.nth(1).locator(".ts-pt")).to_have_count(4)
+
+    # Delete asks first, then moves the folder aside.
+    page.keyboard.press("Escape")
+    expect(page.locator("#tsMenu")).to_be_visible()
+    page.locator("#tsLoadBtn").click()
+    page.locator("#tsSlots [data-load=my-campaign]").click()              # Load switches back
+    expect(page.locator("#title")).to_be_hidden()
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    if page.locator("#qnote.open").is_visible():                       # its parchment, while under 45 s old
+        page.locator("#qnote").click()
+    page.locator("#menuBtn").click()
+    page.locator("#tsLoadBtn").click()
+    delete = page.locator("[data-del=second-run]")
+    delete.click()
+    expect(delete).to_have_text("Click again to delete")
+    assert (live_server.save.parent.parent / "second-run").exists()       # not yet
+    delete.click()
+    expect(page.locator("#tsSlots .ts-slot")).to_have_count(1)
+    expect(page.locator("#tsMsg")).to_contain_text("saves/deleted")
+    kept = list((live_server.save.parent.parent.parent / "deleted").glob("second-run-*"))
+    assert len(kept) == 1 and (kept[0] / "session.json").exists()
+    page.keyboard.press("Escape")
+    page.locator("#tsContinue").click()
+    expect(page.locator("#title")).to_be_hidden()
+
+
+
+
+def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_server):
+    """Issue #70: Settings on the title screen (from the menu, or the in-game 3D panel's All settings) sets the
+    view, the voice, the sound effects and the 3D options. Each applies at once, shows on the in-game controls,
+    and is still set after a reload (stored where it always was)."""
+    expect = sync_api.expect
+    page.locator("#menuBtn").click()
+    page.locator("#tsSettingsBtn").click()
+    expect(page.locator("#tsSettings")).to_be_visible()
+    page.select_option("#stSfx", "0")
+    expect(page.locator("#sfxBtn")).to_have_attribute("data-level", "off")
+    page.locator("#stVoice").check()
+    expect(page.locator("#voiceBtn")).to_have_attribute("aria-pressed", "true")
+    page.select_option("#stWalls", "low")
+    page.locator("#stTorch").uncheck()
+    expect(page.locator("#walls3d")).to_have_value("low")                 # the in-game panel shows the same
+    expect(page.locator("#torch3d")).not_to_be_checked()
+    page.select_option("#stView", "3d")
+    page.wait_for_function("document.body.classList.contains('is3d')")
+    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
+    assert page.evaluate("[b3d.opt.walls, b3d.opt.torches]") == ["low", False]
+
+    page.reload()                                                         # the title was up: it shows again
+    expect(page.locator("#title")).to_be_visible()
+    page.locator("#tsSettingsBtn").click()
+    expect(page.locator("#stView")).to_have_value("3d")
+    expect(page.locator("#stSfx")).to_have_value("0")
+    expect(page.locator("#stVoice")).to_be_checked()
+    expect(page.locator("#stWalls")).to_have_value("low")
+    expect(page.locator("#stTorch")).not_to_be_checked()
+    page.keyboard.press("Escape")
+    page.locator("#tsContinue").click()
+    if page.locator("#qnote.open").is_visible():                          # the parchment, while under 45 s old
+        page.locator("#qnote").click()
+    page.locator("#set3dBtn").click()                                     # the in-game panel's way in
+    page.locator("#set3dAll").click()
+    expect(page.locator("#tsSettings")).to_be_visible()

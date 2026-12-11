@@ -212,7 +212,8 @@ def next_step(state: GameState) -> dict[str, str]:
         return {"do": "resolve", "why": f"the {label(r['hero'])}'s {REQUEST_WORDS.get(r['kind'], r['kind'])} is waiting"}
     phase = state.get("phase")
     if phase == "armory":
-        return {"do": "wait", "why": "between quests: the armory is open; load the next quest when the players are ready"}
+        return {"do": "wait", "why": "between quests: the players shop at the armory and start the next quest from "
+                                    "the board's quest book (load_quest only if they ask you to)"}
     if state.get("pending"):
         return {"do": "wait", "why": "the players roll Defend on the board first"}
     if phase == "zargon":

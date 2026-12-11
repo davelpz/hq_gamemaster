@@ -24,6 +24,7 @@
     <div class="cbx" id="cbx" hidden role="status" aria-live="polite"></div>
     <div class="toast" id="toast" aria-live="assertive"><div class="big"></div><div class="small"></div></div>
     <div class="viewbar" role="group" aria-label="Board view">
+      <button type="button" id="menuBtn" class="menu-btn" title="The title screen: continue, load or start a campaign">&#x2630; Menu</button>
       <button type="button" id="view2dBtn" aria-pressed="true" title="The flat board">2D</button>
       <button type="button" id="view3dBtn" aria-pressed="false" title="The 3D board: click the gold squares, doors and monsters to play; drag to orbit, right-drag to pan, wheel to zoom">3D</button>
       <span class="v3">
@@ -45,6 +46,7 @@
       <label class="chk"><input type="checkbox" id="torch3d" checked> Torchlight</label>
       <label class="chk" title="The camera glides to the hero whose turn it is and keeps them in view as they walk"><input type="checkbox" id="follow3d" checked> Camera follows the hero</label>
       <small>Saved in this browser. The 2D / 3D choice is remembered too.</small>
+      <button type="button" id="set3dAll">All settings</button>
       <small class="ver">Version <span class="app-version" id="appVersion3d"></span></small>
     </div>
   </div>
@@ -77,6 +79,12 @@
     <small class="app-version ver2d" id="appVersion2d" title="The version the server runs"></small>
   </aside>
 </div>
+<!-- The quest book between quests (board/questbook.js, issue #69). -->
+<div class="modal-back" id="qbModal" hidden><div class="modal qb" role="dialog" aria-modal="true" aria-labelledby="qbTitle">
+  <div class="mhead"><div><h2 id="qbTitle">The Quest Book</h2><div class="sub" id="qbSub"></div></div><button type="button" class="x" id="qbClose" aria-label="Close">&#x2715;</button></div>
+  <div class="mbody" id="qbBody"></div>
+  <div class="mfoot"><span class="qb-msg" id="qbMsg" aria-live="polite"></span><button type="button" class="brass" id="qbArmory" hidden>Open the armory</button></div>
+</div></div>
 <div class="modal-back" id="armoryModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-label="The armory" id="armoryModalBody"></div></div>
 <div class="modal-back" id="spellModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-label="Cast a spell" id="spellModalBody"></div></div>
 <div class="modal-back" id="dyingModal" hidden><div class="modal dying" role="alertdialog" aria-modal="true" aria-labelledby="dyingTitle" id="dyingModalBody"></div></div>
@@ -90,6 +98,49 @@
     <div class="flip" id="cvFlip"><div class="face back"></div><div class="face front" id="cvFront"></div></div>
     <div class="cv-hint">Click anywhere to close</div>
     <div class="cv-timer" id="cvTimer" hidden><span></span></div>
+  </div>
+</div>
+<!-- The title screen (board/title.js, issue #67): up from the start, so the game never flashes before it. -->
+<div class="title-screen" id="title" role="dialog" aria-modal="true" aria-label="Title screen">
+  <div class="ts-box">
+    <div class="ts-head"><div class="ts-logo">HeroQuest</div><div class="ts-under">The Table &middot; Zargon played by Claude</div></div>
+    <div class="ts-panel ts-menu" id="tsMenu" data-panel="menu">
+      <button type="button" class="ts-item primary" id="tsContinue" hidden>Continue<small id="tsContinueSub"></small></button>
+      <button type="button" class="ts-item" id="tsBook" hidden>Quest book</button>
+      <button type="button" class="ts-item" id="tsNew" hidden>New campaign</button>
+      <button type="button" class="ts-item" id="tsLoadBtn" hidden>Load campaign</button>
+      <button type="button" class="ts-item" id="tsSettingsBtn">Settings</button>
+      <button type="button" class="ts-item" id="tsCreditsBtn">Credits</button>
+    </div>
+    <div class="ts-panel" id="tsLoad" data-panel="load" hidden>
+      <h2>Load campaign</h2>
+      <div class="ts-slots" id="tsSlots"></div>
+      <div class="ts-foot"><button type="button" data-back>Back</button></div>
+    </div>
+    <div class="ts-panel nc" id="tsNewPanel" data-panel="new" hidden>
+      <h2>New campaign</h2>
+      <ol class="nc-steps"><li data-step="book">Quest book</li><li data-step="party">Party</li><li data-step="confirm">Start</li></ol>
+      <div class="nc-body" id="ncBody"></div>
+      <div class="ts-foot"><button type="button" id="ncBack">Cancel</button><button type="button" class="brass" id="ncNext">Next</button></div>
+    </div>
+    <div class="ts-panel st" id="tsSettings" data-panel="settings" hidden>
+      <h2>Settings</h2>
+      <div class="st-body" id="stBody"></div>
+      <div class="ts-foot"><button type="button" data-back>Back</button></div>
+    </div>
+    <div class="ts-panel ts-credits" id="tsCredits" data-panel="credits" hidden>
+      <h2>Credits</h2>
+      <p><b>Zargon</b> is played by Claude (Anthropic), through the table's game tools.</p>
+      <p><b>3D figures, furniture, room dressing and textures</b> were made for this table (image to 3D with Tripo),
+        our own art, not copies of the official miniatures.</p>
+      <p><b>Sound effects</b> are synthesised by the table itself (scripts/make_sfx.py). <b>Voices</b>: Kokoro
+        (Apache 2.0) when installed, otherwise your browser's own voice.</p>
+      <p><b>3D</b>: three.js (MIT). <b>Fonts</b>: Cinzel and Alegreya Sans (SIL Open Font License).</p>
+      <p class="ts-tm">HeroQuest is a trademark of Hasbro. This is an unofficial table for playing your own copy of the
+        game, with its rules, quests and cards; it is not made, endorsed or supported by Hasbro or Avalon Hill.</p>
+      <div class="ts-foot"><button type="button" data-back>Back</button></div>
+    </div>
+    <div class="ts-msg" id="tsMsg" aria-live="polite"></div>
   </div>
 </div>
 <script src="js/hqdb.js"></script>

@@ -95,7 +95,7 @@ $("logToggle").addEventListener("click", () => toggleLog());
 document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() !== "l" || e.ctrlKey || e.altKey || e.metaKey || !document.body.classList.contains("is3d")) return;
   if (e.target.closest && e.target.closest("input, textarea, select")) return;
-  if (document.querySelector(".modal-back:not([hidden]), #qnote:not([hidden]), #cardView:not([hidden])")) return;
+  if (document.querySelector(".modal-back:not([hidden]), #qnote:not([hidden]), #cardView:not([hidden]), #title:not([hidden])")) return;
   toggleLog();
 });
 

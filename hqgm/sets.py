@@ -91,6 +91,23 @@ def quest_file(book: str | None, n: int) -> Path:
     return QUESTS / str(qb.get("folder") or book or BASE) / f"quest{int(n)}.json"
 
 
+def quest_count(book: str | None) -> int:
+    """How many quests of a quest book are transcribed (quest1.json, quest2.json, ... in its folder)."""
+    folder = quest_file(book, 1).parent
+    return len(list(folder.glob("quest*.json"))) if folder.is_dir() else 0
+
+
+def quest_book_size(book: str | None) -> int:
+    """How many quests the printed quest book has (data/sets.json questBook.quests; else the ones transcribed)."""
+    qb = (_sets().get(book or BASE) or {}).get("questBook") or {}
+    return int(qb.get("quests") or quest_count(book))
+
+
+def quests_ready(book: str | None) -> list[int]:
+    """The quests of a book that are transcribed and can be played, in order."""
+    return [n for n in range(1, quest_book_size(book) + 1) if quest_file(book, n).exists()]
+
+
 def quest_book_title(book: str | None) -> str:
     s = _sets().get(book or BASE) or {}
     return str((s.get("questBook") or {}).get("title") or s.get("title") or book)

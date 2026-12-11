@@ -454,3 +454,129 @@ body.is3d .allycard.fallen .nm::after { content: " \2020"; }
 /* the dice step aside when an ally card hangs into their corner */
 body.is3d.has-ally .dice { left: 238px; }
 @media (prefers-reduced-motion: reduce) { body.is3d .allycard.hurt .pt::after { animation: none !important; } }
+
+/* ---------- Title screen (board/title.js, issue #67) ----------
+   Over a dim, blurred view of the game; above the modals and the quest scroll, which wait until Continue. */
+.title-screen { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(ellipse at 50% 40%, rgba(23,20,28,.5), rgba(8,6,12,.86) 72%); backdrop-filter: blur(3px); }
+.title-screen[hidden] { display: none; }
+.ts-box { width: min(680px, 100%); max-height: 100%; display: grid; gap: 22px; justify-items: center; }
+.ts-head { text-align: center; }
+.ts-logo { font-family: var(--f-display); font-weight: 800; font-size: clamp(44px, 8vw, 84px); letter-spacing: .04em; color: var(--brass);
+  text-shadow: 0 2px 0 #5c3a18, 0 6px 28px rgba(0,0,0,.9), 0 0 42px rgba(209,168,76,.25); line-height: 1; }
+.ts-under { margin-top: 8px; font-family: var(--f-display); font-size: 15px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-dim); }
+.ts-panel { width: 100%; display: grid; gap: 10px; }
+.ts-panel[hidden] { display: none; }
+.ts-menu { width: min(340px, 100%); }
+.ts-item { font-family: var(--f-display); font-size: 19px; font-weight: 600; letter-spacing: .05em; padding: 12px 16px;
+  background: rgba(36,31,43,.92); border: 1px solid #5a4e66; border-radius: 8px; display: grid; gap: 2px; }
+.ts-item[hidden] { display: none; }
+.ts-item:hover:not(:disabled) { background: rgba(51,44,60,.95); }
+.ts-item.primary { background: var(--blood); border-color: #a83243; }
+.ts-item small { font-family: var(--f-body); font-size: 13px; font-weight: 500; letter-spacing: 0; color: #f0d9b5; opacity: .9; }
+.ts-item small:empty { display: none; }
+.ts-panel h2 { margin: 0 0 4px; font-family: var(--f-display); font-size: 22px; color: var(--brass); text-align: center; }
+.ts-slots { display: grid; gap: 8px; max-height: min(56vh, 520px); overflow-y: auto; padding-right: 2px; }
+.ts-slot { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 10px 12px;
+  background: rgba(29,27,36,.94); border: 1px solid #4a4155; border-radius: 10px; }
+.ts-slot.open { border-color: var(--brass); }
+.ts-party { display: flex; min-width: 136px; }    /* four portraits: names line up */
+.ts-pt { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; margin-left: -8px;
+  background: var(--c, #555); border: 2px solid #1d1b24; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+.ts-pt:first-child { margin-left: 0; }
+.ts-pt img { width: 100%; height: 100%; object-fit: cover; }
+.ts-pt .init { font-weight: 800; font-size: 16px; color: #fff; text-shadow: 0 1px 2px #000; }
+.ts-name { font-weight: 700; font-size: 17px; }
+.ts-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #231a08; background: var(--brass);
+  border-radius: 4px; padding: 1px 6px; vertical-align: 2px; }
+.ts-meta { font-size: 13px; color: var(--ink-dim); }
+.ts-meta.dim { opacity: .75; }
+.ts-acts { display: grid; gap: 6px; }
+.ts-del { font-size: 13px; padding: 4px 10px; background: transparent; color: var(--ink-dim); }
+.ts-del:hover { color: #ffd3cf; border-color: var(--bad) !important; }
+.ts-none { text-align: center; color: var(--ink-dim); }
+.ts-foot { display: flex; justify-content: center; gap: 10px; margin-top: 6px; }
+.ts-foot button { min-width: 120px; padding: 8px 18px; }
+/* New campaign (board/newcampaign.js, issue #68): quest book, party, start. */
+.nc-steps { display: flex; justify-content: center; gap: 8px; margin: 0 0 4px; padding: 0; list-style: none; counter-reset: st; }
+.nc-steps li { counter-increment: st; font-size: 13px; font-weight: 700; color: var(--ink-dim); padding: 3px 10px; border-radius: 999px; border: 1px solid #4a4155; }
+.nc-steps li::before { content: counter(st) ". "; }
+.nc-steps li.on { color: #231a08; background: var(--brass); border-color: #e7c573; }
+.nc-steps li.done { color: var(--ink); border-color: var(--brass); }
+.nc-body { display: grid; gap: 10px; background: rgba(29,27,36,.94); border: 1px solid #4a4155; border-radius: 10px; padding: 14px 16px;
+  max-height: min(58vh, 560px); overflow-y: auto; }
+.nc-q { margin: 0; font-size: 14px; color: var(--ink-dim); }
+.nc-books { display: grid; gap: 8px; }
+.nc-book { display: grid; gap: 2px; text-align: left; padding: 10px 14px; background: var(--stone-2); }
+.nc-book .nc-bt { font-family: var(--f-display); font-size: 18px; }
+.nc-book small { font-weight: 500; color: var(--ink-dim); }
+.nc-book[aria-pressed="true"], .nc-hero[aria-pressed="true"] { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass) inset; background: #2e2733; }
+.nc-sets { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+.nc-heroes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.nc-hero { position: relative; display: grid; justify-items: center; gap: 3px; padding: 10px 8px; background: var(--stone-2); }
+.nc-hero .nc-hn { font-size: 16px; }
+.nc-hero .nc-role { font-weight: 500; font-size: 12px; color: var(--ink-dim); }
+.nc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; font-size: 12px; font-weight: 500; color: var(--ink-dim); }
+.nc-stats b { color: var(--ink); }
+.nc-hero > .nc-n { position: absolute; top: 6px; left: 6px; }
+.nc-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 12px; font-weight: 800;
+  color: #231a08; background: var(--brass); }
+.ts-pt.big { width: 52px; height: 52px; margin: 0; }
+.nc-order { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.nc-order li { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 8px; background: var(--stone-2); border-radius: 6px; font-weight: 700; }
+.nc-order li.nc-empty { color: var(--ink-dim); font-weight: 500; }
+.nc-mv { margin-left: auto; display: flex; gap: 4px; }
+.nc-mv button { padding: 1px 8px; font-size: 13px; }
+.nc-namel { display: grid; gap: 4px; font-weight: 700; }
+.nc-namel input { font: inherit; font-size: 16px; color: var(--ink); background: var(--stone-2); border: 1px solid #5a4e66; border-radius: 6px; padding: 8px 10px; }
+.nc-sum { display: grid; gap: 4px; font-size: 15px; }
+.nc-sum .dim { display: inline-block; min-width: 170px; color: var(--ink-dim); font-size: 13px; }
+.ts-note { margin: 0; font-size: 13px; color: var(--ink-dim); }
+.ts-credits { width: min(560px, 100%); justify-self: center; font-size: 14px; color: var(--ink); background: rgba(29,27,36,.94);
+  border: 1px solid #4a4155; border-radius: 10px; padding: 16px 20px; }
+.ts-credits p { margin: 0; }
+.ts-credits .ts-tm { font-size: 12px; color: var(--ink-dim); }
+.ts-msg { min-height: 1.2em; font-size: 14px; color: #f0d9b5; text-align: center; }
+/* The menu button on the board's view bar: back to the title screen. */
+.viewbar .menu-btn { margin-right: 6px; }
+
+/* ---------- The quest book between quests (board/questbook.js, issue #69) ---------- */
+.modal.qb { width: min(620px, 100%); }
+.modal.qb .sub { padding-left: 0; }
+.qb-wait { color: var(--ink-dim); margin: 0; }
+.qb-party { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.qb-hero { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; }
+.qb-hn { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.qb-hn .dot { width: 10px; height: 10px; border-radius: 50%; }
+.qb-gold { margin-left: auto; color: var(--brass); font-size: 14px; }
+.qb-kit { display: flex; flex-wrap: wrap; gap: 4px; }
+.qb-kit .dim { color: var(--ink-dim); font-size: 13px; }
+.qb-done { margin: 0; color: var(--brass); font-weight: 700; text-align: center; }
+.qb-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.qb-q { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(255,255,255,.03); min-height: 40px; }
+.qb-n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; background: var(--stone-3); }
+.qb-name { font-weight: 700; }
+.qb-tag { margin-left: auto; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-dim); }
+.qb-q button { padding: 4px 14px; }
+.qb-q.done .qb-n { background: var(--good); color: #10200f; }
+.qb-q.done .qb-tag { color: var(--good); }
+.qb-q.next, .qb-q.here { background: rgba(209,168,76,.12); box-shadow: inset 0 0 0 1px rgba(209,168,76,.5); }
+.qb-q.next .qb-n, .qb-q.here .qb-n { background: var(--brass); color: #231a08; }
+.qb-q.next .qb-tag, .qb-q.here .qb-tag { color: var(--brass); }
+.qb-q.lost .qb-n { background: var(--blood); }
+.qb-q.lost .qb-tag { color: #f0a49d; }
+.qb-q.locked, .qb-q.missing { opacity: .55; }
+.modal.qb .mfoot { justify-content: space-between; align-items: center; gap: 10px; }
+.qb-msg { font-size: 14px; color: #f0d9b5; }
+
+/* ---------- Settings screen (board/settings.js, issue #70) ---------- */
+.ts-panel.st { width: min(520px, 100%); justify-self: center; }
+.st-body { display: grid; gap: 12px; background: rgba(29,27,36,.94); border: 1px solid #4a4155; border-radius: 10px; padding: 14px 18px;
+  max-height: min(60vh, 600px); overflow-y: auto; }
+.st-group { display: grid; gap: 6px; }
+.st-group h3 { margin: 0 0 2px; font-family: var(--f-display); font-size: 15px; color: var(--brass); letter-spacing: .05em; }
+.st-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
+.st-row select { font: inherit; font-size: 14px; color: var(--ink); background: var(--stone-2); border: 1px solid #5a4e66; border-radius: 6px; padding: 4px 8px; min-width: 190px; }
+.st-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brass); }
+#set3dAll { font-size: 13px; padding: 4px 10px; }
+

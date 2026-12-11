@@ -125,6 +125,64 @@ def new_campaign(quest_book: str = sets.BASE, hero_sets: list[str] | None = None
             "history": [], "schemaVersion": CAMPAIGN_SCHEMA}
 
 
+PARTY_MIN, PARTY_MAX = 1, 4      # heroes in a party, each type at most once (Dave, 9 Dec 2026)
+CARD_STATS = ("body", "mind", "attack", "defend")   # what a hero's character card prints
+
+
+def new_campaign_options() -> dict[str, Any]:
+    """What the New campaign screen may offer (issue #68), so the board offers only what :func:`party_refusal`
+    accepts: the quest books (title, quests transcribed), every set with heroes (each hero with the stats on its
+    character card), the party size, and the defaults. Built from the data alone; nothing secret."""
+    books = [{"id": b, "title": sets.quest_book_title(b), "quests": sets.quest_count(b)} for b in sets.quest_books()]
+    hero_sets = []
+    for sid in sets.ids():
+        hs = sets.heroes([sid])
+        if hs:
+            hero_sets.append({"id": sid, "title": sets.get(sid)["title"],
+                              "heroes": [{"id": h, **{k: roster.hero(h).get(k) for k in ("label", "role", *CARD_STATS)}}
+                                         for h in hs]})
+    return {"books": books, "heroSets": hero_sets, "party": {"min": PARTY_MIN, "max": PARTY_MAX},
+            "default": {"questBook": sets.BASE, "heroSets": [sets.BASE], "party": roster.default_party([sets.BASE])}}
+
+
+def quest_book_status(campaign: Campaign | None, size: int, ready: list[int]) -> dict[str, Any]:
+    """Where the party stands in its quest book (issue #69): each quest's status, the next quest and the lost
+    ones that may be played again. ``size``: the quests in the printed book; ``ready``: those transcribed.
+
+    Dave (9 Dec 2026): only the next quest in the book can be started, plus a replay of a quest the party lost.
+    The next quest follows the highest quest played, won or lost, so a party that loses Quest 3 may go on to
+    Quest 4 or try 3 again. Statuses: "done" (won), "next", "lost" (may be replayed), "locked", and "missing"
+    (not transcribed yet: it cannot be played, whatever else it would be)."""
+    c = campaign or {}
+    done = set(c.get("completed") or [])
+    history = list(c.get("history") or [])
+    played = done | {int(h["quest"]) for h in history if h.get("quest") is not None}
+    lost = {int(h["quest"]) for h in history if h.get("outcome") != "won" and h.get("quest") is not None} - done
+    nxt = max(played, default=0) + 1
+    quests = []
+    for n in range(1, size + 1):
+        status = "done" if n in done else "next" if n == nxt else "lost" if n in lost else "locked"
+        if n not in ready and status != "done":
+            status = "missing"
+        quests.append({"n": n, "status": status})
+    return {"quests": quests, "next": nxt if nxt in ready else None,
+            "replay": sorted(n for n in lost if n in ready), "finished": nxt > size}
+
+
+def quest_start_refusal(campaign: Campaign | None, phase: str | None, n: Any, size: int, ready: list[int]) -> str | None:
+    """Why the board may not start quest ``n`` now (None: it may): only between quests, and only the next quest
+    of the book or one the party lost (:func:`quest_book_status`). Claude's load_quest is not held to this."""
+    if phase not in ("armory", "over"):
+        return "A quest is in progress. It has to end (Claude ends it) before the next one starts."
+    status = quest_book_status(campaign, size, ready)
+    allowed = ([status["next"]] if status["next"] else []) + status["replay"]
+    if not isinstance(n, int) or n not in allowed:
+        what = (f"quest {', '.join(map(str, allowed))}" if allowed
+                else "no quest (the book is done, or the next one is not ready yet)")
+        return f"Quest {n} cannot be started now. The quest book offers {what}."
+    return None
+
+
 def party_refusal(quest_book: Any, hero_sets: Any, party: Any) -> str | None:
     """Why a new campaign's choices cannot be played (None: they can): a quest book that is a set with one,
     hero sets that exist, and 1 to 4 different heroes from those sets (Dave, 9 Dec 2026)."""
@@ -134,8 +192,8 @@ def party_refusal(quest_book: Any, hero_sets: Any, party: Any) -> str | None:
         return f"heroSets must be a list of sets from {', '.join(sets.ids())}."
     if party is None:
         return None
-    if not isinstance(party, list) or not 1 <= len(party) <= 4 or len(set(party)) != len(party):
-        return "party must be 1 to 4 different heroes, in turn order."
+    if not isinstance(party, list) or not PARTY_MIN <= len(party) <= PARTY_MAX or len(set(party)) != len(party):
+        return f"party must be {PARTY_MIN} to {PARTY_MAX} different heroes, in turn order."
     allowed = sets.heroes(hero_sets)
     stray = [h for h in party if h not in allowed]
     if stray:

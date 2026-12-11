@@ -105,14 +105,18 @@ function setSfxBtn() {
   b.title = `Sound effects: ${LEVEL_NAMES[level]}. Click for ${LEVEL_NAMES[(level + 1) % LEVELS.length]}`;
 }
 const sfxBtn = $("sfxBtn");
-if (sfxBtn) sfxBtn.addEventListener("click", () => {
-  level = (level + 1) % LEVELS.length;
+// Set the level (0 Off to 3 High): the die button cycles it, the Settings screen (issue #70) picks one.
+function setSfxLevel(n) {
+  if (LEVELS[n] === undefined) return;
+  level = n;
   try { localStorage.setItem(KEY, String(level)); } catch (e) {}
   unlock();
   if (master) master.gain.value = LEVELS[level];
   setSfxBtn();
   if (level) sfx("dice", { gain: 0.8, rate: 1 });   // a sample at the new volume
-});
+}
+if (sfxBtn) sfxBtn.addEventListener("click", () => setSfxLevel((level + 1) % LEVELS.length));
 setSfxBtn();
+const sfxLevel = () => level;
 
-export { checkSfx, sfx, steps };
+export { checkSfx, LEVEL_NAMES as SFX_LEVELS, setSfxLevel, sfx, sfxLevel, steps };

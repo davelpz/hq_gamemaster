@@ -160,3 +160,65 @@ def test_nothing_hidden_reaches_the_browser_through_the_campaign_screens(tmp_pat
         assert set(made["slot"]) == {"slug", "name", "created", "lastPlayed"}
         ws.send_json({"op": "sub", "id": 1, "path": "zargon/quest1"})        # the quest map stays private
         assert ws.receive_json()["code"] == "permission-denied"
+
+
+# ----- the Load screen and delete (issue #67) -----
+
+def test_the_load_list_shows_each_campaigns_party_and_progress_and_nothing_secret(tmp_path):
+    old_save(tmp_path)
+    with TestClient(create_app(saves_dir=tmp_path)) as c:
+        c.post("/api/campaigns", json={"name": "Pair", "party": ["elf", "wizard"]})
+        slots = {s["slug"]: s for s in c.get("/api/campaigns").json()["slots"]}
+        assert slots["pair"]["party"] == ["elf", "wizard"] and slots["pair"]["completed"] == 0
+        assert slots["my-campaign"]["quest"] == {"n": 1, "name": "The Trial"}       # from its save file
+        assert slots["my-campaign"]["questBookTitle"] == "The Quest Book"
+        assert set(slots["pair"]) == {"slug", "name", "created", "lastPlayed", "party", "questBook", "completed",
+                                      "quest", "questBookTitle"}
+        text = json.dumps(slots)
+        for secret in ("notes", "remaining", "monsters", "parchment"):
+            assert secret not in text, secret
+
+
+def test_a_deleted_campaign_is_moved_aside_and_the_open_one_is_kept(tmp_path):
+    with TestClient(create_app(saves_dir=tmp_path)) as c:
+        c.post("/api/campaigns", json={"name": "Spare"})            # open now
+        refused = c.delete("/api/campaigns/spare")
+        assert refused.status_code == 409 and "Load another" in refused.json()["message"]
+        assert c.delete("/api/campaigns/nope").status_code == 404
+        c.post("/api/campaigns/my-campaign/open")
+        assert c.delete("/api/campaigns/spare").json()["ok"]
+        assert [s["slug"] for s in c.get("/api/campaigns").json()["slots"]] == ["my-campaign"]
+    kept = list((tmp_path / "deleted").glob("spare-*"))
+    assert len(kept) == 1 and (kept[0] / "session.json").exists()
+    assert not (tmp_path / "campaigns" / "spare").exists()
+
+
+def test_deleting_the_slot_played_last_forgets_it(tmp_path):
+    slots = Slots(tmp_path)
+    a = slots.create("A")
+    slots.played(a["slug"])
+    assert slots.delete(a["slug"]) and slots.index()["last"] is None and slots.delete(a["slug"]) is None
+
+
+def test_a_new_campaign_is_set_up_from_the_screens_choices(tmp_path):
+    """Issue #68: GET /api/campaigns/new offers the choices; POST /api/campaigns makes the campaign document from
+    them and sets up the quest book's first quest in that turn order, ready for Claude."""
+    with TestClient(create_app(saves_dir=tmp_path)) as c:
+        opts = c.get("/api/campaigns/new").json()
+        assert opts["ok"] and opts["books"][0]["id"] == "base"
+        made = c.post("/api/campaigns", json={"name": "Duo", "questBook": "base", "heroSets": ["base"],
+                                              "party": ["wizard", "dwarf"]}).json()
+        assert made["ok"]
+        store = c.app.state.store
+        campaign, state = store.get("campaign").data, store.get("game/state").data
+        assert campaign["party"] == ["wizard", "dwarf"] and set(campaign["heroes"]) == {"wizard", "dwarf"}
+        assert (campaign["questBook"], campaign["heroSets"]) == ("base", ["base"])
+        assert state["quest"] == 1 and state["order"] == ["wizard", "dwarf"] and state["active"] == "wizard"
+        assert store.get("zargon/quest1") is not None                     # the map, for Claude
+        situation = c.portal.call(zg.get_situation, store)
+        assert situation["campaign"]["name"] == "Duo" and situation["next"]["do"] == "wait"
+        for bad in ({"party": []}, {"party": ["wizard", "wizard"]}, {"party": ["rogue"]}, {"questBook": "nope"}):
+            assert c.post("/api/campaigns", json=bad).status_code == 400, bad
+    with TestClient(create_app(tmp_path / "one.json")) as c:
+        assert c.get("/api/campaigns/new").status_code == 409
+

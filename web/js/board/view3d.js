@@ -137,7 +137,7 @@ function picked(p) {
 document.addEventListener("keydown", e => {
   if (mode !== "3d" || !view || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.target.closest && e.target.closest("input, textarea, select")) return;
-  if (document.querySelector(".modal-back:not([hidden]), #qnote:not([hidden]), #cardView:not([hidden])")) return;
+  if (document.querySelector(".modal-back:not([hidden]), #qnote:not([hidden]), #cardView:not([hidden]), #title:not([hidden])")) return;
   const k = e.key.toLowerCase();
   if (k === "q") view.orbitBy(-Math.PI / 4);
   else if (k === "e") view.orbitBy(Math.PI / 4);
@@ -164,15 +164,19 @@ function showSettings(on) {
 function saveSetting(key, value) {
   settings[key] = value;
   store.set(SETTINGS_KEY, JSON.stringify(settings));
+  showSettingValues();                    // the panel follows a change made on the Settings screen (board/settings.js)
   if (!view) return;
   if (key === "gfx") view.setGraphics(value); else view.setOption(key, value);
 }
-$("gfx3d").value = settings.gfx;
-$("walls3d").value = settings.walls;
-$("cam3d").value = String(settings.camSpeed);
-$("torch3d").checked = settings.torches;
-$("tex3d").value = settings.tex;
-$("follow3d").checked = settings.follow;
+function showSettingValues() {
+  $("gfx3d").value = settings.gfx;
+  $("walls3d").value = settings.walls;
+  $("cam3d").value = String(settings.camSpeed);
+  $("torch3d").checked = settings.torches;
+  $("tex3d").value = settings.tex;
+  $("follow3d").checked = settings.follow;
+}
+showSettingValues();
 $("gfx3d").addEventListener("change", e => saveSetting("gfx", e.target.value));
 $("walls3d").addEventListener("change", e => saveSetting("walls", e.target.value));
 $("cam3d").addEventListener("change", e => saveSetting("camSpeed", Number(e.target.value)));
@@ -189,4 +193,9 @@ document.addEventListener("pointerdown", e => {
 if (!hasWebGL2) { $("view3dBtn").disabled = true; $("view3dBtn").title = "This browser has no WebGL 2 (check that hardware acceleration is on)"; }
 setMode(mode, false);
 
-export { fx3d, render3d };
+// For the Settings screen (board/settings.js, issue #70): the view and the 3D options, read and set here so they
+// are stored where they always were.
+const viewMode = () => mode;
+const settings3d = () => ({ ...settings });
+
+export { fx3d, hasWebGL2, render3d, saveSetting, setMode, settings3d, viewMode };
