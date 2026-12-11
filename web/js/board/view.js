@@ -5,8 +5,6 @@ import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, 
 import { KEYS, markKey } from "./keys.js";
 import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
 import { openHero, openHeroId } from "./hero.js";
-import { openArmory } from "./armory.js";
-import { openQuestBook } from "./questbook.js";
 import { openSpells } from "./spells.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
 import { render } from "./main.js";
@@ -299,10 +297,10 @@ function renderSide() {
       : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Zargon's turn. Type go in Claude. The board updates when the monsters move.</div>`;
   } else if (S.phase === "armory") {
     b.className = "banner";
-    b.innerHTML = `<div class="eyebrow">Between quests</div><div class="who">The armory is open</div><div class="what">Spend your gold on weapons and armor, then start the next quest from the quest book.</div>`;
+    b.innerHTML = `<div class="eyebrow">Between quests</div><div class="who">The armory is open</div><div class="what">Spend your gold in the armory, then start the next quest from the quest book (both in the Menu).</div>`;
   } else {
     b.className = "banner zargon";
-    b.innerHTML = `<div class="who">Quest over</div><div class="what">Ask Claude to end the quest (end_quest), or restart it.</div>`;
+    b.innerHTML = `<div class="who">Quest over</div><div class="what">Ask Claude to end the quest (end_quest), or restart it from the Menu.</div>`;
   }
   sweepBanner();
   // pending defends
@@ -332,13 +330,8 @@ function renderSide() {
   const freeze = is3d && ui.busy && live.children.length;
   if (freeze) live.querySelectorAll("button").forEach(x => { x.disabled = true; });
   const a = freeze ? document.createElement("div") : live; if (!freeze) a.innerHTML = ""; let hint = "";
-  if (S.phase === "armory") {
-    const x = document.createElement("button"); x.type = "button"; x.className = "brass wide"; x.innerHTML = actionIcon("armory") + "<span>Open the armory</span>";
-    x.addEventListener("click", () => openArmory()); a.appendChild(x);
-    const q = document.createElement("button"); q.type = "button"; q.className = "primary wide"; q.id = "questBookBtn";
-    q.innerHTML = "<span>Quest book: start the next quest</span>";
-    q.addEventListener("click", () => openQuestBook()); a.appendChild(q);
-  }
+  // Between quests (phase "armory") the board shows no buttons: the armory and the quest book are on the title
+  // screen, which is up then (board/questbook.js checkQuestBook, board/title.js).
   if (S.phase === "heroes" && !pend.length) {
     const t = S.turn, hh = S.heroes[S.active], to = TOPT() || {};
     const near = (to.near || []).map(id => S.monsters[id]).filter(Boolean);

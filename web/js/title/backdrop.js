@@ -14,6 +14,7 @@
 // What it does not own: the menu, its panels or what they do (js/board/title.js), or the 3D scenes (title/stage.js).
 
 import { start, stop } from "./stage.js";
+import { coverBoard } from "../board/view3d.js";
 
 const TITLE_STYLES = [["hall", "The Hall"], ["gaze", "Zargon's Gaze"], ["plain", "Plain (no 3D)"]];
 const KEY = "hq.titleStyle";
@@ -42,8 +43,9 @@ async function apply(v) {
   show(v);
   // The entrance (the logo rises, then the menu comes in) plays again each time the look changes.
   t.classList.remove("ts-enter"); void t.offsetWidth; t.classList.add("ts-enter");
-  if (v === "plain") { stop(); return; }
-  if (!(await start(v, t.querySelector(".ts-stage"))) && titleStyle() === v) show("plain");   // no WebGL
+  if (v === "plain") { stop(); coverBoard(false); return; }
+  coverBoard(true);                                   // the board's 3D view rests while the title's scene plays
+  if (!(await start(v, t.querySelector(".ts-stage"))) && titleStyle() === v) { show("plain"); coverBoard(false); }   // no WebGL
 }
 
 // The Settings screen: change the look (it changes behind the Settings panel at once).
@@ -51,7 +53,7 @@ function setTitleStyle(v) { store.set(v); if (!title().hidden) apply(v); }
 
 // title.js calls these when the title screen shows and closes, and when it changes panel.
 function titleShown() { scaffold(); apply(titleStyle()); }
-function titleHidden() { stop(); }
+function titleHidden() { stop(); coverBoard(false); }
 function titlePanel(name) { title().dataset.panel = name; }
 
 export { setTitleStyle, TITLE_STYLES, titleHidden, titlePanel, titleShown, titleStyle };

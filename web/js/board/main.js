@@ -5,7 +5,7 @@ import { renderBoard, renderDice, renderSide } from "./view.js";
 import { checkNote, checkReveal, closeCard, closeNote, onDeck } from "./cards.js";
 import { checkSpeech, combatLine, say } from "./voice.js";
 import { closeHero, openHeroId } from "./hero.js";
-import { armoryOpen, closeArmory, loadArmoryCards, renderArmory } from "./armory.js";
+import { armoryOpen, loadArmoryCards, renderArmory } from "./armory.js";
 import { closeSpells, spellPick } from "./spells.js";
 import { checkFx, checkHeroFx, fxBusy, fxQ, maybeResume, toast } from "./fx.js";
 import { moveHero, openDoor } from "./turn.js";
@@ -14,7 +14,7 @@ import { render3d } from "./view3d.js";
 import { checkDying } from "./dying.js";
 import { checkSfx, sfx } from "./sfx.js";
 import { bootTitle, titleEscape, titleGame } from "./title.js";
-import { checkQuestBook, closeQuestBook, questBookOpen } from "./questbook.js";
+import { checkQuestBook } from "./questbook.js";
 
 // No browser menu on a right-click (Dave, 10 Dec 2026): the board is a game screen, and a stray right-click on the
 // action bar or a card opened "Save Page As..." over the game. The 3D canvas already used right-drag to pan
@@ -26,7 +26,7 @@ document.addEventListener("contextmenu", e => {
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (ui.title) { titleEscape(); return; }
-  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (questBookOpen()) closeQuestBook(); else if (spellPick) closeSpells(); else if (armoryOpen) closeArmory(); else if (openHeroId) closeHero();
+  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (spellPick) closeSpells(); else if (openHeroId) closeHero();
 });
 
 function render() {
@@ -57,21 +57,16 @@ function render() {
   ui.lastRound = S.round || 1; ui.lastPhase = S.phase;
 }
 
-// ---------- Restart ----------
-// The server builds the starting state (hqgm/rules/intents.py: new_game): it holds the hero stats and
-// the quest map, and reveals the stairway room.
+// ---------- A new game ----------
+// The server builds the starting state (hqgm/rules/intents.py: new_game): it holds the hero stats and the quest map,
+// and reveals the stairway room. Used when there is no game at all; Restart quest is on the title screen's menu
+// (board/title.js).
 async function newGame() {
   ui.busy = true;
   const ok = await act("new_game", {});
   ui.busy = false;
   if (ok) { ui.selected = null; render(); }
 }
-$("resetBtn").addEventListener("click", () => {
-  if (!ui.db) return;
-  if (!ui.resetArmed) { ui.resetArmed = true; $("resetBtn").textContent = "Click again to restart"; setTimeout(() => { ui.resetArmed = false; $("resetBtn").textContent = "Restart quest"; }, 4000); return; }
-  ui.resetArmed = false; $("resetBtn").textContent = "Restart quest";
-  newGame();
-});
 window.addEventListener("hashchange", render);
 
 // ---------- Boot ----------

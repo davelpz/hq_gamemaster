@@ -1,5 +1,6 @@
-// board/title.js: The title screen (issue #67): Continue, New campaign, Load campaign, Credits, over a dim view of
-// the game. A menu button on the board brings it back.
+// board/title.js: The title screen (issue #67): Continue, Quest book, New campaign, Load campaign, Settings, Credits,
+// each choice but Continue a panel of its own on the title screen (the Quest book's drawing is board/questbook.js).
+// A menu button on the board brings it back.
 //
 // What it owns: showing and hiding the title screen and its panels, the Load list (one card per campaign save
 // slot, from /api/campaigns) and deleting a slot (two clicks; the server keeps the folder in saves/deleted/). The
@@ -11,9 +12,10 @@
 // to the game (sessionStorage "hq.inGame"), so Ctrl+F5 after an update does not stop at the title. The owner's
 // #zargon view never shows it. While it is up the board still draws behind it, but nothing pops up or speaks
 // (main.js render() checks ui.title).
-import { $, esc, HERO_META, peek, S, ui } from "./core.js";
+import { $, act, esc, HERO_META, peek, S, ui } from "./core.js";
+import { closeArmory, openArmory } from "./armory.js";
 import { newCampaignBack, openNewCampaign } from "./newcampaign.js";
-import { openQuestBook } from "./questbook.js";
+import { openQuestBook, setTitleBook } from "./questbook.js";
 import { drawSettings } from "./settings.js";
 import { titleHidden, titlePanel, titleShown } from "../title/backdrop.js";
 
@@ -35,8 +37,11 @@ function showTitle(which = "menu") {
   panel(which);
   refresh();
 }
-function closeTitle() {
+function closeTitle(force = false) {
   if (!S) return;                                     // nothing to go back to yet
+  // Between quests the board is not used: stay on the title. force: a quest was just started or restarted (its
+  // new game/state may not have arrived yet).
+  if (between() && !force && !peek()) { panel("menu"); return; }
   ui.title = false;
   session.set(IN_GAME, "1");
   $("title").hidden = true;
@@ -52,7 +57,11 @@ function panel(name) {
   if (name === "new") openNewCampaign({ say: t => { $("tsMsg").textContent = t; },
                                         started: on => session.set(IN_GAME, on ? "1" : null) });
   if (name === "settings") drawSettings();
-  if (name === "load" || name === "credits" || name === "settings") document.querySelector(`#title .ts-panel[data-panel="${name}"] [data-back]`).focus();
+  if (name === "book") openQuestBook({ back: () => panel("menu"), done: () => closeTitle(true) });   // the armory is on the menu
+  if (name === "armory") openArmory(); else closeArmory();
+  // Back on the menu: Enter plays on (Continue, or between quests the Quest book), not the hidden Back button.
+  if (name === "menu" && S) (between() ? $("tsBook") : $("tsContinue")).focus();
+  if (name === "load" || name === "credits" || name === "settings" || name === "book" || name === "armory") document.querySelector(`#title .ts-panel[data-panel="${name}"] [data-back]`).focus();
 }
 
 // ---------- the campaigns ----------
@@ -69,14 +78,24 @@ function questLine(c) {
   const q = c && c.quest;
   return q && q.n ? `Quest ${q.n}${q.name ? ": " + q.name : ""}` : "";
 }
+// Between quests (game/state phase "armory") there is no quest to go back to: the menu leads with the Quest book
+// (start the next quest) and the Armory, and Continue and Restart quest are hidden. During a quest Continue leads.
+const between = () => !!S && S.phase === "armory";
 function renderMenu() {
   const cur = current();
   const line = cur ? [cur.name, questLine(cur)].filter(Boolean).join(" · ")
     : S && S.board ? `Quest ${S.board.quest}: ${S.board.name}` : "";
-  $("tsContinue").hidden = $("tsBook").hidden = !S;
+  $("tsContinue").hidden = !S || between();
+  $("tsBook").hidden = !S;
+  $("tsBook").classList.toggle("primary", between());
+  $("tsArmoryBtn").hidden = !between();
+  $("tsBookSub").textContent = between() ? "Start the next quest" : "";
+  $("tsRestart").hidden = !S || between() || !S.board;
   $("tsContinueSub").textContent = line;
-  // Enter plays on: Continue takes the focus once it is there, unless the player already moved it.
-  if (S && !$("tsMenu").hidden && !$("title").contains(document.activeElement)) $("tsContinue").focus();
+  // Enter plays on: Continue (or between quests the Quest book) takes the focus once it is there, unless the
+  // player already moved it.
+  const lead = between() ? $("tsBook") : $("tsContinue");
+  if (S && !$("tsMenu").hidden && !$("title").contains(document.activeElement)) lead.focus();
   // One save file (--save): no slots, so nothing to start or load.
   $("tsNew").hidden = $("tsLoadBtn").hidden = campaigns === null;
 }
@@ -139,9 +158,9 @@ async function deleteCampaign(slug) {
 }
 
 // ---------- wiring ----------
-$("tsContinue").addEventListener("click", closeTitle);
+$("tsContinue").addEventListener("click", () => closeTitle());
 $("tsNew").addEventListener("click", () => panel("new"));
-$("tsBook").addEventListener("click", () => { closeTitle(); openQuestBook(); });
+$("tsBook").addEventListener("click", () => panel("book"));
 $("tsLoadBtn").addEventListener("click", () => { panel("load"); refresh(); });
 $("tsCreditsBtn").addEventListener("click", () => panel("credits"));
 $("tsSettingsBtn").addEventListener("click", () => panel("settings"));
@@ -153,13 +172,37 @@ $("tsSlots").addEventListener("click", e => {
 });
 $("ncBack").addEventListener("click", () => { if (!newCampaignBack()) panel("menu"); });
 $("menuBtn").addEventListener("click", () => showTitle());
+$("tsArmoryBtn").addEventListener("click", () => panel("armory"));
+// The game's way to the title screen between quests (board/questbook.js): at the quest book, or at the menu.
+setTitleBook(() => showTitle("book"), () => showTitle());
+
+// Restart quest (moved here from the board's footer, Dave, 11 Dec 2026: not part of playing, and easy to hit there
+// by accident). Two clicks, like deleting a campaign: the first asks, the second restarts. The server builds the
+// starting state again (the new_game action, hqgm.rules.intents.new_game) and the game goes on from it.
+let restartArmed = false, restartTimer = null;
+const RESTART_SUB = "Back to the start of this quest";
+$("tsRestart").addEventListener("click", async () => {
+  if (!restartArmed) {
+    restartArmed = true;
+    $("tsRestartSub").textContent = "Click again to restart: the quest begins again";
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => { restartArmed = false; $("tsRestartSub").textContent = RESTART_SUB; }, 4000);
+    return;
+  }
+  restartArmed = false; clearTimeout(restartTimer); $("tsRestartSub").textContent = RESTART_SUB;
+  ui.busy = true;
+  const ok = await act("new_game", {});
+  ui.busy = false;
+  if (ok) { ui.selected = null; closeTitle(true); }
+  else $("tsMsg").textContent = "The quest could not be restarted.";
+});
 
 // Escape: back from a panel to the menu (main.js calls this while the title is up).
 function titleEscape() {
   if (!$("tsNewPanel").hidden && newCampaignBack()) return;    // a step back within New campaign
   if ($("tsMenu").hidden) panel("menu");
 }
-// The game arrived or changed: Continue needs a game to go back to.
+// The game arrived or changed: Continue needs a game to go back to, and between quests the menu changes.
 function titleGame() { if (ui.title) renderMenu(); }
 
 // At load: the title, unless this tab was already playing or this is the owner's peek view.

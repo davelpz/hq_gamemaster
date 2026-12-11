@@ -57,18 +57,12 @@
     </div>
     <div class="footer">
       <span class="status" id="status"></span>
-      <span style="display:flex;gap:6px"><button id="questBtn" type="button" hidden>Quest</button><button id="lastNoteBtn" type="button" hidden>Last note</button><button id="lastCardBtn" type="button" hidden>Last card</button><button id="resetBtn" type="button">Restart quest</button></span>
+      <span style="display:flex;gap:6px"><button id="questBtn" type="button" hidden>Quest</button><button id="lastNoteBtn" type="button" hidden>Last note</button><button id="lastCardBtn" type="button" hidden>Last card</button></span>
     </div>
     <small class="app-version ver2d" id="appVersion2d" title="The version the server runs"></small>
   </aside>
 </div>
 <!-- The quest book between quests (board/questbook.js, issue #69). -->
-<div class="modal-back" id="qbModal" hidden><div class="modal qb" role="dialog" aria-modal="true" aria-labelledby="qbTitle">
-  <div class="mhead"><div><h2 id="qbTitle">The Quest Book</h2><div class="sub" id="qbSub"></div></div><button type="button" class="x" id="qbClose" aria-label="Close">&#x2715;</button></div>
-  <div class="mbody" id="qbBody"></div>
-  <div class="mfoot"><span class="qb-msg" id="qbMsg" aria-live="polite"></span><button type="button" class="brass" id="qbArmory" hidden>Open the armory</button></div>
-</div></div>
-<div class="modal-back" id="armoryModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-label="The armory" id="armoryModalBody"></div></div>
 <div class="modal-back" id="spellModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-label="Cast a spell" id="spellModalBody"></div></div>
 <div class="modal-back" id="dyingModal" hidden><div class="modal dying" role="alertdialog" aria-modal="true" aria-labelledby="dyingTitle" id="dyingModalBody"></div></div>
 <div class="modal-back" id="heroModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="heroModalTitle" id="heroModalBody"></div></div>
@@ -90,11 +84,13 @@
     <small class="app-version ts-ver" id="appVersionTitle" title="The version the server runs"></small>
     <div class="ts-panel ts-menu" id="tsMenu" data-panel="menu">
       <button type="button" class="ts-item primary" id="tsContinue" hidden>Continue<small id="tsContinueSub"></small></button>
-      <button type="button" class="ts-item" id="tsBook" hidden>Quest book</button>
+      <button type="button" class="ts-item" id="tsBook" hidden>Quest book<small id="tsBookSub"></small></button>
+      <button type="button" class="ts-item" id="tsArmoryBtn" hidden>Armory<small>Spend the party's gold</small></button>
       <button type="button" class="ts-item" id="tsNew" hidden>New campaign</button>
       <button type="button" class="ts-item" id="tsLoadBtn" hidden>Load campaign</button>
       <button type="button" class="ts-item" id="tsSettingsBtn">Settings</button>
       <button type="button" class="ts-item" id="tsCreditsBtn">Credits</button>
+      <button type="button" class="ts-item ts-restart" id="tsRestart" hidden>Restart quest<small id="tsRestartSub">Back to the start of this quest</small></button>
     </div>
     <div class="ts-panel" id="tsLoad" data-panel="load" hidden>
       <h2>Load campaign</h2>
@@ -106,6 +102,17 @@
       <ol class="nc-steps"><li data-step="book">Quest book</li><li data-step="party">Party</li><li data-step="confirm">Start</li></ol>
       <div class="nc-body" id="ncBody"></div>
       <div class="ts-foot"><button type="button" id="ncBack">Cancel</button><button type="button" class="brass" id="ncNext">Next</button></div>
+    </div>
+    <div class="ts-panel ts-qb" id="tsBookPanel" data-panel="book" hidden>
+      <h2 id="tsQbTitle">The Quest Book</h2>
+      <div class="ts-sub" id="tsQbSub"></div>
+      <div class="qb-body" id="tsQbBody"></div>
+      <div class="qb-msg ts-qbmsg" id="tsQbMsg" aria-live="polite"></div>
+      <div class="ts-foot"><button type="button" data-back>Back</button></div>
+    </div>
+    <div class="ts-panel ts-armory" id="tsArmoryPanel" data-panel="armory" hidden>
+      <div class="modal in-title" id="armoryBody" role="region" aria-label="The armory"></div>
+      <div class="ts-foot"><button type="button" class="brass" data-back>Done</button></div>
     </div>
     <div class="ts-panel st" id="tsSettings" data-panel="settings" hidden>
       <h2>Settings</h2>

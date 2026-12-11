@@ -527,6 +527,26 @@ body.is3d.has-ally .dice { left: 238px; }
 .arename { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
 .arename label { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
 .arename input { width: 180px; }
+/* The armory's party (a card per hero) and the chosen hero's header. */
+.ar-party { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.ar-hero { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; text-align: left; border-radius: 12px;
+  background: var(--stone-2); border: 1px solid #4a4155; }
+.ar-hero.on { border-color: var(--brass); background: #2e2733; box-shadow: 0 0 0 1px var(--brass) inset, 0 0 18px rgba(209,168,76,.18); }
+.ar-who { display: grid; flex: 1; min-width: 0; line-height: 1.15; }
+.ar-who b { font: 700 16px var(--f-body); color: var(--ink); overflow-wrap: anywhere; }
+.ar-who small { font-size: 12px; color: var(--ink-dim); }
+.ar-gold { font-weight: 800; color: var(--brass); white-space: nowrap; }
+.ar-pt { flex: none; width: 48px; height: 48px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: var(--c, #555); border: 2px solid #1d1b24; box-shadow: 0 0 0 1px rgba(255,255,255,.14); }
+.ar-pt.big { width: 84px; height: 84px; box-shadow: 0 0 0 2px var(--brass), 0 4px 14px rgba(0,0,0,.5); }
+.ar-pt img { width: 100%; height: 100%; object-fit: cover; }
+.ar-pt .init { font: 800 20px var(--f-display); color: #fff; text-shadow: 0 1px 2px #000; }
+.ar-pt.big .init { font-size: 36px; }
+.ar-head { display: flex; align-items: center; gap: 16px; margin: 0 0 14px; }
+.ar-title { display: grid; gap: 4px; min-width: 0; }
+.ar-name { font: 700 28px var(--f-display); color: var(--ink); line-height: 1.1; }
+.ar-sub { font-size: 14px; color: var(--ink-dim); }
+.ar-head .arename { margin: 4px 0 0; }
 /* Shortcut keys (board/keys.js): the key in the corner of its action button, in 2D and in the 3D HUD. */
 #actions button[data-key] { position: relative; }
 #actions .hk { position: absolute; top: 3px; right: 4px; font: 700 9px/1.3 var(--f-body); padding: 0 3px;
@@ -553,8 +573,17 @@ body.is3d.has-ally .dice { left: 238px; }
 .ts-ver { display: block; text-align: center; margin: -6px 0 10px; font-size: 11px; color: var(--ink-dim); opacity: .7; }
 
 /* ---------- The quest book between quests (board/questbook.js, issue #69) ---------- */
-.modal.qb { width: min(620px, 100%); }
-.modal.qb .sub { padding-left: 0; }
+.ts-qb { width: min(620px, 100%); justify-self: center; }
+/* The armory as a title panel: the armory's own styles hang off .modal, so it keeps that class, without the
+   window's frame; wide enough for three cards a row. */
+.ts-armory { width: min(860px, 100%); justify-self: center; }
+.modal.in-title { width: 100%; max-height: min(78vh, 760px); background: transparent; border: 0; box-shadow: none; border-radius: 0; }
+#title:not(.ts-plain):not([data-panel="menu"]) .ts-box:has(.ts-armory:not([hidden])) { width: min(940px, 100%); }
+.ts-restart small { color: var(--ink-dim); }
+#title[data-panel="armory"] .ts-head, #title[data-panel="armory"] .ts-ver { display: none; }   /* room for the shop */      /* the quest book as a title screen panel */
+.ts-qb .ts-sub { text-align: center; color: var(--ink-dim); margin-top: -6px; }
+.ts-qb .qb-body { display: grid; gap: 10px; max-height: min(46vh, 460px); overflow-y: auto; padding-right: 2px; }
+.ts-qbmsg { text-align: center; color: #f0d9b5; min-height: 1.2em; }
 .qb-wait { color: var(--ink-dim); margin: 0; }
 .qb-party { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
 .qb-hero { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; }
@@ -578,7 +607,6 @@ body.is3d.has-ally .dice { left: 238px; }
 .qb-q.lost .qb-n { background: var(--blood); }
 .qb-q.lost .qb-tag { color: #f0a49d; }
 .qb-q.locked, .qb-q.missing { opacity: .55; }
-.modal.qb .mfoot { justify-content: space-between; align-items: center; gap: 10px; }
 .qb-msg { font-size: 14px; color: #f0d9b5; }
 
 /* ---------- Settings screen (board/settings.js, issue #70) ---------- */

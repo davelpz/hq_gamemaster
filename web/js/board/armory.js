@@ -1,5 +1,7 @@
 // board/armory.js: The armory between quests: buying and equipping.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
+// It is a panel of the title screen (Dave, 11 Dec 2026: everything between quests lives on the title screen, the
+// board is for playing a quest): board/title.js shows the panel and calls openArmory; leaving it calls closeArmory.
 import { $, esc, HERO_META, lastActError, S, send, theHero, ui } from "./core.js";
 import { cardThumb, showCard } from "./cards.js";
 import { itemThumb } from "./hero.js";
@@ -28,7 +30,7 @@ async function openArmory(hero) {
   armoryOpen = true; if (hero) armoryHero = hero; if (!S.order.includes(armoryHero)) armoryHero = S.order[0]; armoryMsg = "";
   await loadArmoryCards(); renderArmory();
 }
-function closeArmory() { armoryOpen = false; $("armoryModal").hidden = true; }
+function closeArmory() { armoryOpen = false; }        // the title screen hides the panel
 // Carried things that can be put on or taken up: armory weapons and armor (a fallen friend's, picked up),
 // and the artifact weapons and armor. Potions, tool kits and rings work while carried.
 const ARTIFACT_GEAR = new Set(["Borin's Armor", "Spirit Blade", "Orc's Bane", "Wizard's Staff", "Phantom Blade", "Fortune's Longsword"]);
@@ -42,7 +44,17 @@ function renderArmory() {
   if (!armoryOpen || !armoryCards || !S) return;
   const ch = ((ui.campaignDoc || {}).heroes || {})[armoryHero] || { gold: S.heroes[armoryHero].gold || 0, weapons: [S.heroes[armoryHero].weapon].filter(Boolean), weapon: S.heroes[armoryHero].weapon, armor: [], items: [] };
   const h = S.heroes[armoryHero], hm = HERO_META[armoryHero];
-  const tabs = S.order.map(id => `<button type="button" class="chip school${id === armoryHero ? " on" : ""}" data-ahero="${id}">${HERO_META[id].label} (${(((ui.campaignDoc||{}).heroes||{})[id]||{gold: S.heroes[id].gold||0}).gold}g)</button>`).join("");
+  // The party as cards (Dave, 11 Dec 2026: the names were small chips): portrait, name, class and gold. The portraits
+  // are the 3D models' pictures (ui.portraits, board/view3d.js); without them, the hero's letter on its colour.
+  const goldOf = id => (((ui.campaignDoc || {}).heroes || {})[id] || { gold: S.heroes[id].gold || 0 }).gold || 0;
+  const pic = (id, big = false) => {
+    const m = HERO_META[id];
+    const inner = ui.portraits[id] ? `<img alt="" src="${ui.portraits[id]}">` : `<span class="init">${esc(m.init)}</span>`;
+    return `<span class="ar-pt${big ? " big" : ""}" style="--c:${esc(m.color)}">${inner}</span>`;
+  };
+  const tabs = S.order.map(id => `<button type="button" class="ar-hero${id === armoryHero ? " on" : ""}" data-ahero="${id}"
+      aria-pressed="${id === armoryHero}">${pic(id)}<span class="ar-who"><b>${esc(HERO_META[id].label)}</b>
+      ${HERO_META[id].label !== HERO_META[id].type ? `<small>${esc(HERO_META[id].type)}</small>` : ""}</span><span class="ar-gold">${goldOf(id)}g</span></button>`).join("");
   const ownedWeapons = (ch.weapons || []).map(w => itemThumb(w, `<div class="itemacts">${w === ch.weapon
       ? '<span class="fxchip">In hand</span>' : `<button type="button" class="mini" data-equip="${esc(w)}">Use</button>`}</div>`)).join("");
   const worn = (ch.armor || []).map(a => cardThumb(a, "armory", "", "Worn")).join("");
@@ -61,14 +73,16 @@ function renderArmory() {
   }).join("");
   const filters = ARMORY_KINDS.map(([k, label]) => `<button type="button" class="chip school${k === armoryKind ? " on" : ""}" data-akind="${k}" aria-pressed="${k === armoryKind}">${label}</button>`).join("")
     + `<label class="abuy"><input type="checkbox" data-abuyable ${armoryBuyable ? "checked" : ""}> Only what ${esc(theHero(armoryHero))} can buy</label>`;
-  $("armoryModalBody").innerHTML = `<div class="mhead"><div><h2>The Armory</h2>
-      <div class="sub">Between quests. Gold is shared out as each hero earned it; a hero may own several weapons and fights with one.</div></div>
-      <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
+  $("armoryBody").innerHTML = `<div class="mhead"><div><h2>The Armory</h2>
+      <div class="sub">Between quests. Gold is shared out as each hero earned it; a hero may own several weapons and fights with one.</div></div></div>
     <div class="mbody">
-      <div class="chips" style="margin-bottom:12px">${tabs}</div>
-      <form class="arename" data-rename><label>Name <input id="armoryName" maxlength="20" autocomplete="off"
-        placeholder="${esc(hm.type)}" value="${esc(ch.name || "")}" aria-label="The ${esc(hm.type)}'s name (empty for none)"></label>
-        <button type="submit" class="mini">Rename</button><small class="muted">Empty: known as the ${esc(hm.type)}.</small></form>
+      <div class="ar-party">${tabs}</div>
+      <div class="ar-head">${pic(armoryHero, true)}
+        <div class="ar-title"><div class="ar-name">${esc(hm.label)}</div>
+          <div class="ar-sub">${hm.label !== hm.type ? esc(hm.type) + " · " : ""}<span class="ar-gold">${goldOf(armoryHero)} gold to spend</span></div>
+          <form class="arename" data-rename><input id="armoryName" maxlength="20" autocomplete="off"
+            placeholder="${esc(hm.type)}" value="${esc(ch.name || "")}" aria-label="The ${esc(hm.type)}'s name (empty for none)">
+            <button type="submit" class="mini">Rename</button><small class="muted">Empty: known as the ${esc(hm.type)}.</small></form></div></div>
       <div class="tiles">${["Attack", "Defend", "Body", "Mind"].map((k, i) => `<div class="tile"><div class="k">${k}</div><div class="v">${[h.attack, h.defend, h.maxBody, h.maxMind][i]}</div></div>`).join("")}</div>
       ${armoryMsg ? `<div class="spellmsg" role="alert">${esc(armoryMsg)}</div>` : ""}
       <div><div class="sec">Weapons</div><div class="cardgrid">${ownedWeapons || '<span class="muted">No weapon: attacks with 1 die.</span>'}</div></div>
@@ -77,13 +91,10 @@ function renderArmory() {
       <div><div class="sec">For sale (${ch.gold} gold)${shown.length < forSale.length ? ` · showing ${shown.length} of ${forSale.length}` : ""}</div>
         <div class="afilters">${filters}</div>
         <div class="cardgrid">${shop || '<span class="muted">Nothing here matches. Try another filter.</span>'}</div></div>
-    </div>
-    <div class="mfoot"><button type="button" data-act="close">Done</button></div>`;
-  $("armoryModal").hidden = false;
+    </div>`;
 }
-$("armoryModalBody").addEventListener("click", async e => {
+$("armoryBody").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || b.disabled) return;
-  if (b.dataset.act === "close") { closeArmory(); return; }
   if (b.dataset.card !== undefined) { showCard(b.dataset.card, b.dataset.deck || null, {}); return; }
   if (b.dataset.ahero) { armoryHero = b.dataset.ahero; armoryMsg = ""; renderArmory(); return; }
   if (b.dataset.akind) { armoryKind = b.dataset.akind; renderArmory(); return; }
@@ -93,15 +104,14 @@ $("armoryModalBody").addEventListener("click", async e => {
   }
 });
 // Rename (issue #98): the campaign keeps the name, and game/state shows it at once (actions.rename_hero).
-$("armoryModalBody").addEventListener("submit", async e => {
+$("armoryBody").addEventListener("submit", async e => {
   if (!e.target.matches("[data-rename]")) return;
   e.preventDefault();
   const ok = await send("rename_hero", { hero: armoryHero, name: $("armoryName").value });
   armoryMsg = ok ? "" : lastActError; renderArmory();
 });
-$("armoryModalBody").addEventListener("change", e => {
+$("armoryBody").addEventListener("change", e => {
   if (e.target.matches("[data-abuyable]")) { armoryBuyable = e.target.checked; renderArmory(); }
 });
-$("armoryModal").addEventListener("click", e => { if (e.target.id === "armoryModal") closeArmory(); });
 
 export { ARMORY_KINDS, armoryBuyable, armoryCards, armoryHero, armoryKind, armoryKindOf, armoryMsg, armoryOpen, ARTIFACT_GEAR, canEquip, closeArmory, loadArmoryCards, openArmory, renderArmory };

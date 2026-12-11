@@ -23,8 +23,12 @@ let heights = null;
 
 // A model, scaled to `height` board units with its feet on y 0 and centred on x/z (like board3d/models.js, simpler:
 // the title has no squares to fit a base to).
-async function figure(id, height) {
-  return model(`models/${id}.glb`, height, id);
+// relative: `height` is for a 1.0 figure and the figure keeps its own size from models.json, as on the board (Dave,
+// 11 Dec 2026: the dwarf stood as tall as the others). Zargon is posed at a set size, so he passes false.
+async function figure(id, height, relative = false) {
+  if (!heights) heights = fetch("models/models.json").then(r => r.json()).then(j => j.figures || {}).catch(() => ({}));
+  const own = relative ? ((await heights)[id] || {}).height || 1 : 1;
+  return model(`models/${id}.glb`, height * own, id);
 }
 // Any model file, scaled the same way. `id` (a figure) must be listed in models.json; decor needs no listing.
 async function model(url, height, id = null) {
@@ -176,7 +180,7 @@ async function buildHall(scene) {
   }
   // The heroes in a shallow arc, each turned a little toward the middle.
   const xs = [.6, 1.5, 2.4, 3.3];
-  const figs = await Promise.all(HEROES.map(id => figure(id, 1)));
+  const figs = await Promise.all(HEROES.map(id => figure(id, 1, true)));
   figs.forEach((f, i) => {
     if (!f) return;
     f.position.set(xs[i], 0, .2 - Math.abs(i - 1.5) * .25);
