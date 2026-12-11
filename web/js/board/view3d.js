@@ -13,6 +13,7 @@
 // view fails to start). The 3D options (graphics, walls, camera speed, torchlight, textures, follow) are remembered
 // per browser with the 2D / 3D choice and the camera. Both are chosen on the Settings screen (board/settings.js,
 // Menu > Settings); the game screen keeps only the camera buttons (orbit, Focus), which are play, not settings.
+import { armoryOpen, renderArmory } from "./armory.js";
 import { $, HERO_META, S, send, setStatus, T, TOPT, ui } from "./core.js";
 import { held, toast } from "./fx.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
@@ -41,6 +42,9 @@ function loadSettings() {
 const settings = loadSettings();
 const hasWebGL2 = (() => { try { return !!document.createElement("canvas").getContext("webgl2"); } catch (e) { return false; } })();
 let view = null, loading = null;
+// The title screen's 3D looks cover the whole window (title/backdrop.js): while one is up the board's own 3D view
+// stops drawing, so the two scenes never render at once.
+let covered = false;
 let mode = hasWebGL2 && store.get(MODE_KEY) !== "2d" ? "3d" : "2d";
 
 function load() {
@@ -53,7 +57,7 @@ function load() {
       window.b3d = m.debug;               // for the console and tests/test_ui_smoke.py
       if (S) m.update(S, context());
       takePortraits();
-      m.setRunning(mode === "3d");
+      m.setRunning(mode === "3d" && !covered);
       return m;
     }).catch(err => {
       // No 3D on this computer after all (the WebGL context was refused, a file failed): back to the flat board,
@@ -77,7 +81,7 @@ function takePortraits() {
   for (const id of [...Object.keys(HERO_META), "zargon", ...Object.keys((S && S.allies) || {})]) {   // allies: Sir Ragnar
     if (asked.has(id)) continue;
     asked.add(id);
-    view.portrait(id).then(url => { if (url) { ui.portraits[id] = url; if (S) render(); } }).catch(() => {});
+    view.portrait(id).then(url => { if (url) { ui.portraits[id] = url; if (S) render(); if (armoryOpen) renderArmory(); } }).catch(() => {});
   }
 }
 
@@ -88,7 +92,7 @@ function setMode(m, remember = true) {
   document.body.classList.toggle("is3d", is3d);
   $("view3dBox").hidden = !is3d;
   if (is3d) load();
-  if (view) { view.setRunning(is3d); if (is3d && S) view.update(S, context()); }
+  if (view) { view.setRunning(is3d && !covered); if (is3d && S) view.update(S, context()); }
   if (S) render();                        // the sidebar or the HUD: the action bar and rail draw a little differently
 }
 
@@ -172,4 +176,10 @@ setMode(mode, false);
 const viewMode = () => mode;
 const settings3d = () => ({ ...settings });
 
-export { fx3d, hasWebGL2, render3d, saveSetting, setMode, settings3d, viewMode };
+// The title screen's 3D look is up (on) or gone: pause or resume the board's 3D view.
+function coverBoard(on) {
+  covered = on;
+  if (view) view.setRunning(mode === "3d" && !on);
+}
+
+export { coverBoard, fx3d, hasWebGL2, render3d, saveSetting, setMode, settings3d, viewMode };

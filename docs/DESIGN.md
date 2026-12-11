@@ -516,9 +516,15 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
   (`web/js/board/newcampaign.js`, issue #68: quest book, party and turn order, name; it offers only what
   `GET /api/campaigns/new` lists, from `rules/campaign.new_campaign_options`), Quest book (`web/js/board/questbook.js`,
   issue #69: between quests the players start the next quest or replay a lost one with the `start_quest` action;
-  `GET /api/questbook` lists the quests with their status, `rules/campaign.quest_book_status`), Settings
+  `GET /api/questbook` lists the quests with their status, `rules/campaign.quest_book_status`), Armory
+  (`web/js/board/armory.js`), Restart quest (two clicks; the `new_game` action), Settings
   (`web/js/board/settings.js`, issue #70: per browser, in localStorage, as before; the only place the view and the
-  3D options are set), the server's version. Its look (`web/js/title/backdrop.js`, `web/css/title.css`; Settings
+  3D options are set), the server's version. The rule (Dave, 11 Dec 2026): the board is for playing a quest,
+  everything else is on the title screen. So between quests (phase `armory`) the title is up and stays up: once
+  the ending scroll is read it opens at the Quest book, a page opened then goes to its menu, and the menu leads with
+  the Quest book and the Armory, with no Continue or Restart quest (`closeTitle` keeps it up then, unless a quest
+  was just started). The board shows no buttons between quests. While a 3D look is up the board's own 3D view
+  stops drawing (`coverBoard` in `web/js/board/view3d.js`). Its look (`web/js/title/backdrop.js`, `web/css/title.css`; Settings
   "Title screen", localStorage `hq.titleStyle`): The Hall by default, the four hero models in a torchlit hall with
   Zargon looming behind; Zargon's Gaze, Zargon close up in red light with fog and lightning; or Plain, the menu over
   the dimmed game (and what a browser without WebGL gets). The two 3D looks are their own small three.js scene

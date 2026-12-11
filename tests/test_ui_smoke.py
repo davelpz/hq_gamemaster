@@ -308,13 +308,25 @@ def test_armor_found_mid_quest_is_put_on_from_the_hero_popup(page, live_server):
 
 def close_ending(page) -> None:
     """The ending scroll end_quest puts up stays until clicked (the players read it before the armory). Then the
-    quest book opens by itself (issue #69); close it too, as a player going to the armory first would."""
-    sync_api.expect(page.locator("#qnote.ending")).to_be_visible()
+    title screen opens by itself at the quest book (issue #69; Dave, 11 Dec 2026: everything between quests is on
+    the title screen); Back to its between-quests menu, as a player going to the armory first would."""
+    expect = sync_api.expect
+    expect(page.locator("#qnote.ending")).to_be_visible()
     page.locator("#qnote").click()
-    sync_api.expect(page.locator("#qnote")).to_be_hidden()
-    sync_api.expect(page.locator("#qbModal")).to_be_visible()
-    page.locator("#qbClose").click()
-    sync_api.expect(page.locator("#qbModal")).to_be_hidden()
+    expect(page.locator("#qnote")).to_be_hidden()
+    expect(page.locator("#tsBookPanel")).to_be_visible()
+    page.locator("#tsBookPanel [data-back]").click()
+    expect(page.locator("#tsMenu")).to_be_visible()
+    expect(page.locator("#tsContinue")).to_be_hidden()                # no quest to go back to
+    expect(page.locator("#tsRestart")).to_be_hidden()
+    expect(page.locator("#tsArmoryBtn")).to_be_visible()
+
+
+def open_armory(page):
+    """The between-quests menu's Armory: the armory panel on the title screen."""
+    page.locator("#tsArmoryBtn").click()
+    sync_api.expect(page.locator("#tsArmoryPanel")).to_be_visible()
+    return page.locator("#armoryBody")
 
 
 def test_armory_between_quests(page, live_server):
@@ -325,36 +337,44 @@ def test_armory_between_quests(page, live_server):
                                                        "reason": "The heroes found a chest."})["ok"]
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
     close_ending(page)
-    expect(page.locator("#banner")).to_contain_text("The armory is open")
-    page.locator("#actions button", has_text="Open the armory").click()
-    expect(page.locator("#armoryModal")).to_be_visible()
-    page.locator('#armoryModal button[data-buy="Helmet"]').click()
+    armory = open_armory(page)
+    armory.locator('button[data-buy="Helmet"]').click()
     page.wait_for_function("S.heroes.barbarian.defend === 3")
-    expect(page.locator("#armoryModal .chips")).to_contain_text("Barbarian (175g)")
-    expect(page.locator('#armoryModal button[data-buy="Plate Mail"]')).to_be_disabled()
+    expect(armory.locator('.ar-hero[data-ahero="barbarian"]')).to_contain_text("175g")   # the party's cards
+    expect(armory.locator('button[data-buy="Plate Mail"]')).to_be_disabled()
+    page.locator("#tsArmoryPanel [data-back]").click()                # Done: back to the between-quests menu
+    expect(page.locator("#tsMenu")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#title")).to_be_visible()                    # between quests the title stays up
     campaign = mcp_call(live_server.mcp_url, "get_campaign", {})
     assert campaign["heroes"]["barbarian"]["armor"] == ["Helmet"] and campaign["completed"] == [1]
 
 
 def test_the_quest_book_starts_the_next_quest_between_quests(page, live_server):
     """Issue #69: when a quest ends, the quest book opens once its scroll is read: Quest 1 done, Quest 2 next with
-    Start, later quests locked, the party's gold at a glance. Start sets up Quest 2 with the campaign's heroes."""
+    Start, later quests locked, the party's gold at a glance. Start sets up Quest 2 with the campaign's heroes.
+    Picked on the title screen it is a panel there, like Load and Settings (Dave, 11 Dec 2026), with Back to the
+    menu; starting a quest from it goes straight into the game."""
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     page.locator("#menuBtn").click()                                  # mid-quest it can be read, not started from
     page.locator("#tsBook").click()
-    expect(page.locator("#qbSub")).to_have_text("Quest 1 is in progress.")
-    expect(page.locator("#qbBody [data-start]")).to_have_count(0)
-    page.locator("#qbClose").click()
+    expect(page.locator("#tsBookPanel")).to_be_visible()
+    expect(page.locator("#tsQbSub")).to_have_text("Quest 1 is in progress.")
+    expect(page.locator("#tsQbBody [data-start]")).to_have_count(0)
+    page.locator("#tsBookPanel [data-back]").click()
+    expect(page.locator("#tsMenu")).to_be_visible()
+    page.locator("#tsContinue").click()
+    expect(page.locator("#title")).to_be_hidden()
     # No hero left on the board (Dave, 10 Dec 2026: all escaped in Quest 9): phase "over", but the quest is not
     # ended until Claude ends it, so the book stays shut and the board waits for the ending scroll.
     page.evaluate("S.phase = 'over'; window.render()")                 # as the server sends it then
     page.wait_for_timeout(600)
-    expect(page.locator("#qbModal")).to_be_hidden()
+    expect(page.locator("#title")).to_be_hidden()
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
     expect(page.locator("#qnote.ending")).to_be_visible()
     page.locator("#qnote").click()
-    book = page.locator("#qbModal")
+    book = page.locator("#tsBookPanel")                                # the title screen comes up at the book
     expect(book).to_be_visible()
     rows = book.locator(".qb-q")
     expect(rows).to_have_count(14)
@@ -365,8 +385,17 @@ def test_the_quest_book_starts_the_next_quest_between_quests(page, live_server):
     expect(book.locator("[data-start]")).to_have_count(1)
     expect(book.locator(".qb-hero")).to_have_count(4)
     expect(book.locator(".qb-hero").first).to_contain_text("gold")
+    book.locator("[data-back]").click()                               # the between-quests menu leads with the book
+    expect(page.locator("#tsContinue")).to_be_hidden()
+    expect(page.locator("#tsBook")).to_have_class(re.compile(r"\bprimary\b"))
+    expect(page.locator("#tsBook")).to_be_focused()
+    page.reload()                                                      # a page opened between quests: the title
+    expect(page.locator("#title")).to_be_visible()
+    expect(page.locator("#tsArmoryBtn")).to_be_visible()
+    page.locator("#tsBook").click()
+    expect(book).to_be_visible()
     book.locator("[data-start='2']").click()
-    expect(book).to_be_hidden()
+    expect(page.locator("#title")).to_be_hidden()
     expect(page.locator("#qnTitle")).to_have_text("Quest 2: The Rescue of Sir Ragnar")   # its parchment
     page.wait_for_function("S.quest === 2 && S.phase === 'heroes'")
 
@@ -380,27 +409,27 @@ def test_the_armory_filters_by_use_and_what_the_hero_can_buy(page, live_server):
                                                        "reason": "The heroes found a chest."})["ok"]
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
     close_ending(page)
-    page.locator("#actions button", has_text="Open the armory").click()
-    shop = page.locator("#armoryModal button[data-buy]")
-    page.locator('#armoryModal [data-ahero="wizard"]').click()
-    page.locator('#armoryModal [data-akind="potion"]').click()
-    expect(page.locator('#armoryModal button[data-buy="Potion of Speed"]')).to_be_visible()
-    expect(page.locator('#armoryModal button[data-buy="Helmet"]')).to_have_count(0)
+    open_armory(page)
+    shop = page.locator("#armoryBody button[data-buy]")
+    page.locator('#armoryBody [data-ahero="wizard"]').click()
+    page.locator('#armoryBody [data-akind="potion"]').click()
+    expect(page.locator('#armoryBody button[data-buy="Potion of Speed"]')).to_be_visible()
+    expect(page.locator('#armoryBody button[data-buy="Helmet"]')).to_have_count(0)
     names = shop.evaluate_all("bs => bs.map(b => b.dataset.buy)")
     assert set(names) == {"Potion of Battle", "Potion of Dexterity", "Potion of Restoration", "Potion of Speed",
                           "Venom Antidote"}
-    page.locator('#armoryModal [data-akind="attack"]').click()
+    page.locator('#armoryBody [data-akind="attack"]').click()
     assert "Holy Water" in shop.evaluate_all("bs => bs.map(b => b.dataset.buy)")
-    page.locator("#armoryModal [data-abuyable]").check()
+    page.locator("#armoryBody [data-abuyable]").check()
     # 200 gold: no Crossbow (not for the Wizard), no Holy Water (400g), no Dagger (he owns one); the Staff fits.
     names = shop.evaluate_all("bs => bs.map(b => b.dataset.buy)")
     assert names and "Crossbow" not in names and "Holy Water" not in names and "Staff" in names and "Dagger" not in names
     assert shop.evaluate_all("bs => bs.every(b => !b.disabled)")
-    expect(page.locator("#armoryModal .sec", has_text="For sale")).to_contain_text("showing")
+    expect(page.locator("#armoryBody .sec", has_text="For sale")).to_contain_text("showing")
     # The filters stay set for the next hero.
-    page.locator('#armoryModal [data-ahero="barbarian"]').click()
-    expect(page.locator('#armoryModal [data-akind="attack"]')).to_have_class("chip school on")
-    expect(page.locator("#armoryModal [data-abuyable]")).to_be_checked()
+    page.locator('#armoryBody [data-ahero="barbarian"]').click()
+    expect(page.locator('#armoryBody [data-akind="attack"]')).to_have_class("chip school on")
+    expect(page.locator("#armoryBody [data-abuyable]")).to_be_checked()
 
 
 def test_the_ending_scroll_shows_when_claude_ends_the_quest(page, live_server):
@@ -422,9 +451,8 @@ def test_the_ending_scroll_shows_when_claude_ends_the_quest(page, live_server):
     expect(page.locator("#qnote")).to_be_visible()                    # no auto-close
     page.locator("#qnote").click()
     expect(page.locator("#qnote")).to_be_hidden()
-    page.locator("#qbClose").click()                                  # the quest book opened by itself (#69)
-    page.locator("#lastNoteBtn").click()                              # it can be read again
-    expect(page.locator("#qnLines li")).to_have_count(1)
+    page.locator("#tsBookPanel [data-back]").click()                  # the title opened at the quest book (#69)
+    expect(page.locator("#tsArmoryBtn")).to_be_visible()              # and stays up between quests
 
 
 def test_a_fallen_hero_is_offered_a_save_at_the_moment_of_death(page, live_server):
@@ -629,8 +657,11 @@ def test_the_quest_story_is_read_aloud_when_the_voice_is_on(page, live_server):
     assert page.evaluate("window.__cancels") > cancels
     # A new quest (here a restart) reads its story by itself.
     n = len(page.evaluate("window.__said"))
-    page.locator("#resetBtn").click()
-    page.locator("#resetBtn").click()
+    page.locator("#menuBtn").click()                                  # Restart quest is in the Menu, two clicks
+    page.locator("#tsRestart").click()
+    expect(page.locator("#tsRestartSub")).to_contain_text("Click again")
+    page.locator("#tsRestart").click()
+    expect(page.locator("#title")).to_be_hidden()
     expect(page.locator("#qnote.parchment.open")).to_be_visible()
     page.wait_for_function(f"window.__said.length > {n}")
     assert page.evaluate("window.__said")[n].startswith("Quest 1: The Trial.")
@@ -1296,13 +1327,13 @@ def test_a_hero_named_on_the_new_campaign_screen_is_called_by_name_and_renamed_i
 
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
     close_ending(page)
-    page.locator("#actions button", has_text="Open the armory").click()
-    page.locator('#armoryModal [data-ahero="dwarf"]').click()
+    armory = open_armory(page)
+    armory.locator('[data-ahero="dwarf"]').click()
     expect(page.locator("#armoryName")).to_have_value("Borin")
     page.locator("#armoryName").fill("Gimrik")
-    page.locator("#armoryModal .arename button").click()
+    armory.locator(".arename button").click()
     page.wait_for_function("S.heroes.dwarf.name === 'Gimrik'")
-    expect(page.locator('#armoryModal [data-ahero="dwarf"]')).to_contain_text("Gimrik")
+    expect(armory.locator('[data-ahero="dwarf"]')).to_contain_text("Gimrik")
     assert mcp_call(live_server.mcp_url, "get_campaign", {})["heroes"]["dwarf"]["name"] == "Gimrik"
 
 
