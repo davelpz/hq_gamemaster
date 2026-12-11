@@ -99,10 +99,12 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
         h = state["heroes"][hid]
         e: dict[str, Any] = {"id": hid, "at": [h["x"], h["y"]], "body": h["body"], "maxBody": h["maxBody"], "mind": h["mind"],
              "attack": h["attack"], "defend": h["defend"], "alive": h.get("alive", True), "gold": h.get("gold", 0)}
+        if h.get("escaped"):
+            e["escaped"] = True                 # left by the stairs (escape quests): off the board, not fallen
         if hero_name(hid, state):
             e["name"] = hero_name(hid, state)   # the players' name for them (issue #98); "id" stays the type
         hd = cast(dict[str, Any], h)
-        for k in ("bonusAttack", "rockSkin", "armor", "effects", "spellRing", "carrying"):
+        for k in ("bonusAttack", "rockSkin", "armor", "effects", "spellRing", "carrying", "mineGold"):
             if hd.get(k):
                 e[k] = hd[k]
         if h.get("alive", True) and in_pit(state, h["x"], h["y"]):
@@ -153,7 +155,8 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
              + (", Zargon's turn already done" if state.get("phase") == "zargon" and state.get("zargonDone") else "")]
     for hv in heroes:
         lines.append(f"{full_label(hv['id'], state)} at {hv['at'][0]},{hv['at'][1]}: Body {hv['body']}/{hv['maxBody']}"
-                     + ("" if hv["alive"] else " (fallen)") + (" IN A PIT" if hv.get("inPit") else "")
+                     + ("" if hv["alive"] else " (escaped: off the board, not fallen)" if hv.get("escaped") else " (fallen)")
+                     + (" IN A PIT" if hv.get("inPit") else "")
                      + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in hv['effects'])}]" if hv.get("effects") else ""))
     for mv in monsters:
         opts = "; ".join(f"can attack {o['hero'] if o.get('ally') else label(o['hero'], state)} "

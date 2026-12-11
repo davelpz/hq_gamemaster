@@ -321,3 +321,23 @@ def test_the_planner_never_paths_through_a_pit_with_a_hero_in_it():
     """Issue #76: the server refuses that step, so a planned move used to stop halfway."""
     s = room_o("dwarf", (2, 15), sprung="3,15", others={"elf": (3, 15)})
     assert "3,15" not in op.turn_options(s)["move"]["prev"]
+
+
+def test_quest_10_offers_the_door_to_go_through_and_the_mine_gold():
+    """Quest 10 (hqgm.rules.teleport): an open door beside the hero with a step left, and the gold in the mine."""
+    import json
+    from pathlib import Path
+
+    from hqgm.rules import intents
+    from hqgm.rules.intents import new_game
+    q10 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest10.json")
+                     .read_text(encoding="utf-8"))
+    s = new_game(q10)
+    s["heroes"]["barbarian"].update(x=4, y=14)
+    assert op.turn_options(s)["throughDoor"] is None
+    intents.open_door(s, q10, "H:4:14", "barbarian")
+    s["turn"].update(moveLeft=2, moveRoll=2)
+    t = op.turn_options(s)
+    assert t["throughDoor"] == "H:4:14" and t["takeGold"] is False and t["dropGold"] is False
+    s["mine"] = {"room": "O", "gold": 5000}
+    assert op.turn_options(s)["takeGold"] is True

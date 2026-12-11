@@ -148,6 +148,7 @@ def validate(q: dict[str, Any]) -> list[str]:
     if q.get("escapeTo") is not None:
         e = q["escapeTo"]
         square("escapeTo", e[0], e[1])
+    out += _check_teleport(q, square)
     if q["wandering"] is None:
         if not q.get("wanderingText"):
             out.append("wandering is null: give wanderingText, what happens instead (Quest 10's ghost)")
@@ -159,7 +160,30 @@ def validate(q: dict[str, Any]) -> list[str]:
     return out
 
 
-WIN_KEYS = {"killed", "carried", "carrying", "allyHome", "home"}
+def _check_teleport(q: dict[str, Any], square: Any) -> list[str]:
+    """Quest 10's ``teleport`` (hqgm.rules.teleport): a square for every dice total from 2 to 12, each inside a room,
+    and every door with one of the numbered squares beside it (going through it must land somewhere else)."""
+    tp = q.get("teleport")
+    if tp is None:
+        return []
+    if not isinstance(tp, dict) or set(tp) != {str(n) for n in range(2, 13)}:
+        return ["teleport: give a square [x, y] for every dice total \"2\" to \"12\""]
+    out: list[str] = []
+    numbered = set()
+    for n, p in tp.items():
+        if not (isinstance(p, list) and len(p) == 2):
+            out.append(f"teleport {n}: give [x, y]")
+            continue
+        square(f"teleport square {n}", p[0], p[1])
+        numbered.add((p[0], p[1]))
+    for d in q.get("doors", []):
+        ax, ay, bx, by = door_cells(d["d"], d["x"], d["y"])
+        if not ({(ax, ay), (bx, by)} & numbered):
+            out.append(f"door {d['key']}: no teleport square beside it")
+    return out
+
+
+WIN_KEYS = {"killed", "carried", "carrying", "allyHome", "home", "escaped"}
 
 
 def _check_win(q: dict[str, Any]) -> list[str]:
@@ -356,6 +380,8 @@ class _Effects:
                 out.append(f"{w}: {e.get('door')!r} is not one of the quest's secretDoors")
             elif kind == "give":
                 self._give(w, e)
+            elif kind == "mine" and not (isinstance(e.get("gold"), int) and e["gold"] > 0):
+                out.append(f"{w}: mine needs gold, a whole number above 0")
 
     def _place_monster(self, w: str, m: dict[str, Any]) -> None:
         if not all(k in m for k in ("id", "t", "x", "y")):

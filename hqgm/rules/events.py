@@ -245,6 +245,20 @@ def _find_equipment(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     return {"equipmentFound": room, "collected": equipment.found(c.state, room)}
 
 
+@effect("mine")
+def _mine(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
+    """Quest 10's mine entrance: from now on a hero in this note's room may take ``gold`` (hqgm.rules.intents
+    take_gold); carrying it they may not attack or defend, and it is worth nothing at the end. The note's letter
+    square is where the map draws the entrance, so ``x``/``y`` tell the board where to draw it (Dave, 11 Dec 2026:
+    nothing showed where the entrance was)."""
+    room = _room_of(c.quest, c.letter)
+    at = (c.quest.get("letters") or {}).get(c.letter or "")
+    c.state["mine"] = {"room": room, "gold": int(e.get("gold") or 0)}
+    if at:
+        c.state["mine"].update(x=int(at[0]), y=int(at[1]))
+    return {"mine": room}
+
+
 # ----- running notes -----
 
 def effects_of(note: Note) -> list[QuestEffect]:

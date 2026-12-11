@@ -199,7 +199,10 @@ def fall(state: GameState, hid: str) -> None:
 
 def dying(state: GameState) -> list[str]:
     """The heroes at the moment of death: fallen, and neither saved nor let fall yet."""
-    return [h for h in state.get("dying") or [] if h in state["heroes"] and not state["heroes"][h].get("alive")]
+    # An escaped hero is not alive either, but is not fallen (Dave, 11 Dec 2026: the Elf had fallen and been saved
+    # earlier, stayed on the list, and was offered a death save again when she climbed the stairway).
+    return [h for h in state.get("dying") or [] if h in state["heroes"] and not state["heroes"][h].get("alive")
+            and not state["heroes"][h].get("escaped")]
 
 
 def damage_hero(state: GameState, hid: str, amount: int, why: str) -> int:
@@ -283,6 +286,8 @@ def damage_monster(state: GameState, mid: str, amount: int, why: str, *, by: str
 def heal_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     """Restore up to ``amount`` Body, not above the starting Body. A fallen hero healed above 0 rises."""
     h = state["heroes"][hid]
+    if h.get("escaped"):
+        return 0                          # off the board (escape quests): out of reach of any healing
     healed = max(0, min(amount, h["maxBody"] - h["body"]))
     h["body"] += healed
     msg = f"{why}: {the(hid, state)} regains {healed} Body ({h['body']}/{h['maxBody']})."

@@ -21,7 +21,7 @@ function focusActive() {
   const off = camera.position.clone().sub(controls.target);
   if (off.length() > 9) camera.position.copy(controls.target).add(off.setLength(9));
 }
-// Follow (issue #59, opt.follow, the Settings screen's "Camera follows the hero"): when a hero's turn starts the
+// Follow (issue #59, opt.follow, the Settings screen's "Camera follows the action"): when a hero's turn starts the
 // camera glides over to them, and while they walk it glides along whenever they get more than FOLLOW_SLACK
 // squares from the spot it looks at, so a short step does not swing the view. Only the spot looked at moves:
 // the angle and zoom the player chose stay. Never while the player is dragging the camera, never on Zargon's
@@ -42,6 +42,18 @@ function follow() {
   followed = { active: S.active, round: S.round };
   const goal = panAnim ? panAnim.to : controls.target;
   if (newTurn || Math.hypot(h.x + .5 - goal.x, h.y + .5 - goal.z) > FOLLOW_SLACK) panTo(h.x + .5, h.y + .5);
+}
+// Watch (Dave, 11 Dec 2026: in Quest 10 the heroes are spread all over the dungeon, and Zargon's monsters fought
+// off screen): before a monster walks or attacks, the camera glides to board point (x, z) if it is more than
+// FOLLOW_SLACK squares from the spot looked at. The same setting as follow, the same rules (never while the player
+// drags, angle and zoom kept). Returns how long the glide takes in ms (0: no glide), so the caller can wait.
+const WATCH_MS = 500;
+function watch(x, z) {
+  if (!opt.follow || dragging || !framed) return 0;
+  const goal = panAnim ? panAnim.to : controls.target;
+  if (Math.hypot(x - goal.x, z - goal.z) <= FOLLOW_SLACK) return 0;
+  panTo(x, z, WATCH_MS);
+  return reducedMotion() ? 0 : pace(WATCH_MS);
 }
 // Each frame: carry the camera along a glide (target and camera move together, so the view keeps its angle).
 function stepPan(now) {
@@ -120,4 +132,4 @@ function zoomBy(k) {
   controls.update(); saveCamera(); wake();
 }
 
-export { focus, follow, frameOrFollow, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy };
+export { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy };

@@ -8,12 +8,14 @@ quest file says what its goal is, as facts game/state records, in ``win``::
     "win": {"allyHome": "ragnar"}                    Quest 2: Sir Ragnar alive on the stairway
     "win": {"carrying": {"item": "Royal Chest", "count": 3}}   Quest 4: three heroes home with a chest each
     "win": {"carried": "Talisman of Lore"}           Quest 5: a living hero holds it
-    "win": [{"killed": "all", "home": false}, {}]    Quest 10: every monster dead, or everyone gone
+    "win": [{"killed": "all", "home": false}, {"escaped": true}]   Quest 10: every monster dead, or everyone gone
 
 Each condition holds when all its parts do: ``killed`` (those monster ids, or "all" of the quest's monsters, in
 ``dead``), ``carried`` (a living or escaped hero holds the item), ``carrying`` (that many heroes carry it),
 ``allyHome`` (that ally alive on the stairway), and ``home`` (true unless said otherwise: every hero still on
-the board stands on the stairway, and at least one hero is alive or escaped). A list means any one of them.
+the board stands on the stairway, and at least one hero is alive or escaped) and ``escaped`` (no hero is left on
+the board and at least one escaped: Quest 10, whose heroes start on the stairway, so ``home`` alone holds at the
+first move). A list means any one of them.
 A quest without ``win`` is left to Claude, as before.
 
 ``escape: true`` on the quest (Quests 6, 9, 10): a hero who steps onto the stairway leaves the board
@@ -40,6 +42,8 @@ def escape(state: GameState, hid: str) -> None:
     h = state["heroes"][hid]
     h["escaped"] = True
     h["alive"] = False
+    if hid in (state.get("dying") or []):          # a fall survived earlier this quest is long over
+        state["dying"] = [d for d in state["dying"] if d != hid]
     log(state, f"{The(hid, state)} climbs the stairway and escapes!")
 
 
@@ -73,6 +77,8 @@ def _met(state: GameState, quest: Quest, cond: WinCondition) -> bool:
         a = (state.get("allies") or {}).get(cond["allyHome"])
         if not a or not a.get("alive", True) or not on_stairs(state, a["x"], a["y"]):
             return False
+    if cond.get("escaped") and (not escaped(state) or any(h.get("alive") for h in heroes.values())):
+        return False
     if cond.get("home", True):
         on_board = [h for h in heroes.values() if h.get("alive")]
         if not survivors(state) or not all(on_stairs(state, h["x"], h["y"]) for h in on_board):

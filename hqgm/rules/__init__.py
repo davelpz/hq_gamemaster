@@ -24,6 +24,7 @@ The rules themselves:
 * ``spells``: hero spells and Dread spells, as their cards say.
 * ``items``: potions and usable artifacts, and handing items over.
 * ``equipment``: equipment taken away until it is found (Quest 6).
+* ``teleport``: doors that teleport the hero who goes through them (Quest 10).
 * ``allies``: figures on the heroes' side that are not heroes (Sir Ragnar).
 * ``events``: quest notes that happen by themselves.
 * ``ending``: escaping by the stairs; noticing a quest is won or lost.

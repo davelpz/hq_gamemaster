@@ -967,7 +967,7 @@ def test_an_empty_room_is_dressed_the_same_every_time_and_furniture_clears_it(pa
 
 def test_the_camera_follows_the_hero_whose_turn_it_is(page, live_server):
     """Issue #59: when the turn passes, the camera glides over to the next hero (only the spot it looks at moves).
-    With "Camera follows the hero" off in Settings it stays where the player left it."""
+    With "Camera follows the action" off in Settings it stays where the player left it."""
     go_3d(page)
     page.evaluate("b3d.centerOn(13, 9)")
     page.locator("#actions button", has_text="End turn").click()

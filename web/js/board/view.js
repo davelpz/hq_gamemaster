@@ -119,6 +119,17 @@ function renderBoard() {
     el("rect", { x:b.x*CS+1, y:b.y*CS+1, width:CS-2, height:CS-2, fill:"#4a4040", stroke:"#1e1818", "stroke-width":2 }, gg);
     el("path", { d:`M${b.x*CS+6} ${b.y*CS+6} L${b.x*CS+CS-6} ${b.y*CS+CS-6} M${b.x*CS+CS-6} ${b.y*CS+6} L${b.x*CS+6} ${b.y*CS+CS-6}`, stroke:"#9b8f8f", "stroke-width":3 }, gg);
   }
+  // Quest 10's mine entrance (S.mine, set when a hero first enters its room): a dark shaft in a timber frame with
+  // gold glittering at its lip. A marker only: heroes may stand on it.
+  if (S.mine && S.mine.x != null) {
+    const x = S.mine.x*CS, y = S.mine.y*CS;
+    const gg = el("g", { "pointer-events": "none" }, g);
+    el("rect", { x:x+3, y:y+3, width:CS-6, height:CS-6, rx:2, fill:"#120c08", stroke:"#7a5230", "stroke-width":4 }, gg);
+    el("rect", { x:x+9, y:y+9, width:CS-18, height:CS-18, fill:"#000", opacity:.6 }, gg);
+    for (const [cx,cy] of [[.3,.72],[.45,.78],[.6,.7],[.38,.62],[.53,.6]])
+      el("circle", { cx:x+cx*CS, cy:y+cy*CS, r:CS*.08, fill:"#e8c25a", stroke:"#7a5a1a", "stroke-width":1 }, gg);
+    el("title", {}, gg, "The entrance to the mine");
+  }
   // traps the heroes know about (S.traps). Found: dashed outline; sprung pit: the hole; rubble: fallen stone.
   for (const t of knownTraps()) {
     const x = t.x*CS, y = t.y*CS;
@@ -388,6 +399,11 @@ function renderSide() {
     // Quest 4: a chest the heroes may carry, right next to the active hero (picking up is not an action).
     for (const fid of to.pickUp || [])
       btn("Pick up the chest", () => send("pick_up", { hero: S.active, furniture: fid }), ui.busy, "wide");
+    // Quest 10 (hqgm/rules/teleport.py): an open door next to the hero teleports them (a step; one door a turn),
+    // and the mine's gold can be taken in its room or put down (it vanishes). None of these is an action.
+    if (to.throughDoor) btn("Through the door", () => send("through_door", { hero: S.active }), ui.busy, "wide brass");
+    if (to.takeGold) btn("Take the gold", () => send("take_gold", { hero: S.active }), ui.busy, "wide");
+    if (to.dropGold) btn("Put down the gold", () => send("drop_gold", { hero: S.active }), ui.busy, "wide");
     // Traps (M7): the Dwarf, or a hero with a Tool Kit, disarms a found trap next to them (an action).
     for (const tr of to.disarm || [])
       btn(`Disarm the ${TRAP_NAME[tr.kind]}`, () => send("disarm", { hero: S.active, trap: [tr.x, tr.y] }), ui.busy, "wide");

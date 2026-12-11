@@ -133,6 +133,8 @@ def use_item(state: GameState, quest: Quest, hero: str, item: str, target: str |
     if cards.flag(item, "passive") or (cards.find(item) or {}).get("slot") in WORN_SLOTS:
         raise Illegal(f"{item} works all the time; there is nothing to drink or invoke.")
     handler = ITEMS.get(cards.norm(item))
+    if h.get("escaped"):
+        raise Illegal(f"{The(hero, state)} has escaped up the stairway and is no longer in the dungeon.")
     if not h.get("alive") and not (handler and handler.fallen):
         raise Illegal(f"{The(hero, state)} has fallen. Only a Potion of Healing works at the moment of death.")
     if handler is None and quest_item(quest, item) is not None:

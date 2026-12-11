@@ -260,6 +260,19 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   room with three doors (A), not on the stairway; two secret doors; 200 gold in two chests (B) and the Elixir of
   Life in the chest with the poison gas trap (C); won when every surviving hero has escaped down the stairway
   (`escape`), with no reward of its own.
+- Quest 10 (Castle of Mystery, PDF page 25) transcribed and checked with the overlay: no corridors, ten rooms with
+  one door each, and every door teleports (`teleport` in the quest file, `hqgm/rules/teleport.py`). Dave's rulings
+  (11 Dec 2026): a Through the door button (a step of movement, the move ends there, one door per turn), only heroes
+  use the doors, and a roll of the hero's own square is rolled again; a figure landed on loses 1 Body and teleports
+  in turn. Note A's Ring of Return waits for both Dread warriors in its room; note B, the mine, is a new `mine`
+  effect: a hero in its room may take 5,000 gold (`mineGold`), may not attack or defend while carrying it, and it
+  vanishes when put down and is never paid. Won when every monster is dead or every hero has left by the stairs.
+  From Dave's playtest the same day: a hero who acted first and stops beside a door may still go through it (the
+  rest of that move); the mine entrance is drawn on its square once seen; the battle panel's Defend button names
+  the dice the server rolls (none while carrying the gold); on Zargon's turn the 3D camera glides to each monster
+  that moves or attacks off screen (Settings: "Camera follows the action"); a new `escaped` win condition (the
+  heroes start on the stairway, so "every hero home" held at once); an escaped hero is never fallen or dying, cannot
+  be healed or use items, and Claude's situation says "escaped".
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 

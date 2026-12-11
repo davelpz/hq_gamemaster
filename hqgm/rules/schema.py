@@ -48,6 +48,7 @@ class Hero(TypedDict, total=False):
     spellRing: str            # the spell stored in the Spell Ring
     poisonDamage: int         # Body lost to poison, for the Venom Antidote
     carrying: str             # a chest carried off (Quest 4)
+    mineGold: int             # Quest 10's gold from the mine: no attacking or defending while carried; worth nothing
     titles: list[str]         # from the campaign, for display (Quest 14: "Champion")
     escaped: bool             # left by the stairs in an escape quest (hqgm.rules.ending): not alive, but survives
     rockSkin: int
@@ -102,6 +103,8 @@ class Turn(TypedDict, total=False):
     moveLeft: int
     moved: bool
     actionDone: bool
+    teleported: bool          # went through a teleporting door this turn (Quest 10: one per turn)
+    doorStep: bool            # acted first, and the move stopped beside an open door with squares unspent
     sx: int                   # where the move started, for undo
     sy: int
     noUndo: bool
@@ -130,6 +133,7 @@ class PublicBoard(TypedDict, total=False):
     parchment: str
     stairs: dict[str, int]
     stairsHidden: bool        # Quests 6 and 9: not seen yet, so not sent to the browser (hqgm.rules.reveal)
+    teleport: bool            # Quest 10: every door teleports (hqgm.rules.teleport); the squares stay private
     rock: list[str]
 
 
@@ -142,6 +146,7 @@ class GameState(TypedDict, total=False):
     schemaVersion: int
     quest: int
     board: PublicBoard
+    mine: dict[str, Any]      # Quest 10: {"room", "gold"} once a hero has entered the mine room (events "mine")
     round: int
     phase: str                # heroes, zargon, armory, over
     order: list[str]          # hero ids in turn order
@@ -336,6 +341,7 @@ class WinCondition(TypedDict, total=False):
     carrying: Carrying
     allyHome: str             # an ally id, on the stairway
     home: bool                # default true: every hero on the board is on the stairway
+    escaped: bool             # every surviving hero has left by the stairs (escape quests that start on them)
 
 
 class QuestItem(TypedDict, total=False):
@@ -364,6 +370,7 @@ class Quest(TypedDict, total=False):
     wandering: str | None     # the wandering monster's type; None with wanderingText (Quest 10)
     wanderingText: str
     escapeTo: list[int]       # [x, y] for the Dread spell Escape
+    teleport: dict[str, list[int]]  # Quest 10: dice total "2".."12" -> [x, y]; every door teleports
     escape: bool              # heroes leave the board on the stairway (Quests 6, 9, 10)
     reward: Reward | list[Reward]
     win: WinCondition | list[WinCondition]

@@ -21,7 +21,7 @@ below) at about 110 dpi, for example with PyMuPDF in a scratch folder.
 | 7 | The Lost Wizard | 22 | 17 | quest7.json |
 | 8 | The Fire Mage | 23 | 19 | quest8.json |
 | 9 | Race Against Time | 24 | 21 | quest9.json |
-| 10 | Castle of Mystery | 25 | 23 | not yet |
+| 10 | Castle of Mystery | 25 | 23 | quest10.json |
 | 11 | Bastion of Dread | 26 | 25 | not yet |
 | 12 | Barak Tor: Barrow of the Witch Lord | 27 | 27 | not yet |
 | 13 | Quest for the Spirit Blade | 28 | 29 | not yet |

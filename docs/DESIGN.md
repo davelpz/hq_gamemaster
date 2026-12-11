@@ -149,7 +149,7 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     when there is one, else a hooded shape drawn in hud.js.
   - Game feel (issue #59): a hit figure glows red for a moment, a big blow (2+ Body, a kill, a hero falling)
     shakes the camera, and the camera glides to the hero whose turn it is and keeps them in view as they
-    walk (Settings: "Camera follows the hero"; only the spot looked at moves, never while the player drags).
+    walk (Settings: "Camera follows the action"; only the spot looked at moves, never while the player drags).
 - **Sound effects** (issue #59, `js/board/sfx.js`, both views): dice, swings and shots, hits, blocks, a monster
   slain, a hero falling, footsteps, doors and traps, played through Web Audio at the moments the battle panel
   and the scrolls already show (a step and a door are noticed as changes in game/state). The clips in
@@ -321,6 +321,8 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | quest `equipmentTaken` (issue #41) | `{"attack": 1, "defend": 2}`: every hero starts robbed (kit in `heroes[id].taken`), with those dice, no items and no spells; after a `findEquipment` note each hero collects theirs on standing in that room (`game/state.equipmentRoom`, `hqgm/rules/equipment.py`) | 6 |
 | quest `questItems` (issue #43) | `{"Flask of Purple Liquid": {"do": [effects]}}`: items that are not cards, given by a note's `give`; using one runs its `do` list for that hero (`hqgm/rules/items.py`). The list stays in the quest file, so the players learn what it does only by using it | 7 |
 | quest `escape` (issue #38) | true: a hero who steps onto the stairway leaves the board (`escaped`), a survivor at the end | 6, 9, 10 |
+| quest `teleport` | `{"2": [x, y], ..., "12": [x, y]}`: every door teleports the hero who goes through it (a Through the door button; 2 red dice pick the square, the move ends, one door per turn; a figure landed on loses 1 Body and teleports in turn). The board gets only `board.teleport: true` (`hqgm/rules/teleport.py`) | 10 |
+| `do` effect `mine` | `gold`: from then on a hero in the note's room may take that gold (`heroes[id].mineGold`, `game/state.mine`); carrying it they may not attack or defend; put down it vanishes; it is never paid | 10 |
 | quest `bounty` (issue #39) | `{"goblin": 10, ...}`: gold to the surviving hero who destroyed each monster of that type (`killedBy`, `killedType`) | 11 |
 
 Quest notes written before this (`revealAll`, `openAllDoors`, `ally`, `title`, `scroll` on the note itself) are

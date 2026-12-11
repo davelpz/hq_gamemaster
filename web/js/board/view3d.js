@@ -109,6 +109,12 @@ const fx3d = {
   shake: p => { if (on3d()) view.fx.shake(p); },
   float: (x, y, t, c) => { if (on3d()) view.fx.float(x, y, t, c); },
   burst: w => { if (on3d()) { view.fx.burst(w); render3d(); } },
+  // Glide the camera to board square (x, y) if it is off to one side; resolves when it gets there.
+  look: (x, y) => {
+    if (!on3d()) return Promise.resolve();
+    const ms = view.fx.watch(x + .5, y + .5);
+    return ms ? new Promise(res => setTimeout(res, ms + 40)) : Promise.resolve();
+  },
   move: e => {
     if (!on3d()) return Promise.resolve();
     const ms = view.fx.move(e);
