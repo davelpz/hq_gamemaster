@@ -518,7 +518,12 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
   issue #69: between quests the players start the next quest or replay a lost one with the `start_quest` action;
   `GET /api/questbook` lists the quests with their status, `rules/campaign.quest_book_status`), Settings
   (`web/js/board/settings.js`, issue #70: per browser, in localStorage, as before; the only place the view and the
-  3D options are set), the server's version. Heroes may have names the players gave them (issue #98:
+  3D options are set), the server's version. Its look (`web/js/title/backdrop.js`, `web/css/title.css`; Settings
+  "Title screen", localStorage `hq.titleStyle`): The Hall by default, the four hero models in a torchlit hall with
+  Zargon looming behind; Zargon's Gaze, Zargon close up in red light with fog and lightning; or Plain, the menu over
+  the dimmed game (and what a browser without WebGL gets). The two 3D looks are their own small three.js scene
+  (`web/js/title/stage.js`), apart from the game's 3D board, made when the title shows and freed when it closes.
+  Heroes may have names the players gave them (issue #98:
   `campaign.heroes[hid].name`, copied into game/state; the server's messages go through `rules/figures.label`,
   `the` and `The`, the board's through `HERO_META[id].label` and `theHero`). Shortcut keys (web/js/board/keys.js): Space rolls to move, Enter ends the turn, U, A, C, T, D, P and Z for take back, attack, cast, the three searches and Ask Zargon; a key only presses its own action bar button, so it can do nothing the bar does not offer, and it is off while typing or while a pop-up or the title screen is up. Each button shows its key, and Settings lists them. Enter and Space (like Escape or a click) close a scroll or an enlarged card first, so the key that closes one does nothing else. Right-click shows no browser menu on the board (text boxes keep it). A quest that starts the heroes away from the stairway (Quests 6 and 9, the quest's `start`) keeps it hidden until a hero sees one of its squares: `board.stairsHidden` in game/state (hqgm.rules.reveal `stairs_hidden` / `stairs_check`), and while it is set the browser gets no `board.stairs` (hqgm.server `hide_stairs`); the rules and Claude still use it, Load
   campaign (each slot's public summary, `hqgm.slots.summary`), Credits. `DELETE /api/campaigns/{slug}` moves the
