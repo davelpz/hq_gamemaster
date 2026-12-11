@@ -139,7 +139,8 @@ export const ui = {
   lastRound: null,
   portraits: {},     // hero id or "zargon" -> a picture of its 3D model (view3d.js), for the HUD's rail
   resetArmed: false,
-  selected: null
+  selected: null,
+  title: true          // the title screen is up (board/title.js): the board draws behind it, but nothing pops up
 };
 
 export { $, act, acting, adopt, allyMeta, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, TOPT, TRAP_NAME, W };

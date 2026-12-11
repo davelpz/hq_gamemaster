@@ -509,6 +509,15 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
   so they take the new game whatever its version). The first start after issue #66 moved `saves/session.json` and
   `saves/history/` into the slot `my-campaign`. `--save FILE` plays one file with no slots (tests, screenshots).
   Claude cannot switch or delete campaigns; `get_situation` names the one open (`campaign`).
+- The title screen (`web/js/board/title.js`, issue #67) is the board's front door: Continue, New campaign
+  (`web/js/board/newcampaign.js`, issue #68: quest book, party and turn order, name; it offers only what
+  `GET /api/campaigns/new` lists, from `rules/campaign.new_campaign_options`), Quest book (`web/js/board/questbook.js`,
+  issue #69: between quests the players start the next quest or replay a lost one with the `start_quest` action;
+  `GET /api/questbook` lists the quests with their status, `rules/campaign.quest_book_status`), Settings
+  (`web/js/board/settings.js`, issue #70: per browser, in localStorage, as before), Load
+  campaign (each slot's public summary, `hqgm.slots.summary`), Credits. `DELETE /api/campaigns/{slug}` moves the
+  slot's folder to `saves/deleted/` and refuses the open campaign. When a campaign is opened every board reloads
+  (its game/state goes away first, `DocStore.switch`), which resets everything the page had seen of the old game.
 - Game sets (`data/sets.json`, `hqgm/sets.py`, issue #66): a set brings heroes, monster types, card printings (by
   year) and a quest book (`data/quests/<folder>/`). A campaign plays one quest book (`campaign.questBook`) and takes
   its party, 1 to 4 different heroes, from the sets it turns on (`campaign.heroSets`). Lookups by id see every set

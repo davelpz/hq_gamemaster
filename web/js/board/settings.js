@@ -1,0 +1,65 @@
+// board/settings.js: The Settings screen (issue #70), a panel of the title screen: the board view, the voice and
+// where it comes from, the sound effects, and every 3D option of the in-game panel.
+//
+// What it owns: drawing the controls from the current values and handing each change to the module that owns
+// the setting. What it does not own: the settings themselves. Each stays where it was, stored as it was
+// (localStorage), so nothing changes for a browser that already played: the view and the 3D options in
+// board/view3d.js ("hq.boardView", "hq.settings3d"), the voice in board/voice.js ("hqVoice", and "hq.voiceSource"
+// for server or browser voice), the sound effects in board/sfx.js ("hq.sfx"). The in-game 3D panel stays as a
+// shortcut; both show the same values.
+import { $, esc } from "./core.js";
+import { hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
+import { setVoice, setVoiceSource, voiceOn, voiceSources } from "./voice.js";
+import { setSfxLevel, SFX_LEVELS, sfxLevel } from "./sfx.js";
+
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+function select(id, label, value, options, title = "") {
+  return `<label class="st-row"${title ? ` title="${esc(title)}"` : ""}><span>${esc(label)}</span><select id="${id}">` +
+    options.map(([v, t, off]) => `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}${off ? " disabled" : ""}>${esc(t)}</option>`).join("") +
+    `</select></label>`;
+}
+function check(id, label, on, title = "") {
+  return `<label class="st-row chk"${title ? ` title="${esc(title)}"` : ""}><span>${esc(label)}</span><input type="checkbox" id="${id}"${on ? " checked" : ""}></label>`;
+}
+
+function drawSettings() {
+  const s = settings3d(), src = voiceSources();
+  const both = src.server && src.browser;
+  $("stBody").innerHTML = `
+    <div class="st-group"><h3>Board</h3>
+      ${select("stView", "View", viewMode(), [["2d", "2D: the flat board"], ["3d", hasWebGL2 ? "3D" : "3D (this browser has no WebGL 2)", !hasWebGL2]])}
+    </div>
+    <div class="st-group"><h3>Sound</h3>
+      ${check("stVoice", "Voice: the story, call-outs and Zargon", voiceOn)}
+      ${both ? select("stVoiceSrc", "Voice from", src.using, [["server", "This computer (Kokoro)"], ["browser", "The browser"]],
+                      "Kokoro runs on the game server and sounds more natural; the browser's own voice is the fallback") : ""}
+      ${select("stSfx", "Sound effects", sfxLevel(), SFX_LEVELS.map((n, i) => [i, cap(n)]))}
+    </div>
+    <div class="st-group"><h3>3D</h3>
+      ${select("stGfx", "Graphics", s.gfx, [["full", "Full"], ["light", "Light (slower computers)"]], "Light: fewer pixels, smaller shadows, only the nearest torches")}
+      ${select("stWalls", "Walls", s.walls, [["cut", "Cutaway"], ["full", "Full height"], ["low", "Low"]], "Cutaway lowers the walls between you and the spot you look at")}
+      ${select("stCam", "Camera speed", s.camSpeed, [[0.6, "Slow"], [1, "Normal"], [1.6, "Fast"]])}
+      ${select("stTex", "Textures", s.tex, [["painted", "Painted"], ["drawn", "Simple"]])}
+      ${check("stTorch", "Torchlight", s.torches)}
+      ${check("stFollow", "Camera follows the hero", s.follow, "The camera glides to the hero whose turn it is")}
+    </div>
+    <p class="ts-note">Saved in this browser, so each screen at the table keeps its own.</p>`;
+}
+
+$("stBody").addEventListener("change", e => {
+  const t = e.target, v = t.type === "checkbox" ? t.checked : t.value;
+  switch (t.id) {
+    case "stView": setMode(v); break;
+    case "stVoice": setVoice(v); break;
+    case "stVoiceSrc": setVoiceSource(v); break;
+    case "stSfx": setSfxLevel(Number(v)); break;
+    case "stGfx": saveSetting("gfx", v); break;
+    case "stWalls": saveSetting("walls", v); break;
+    case "stCam": saveSetting("camSpeed", Number(v)); break;
+    case "stTex": saveSetting("tex", v); break;
+    case "stTorch": saveSetting("torches", v); break;
+    case "stFollow": saveSetting("follow", v); break;
+  }
+});
+
+export { drawSettings };

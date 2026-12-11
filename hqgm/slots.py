@@ -4,10 +4,12 @@
                                             and which slot was played last ("last")
     saves/campaigns/<slug>/session.json     the slot's save (the whole store, hqgm.store)
     saves/campaigns/<slug>/history/         its round backups (hqgm.backups)
+    saves/deleted/<slug>-<when>/            a deleted slot's folder, kept as a backup (issue #67)
 
 What it owns: the index, making a slot (a unique folder name from the campaign's name), remembering the slot
-played last, and the first start after slots arrived, which moves the old ``saves/session.json`` and
-``saves/history/`` into the first slot so nothing is lost.
+played last, deleting a slot (its folder is moved aside, never removed), the public summary of a slot that the
+Load screen shows (:func:`summary`), and the first start after slots arrived, which moves the old
+``saves/session.json`` and ``saves/history/`` into the first slot so nothing is lost.
 
 What it does not own: opening a slot in the running server (hqgm.server switches the store to the slot's save
 file and seeds or migrates it), the save format (hqgm.store) and the backups (hqgm.backups). Claude never
@@ -37,6 +39,30 @@ def slugify(name: str) -> str:
     "daves-quest-1"); "campaign" when nothing is left."""
     s = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "").replace("’", "")).strip("-")
     return s[:40].strip("-") or "campaign"
+
+
+def summary(docs: dict[str, Any]) -> dict[str, Any]:
+    """What the Load screen shows of a campaign, from its documents (path -> data): the party, the quest book,
+    the quests completed and the quest in play (number and name, from the public board info).
+
+    Only these public facts: never the quest map (zargon/questN), the deck or quest notes, which a browser
+    must not see."""
+    campaign = docs.get("campaign") or {}
+    state = docs.get("game/state") or {}
+    board = state.get("board") or {}
+    return {"party": list(campaign.get("party") or state.get("order") or []),
+            "questBook": campaign.get("questBook"),
+            "completed": len(campaign.get("completed") or []),
+            "quest": {"n": state.get("quest"), "name": board.get("name")} if state.get("quest") else None}
+
+
+def read_docs(save: Path) -> dict[str, Any]:
+    """The documents of a save file, path -> data ({} when it is missing or unreadable)."""
+    try:
+        raw = json.loads(save.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {p: d.get("data") for p, d in (raw.get("docs") or {}).items() if isinstance(d, dict)}
 
 
 @dataclass
@@ -102,6 +128,28 @@ class Slots:
                 s["lastPlayed"] = time.time()
         index["last"] = slug
         self._write(index)
+
+    def delete(self, slug: str) -> Path | None:
+        """Take a slot out of the index and move its folder to saves/deleted/<slug>-<when>/ (a backup: nothing is
+        removed). Returns where it went, or None when there is no such slot. The server refuses to delete the
+        slot that is open, so this never pulls a save from under the store."""
+        index = self.index()
+        if not any(s["slug"] == slug for s in index["slots"]):
+            return None
+        index["slots"] = [s for s in index["slots"] if s["slug"] != slug]
+        if index["last"] == slug:
+            index["last"] = None
+        dest = None
+        if self.folder(slug).exists():
+            dest = self.root / "deleted" / f"{slug}-{time.strftime('%Y%m%d-%H%M%S')}"
+            n = 2
+            while dest.exists():
+                dest = dest.with_name(f"{slug}-{time.strftime('%Y%m%d-%H%M%S')}-{n}")
+                n += 1
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(self.folder(slug)), str(dest))
+        self._write(index)
+        return dest or self.root / "deleted"
 
     def first_start(self) -> str | None:
         """The first start with slots: move ``saves/session.json`` and its ``saves/history/`` into a new slot

@@ -106,6 +106,9 @@ the next quest (for example "load quest 4"), which calls `load_quest`.
 The game saves after every change and resumes when the server restarts. Campaigns are kept side by side in
 `saves/campaigns/<name>/` (`saves/campaigns.json` lists them and remembers the one played last, which opens on
 start); the first start after this moved the old `saves/session.json` into `saves/campaigns/my-campaign/`.
+The board opens on a title screen: **Continue**, **Quest book**, **New campaign** (quest book, party, name),
+**Load campaign** (delete one there too; it goes to `saves/deleted/`, not the bin), **Settings** and **Credits**;
+**Menu** on the board brings it back. Between quests the quest book opens by itself: start the next quest there.
 `--save FILE` plays one save file instead. Delete a campaign's
 file (with the server stopped) for a fresh start, or use **Restart quest** on the board.
 

@@ -26,8 +26,10 @@ Access rules for browsers (from milestone M4):
   (name, goal, stairs, rock) is in ``game/state.board``.
 * ``/api/tts`` turns text the board sends into speech (hqgm.tts). It reads no document: the board only
   sends text it already shows, so it cannot be used to hear anything secret.
-* ``/api/campaigns`` lists, creates and opens campaign save slots (the opening screens, issues #67 to #69). It
-  answers with slot names and dates only; what a slot holds reaches a browser only through the documents above,
+* ``/api/campaigns`` lists, creates, opens and deletes campaign save slots (the opening screens, issues #67 to
+  #69; a delete moves the slot's folder to saves/deleted/). It
+  answers with each slot's name and dates plus its public summary (hqgm.slots.summary: party, quest book, quests
+  completed, the quest in play); anything else a slot holds reaches a browser only through the documents above,
   once it is open. Claude has no tool for it: Claude cannot switch or delete campaigns (Dave, 9 Dec 2026).
   Anyone who can open the board can use it (scripts/run.ps1 opens it to the home network with no password).
 """
@@ -54,7 +56,7 @@ from .rules import Illegal
 from .rules import campaign as camp
 from .rules.options import hero_options
 from .rules.schema import Campaign, GameState
-from .slots import Slots
+from .slots import Slots, read_docs, summary
 from .store import Doc, DocStore, VersionConflict
 from .version import build_info, build_label
 
@@ -157,6 +159,14 @@ def card_files(set_ids: list[str]) -> list[str]:
     return out
 
 
+def quest_name(book: str, n: int) -> str | None:
+    """A quest's name from its file (public: the board shows it when the quest starts)."""
+    try:
+        return str(json.loads(sets.quest_file(book, n).read_text(encoding="utf-8")).get("name") or "") or None
+    except (OSError, ValueError):
+        return None
+
+
 def enabled_sets(store: DocStore) -> list[str]:
     """The sets of the campaign that is open (the base game before there is a campaign)."""
     cdoc = store.get("campaign")
@@ -255,13 +265,33 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
                              "message": "This server plays one save file (--save): it has no campaign slots."},
                             status_code=409)
 
+    def slot_card(entry: dict[str, Any]) -> dict[str, Any]:
+        """A slot's index entry with its public summary (hqgm.slots.summary) for the Load screen: the open slot's
+        from the store, the others' from their save files."""
+        if entry["slug"] == store.info.get("slot"):
+            docs = {p: d.data for p in ("campaign", "game/state") if (d := store.get(p)) is not None}
+        else:
+            docs = read_docs(slots.save_file(entry["slug"])) if slots else {}
+        info = summary(docs)
+        info["questBookTitle"] = sets.quest_book_title(info["questBook"] or sets.BASE)
+        return entry | info
+
     @app.get("/api/campaigns")
     async def campaigns_api() -> JSONResponse:
-        """The campaign save slots, the one played most recently first, and the slot open now."""
+        """The campaign save slots, the one played most recently first, each with its party, quest book and
+        progress, and the slot open now."""
         if slots is None:
             return no_slots()
-        return JSONResponse({"ok": True, "slots": slots.slots(), "current": store.info.get("slot")},
-                            headers={"Cache-Control": "no-cache"})
+        return JSONResponse({"ok": True, "slots": [slot_card(s) for s in slots.slots()],
+                             "current": store.info.get("slot")}, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/campaigns/new")
+    async def new_campaign_options_api() -> JSONResponse:
+        """What the New campaign screen may offer: quest books, the sets' heroes with their card stats, the party
+        size (hqgm.rules.campaign.new_campaign_options). POST /api/campaigns checks the choice again."""
+        if slots is None:
+            return no_slots()
+        return JSONResponse({"ok": True, **camp.new_campaign_options()}, headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/campaigns")
     async def new_campaign_api(body: dict[str, Any]) -> JSONResponse:
@@ -289,6 +319,40 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
                                 status_code=404)
         await open_slot(slug)
         return JSONResponse({"ok": True, "slot": slots.find(slug)})
+
+    @app.delete("/api/campaigns/{slug}")
+    async def delete_campaign_api(slug: str) -> JSONResponse:
+        """Delete a saved campaign (the title screen's Load list, issue #67). Its folder is moved to
+        saves/deleted/, never removed. The campaign that is open cannot be deleted: load another first."""
+        if slots is None:
+            return no_slots()
+        if slug == store.info.get("slot"):
+            return JSONResponse({"ok": False, "error": "campaign-open",
+                                 "message": "That campaign is open. Load another campaign first, then delete it."},
+                                status_code=409)
+        if slots.delete(slug) is None:
+            return JSONResponse({"ok": False, "error": "no-campaign", "message": f"No campaign slot {slug!r}."},
+                                status_code=404)
+        log.info("campaign %r deleted (moved to %s)", slug, slots.root / "deleted")
+        return JSONResponse({"ok": True})
+
+    @app.get("/api/questbook")
+    async def questbook_api() -> JSONResponse:
+        """The open campaign's quest book for the board's Quest book screen (issue #69): each quest's number,
+        name and status (hqgm.rules.campaign.quest_book_status), which quests may be started (the board's
+        start_quest action checks again), and whether the party is between quests. Names only: no quest notes,
+        no map."""
+        cdoc, sdoc = store.get("campaign"), store.get("game/state")
+        campaign = cast(Campaign, cdoc.data) if cdoc else None
+        book = (campaign or {}).get("questBook") or sets.BASE
+        size, ready = sets.quest_book_size(book), sets.quests_ready(book)
+        status = camp.quest_book_status(campaign, size, ready)
+        for q in status["quests"]:
+            q["name"] = quest_name(book, q["n"]) if q["n"] in ready else None
+        phase = sdoc.data.get("phase") if sdoc else None
+        return JSONResponse({"ok": True, "title": sets.quest_book_title(book), **status,
+                             "between": phase in ("armory", "over"), "playing": sdoc.data.get("quest") if sdoc else None},
+                            headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/tts/status")
     async def tts_status() -> JSONResponse:

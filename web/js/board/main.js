@@ -13,18 +13,25 @@ import { openSpells } from "./spells.js";
 import { render3d } from "./view3d.js";
 import { checkDying } from "./dying.js";
 import { checkSfx, sfx } from "./sfx.js";
+import { bootTitle, titleEscape, titleGame } from "./title.js";
+import { checkQuestBook, closeQuestBook, questBookOpen } from "./questbook.js";
 
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (spellPick) closeSpells(); else if (armoryOpen) closeArmory(); else if (openHeroId) closeHero();
+  if (ui.title) { titleEscape(); return; }
+  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (questBookOpen()) closeQuestBook(); else if (spellPick) closeSpells(); else if (armoryOpen) closeArmory(); else if (openHeroId) closeHero();
 });
 
 function render() {
   if (!S) return;
+  titleGame();
+  // Behind the title screen the board draws, but nothing pops up, plays or speaks; the first render after
+  // Continue does it all, as if the page had just been opened (old notes, cards and lines are not replayed).
+  if (ui.title) { renderBoard(); render3d(); renderSide(); renderDice(); return; }
   const fx = checkHeroFx();
   checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws
   maybeResume();
-  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote(); checkSpeech(); checkDying(); checkSfx();
+  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote(); checkSpeech(); checkDying(); checkSfx(); checkQuestBook();
   for (const [type, id] of fx) {
     const lbl = HERO_META[id].label;
     if (type === "fall") {
@@ -65,6 +72,7 @@ window.addEventListener("hashchange", render);
   // Local client: the game store is the Python server this page was loaded from (see js/hqdb.js).
   // HQDB mimics the small slice of the claude.ai artifact db API that this board used:
   // db.doc(path).get() / .set(data) / .onSnapshot(cb, errCb).
+  bootTitle();
   if (!window.HQDB) { $("banner").innerHTML = `<div class="who">Store client missing</div><div class="what">js/hqdb.js did not load. Start the board with "python -m hqgm".</div>`; return; }
   // After a reconnect the server re-sends the latest game/state. Its version may be lower than ours (the
   // server was restarted from a backup or a fresh save), so forget the old version and take what comes.
@@ -81,11 +89,14 @@ window.addEventListener("hashchange", render);
   ui.db.doc("game/state").onSnapshot(snap => {
     clearTimeout(timer); showMsg("");
     if (!snap.exists) {
-      // The server seeds a game on first run, so this only happens if game/state was deleted, or when another
-      // campaign is opened (hqgm.store DocStore.switch, issue #66): its game/state follows at once, maybe with a
-      // lower version, so the version starts over and the next game/state is taken whatever its version.
+      // Another campaign was opened (hqgm.store DocStore.switch, issues #66 and #67): the server already holds the
+      // new save, so reload. A fresh page forgets everything it had seen of the old game (notes, cards, falls,
+      // portraits, the 3D dungeon), so nothing of it replays, and the new campaign's parchment opens. The tab
+      // comes back past the title screen only if it was in the game (board/title.js).
+      if (S) { location.reload(); return; }
+      // No game at all (game/state deleted): the server seeds one on start, so this is rare.
       ui.Sver = 0;
-      if (!S && !ui.busy) newGame();
+      if (!ui.busy) newGame();
       return;
     }
     // S is always the server's state, so a push is adopted even while a move animates (it is either the
