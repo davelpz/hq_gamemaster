@@ -30,7 +30,7 @@ from typing import Any, cast
 
 from . import sets
 from .changes import drop_other_quest_maps, ensure_quest, quest_number
-from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, events, intents
+from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, events, intents, reveal
 from .rules.allies import add_ally
 from .rules.schema import GameState, Quest
 from .store import DocStore
@@ -94,11 +94,21 @@ def _ally_tokens(state: dict[str, Any], quest: Quest) -> None:
             a["init"] = init
 
 
+def _hidden_stairs(state: dict[str, Any], quest: Quest) -> None:
+    """A quest that starts the heroes away from the stairway (Quests 6 and 9) hides it until a hero sees it.
+    A game in progress hides it now unless one of its squares is already explored."""
+    board = state.get("board")
+    if quest.get("start") and isinstance(board, dict) and "stairsHidden" not in board:
+        board["stairsHidden"] = True
+        reveal.stairs_check(cast(GameState, state))
+
+
 STATE_STEPS: list[Step] = [
     Step(1, "public board info added, furniture notes removed (M3)", _m3_public_board),
     Step(2, "allies placed for ally events already played", _allies_from_events),
     Step(3, "quest parchment added to the public board", _parchment),
     Step(4, "ally tokens (color, letter) stored with the ally", _ally_tokens),
+    Step(5, "the stairway hidden until seen in quests that start elsewhere", _hidden_stairs),
 ]
 
 

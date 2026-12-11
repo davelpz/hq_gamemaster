@@ -12,7 +12,11 @@ const T = ms => Math.round(ms * SLOW);
 
 // Heroes and monster types come from the server (/api/roster, hqgm/roster.py: data/heroes.json and
 // data/monsters.json), loaded once at boot before the first render (loadRoster).
-// HERO_META[id] = {label, init, color, role, spellSchools, abilities}; MON_META[type] = [name, abbr].
+// HERO_META[id] = {label, type, init, color, role, spellSchools, abilities}; MON_META[type] = [name, abbr].
+// Hero names (issue #98): ``type`` is the character card's name ("Dwarf"); ``label`` reads the name the players
+// gave the hero in this game (S.heroes[id].name, "Borin") and falls back to the type, so every place that shows
+// a hero shows their name without knowing about names. Where a sentence puts "the" before a hero, use
+// theHero(id) ("Borin", "the Dwarf").
 const HERO_META = {};
 const MON_META = {};
 // The card pictures of the open campaign's sets, "<deck>/<slug>-<year>[-n]" (board/cards.js maps names to them).
@@ -21,6 +25,11 @@ const spellSchoolsOf = hid => (HERO_META[hid] && HERO_META[hid].spellSchools) ||
 async function loadRoster() {
   const r = await (await fetch("/api/roster")).json();
   Object.assign(HERO_META, r.heroes);
+  for (const [id, m] of Object.entries(HERO_META)) {
+    if ("type" in m) continue;
+    m.type = m.label;
+    Object.defineProperty(m, "label", { get: () => heroName(id) || m.type, enumerable: true, configurable: true });
+  }
   for (const [t, m] of Object.entries(r.monsters)) MON_META[t] = [m.name, m.abbr];
   CARD_FILES.splice(0, CARD_FILES.length, ...(r.cardFiles || []));
 }
@@ -36,7 +45,14 @@ function figMeta(id) {
   const a = ((S && S.allies) || {})[id];
   return a ? allyMeta(a) : { label: id, color: "#555", init: "?" };
 }
-const theFig = id => HERO_META[id] ? "the " + HERO_META[id].label : figMeta(id).label;
+// The name the players gave a hero in this game, or null (issue #98).
+function heroName(id) {
+  const h = S && S.heroes && S.heroes[id];
+  return (h && typeof h.name === "string" && h.name.trim()) || null;
+}
+// A hero in a sentence: "Borin", or "the Dwarf" ("The Dwarf" with cap) for a hero without a name.
+const theHero = (id, cap = false) => heroName(id) || `${cap ? "The" : "the"} ${HERO_META[id] ? HERO_META[id].type : id}`;
+const theFig = id => HERO_META[id] ? theHero(id) : figMeta(id).label;
 const FURN_LABEL = { tomb:"Tomb", chest:"Chest", table:"Table", sorcerers_table:"Sorcerer's table", fireplace:"Fireplace",
   throne:"Throne", rack:"Rack", bookcase:"Bookcase", alchemists_bench:"Alchemist's bench", weapons_rack:"Weapons rack", cupboard:"Cupboard" };
 
@@ -143,4 +159,4 @@ export const ui = {
   title: true          // the title screen is up (board/title.js): the board draws behind it, but nothing pops up
 };
 
-export { $, act, acting, adopt, allyMeta, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, TOPT, TRAP_NAME, W };
+export { $, act, acting, adopt, allyMeta, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };

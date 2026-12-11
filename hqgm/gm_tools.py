@@ -186,7 +186,8 @@ async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
             log(d.state, line, True)
         log(d.state, f"Quest {d.quest['id']} is over ({outcome}). Body, Mind and spells are restored. The armory is open.",
             True)
-        d.state["note"] = camp.ending_note(d.quest, outcome, summary, epilogue, f"end{d.quest['id']}-{d.rev}", d.fx["ts"])
+        d.state["note"] = camp.ending_note(d.quest, outcome, summary, epilogue, f"end{d.quest['id']}-{d.rev}", d.fx["ts"],
+                                        d.state)
         d.write("campaign", campaign, "set")
         box.update(summary=summary, campaign=campaign)
     try:

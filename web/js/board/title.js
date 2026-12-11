@@ -80,11 +80,13 @@ function when(t) {
   if (!t) return "";
   return new Date(t * 1000).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
-function portraits(party) {
+// A slot's party, with the names that campaign gave its heroes (names: hero id -> name, issue #98).
+function portraits(party, names = {}) {
   return party.map(id => {
-    const m = HERO_META[id] || { label: id, init: (id[0] || "?").toUpperCase(), color: "#555" };
+    const m = HERO_META[id] || { label: id, type: id, init: (id[0] || "?").toUpperCase(), color: "#555" };
     const pic = ui.portraits[id] ? `<img alt="" src="${ui.portraits[id]}">` : `<span class="init">${esc(m.init)}</span>`;
-    return `<span class="ts-pt" style="--c:${esc(m.color)}" title="${esc(m.label)}">${pic}</span>`;
+    const t = m.type || m.label, tip = names[id] ? `${names[id]} (${t})` : t;
+    return `<span class="ts-pt" style="--c:${esc(m.color)}" title="${esc(tip)}">${pic}</span>`;
   }).join("");
 }
 function renderLoad() {
@@ -95,7 +97,7 @@ function renderLoad() {
     const done = `${c.completed} quest${c.completed === 1 ? "" : "s"} completed`;
     const del = open ? "" : `<button type="button" class="ts-del" data-del="${esc(c.slug)}" title="Delete this campaign (a copy is kept in saves/deleted/)">${armed === c.slug ? "Click again to delete" : "Delete"}</button>`;
     return `<div class="ts-slot${open ? " open" : ""}" data-slug="${esc(c.slug)}">
-      <div class="ts-party">${portraits(c.party || [])}</div>
+      <div class="ts-party">${portraits(c.party || [], c.names || {})}</div>
       <div class="ts-info"><div class="ts-name">${esc(c.name)}${open ? ' <span class="ts-tag">Open now</span>' : ""}</div>
         <div class="ts-meta">${esc(c.questBookTitle || "")} · ${esc(done)}${questLine(c) ? " · " + esc(questLine(c)) : ""}</div>
         <div class="ts-meta dim">Last played ${esc(when(c.lastPlayed))}</div></div>

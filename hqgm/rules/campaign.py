@@ -52,7 +52,7 @@ from .. import cards, roster, sets
 from . import CAMPAIGN_SCHEMA, Illegal, equipment
 from .combat import usable_weapon
 from .ending import survivors
-from .figures import label
+from .figures import The, label, the
 from .schema import Campaign, CampaignHero, GameState, Hero, Quest
 
 ARMOR_SLOTS = equipment.ARMOR_SLOTS
@@ -103,7 +103,7 @@ def quest_rewards(state: GameState, quest: Quest, outcome: str) -> dict[str, Any
                 earned[hid] = earned.get(hid, 0) + pay
         for hid, n in earned.items():
             gold[hid] = gold.get(hid, 0) + n
-            lines.append(f"Bounty: the {label(hid)} earns {n} gold for the monsters they destroyed.")
+            lines.append(f"Bounty: {the(hid, state)} earns {n} gold for the monsters they destroyed.")
     return {"gold": gold, "titles": titles, "lines": lines}
 
 
@@ -115,14 +115,92 @@ def fresh_hero(hid: str) -> CampaignHero:
 
 
 def new_campaign(quest_book: str = sets.BASE, hero_sets: list[str] | None = None,
-                 party: list[str] | None = None) -> Campaign:
+                 party: list[str] | None = None, names: dict[str, str] | None = None) -> Campaign:
     """A campaign at its start: which quest book is played, which sets the party may come from (issue #66),
-    and the party in turn order (default: the first heroes of those sets), each with their starting kit."""
+    and the party in turn order (default: the first heroes of those sets), each with their starting kit and
+    the name the players gave them, if any (``names``, hero id -> name; issue #98, checked by
+    :func:`names_refusal`)."""
     hero_sets = list(hero_sets or [quest_book])
     party_ = list(party or roster.default_party(hero_sets))
+    heroes = {h: fresh_hero(h) for h in party_}
+    for h, name in (names or {}).items():
+        if h in heroes:
+            heroes[h]["name"] = clean_name(name)
     return {"questBook": quest_book, "heroSets": hero_sets, "party": party_,
-            "heroes": {h: fresh_hero(h) for h in party_}, "completed": [], "lostArtifacts": [],
+            "heroes": heroes, "completed": [], "lostArtifacts": [],
             "history": [], "schemaVersion": CAMPAIGN_SCHEMA}
+
+
+# ----- hero names (issue #98) -----
+# A hero may have a name the players gave them, chosen on the New campaign screen and changed in the armory
+# between quests. It lives on the campaign's hero (campaign.heroes[hid].name) and is copied into game/state at
+# the start of each quest (apply_to_state); figures.label() shows it in every message. A new character after a
+# death starts without one (fresh_hero), as they are someone new.
+
+NAME_MAX = 20
+
+
+def clean_name(name: Any) -> str | None:
+    """A name as stored: trimmed, inner spaces squeezed; None for no name."""
+    if not isinstance(name, str):
+        return None
+    name = " ".join(name.split())
+    return name or None
+
+
+def name_refusal(hid: str, name: Any, others: dict[str, str | None]) -> str | None:
+    """Why ``name`` cannot be ``hid``'s name (None: it can, or it is empty, which clears it). ``others``: the
+    other heroes' names in the party. Up to 20 letters, digits, spaces, apostrophes, hyphens and dots; not a
+    hero type ("Elf"), so a message never reads as if it were about another hero; not another hero's name."""
+    if name is not None and not isinstance(name, str):
+        return "A hero's name must be text."
+    name = clean_name(name)
+    if name is None:
+        return None
+    if len(name) > NAME_MAX:
+        return f"A hero's name is at most {NAME_MAX} letters long."
+    if not all(ch.isalnum() or ch in " '-." for ch in name):
+        return "A hero's name may use letters, digits, spaces, apostrophes, hyphens and dots."
+    types = {roster.hero(h)["label"].lower(): h for h in roster.hero_ids()}
+    if name.lower() in types and types[name.lower()] != hid:
+        return f"{name!r} is a hero type; choose another name."
+    taken = next((o for h, o in others.items() if h != hid and o and name.lower() == o.lower()), None)
+    if taken:
+        return f"Another hero is already called {taken}."
+    return None
+
+
+def names_refusal(party: list[str], names: Any) -> str | None:
+    """Why a new campaign's ``names`` (hero id -> name) cannot be used, or None."""
+    if names is None:
+        return None
+    if not isinstance(names, dict):
+        return "names must map hero ids to names."
+    stray = [h for h in names if h not in party]
+    if stray:
+        return f"{', '.join(map(str, stray))} is not in the party."
+    cleaned = {h: clean_name(n) if isinstance(n, str) else None for h, n in names.items()}
+    for h, n in names.items():
+        why = name_refusal(h, n, cleaned)
+        if why:
+            return why
+    return None
+
+
+def rename(campaign: Campaign, hid: str, name: Any) -> str:
+    """The armory's rename (between quests): give ``hid`` a new name, or none. Returns the log line."""
+    ch = campaign["heroes"].get(hid)
+    if ch is None:
+        raise Illegal(f"{hid!r} is not in the party.")
+    others = {h: c.get("name") for h, c in campaign["heroes"].items()}
+    why = name_refusal(hid, name, others)
+    if why:
+        raise Illegal(why)
+    was = label(hid, campaign)
+    ch["name"] = clean_name(name)
+    if ch["name"] is None:
+        return f"{was} goes by {roster.hero(hid)['label']} again."
+    return f"{was} is now called {ch['name']}." if was != ch["name"] else f"{was} keeps the name."
 
 
 PARTY_MIN, PARTY_MAX = 1, 4      # heroes in a party, each type at most once (Dave, 9 Dec 2026)
@@ -142,6 +220,7 @@ def new_campaign_options() -> dict[str, Any]:
                               "heroes": [{"id": h, **{k: roster.hero(h).get(k) for k in ("label", "role", *CARD_STATS)}}
                                          for h in hs]})
     return {"books": books, "heroSets": hero_sets, "party": {"min": PARTY_MIN, "max": PARTY_MAX},
+            "nameMax": NAME_MAX,               # a hero's name, optional (issue #98; name_refusal checks the rest)
             "default": {"questBook": sets.BASE, "heroSets": [sets.BASE], "party": roster.default_party([sets.BASE])}}
 
 
@@ -254,6 +333,8 @@ def apply_to_state(state: GameState, quest: Quest, campaign: Campaign) -> None:
         h["alive"] = True
         if ch.get("name"):
             h["name"] = ch["name"]
+        else:
+            h.pop("name", None)                  # a name cleared in the armory (issue #98)
         if ch.get("titles"):
             h["titles"] = list(ch["titles"])
         h.pop("escaped", None)
@@ -323,7 +404,7 @@ def end_quest(campaign: Campaign, state: GameState, quest: Quest, outcome: str,
         things = ch["weapons"] + ch["armor"] + ch["items"]
         if heir:
             if heir not in state["heroes"] or not state["heroes"][heir].get("alive"):
-                raise Illegal(f"{heir!r} cannot pick up the {label(hid)}'s things (not a living hero).")
+                raise Illegal(f"{heir!r} cannot pick up {the(hid, state)}'s things (not a living hero).")
             hh = campaign["heroes"][heir]
             hh["gold"] += ch["gold"]
             # Weapons the heir may use join their weapons (any can be used next quest); armor and the rest go
@@ -367,17 +448,18 @@ ENDING_TEXT = {"won": "The quest is done. The heroes return to the stairway in t
 
 
 def ending_note(quest: Quest, outcome: str, summary: dict[str, Any], epilogue: str | None,
-                note_id: str, ts: int) -> dict[str, Any]:
+                note_id: str, ts: int, names: GameState | None = None) -> dict[str, Any]:
     """The scroll every board shows when a quest ends (game/state.note, kind "ending"): the outcome, Claude's
     closing words (``epilogue``; the Quest Book has no ending text, so they are Claude's own, else a plain line
     for the outcome) and ``lines``: what the quest paid (:func:`quest_rewards`) and what became of the fallen.
-    Everything on it is public: nothing from the quest's notes."""
+    Everything on it is public: nothing from the quest's notes. ``names``: the game/state the heroes' names
+    come from (issue #98)."""
     lines = list(summary.get("rewards") or [])
     for hid, h in (summary.get("heroes") or {}).items():
         if h.get("pickedUpBy"):
-            lines.append(f"The {label(hid)} fell. The {label(h['pickedUpBy'])} carries their things home.")
+            lines.append(f"{The(hid, names)} fell. {The(h['pickedUpBy'], names)} carries their things home.")
         elif h.get("died"):
-            lines.append(f"The {label(hid)} fell, and the monsters claimed everything they carried.")
+            lines.append(f"{The(hid, names)} fell, and the monsters claimed everything they carried.")
     return {"id": note_id, "kind": "ending", "outcome": outcome, "eyebrow": ENDING_EYEBROW[outcome],
             "title": f"Quest {quest['id']}: {quest['name']}",
             "text": (epilogue or "").strip() or ENDING_TEXT[outcome], "lines": lines,
@@ -404,18 +486,18 @@ def buy(campaign: Campaign, hid: str, item: str) -> str:
     ch = campaign["heroes"][hid]
     cost = int(c.get("cost") or 0)
     if hid in (c.get("notFor") or []):
-        raise Illegal(f"The {label(hid)} may not use {item}.")
+        raise Illegal(f"{The(hid, campaign)} may not use {item}.")
     if ch["gold"] < cost:
-        raise Illegal(f"{item} costs {cost} gold; the {label(hid)} has {ch['gold']}.")
+        raise Illegal(f"{item} costs {cost} gold; {the(hid, campaign)} has {ch['gold']}.")
     slot = c.get("slot")
     if slot == "weapon":
         if item in ch["weapons"]:
-            raise Illegal(f"The {label(hid)} already owns a {item}.")
+            raise Illegal(f"{The(hid, campaign)} already owns a {item}.")
         ch["weapons"].append(item)
     elif slot in ARMOR_SLOTS:
         worn = {(_card(a).get("slot")): a for a in ch["armor"]}
         if slot in worn:
-            raise Illegal(f"The {label(hid)} already wears {worn[slot]} ({slot}).")
+            raise Illegal(f"{The(hid, campaign)} already wears {worn[slot]} ({slot}).")
         held = ch.get("weapon")
         if slot == "shield" and held and "Shield" in (_card(held).get("notWith") or []):
             raise Illegal(f"No shield with a {ch['weapon']}. Pick another weapon first.")
@@ -423,7 +505,7 @@ def buy(campaign: Campaign, hid: str, item: str) -> str:
     else:
         ch["items"].append(item)
     ch["gold"] -= cost
-    return f"The {label(hid)} buys {item} for {cost} gold ({ch['gold']} left)."
+    return f"{The(hid, campaign)} buys {item} for {cost} gold ({ch['gold']} left)."
 
 
 def equip(campaign: Campaign, hid: str, item: str) -> str:
@@ -433,26 +515,26 @@ def equip(campaign: Campaign, hid: str, item: str) -> str:
     ch = campaign["heroes"][hid]
     c = _card(item)
     if hid in (c.get("notFor") or []):
-        raise Illegal(f"The {label(hid)} may not use {item}.")
+        raise Illegal(f"{The(hid, campaign)} may not use {item}.")
     slot = c.get("slot")
     if slot == "weapon":
         if item not in ch["weapons"]:
             if item not in ch["items"]:
-                raise Illegal(f"The {label(hid)} does not own a {item}.")
+                raise Illegal(f"{The(hid, campaign)} does not own a {item}.")
             ch["items"].remove(item)
             ch["weapons"].append(item)
         ch["weapon"] = item
-        return f"The {label(hid)} takes up the {item}."
+        return f"{The(hid, campaign)} takes up the {item}."
     if slot in ARMOR_SLOTS:
         if item not in ch["items"]:
-            raise Illegal(f"The {label(hid)} does not carry {item}.")
+            raise Illegal(f"{The(hid, campaign)} does not carry {item}.")
         for a in list(ch["armor"]):
             if _card(a).get("slot") == slot:
                 ch["armor"].remove(a)
                 ch["items"].append(a)
         ch["items"].remove(item)
         ch["armor"].append(item)
-        return f"The {label(hid)} puts on {item}."
+        return f"{The(hid, campaign)} puts on {item}."
     raise Illegal(f"{item} is not a weapon or armor; it works while carried.")
 
 

@@ -9,7 +9,7 @@ What it owns:
 * :func:`apply_action`: one action plus the after-change checks on a plain state, without a store (golden-game
   replays call it directly);
 * the actions that are more than a change to game/state: ``new_game`` (the board's restart) and the armory's
-  ``buy`` and ``equip``.
+  ``buy``, ``equip`` and ``rename_hero`` (issue #98).
 
 What it does not own: loading, stamping and storing (hqgm.changes, the one write path; fx ids are
 ``s<rev>``, game/state.by is "server"), the rules themselves (hqgm.rules), and who may call what (server.py,
@@ -28,7 +28,7 @@ from .rules import Illegal, allies, combat, equipment, fx_rev, intents, items, s
 from .rules import campaign as camp
 from .rules import effects as fx_
 from .rules.after_change import after_change
-from .rules.figures import label
+from .rules.figures import The, the
 from .rules.reveal import log
 from .rules.schema import Campaign, GameState, Quest
 from .store import Doc, DocStore
@@ -130,7 +130,7 @@ def _cast_spell(c: Ctx) -> None:
         # target is still dying (effects.fall), so a hero who fell earlier is not saved on a later turn.
         target = c.args.get("target")
         if target not in fx_.dying(c.state):
-            raise Illegal(f"The moment of the {label(str(target))}'s death has passed.")
+            raise Illegal(f"The moment of {the(str(target), c.state)}'s death has passed.")
         hid = str(c.hero)
     else:
         hid = _hero_turn(c.state, c.args)
@@ -143,16 +143,16 @@ def _cast_spell(c: Ctx) -> None:
 def _let_fall(c: Ctx) -> None:
     hid = str(c.hero)
     if hid not in fx_.dying(c.state):
-        raise Illegal(f"The {label(hid)} is not at the moment of death.")
+        raise Illegal(f"{The(hid, c.state)} is not at the moment of death.")
     c.state["dying"] = [h for h in c.state.get("dying") or [] if h != hid]
-    log(c.state, f"No one can save the {label(hid)}. They stay where they fell.")
+    log(c.state, f"No one can save {the(hid, c.state)}. They stay where they fell.")
 
 
 def _use_item(c: Ctx) -> None:
     who = str(c.hero or c.state.get("active"))
     fallen = who in c.state["heroes"] and not c.state["heroes"][who].get("alive")
     if c.from_board and fallen and who not in fx_.dying(c.state):
-        raise Illegal(f"The moment of the {label(who)}'s death has passed.")
+        raise Illegal(f"The moment of {the(who, c.state)}'s death has passed.")
     res = items.use_item(c.state, c.quest, str(c.hero or c.state.get("active")), str(c.args.get("item")),
                          c.args.get("target"), fx_rev(c.fx), c.fx["ts"])
     if res.get("needs_ruling"):
@@ -242,6 +242,7 @@ REGISTRY: dict[str, Action] = {
     "buy": Action('"hero" and "item" (an armory card), between quests', None),
     "start_quest": Action('"quest": the next quest of the book, or one the party lost, between quests', None),
     "equip": Action('"hero" and "item" (a weapon they own, or armor they carry), between quests', None),
+    "rename_hero": Action('"hero" and "name" (up to 20 letters; empty for none), between quests', None),
 }
 
 
@@ -300,7 +301,7 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
             raise Illegal(why)
         doc, _, _, _ = await start_quest(store, cast(int, want), "server", force=False, clock=clock)
         return doc
-    if action in ("buy", "equip"):
+    if action in ("buy", "equip", "rename_hero"):
         new, _, _ = await change(store, "server", lambda d: _armory(d, action, args), clock=clock)
     else:
         def run(d: Draft) -> None:
@@ -316,15 +317,18 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
 
 
 def _armory(d: Draft, action: str, args: dict[str, Any]) -> None:
-    """Buying and equipping between quests: change the campaign, then show the new stats in game/state."""
+    """Buying, equipping and renaming between quests: change the campaign, then show it in game/state."""
     if d.state.get("phase") != "armory":
         raise Illegal("The armory is open between quests only.")
     hero = str(args.get("hero"))
     if hero not in d.state["heroes"]:
         raise Illegal(f"No hero {hero!r}.")
     campaign = cast(Campaign, d.read("campaign")) or camp.new_campaign()
-    item = str(args.get("item"))
-    line = camp.buy(campaign, hero, item) if action == "buy" else camp.equip(campaign, hero, item)
+    if action == "rename_hero":
+        line = camp.rename(campaign, hero, args.get("name"))
+    else:
+        item = str(args.get("item"))
+        line = camp.buy(campaign, hero, item) if action == "buy" else camp.equip(campaign, hero, item)
     camp.apply_to_state(d.state, d.quest, campaign)
     log(d.state, line)
     d.write("campaign", campaign, "set")

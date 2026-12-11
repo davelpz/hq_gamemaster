@@ -30,7 +30,7 @@ What it does not own: ending the quest (hqgm.rules.campaign.end_quest, hqgm.gm_t
 
 from __future__ import annotations
 
-from .figures import label, on_stairs
+from .figures import The, on_stairs
 from .reveal import log
 from .schema import GameState, Quest, WinCondition
 
@@ -40,7 +40,7 @@ def escape(state: GameState, hid: str) -> None:
     h = state["heroes"][hid]
     h["escaped"] = True
     h["alive"] = False
-    log(state, f"The {label(hid)} climbs the stairway and escapes!")
+    log(state, f"{The(hid, state)} climbs the stairway and escapes!")
 
 
 def escaped(state: GameState) -> list[str]:

@@ -34,9 +34,35 @@ PUBLIC_FURNITURE_KEYS = ("id", "t", "x", "y", "w", "h")
 
 
 
+def stairs_hidden(state: GameState) -> bool:
+    """Is the stairway still unseen? Only in a quest that starts the heroes away from it (Quests 6 and 9: the
+    quest file's ``start``), until a hero has seen one of its squares. While hidden, the browser is not told
+    where it is (hqgm.server.browser_view) and it is no part of the explored squares; the rules still use it."""
+    return bool((state.get("board") or {}).get("stairsHidden"))
+
+
+def stairs_check(state: GameState) -> None:
+    """Uncover the stairway once one of its squares is explored (a revealed room or a corridor square seen).
+    Called wherever the fog lifts: :func:`reveal_room` and :func:`_remember`. ``stairsHidden`` becomes False
+    rather than going away, so a store merge of the change clears it."""
+    board = state.get("board") or {}
+    st = board.get("stairs")
+    if not board.get("stairsHidden") or not st:
+        return
+    seen = set(state.get("seenCells") or [])
+    rooms = state.get("rooms") or {}
+    for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        x, y = st["x"] + dx, st["y"] + dy
+        r = reg(x, y)
+        if cell_key(x, y) in seen or (r and rooms.get(r)):
+            board["stairsHidden"] = False
+            return
+
+
 def explored(state: GameState) -> set[str] | None:
-    """Fog of war: the squares the heroes have explored (revealed rooms, corridor squares seen, the stairway).
-    None for a game saved before the fog (no ``seenCells``): then nothing is fogged."""
+    """Fog of war: the squares the heroes have explored (revealed rooms, corridor squares seen, the stairway
+    unless :func:`stairs_hidden`). None for a game saved before the fog (no ``seenCells``): then nothing is
+    fogged."""
     if not isinstance(state.get("seenCells"), list):
         return None
     out = set(state.get("seenCells") or [])
@@ -47,7 +73,7 @@ def explored(state: GameState) -> set[str] | None:
             if r and rooms.get(r):
                 out.add(cell_key(x, y))
     st = (state.get("board") or {}).get("stairs")
-    if st:
+    if st and not stairs_hidden(state):
         out |= {cell_key(st["x"] + dx, st["y"] + dy) for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1))}
     return out
 
@@ -109,6 +135,7 @@ def reveal_room(state: GameState, quest: Quest, room: str | None) -> list[QuestM
     if rooms.get(room):
         return []
     rooms[room] = True
+    stairs_check(state)
     furniture = state.setdefault("furniture", {})
     blocked = state.setdefault("blocked", {})
     doors = state.setdefault("doors", {})
@@ -162,6 +189,7 @@ def _remember(state: GameState, keys: Any) -> None:
         if k not in have:
             seen.append(k)
             have.add(k)
+    stairs_check(state)
 
 
 def reveal_from(state: GameState, quest: Quest, x: int, y: int) -> list[QuestMonster]:

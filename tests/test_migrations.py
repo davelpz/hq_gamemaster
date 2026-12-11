@@ -49,7 +49,8 @@ def test_steps_run_in_order_from_the_saved_version():
     s["schemaVersion"] = 2
     del s["board"]["parchment"]
     done = migrations.upgrade(s, Q1, migrations.STATE_STEPS, STATE_SCHEMA)
-    assert done == ["quest parchment added to the public board", "ally tokens (color, letter) stored with the ally"]
+    assert done == ["quest parchment added to the public board", "ally tokens (color, letter) stored with the ally",
+                    "the stairway hidden until seen in quests that start elsewhere"]
     assert s["board"]["parchment"] == Q1["parchment"] and s["schemaVersion"] == STATE_SCHEMA
 
 

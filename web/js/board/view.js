@@ -1,7 +1,8 @@
 // board/view.js: Drawing: the dice tray, the board (squares, furniture, traps, doors, figures, the move highlights
 // from S.options) and the side panel with the action buttons.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, rockSet, S, send, T, theFig, TOPT, TRAP_NAME, ui, W } from "./core.js";
+import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, rockSet, S, send, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
+import { KEYS, markKey } from "./keys.js";
 import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
 import { openHero, openHeroId } from "./hero.js";
 import { openArmory } from "./armory.js";
@@ -236,7 +237,7 @@ function renderBoard() {
     el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff" }, gg, am.init);
     for (let i=0; i<a.maxBody; i++)
       el("rect", { x:cx-(a.maxBody*7)/2+i*7, y:cy+12, width:5, height:5, fill: i < a.body ? "#6fae6a" : "#4b3f3f" }, gg);
-    const esc_ = a.escort && HERO_META[a.escort] ? ` · moved by the ${HERO_META[a.escort].label}` : "";
+    const esc_ = a.escort && HERO_META[a.escort] ? ` · moved by ${theHero(a.escort)}` : "";
     el("title", {}, gg, `${am.label}  Body ${a.body}/${a.maxBody} · Defend ${a.defend} · cannot attack${esc_}${a.safe ? " · on the stairway" : ""}`);
   }
   // heroes (offset when sharing the stairs)
@@ -333,11 +334,13 @@ function renderSide() {
     let sel = ui.selected && S.monsters[ui.selected];
     if ((!sel || !near.includes(sel)) && near.length === 1) sel = near[0];
     const adj = sel && near.includes(sel);
-    const btn = (label, fn, dis, cls) => {
+    // ``key``: the shortcut action in board/keys.js (roll, undo, attack, cast, treasure, doors, traps, ask, end).
+    const btn = (label, fn, dis, cls, key) => {
       const x = document.createElement("button"); x.type = "button";
       x.innerHTML = actionIcon(label) + `<span>${esc(label)}</span>`; x.title = label;
       x.disabled = !!dis; if (cls) x.className = cls;
       if (dis && !ui.busy && !/^Rolled /.test(label)) x.classList.add("na");   // not possible now (a roll stays: it shows the number)
+      if (key) markKey(x, key);
       x.addEventListener("click", fn); a.appendChild(x); return x;
     };
     if (t.attackRoll) {
@@ -352,13 +355,13 @@ function renderSide() {
     if (ally && t.allyRoll != null) {
       // The escort's own turn is over (hqgm/rules/allies.py): only the ally's move and End turn are left.
       btn(`Rolled ${t.allyRoll} for ${allyMeta(ally).label}`, () => {}, true, "brass");
-      btn("End turn", endTurn, ui.busy || !!t.allyLeaveBlock, "wide primary");
+      btn("End turn", endTurn, ui.busy || !!t.allyLeaveBlock, "wide primary", "end");
       $("hint").textContent = t.allyLeaveBlock ? `The ceiling is coming down! Click a square next to ${allyMeta(ally).label} to move him clear.`
         : t.allyLeft > 0 ? `Click a gold square to move ${allyMeta(ally).label}. He can pass heroes but not stop on one.` : "";
       return renderHeroCards();
     }
-    btn(t.moveRoll ? `Rolled ${t.moveRoll}` : "Roll to move", rollMove, t.moveRoll || (t.actionDone && t.moved) || ui.busy, "brass");
-    btn("Take back move", undoMove, !t.moved || t.actionDone || t.noUndo || ui.busy);
+    btn(t.moveRoll ? `Rolled ${t.moveRoll}` : "Roll to move", rollMove, t.moveRoll || (t.actionDone && t.moved) || ui.busy, "brass", "roll");
+    btn("Take back move", undoMove, !t.moved || t.actionDone || t.noUndo || ui.busy, "", "undo");
     // One button per way this hero can attack the chosen monster (M7): any weapon they carry next to it,
     // a crossbow or a thrown dagger or handaxe from a distance, or bare hands (1 die) when nothing else
     // reaches. The server checks line of sight and range (hqgm/rules/combat.py).
@@ -366,22 +369,22 @@ function renderSide() {
     const opts = target ? attackLabels(hh, target, (to.attacks || {})[target.id] || []) : [];
     if (!opts.length) btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), true, "primary");
     opts.forEach((o, i) => btn(o.label, () => send("attack", { hero: S.active, monster: target.id, weapon: o.weapon }),
-      t.actionDone || ui.busy, i === 0 ? "primary" : ""));
-    btn("Cast spell", () => openSpells(), t.actionDone || ui.busy || !to.canCast);
+      t.actionDone || ui.busy, i === 0 ? "primary" : "", i === 0 ? "attack" : ""));
+    btn("Cast spell", () => openSpells(), t.actionDone || ui.busy || !to.canCast, "", "cast");
     // Searches the rules forbid right now (a monster in the room or in sight, a room this hero has already
     // searched for treasure) are greyed out, with the server's reason as the tooltip (hqgm/rules/options.py).
     const why = to.searchWhy || {};
-    const search = (label, kind) => {
-      const x = btn(label, () => request(kind), t.actionDone || ui.busy || !!why[kind]);
-      if (why[kind]) x.title = `${label}: ${why[kind]}`;
+    const search = (label, kind, key) => {
+      const x = btn(label, () => request(kind), t.actionDone || ui.busy || !!why[kind], "", key);
+      if (why[kind]) x.title = `${label}: ${why[kind]} (${KEYS[key].show})`;
     };
-    search("Search treasure", "treasure");
-    search("Search doors", "secret");
-    search("Search traps", "traps");
-    btn("Ask Zargon", () => request("other"), ui.busy);
+    search("Search treasure", "treasure", "treasure");
+    search("Search doors", "secret", "doors");
+    search("Search traps", "traps", "traps");
+    btn("Ask Zargon", () => request("other"), ui.busy, "", "ask");
     // Creeping Grasp: the held hero, or a hero next to them, can spend the action to tear the vines away.
     for (const vid of to.freeVines || [])
-      btn(vid === S.active ? "Break free of the vines" : `Free the ${HERO_META[vid].label}`, () => send("free_hero", { hero: S.active, target: vid }), t.actionDone || ui.busy, "wide");
+      btn(vid === S.active ? "Break free of the vines" : `Free ${theHero(vid)}`, () => send("free_hero", { hero: S.active, target: vid }), t.actionDone || ui.busy, "wide");
     // Quest 4: a chest the heroes may carry, right next to the active hero (picking up is not an action).
     for (const fid of to.pickUp || [])
       btn("Pick up the chest", () => send("pick_up", { hero: S.active, furniture: fid }), ui.busy, "wide");
@@ -389,7 +392,7 @@ function renderSide() {
     for (const tr of to.disarm || [])
       btn(`Disarm the ${TRAP_NAME[tr.kind]}`, () => send("disarm", { hero: S.active, trap: [tr.x, tr.y] }), ui.busy, "wide");
     if (ally) btn(`Move ${allyMeta(ally).label} (1 red die)`, () => send("ally_roll", { hero: S.active, ally: ally.id }), ui.busy || !!t.leaveBlock, "wide brass");
-    btn("End turn", endTurn, ui.busy || !!t.leaveBlock, "wide primary");
+    btn("End turn", endTurn, ui.busy || !!t.leaveBlock, "wide primary", "end");
     if (ally && !hint) hint = `You escort ${allyMeta(ally).label}: take your own turn first, then roll to move him (that ends your own moves and actions).`;
     if (t.leaveBlock) hint = "The ceiling is coming down! Click a square next to you to scramble clear: that ends your turn.";
     else if ((to.jumps || []).length && !hint) hint = "Blue squares: jump the trap (2 moves, a skull means you fall in).";
@@ -407,12 +410,12 @@ function renderHeroCards() {
     const h = S.heroes[id], hm = HERO_META[id];
     const hurt = h.alive && h.body <= Math.max(1, Math.floor(h.maxBody / 3));
     const pt = ui.portraits[id] ? `<img alt="" src="${ui.portraits[id]}">` : `<span class="init">${esc(hm.init)}</span>`;
-    return `<button type="button" class="hero${S.active===id && S.phase==="heroes"?" active":""}${h.alive?"":h.escaped?" escaped":" dead"}${hurt?" hurt":""}" data-hero="${id}" aria-label="${hm.label} details" style="--hc:${hm.color}">
+    return `<button type="button" class="hero${S.active===id && S.phase==="heroes"?" active":""}${h.alive?"":h.escaped?" escaped":" dead"}${hurt?" hurt":""}" data-hero="${id}" aria-label="${esc(hm.label)} details" style="--hc:${hm.color}">
       <div class="pt">${pt}</div>
       <div class="stats">${statHtml("atk", h.attack + (h.bonusAttack || 0), "Attack dice")}${statHtml("def", h.defend, "Defend dice")}${statHtml("body", h.body, `Body ${h.body}/${h.maxBody}`)}${statHtml("mind", h.mind, `Mind ${h.mind}/${h.maxMind}`)}</div>
       <div class="nm">${esc(hm.label)}</div>
       <div class="top">
-        <span class="name"><span class="dot" style="background:${hm.color}"></span>${hm.label}${h.alive||h.escaped?"":" ✝"}</span>
+        <span class="name"><span class="dot" style="background:${hm.color}"></span>${esc(hm.label)}${h.name ? ` <small class="htype">${esc(hm.type)}</small>` : ""}${h.alive||h.escaped?"":" ✝"}</span>
         <span class="gauges">
           <span class="gauge" title="Body ${h.body}/${h.maxBody}">${pie(h.body, h.maxBody, "#6fae6a")}${h.body}</span>
           <span class="gauge" title="Mind ${h.mind}/${h.maxMind}">${pie(h.mind, h.maxMind, "#6f8fd1")}${h.mind}</span>
@@ -451,7 +454,7 @@ function allyCard(hid) {
   const hurt = !fallen && a.body <= Math.max(1, Math.floor(a.maxBody / 3)) && a.maxBody > 1;
   const pt = ui.portraits[a.id] ? `<img alt="" src="${ui.portraits[a.id]}">` : `<span class="init">${esc(am.init)}</span>`;
   return `<div class="allycard${moving ? " moving" : ""}${hurt ? " hurt" : ""}${fallen ? " fallen" : ""}" data-ally="${esc(a.id)}"
-      title="${esc(am.label)}: Body ${a.body}/${a.maxBody}, Defend ${a.defend}${fallen ? ", fallen" : `, escorted by the ${esc(HERO_META[hid].label)}`}" style="--hc:${am.color}">
+      title="${esc(am.label)}: Body ${a.body}/${a.maxBody}, Defend ${a.defend}${fallen ? ", fallen" : `, escorted by ${esc(theHero(hid))}`}" style="--hc:${am.color}">
     <div class="pt">${pt}</div>
     <div class="stats">${statHtml("body", a.body, `Body ${a.body}/${a.maxBody}`)}${statHtml("def", a.defend, "Defend dice")}</div>
     <div class="nm">${esc(am.label)}</div>

@@ -37,7 +37,7 @@ from ..roster import is_monster_type, monster_name, new_monster
 from . import Illegal, events
 from . import effects as fx_
 from .combat import attack_now, hero_weapons
-from .figures import free_squares_around, label
+from .figures import The, free_squares_around, label, the
 from .reveal import find_secret_door, log, visible_corridor
 from .schema import GameState, Hero, Note, Quest
 from .traps import KIND_NAMES, found_by_search
@@ -88,7 +88,7 @@ def resolve_now(state: GameState, quest: Quest, deck: dict[str, Any] | None, rev
         if result.get("card"):
             r["card"] = result["card"]
         state.setdefault("requests", []).append(r)
-        log(state, f"Zargon must rule on the {label(result['hero'])}'s search. Type go in Claude.")
+        log(state, f"Zargon must rule on {the(result['hero'], state)}'s search. Type go in Claude.")
     return result, patch
 
 
@@ -112,7 +112,7 @@ class _Search:
 
     @property
     def who(self) -> str:
-        return label(self.hid)
+        return label(self.hid, self.state)
 
     def note(self, title: str, text: str, gold: int = 0) -> None:
         """The parchment the board shows for this result. Claude's ``ruling`` replaces the text."""
@@ -154,7 +154,7 @@ def resolve_request(state: GameState, quest: Quest, deck: dict[str, Any] | None,
 def _search_treasure(s: _Search, deck: dict[str, Any] | None, x: int, y: int) -> dict[str, Any] | None:
     """A treasure search from (x, y): the room's quest note wins; without one, a Treasure card. Returns the
     deck patch when a card was drawn."""
-    state, who = s.state, s.who
+    state = s.state
     letter, note = _room_note(s.quest, x, y)
     if not note:
         return _draw_treasure(s, deck)
@@ -163,22 +163,22 @@ def _search_treasure(s: _Search, deck: dict[str, Any] | None, x: int, y: int) ->
     if note.get("noTreasure"):
         # Quest 2's cell, Quest 6's cell: the quest says nothing can be found here.
         s.note("Nothing", note.get("noTreasureText") or "There is no treasure to find here.")
-        log(state, f"The {who} searches, but there is nothing to find here.", True)
+        log(state, f"{The(s.hid, state)} searches, but there is nothing to find here.", True)
         s.result.update(questNote=letter, noTreasure=True)
     elif note.get("kind") == "treasure" and waiting and not taken:
         # Quest 7 (Wardoz), Quest 10 (two Dread warriors): the treasure is found only once they are destroyed.
         s.note("Nothing yet", note.get("waitingText") or "You find nothing... yet.")
-        log(state, f"The {who} searches but finds nothing yet.", True)
+        log(state, f"{The(s.hid, state)} searches but finds nothing yet.", True)
         s.result.update(questNote=letter, waitingFor=waiting)
     elif note.get("kind") == "search":
         s.note("Search", note["text"])
-        log(state, f"The {who} searches: {s.ruling or note['text']}", True)
+        log(state, f"{The(s.hid, state)} searches: {s.ruling or note['text']}", True)
         s.result.update(questNote=letter, text=note["text"])
     elif note.get("kind") == "treasure" and not taken:
         _quest_treasure(s, str(letter), note)
     elif note.get("kind") == "treasure":
         s.note("Nothing", "Someone has already searched here. You find nothing.")
-        log(state, f"The {who} searches but finds nothing more.", True)
+        log(state, f"{The(s.hid, state)} searches but finds nothing more.", True)
         s.result.update(questNote=letter, alreadyTaken=True)
     else:
         return _draw_treasure(s, deck)
@@ -206,7 +206,7 @@ def _quest_treasure(s: _Search, letter: str, note: Note) -> None:
     if note.get("do") is not None:
         # Quest 5's E: Melar's key, and the throne slides aside to reveal a secret door.
         s.result["effects"] = events.apply(state, s.quest, letter, note["do"], s.hid, s.fx, s.rev, s.now)
-    log(state, f"The {s.who} finds treasure" + (f": {gold} gold." if gold else "."), True)
+    log(state, f"{The(s.hid, s.state)} finds treasure" + (f": {gold} gold." if gold else "."), True)
     s.result.update(questNote=letter, gold=gold, items=note.get("items") or [])
 
 
@@ -235,7 +235,7 @@ def _spring_chest_trap(s: _Search, letter: str, note: Note) -> None:
 
 def _draw_treasure(s: _Search, deck: dict[str, Any] | None) -> dict[str, Any]:
     """No quest treasure here: draw a Treasure card and apply it. Returns the deck patch."""
-    state, hid, who, h = s.state, s.hid, s.who, s.hero
+    state, hid, h = s.state, s.hid, s.hero
     if not deck:
         raise Illegal("zargon/deck does not exist; call reset_deck first.")
     try:
@@ -247,11 +247,11 @@ def _draw_treasure(s: _Search, deck: dict[str, Any] | None) -> dict[str, Any]:
     if ctype == "gold":
         gold = cards.treasure_gold(card)
         h["gold"] = (h.get("gold") or 0) + gold
-        log(state, f"The {who} draws {card}: {gold} gold.", True)
+        log(state, f"{The(s.hid, state)} draws {card}: {gold} gold.", True)
         s.result["gold"] = gold
     elif ctype == "potion":
         state.setdefault("items", {}).setdefault(hid, []).append(card)
-        log(state, f"The {who} draws {card} and keeps it.", True)
+        log(state, f"{The(s.hid, state)} draws {card} and keeps it.", True)
     elif ctype == "hazard":
         fx_.damage_hero(state, hid, 1, f"{card}")
         if state.get("phase") == "heroes" and state.get("active") == hid:
@@ -260,7 +260,7 @@ def _draw_treasure(s: _Search, deck: dict[str, Any] | None) -> dict[str, Any]:
     elif ctype == "wandering_monster":
         s.result.update(_wandering(state, s.quest, hid, s.fx))
     else:
-        log(state, f"The {who} draws {card}.", True)
+        log(state, f"{The(s.hid, state)} draws {card}.", True)
     return deck_patch
 
 
@@ -288,7 +288,7 @@ def _search_secrets_or_traps(s: _Search, kind: str) -> None:
                             if traps_found else "You search carefully but find no traps.")
         s.result["found"] = traps_found
     s.note("Secret doors" if kind == "secret" else "Traps", text)
-    log(state, f"The {s.who} searches for {'secret doors' if kind == 'secret' else 'traps'}: {text}", True)
+    log(state, f"{The(s.hid, s.state)} searches for {'secret doors' if kind == 'secret' else 'traps'}: {text}", True)
 
 
 def _wandering(state: GameState, quest: Quest, hid: str, fx: dict[str, Any]) -> dict[str, Any]:
@@ -314,7 +314,7 @@ def _wandering(state: GameState, quest: Quest, hid: str, fx: dict[str, Any]) -> 
     state.setdefault("seenM", []).append(mid)
     adjacent = abs(x - h["x"]) + abs(y - h["y"]) == 1
     out: dict[str, Any] = {"monster": mid, "at": [x, y]}
-    log(state, f"A wandering {monster_name(m)} stalks the {label(hid)}!", True)
+    log(state, f"A wandering {monster_name(m)} stalks {the(hid, state)}!", True)
     if adjacent:
         out.update(attack_now(state, mid, hid, fx, "w"))
     else:

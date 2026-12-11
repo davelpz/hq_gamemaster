@@ -92,6 +92,8 @@ Quest events: a quest note with a "when" plays by itself after the action that m
 
 Traps (rulebook p.16-20) are run by the server; you only narrate. A hero who steps on a hidden pit, spear or falling block springs it by itself: a pit costs 1 Body and ends the turn (the hero is then in the pit: one fewer combat die to attack and defend, never below 1, and the same for a monster standing in it); a spear rolls 1 die (a skull is 1 Body and ends the turn) and is then spent; a falling block rolls 3 dice, 1 Body per skull, and the hero must step off, which ends the turn, leaving rubble that blocks everyone. A search for traps shows every trap in the room or in sight on the board. The players jump a found trap (2 moves, a skull springs it) or disarm it (the Dwarf fails only on a black shield; anyone else needs a Tool Kit and fails on a skull) with the board's buttons. Monsters never spring traps and may cross or stand in an open pit. `get_situation` lists the traps the heroes know and who is in a pit. Fix mistakes with `gm_adjust` (`traps`, `trapsGone`).
 
+Hero names: the players may give a hero a name (on the New campaign screen, or in the armory between quests). `get_situation` then lists that hero as "Borin (Dwarf)" and gives a `name` beside the `id`; the log and every message call them by the name. Call a named hero by their name in your narration ("Borin", never "the Borin"), and keep using the id ("dwarf") in every tool call. A hero without a name is still "the Dwarf".
+
 ## Rules and judgement
 
 - Follow Dave's own rulebook, quest book and card photos in this project over general HeroQuest knowledge. Editions differ.

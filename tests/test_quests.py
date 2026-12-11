@@ -488,3 +488,19 @@ def test_quest_9_is_won_when_every_surviving_hero_has_escaped_by_the_stairs():
     for hid in s["heroes"]:
         ending.escape(s, hid)
     assert ending.outcome(s, Q9)["outcome"] == "won"
+
+
+from hqgm.rules import turns  # noqa: E402
+
+
+def test_the_last_hero_escaping_leaves_the_quest_for_claude_to_end():
+    """Dave, 10 Dec 2026: when every hero has escaped, play stops (phase "over") with the quest won and waiting for
+    Claude's end_quest; the log does not say the heroes fell."""
+    s = new_game(Q9)
+    for hid in s["heroes"]:
+        ending.escape(s, hid)
+    ending.check(s, Q9)
+    turns.end_turn(s)
+    assert s["phase"] == "over" and s["questOver"]["outcome"] == "won"
+    assert s["log"][-1]["m"] == "Every hero has left the board."
+    assert rz.next_step(s)["do"] == "end_quest"

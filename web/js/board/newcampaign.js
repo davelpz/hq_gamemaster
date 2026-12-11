@@ -5,14 +5,14 @@
 // (GET /api/campaigns/new: hqgm.rules.campaign.new_campaign_options), so this screen never knows a rule of its own
 // beyond "pick within those limits"; POST /api/campaigns checks the choice again (party_refusal) and its refusal is
 // shown as it comes. What it does not own: the title screen around it (board/title.js), switching to the new
-// campaign (the server does it, and every board reloads: main.js), hero names (not yet: the server's log lines and
-// Claude's text name heroes by type everywhere).
+// campaign (the server does it, and every board reloads: main.js). Each chosen hero may be given a name (issue
+// #98) in the turn order list; the server checks names too (rules.campaign.names_refusal) and says why it refuses.
 import { $, esc, HERO_META, ui } from "./core.js";
 
 const STEPS = ["book", "party", "confirm"];
 let opts = null;           // the server's options
 let step = "book";
-let choice = null;         // {questBook, heroSets: [...], party: [...], name}
+let choice = null;         // {questBook, heroSets: [...], party: [...], name, names: {hero id: name}}
 let say = () => {};        // writes a line under the panel (title.js's message line)
 let started = () => {};    // called just before the campaign is asked for (title.js: back into the game after it)
 
@@ -25,7 +25,7 @@ async function openNewCampaign(hooks) {
     opts = r.ok ? await r.json() : null;
   } catch (e) { opts = null; }
   if (!opts || !opts.ok) { $("ncBody").innerHTML = `<p class="ts-none">The server cannot start campaigns here.</p>`; return; }
-  choice = { ...opts.default, heroSets: [...opts.default.heroSets], party: [...opts.default.party], name: "" };
+  choice = { ...opts.default, heroSets: [...opts.default.heroSets], party: [...opts.default.party], name: "", names: {} };
   draw();
 }
 
@@ -75,9 +75,11 @@ function drawParty() {
       <span class="nc-stats"><span>Body <b>${h.body}</b></span><span>Mind <b>${h.mind}</b></span><span>Attack <b>${h.attack}</b></span><span>Defend <b>${h.defend}</b></span></span>
     </button>`;
   }).join("");
-  const order = choice.party.map((id, i) => `<li><span class="nc-n">${i + 1}</span>${esc(heroInfo(id).label)}
+  const order = choice.party.map((id, i) => `<li><span class="nc-n">${i + 1}</span><span class="nc-ot">${esc(heroInfo(id).label)}</span>
+      <input class="nc-hname" data-hname="${esc(id)}" maxlength="${opts.nameMax || 20}" placeholder="Name (optional)" autocomplete="off"
+        value="${esc(choice.names[id] || "")}" aria-label="A name for the ${esc(heroInfo(id).label)} (optional)">
       <span class="nc-mv"><button type="button" data-up="${i}" title="Earlier in the turn order"${i === 0 ? " disabled" : ""}>&#x2191;</button><button type="button" data-down="${i}" title="Later in the turn order"${i === choice.party.length - 1 ? " disabled" : ""}>&#x2193;</button><button type="button" data-drop="${i}" title="Leave this hero out">&#x2715;</button></span></li>`).join("");
-  return `<p class="nc-q">Choose ${opts.party.min} to ${max} heroes: ${choice.party.length} chosen. Heroes take their turns in this order.</p>
+  return `<p class="nc-q">Choose ${opts.party.min} to ${max} heroes: ${choice.party.length} chosen. Heroes take their turns in this order; give them names if you like.</p>
     ${setRow}<div class="nc-heroes">${cards}</div>
     <ol class="nc-order">${order || `<li class="nc-empty">No heroes chosen yet.</li>`}</ol>`;
 }
@@ -85,8 +87,14 @@ function drawConfirm() {
   const book = opts.books.find(b => b.id === choice.questBook);
   return `<label class="nc-namel">Campaign name <input id="ncName" maxlength="60" placeholder="New campaign" autocomplete="off"></label>
     <div class="nc-sum"><div><span class="dim">Quest book</span> ${esc(book ? book.title : choice.questBook)}</div>
-      <div><span class="dim">Party, in turn order</span> ${choice.party.map(id => esc(heroInfo(id).label)).join(", ")}</div></div>
+      <div><span class="dim">Party, in turn order</span> ${choice.party.map(id => esc(named(id))).join(", ")}</div></div>
     <p class="ts-note">Quest 1 is set up on Start, so Claude finds it ready and plays Zargon.</p>`;
+}
+
+// "Borin (Dwarf)", or "Dwarf" without a name.
+function named(id) {
+  const n = (choice.names[id] || "").trim(), t = heroInfo(id).label;
+  return n ? `${n} (${t})` : t;
 }
 
 // ---------- choosing ----------
@@ -112,7 +120,10 @@ $("ncBody").addEventListener("change", e => {
   }
   draw();
 });
-$("ncBody").addEventListener("input", e => { if (e.target.id === "ncName") choice.name = e.target.value; });
+$("ncBody").addEventListener("input", e => {
+  if (e.target.id === "ncName") choice.name = e.target.value;
+  else if (e.target.dataset.hname) choice.names[e.target.dataset.hname] = e.target.value;   // kept, no redraw (focus)
+});
 $("ncBody").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "ncName") { e.preventDefault(); next(); } });
 function move(i, by) {
   const j = i + by; if (j < 0 || j >= choice.party.length) return;
@@ -130,7 +141,8 @@ async function next() {
   started(true);
   say("Setting up Quest 1…");
   $("ncNext").disabled = true;
-  const body = { name: choice.name.trim() || "New campaign", questBook: choice.questBook, heroSets: choice.heroSets, party: choice.party };
+  const names = Object.fromEntries(choice.party.map(id => [id, (choice.names[id] || "").trim()]).filter(([, n]) => n));
+  const body = { name: choice.name.trim() || "New campaign", questBook: choice.questBook, heroSets: choice.heroSets, party: choice.party, names };
   try {
     const r = await fetch("/api/campaigns", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));

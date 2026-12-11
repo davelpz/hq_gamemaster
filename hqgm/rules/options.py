@@ -50,11 +50,11 @@ from . import equipment
 from .combat import FISTS, hero_weapons
 from .figures import (
     ORTHOGONAL,
+    The,
     door_refusal,
     hero_at,
     hero_step_refusal,
     known_traps,
-    label,
     living_allies,
     monster_squares,
     move_end_refusal,
@@ -282,7 +282,7 @@ def death_saves(state: GameState) -> list[dict[str, Any]]:
             if oid == hid or not o.get("alive") or o.get("mind", 0) < 1 or equipment.taken(o):
                 continue
             if any(c["name"] == "Water of Healing" and not c["used"] for c in spellbook(state, oid)):
-                choices.append({"label": f"The {label(oid)} casts Water of Healing (1 Mind)",
+                choices.append({"label": f"{The(oid, state)} casts Water of Healing (1 Mind)",
                                 "action": "cast_spell",
                                 "args": {"hero": oid, "spell": "Water of Healing", "target": hid, "at_death": True}})
         if choices:

@@ -41,9 +41,9 @@ from .. import cards, dice
 from ..roster import has_tag, monster_name
 from . import Illegal, combat, equipment, events
 from . import effects as fx_
-from .figures import can_see, label
+from .figures import The, can_see, label, the
 from .geometry import can_melee
-from .reveal import log
+from .reveal import log, reveal_from
 from .schema import GameState, Hero, Quest, QuestItem
 from .turns import end_turn, finish_action
 
@@ -82,13 +82,13 @@ class ItemUse:
 
     @property
     def who(self) -> str:
-        return label(self.hero)
+        return label(self.hero, self.state)
 
     def on_turn(self, action: bool) -> None:
         """Refuse unless it is the hero's own turn (``action``: and they still have their action)."""
         state = self.state
         if state.get("phase") != "heroes" or state.get("active") != self.hero:
-            raise Illegal(f"{self.item} is used on the {self.who}'s own turn.")
+            raise Illegal(f"{self.item} is used on {the(self.hero, self.state)}'s own turn.")
         if state.get("pending"):
             raise Illegal("Roll defense for the attack first.")
         if action and state["turn"].get("actionDone"):
@@ -127,20 +127,20 @@ def use_item(state: GameState, quest: Quest, hero: str, item: str, target: str |
     if h is None:
         raise Illegal(f"No hero {hero!r}.")
     if item not in (state.get("items") or {}).get(hero, []):
-        raise Illegal(f"The {label(hero)} does not carry {item}.")
+        raise Illegal(f"{The(hero, state)} does not carry {item}.")
     if (why := equipment.item_block(h, hero)):
         raise Illegal(why)
     if cards.flag(item, "passive") or (cards.find(item) or {}).get("slot") in WORN_SLOTS:
         raise Illegal(f"{item} works all the time; there is nothing to drink or invoke.")
     handler = ITEMS.get(cards.norm(item))
     if not h.get("alive") and not (handler and handler.fallen):
-        raise Illegal(f"The {label(hero)} has fallen. Only a Potion of Healing works at the moment of death.")
+        raise Illegal(f"{The(hero, state)} has fallen. Only a Potion of Healing works at the moment of death.")
     if handler is None and quest_item(quest, item) is not None:
         return _use_quest_item(state, quest, hero, item, rev, now)
     if handler is None:
         return {"needs_ruling": f"{item} is not handled by the server. Apply it with gm_adjust."}
 
-    c = ItemUse(state, quest, hero, item, target, rev, now, caption=f"The {label(hero)} uses {item}",
+    c = ItemUse(state, quest, hero, item, target, rev, now, caption=f"{The(hero, state)} uses {item}",
                 result={"item": item, "hero": hero})
     early = handler.run(c)
     if early is not None:
@@ -163,11 +163,11 @@ def _use_quest_item(state: GameState, quest: Quest, hero: str, item: str, rev: i
     turn (stone) has their turn end at once; the rest of the turn passes to the next hero."""
     spec = quest_item(quest, item) or {}
     _spend(state, hero, item)
-    log(state, f"The {label(hero)} uses the {item}.")
+    log(state, f"{The(hero, state)} uses the {item}.")
     out = events.apply(state, quest, item, list(spec.get("do") or []), hero, {"id": f"s{rev}", "ts": now}, rev, now)
     h = state["heroes"][hero]
     if state.get("phase") == "heroes" and state.get("active") == hero and (why := fx_.disabled(h)):
-        log(state, f"The {label(hero)} {why}: their turn ends.")
+        log(state, f"{The(hero, state)} {why}: their turn ends.")
         end_turn(state)
     return {"item": item, "hero": hero, "effects": out}
 
@@ -186,7 +186,7 @@ def _potion_of_battle(c: ItemUse) -> dict[str, Any]:
 def _venom_antidote(c: ItemUse) -> None:
     owed = int(c.h.get("poisonDamage") or 0)
     if owed <= 0:
-        raise Illegal(f"Venom Antidote only heals damage from poison needles or darts, and the {c.who} has none.")
+        raise Illegal(f"Venom Antidote only heals damage from poison needles or darts, and {the(c.hero, c.state)} has none.")
     healed = fx_.heal_hero(c.state, c.hero, min(2, owed), "Venom Antidote")
     c.h["poisonDamage"] = owed - healed
     c.result["healed"] = healed
@@ -197,7 +197,7 @@ def _potion_of_healing(c: ItemUse) -> None:
     roll = dice.roll_red(1)
     c.state["dice"] = {"label": f"{c.who} drinks", "red": roll}
     c.result["healed"] = fx_.heal_hero(c.state, c.hero, roll[0], f"Potion of Healing (rolls {roll[0]})")
-    c.caption = f"The {c.who} drinks a Potion of Healing"
+    c.caption = f"{The(c.hero, c.state)} drinks a Potion of Healing"
 
 
 @item("Potion of Strength")
@@ -223,7 +223,7 @@ def _potion_of_restoration(c: ItemUse) -> None:
     mnd = min(1, h["maxMind"] - h["mind"])
     h["body"] += b
     h["mind"] += mnd
-    log(c.state, f"Potion of Restoration: the {c.who} regains {b} Body and {mnd} Mind.", True)
+    log(c.state, f"Potion of Restoration: {the(c.hero, c.state)} regains {b} Body and {mnd} Mind.", True)
 
 
 @item("Potion of Speed")
@@ -256,8 +256,8 @@ def _elixir_of_life(c: ItemUse) -> None:
     if not t or t.get("alive") or t.get("escaped"):
         raise Illegal("Elixir of Life brings back a fallen hero: give that hero as the target.")
     t["body"], t["mind"], t["alive"] = t["maxBody"], t["maxMind"], True
-    log(c.state, f"Elixir of Life: the {label(c.target)} returns with all Body and Mind.", True)
-    c.caption += f" on the {label(c.target)}"
+    log(c.state, f"Elixir of Life: {the(c.target, c.state)} returns with all Body and Mind.", True)
+    c.caption += f" on {the(c.target, c.state)}"
     c.result["target"] = c.target
 
 
@@ -269,7 +269,9 @@ def _ring_of_return(c: ItemUse) -> None:
              if t.get("alive") and (hid == c.hero or can_see(state, c.quest, (h["x"], h["y"]), (t["x"], t["y"])))]
     for hid in moved:
         state["heroes"][hid]["x"], state["heroes"][hid]["y"] = st["x"], st["y"]
-    log(state, f"Ring of Return: {', '.join(label(x) for x in moved)} vanish and reappear on the stairway.", True)
+    if moved:
+        reveal_from(state, c.quest, st["x"], st["y"])      # they look round (the stairway may be unseen: Quest 9)
+    log(state, f"Ring of Return: {', '.join(label(x, state) for x in moved)} vanish and reappear on the stairway.", True)
     c.result["returned"] = moved
 
 
@@ -294,21 +296,21 @@ def _rod_of_telekinesis(c: ItemUse) -> None:
 def give_item(state: GameState, giver: str, to: str, item: str) -> None:
     """Hand an item to another hero. Only on the giver's turn; it does not use the action."""
     if state.get("phase") != "heroes" or state.get("active") != giver:
-        raise Illegal(f"Items are given on the giver's own turn (it is not the {label(giver)}'s turn).")
+        raise Illegal(f"Items are given on the giver's own turn (it is not {the(giver, state)}'s turn).")
     if state.get("pending"):
         raise Illegal("Roll defense for the attack first.")
     if to == giver or to not in state["heroes"]:
         raise Illegal("Give it to another hero.")
     if not state["heroes"][to].get("alive"):
-        raise Illegal(f"The {label(to)} has fallen.")
+        raise Illegal(f"{The(to, state)} has fallen.")
     items = (state.get("items") or {}).get(giver, [])
     if item not in items:
-        raise Illegal(f"The {label(giver)} does not carry {item}.")
+        raise Illegal(f"{The(giver, state)} does not carry {item}.")
     g, r = state["heroes"][giver], state["heroes"][to]
     if g.get("carrying") == item:
         # A carried chest (Quest 4) changes hands; the new bearer may carry only one.
         if r.get("carrying"):
-            raise Illegal(f"The {label(to)} already carries a {r['carrying']}.")
+            raise Illegal(f"{The(to, state)} already carries a {r['carrying']}.")
         del g["carrying"]
         r["carrying"] = item
     items.remove(item)
@@ -318,4 +320,4 @@ def give_item(state: GameState, giver: str, to: str, item: str) -> None:
             combat.hold(r, item)                           # empty-handed: they take it up
     else:
         state.setdefault("items", {}).setdefault(to, []).append(item)
-    log(state, f"The {label(giver)} gives {item} to the {label(to)}.")
+    log(state, f"{The(giver, state)} gives {item} to {the(to, state)}.")

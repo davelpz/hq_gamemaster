@@ -1,6 +1,6 @@
 // board/hero.js: The hero popup: stats, equipment, items (use and give) and spell cards.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, act, esc, fxChips, HERO_META, heroOpt, lastActError, MON_META, S, send, spellSchoolsOf } from "./core.js";
+import { $, act, esc, fxChips, HERO_META, heroOpt, lastActError, MON_META, S, send, spellSchoolsOf, theHero } from "./core.js";
 import { cardFace, cardThumb, showCard } from "./cards.js";
 import { pick } from "./voice.js";
 
@@ -42,7 +42,7 @@ function openHero(id) {
   const bag = itemCells(id, items, false).concat(usedItems.map(it => cardThumb(it, null, "Used")));
   const carried = items.length - (heroOpt(id).items || []).filter(o => o.worn).length;
   const html = `
-    <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${hm.label}${h.alive ? "" : h.escaped ? " (escaped)" : " (fallen)"}</h2>
+    <div class="mhead"><div><h2 id="heroModalTitle"><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${esc(hm.label)}${h.name ? ` <small class="htype">${esc(hm.type)}</small>` : ""}${h.alive ? "" : h.escaped ? " (escaped)" : " (fallen)"}</h2>
       <div class="sub">${(h.titles || []).length ? `<b class="htitle">${esc(h.titles.join(", "))}</b> · ` : ""}${hm.role || ""} · Movement 2d6</div></div>
       <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
     <div class="mbody">
@@ -51,7 +51,7 @@ function openHero(id) {
       <div class="gold-row"><div style="display:flex;align-items:center;gap:10px"><span class="coin">G</span><div><div class="lab">Gold Coins</div><div class="amt">${h.gold || 0}g</div></div></div>
         <div class="adj"><button type="button" class="minus" data-act="body-" ${h.body <= 0 ? "disabled" : ""}>&minus;1 Body</button><button type="button" class="plus" data-act="body+" ${h.body >= h.maxBody ? "disabled" : ""}>+1 Body</button></div></div>
       <div><div class="sec">Equipment</div><div class="cardgrid">${equip.join("")}</div></div>
-      ${kit ? `<div><div class="sec">Taken from them</div><div class="muted">No weapons, armor, items or spells until the ${hm.label} collects this equipment.</div>${takenCards.length ? `<div class="cardgrid">${takenCards.join("")}</div>` : ""}</div>` : ""}
+      ${kit ? `<div><div class="sec">Taken from them</div><div class="muted">No weapons, armor, items or spells until ${esc(theHero(id))} collects this equipment.</div>${takenCards.length ? `<div class="cardgrid">${takenCards.join("")}</div>` : ""}</div>` : ""}
       <div><div class="sec">Items (${carried})</div>${bag.length ? `<div class="cardgrid">${bag.join("")}</div>` : `<div class="muted">No items yet. Treasure and potions show up here.</div>`}
         ${itemMsg ? `<div class="spellmsg" role="alert">${esc(itemMsg)}</div>` : ""}</div>
       ${schools.length ? `<div><div class="sec">Spells (${totalLeft} left${kit ? ", none can be cast yet" : ""})</div>

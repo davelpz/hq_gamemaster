@@ -14,7 +14,7 @@ Pure functions over the ``state`` dict (mutated in place).
 from __future__ import annotations
 
 from . import effects
-from .figures import label
+from .figures import The, label
 from .reveal import log
 from .schema import GameState
 
@@ -44,15 +44,18 @@ def start_round(state: GameState) -> None:
     state["zargonDone"] = False
     order = alive_order(state)
     if not order:
+        # No hero left on the board. The quest is not ended here: Claude ends it (end_quest, its closing words and
+        # the ending scroll); hqgm.rules.ending has already set questOver.
         state["phase"] = "over"
-        log(state, "All heroes have fallen.")
+        gone = any(h.get("escaped") for h in state["heroes"].values())
+        log(state, "Every hero has left the board." if gone else "All heroes have fallen.")
         return
     state["active"] = order[0]
     fresh_turn(state, order[0])
     # The round divider goes in without the log cap, exactly like board.js; the next log() trims.
     state.setdefault("log", []).append({"r": state["round"], "m": f"Zargon's turn is over. Round {state['round']} begins.",
                                         "h": True})
-    log(state, f"{label(order[0])}'s turn.")
+    log(state, f"{label(order[0], state)}'s turn.")
     _turn_begins(state, order[0])
 
 
@@ -61,7 +64,7 @@ def _turn_begins(state: GameState, hero: str) -> None:
     Tempest skips the turn. Without effects this does nothing (no dice are rolled)."""
     why = effects.hero_turn_starts(state, hero)
     if why:
-        log(state, f"The {label(hero)} {why}.")
+        log(state, f"{The(hero, state)} {why}.")
         end_turn(state)
 
 
@@ -83,7 +86,7 @@ def end_turn(state: GameState) -> None:
         nxt = order[i + 1]
         state["active"] = nxt
         fresh_turn(state, nxt)
-        log(state, f"{label(nxt)}'s turn.")
+        log(state, f"{label(nxt, state)}'s turn.")
         _turn_begins(state, nxt)
     elif not state.get("monsters") and not state.get("requests") and not state.get("pending"):
         # Nothing on the board for Zargon to move: skip his turn without a round trip to Claude.

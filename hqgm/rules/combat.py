@@ -22,7 +22,7 @@ from ..roster import monster_name
 from . import Illegal, fx_rev
 from . import effects as fx_
 from .allies import fall as ally_fall
-from .figures import can_see, label, mref
+from .figures import The, can_see, label, mref, the
 from .geometry import can_melee, can_melee_diagonal
 from .reveal import log
 from .schema import GameState, Hero, Monster, Quest
@@ -88,7 +88,7 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
         h.pop("diagonal", None)
         return 1, False
     if weapon not in hero_weapons(h):
-        raise Illegal(f"The {label(hid)} does not carry a {weapon}. Weapons: {', '.join(hero_weapons(h)) or 'none'}.")
+        raise Illegal(f"{The(hid, state)} does not carry a {weapon}. Weapons: {', '.join(hero_weapons(h)) or 'none'}.")
     card = _weapon_card(weapon)
     dice_n = int(card.get("attack") or 1)
     diagonal = bool(card.get("diagonal") or "diagonally" in card.get("text", ""))
@@ -98,14 +98,14 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
                           "included. Use another weapon, or fight with 1 die.")
         if not can_see(state, quest,
                        (h["x"], h["y"]), (m["x"], m["y"])):
-            raise Illegal(f"The {label(hid)} cannot see the {monster_name(m)}.")
+            raise Illegal(f"{The(hid, state)} cannot see the {monster_name(m)}.")
         ranged = True
     elif beside or (diagonal and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"])):
         ranged = False
     elif card.get("thrown"):
         if not can_see(state, quest,
                        (h["x"], h["y"]), (m["x"], m["y"])):
-            raise Illegal(f"The {label(hid)} cannot see the {monster_name(m)}.")
+            raise Illegal(f"{The(hid, state)} cannot see the {monster_name(m)}.")
         # Thrown: gone for good. The hero's hand falls back to another weapon, or to bare hands.
         left = hero_weapons(h)
         left.remove(weapon)
@@ -115,7 +115,7 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
         h["weapon"] = nxt
         h["attack"] = int(_weapon_card(nxt).get("attack") or 1) if nxt else 1
         h.pop("diagonal", None)
-        log(state, f"The {label(hid)} throws the {weapon}.", True)
+        log(state, f"{The(hid, state)} throws the {weapon}.", True)
         return dice_n, True
     else:
         raise Illegal(f"The {weapon} cannot reach the {monster_name(m)} from here: move next to it"
@@ -173,17 +173,17 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     atk = dice.roll_combat(n_dice)
     if bonus:
         del h["bonusAttack"]
-        log(state, f"{label(hid)} rolls {bonus} extra dice from Courage.", True)
+        log(state, f"{label(hid, state)} rolls {bonus} extra dice from Courage.", True)
     if extra:
         fx_.remove(h, "attackDice")
         if not fx_.has(h, "fear"):
-            log(state, f"{label(hid)} rolls {extra} extra dice ({', '.join(e['src'] for e in extra_fx)}).", True)
+            log(state, f"{label(hid, state)} rolls {extra} extra dice ({', '.join(e['src'] for e in extra_fx)}).", True)
     if fx_.has(h, "fear"):
-        log(state, f"{label(hid)} is afraid and rolls only 1 die.", True)
+        log(state, f"{label(hid, state)} is afraid and rolls only 1 die.", True)
     if "Potion of Battle" in (state.get("items") or {}).get(hid, []):
         turn["attackRoll"] = {"monster": mid, "atk": atk, "n": n_dice, "ranged": ranged}
-        state["dice"] = {"label": f"{label(hid)} attacks", "combat": atk, "mark": "skull"}
-        log(state, f"{label(hid)} rolls {_count(atk, 'skull')} skull{'' if _count(atk, 'skull') == 1 else 's'} "
+        state["dice"] = {"label": f"{label(hid, state)} attacks", "combat": atk, "mark": "skull"}
+        log(state, f"{label(hid, state)} rolls {_count(atk, 'skull')} skull{'' if _count(atk, 'skull') == 1 else 's'} "
                    f"against the {monster_name(m)}. Keep the roll, or drink the Potion of Battle to reroll?", True)
         return
     _resolve_attack(state, hid, mid, atk, fx, ranged)
@@ -204,9 +204,9 @@ def finish_attack(state: GameState, hid: str, reroll: bool, fx: dict[str, Any], 
         items.remove("Potion of Battle")
         state.setdefault("itemsUsed", {}).setdefault(hid, []).append("Potion of Battle")
         atk = dice.roll_combat(pend["n"])
-        log(state, f"The {label(hid)} drinks the Potion of Battle and rerolls the attack.", True)
+        log(state, f"{The(hid, state)} drinks the Potion of Battle and rerolls the attack.", True)
         state["reveal"] = {"id": f"r{rev if rev is not None else fx_rev(fx)}", "card": "Potion of Battle",
-                           "deck": "armory", "hero": hid, "caption": f"The {label(hid)} drinks a Potion of Battle",
+                           "deck": "armory", "hero": hid, "caption": f"{The(hid, state)} drinks a Potion of Battle",
                            "ts": fx["ts"]}
     del turn["attackRoll"]
     if pend["monster"] not in (state.get("monsters") or {}):
@@ -235,8 +235,8 @@ def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: di
           "kill": dmg > 0 and m["body"] - dmg <= 0, "left": max(0, m["body"] - dmg)}
     state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}
     m["body"] -= dmg
-    state["dice"] = {"label": f"{label(hid)} attacks", "combat": atk, "vs": defence, "mark": "skull", "vsMark": "black"}
-    msg = f"{label(hid)} attacks {name}: {hits} skull{'' if hits == 1 else 's'}"
+    state["dice"] = {"label": f"{label(hid, state)} attacks", "combat": atk, "vs": defence, "mark": "skull", "vsMark": "black"}
+    msg = f"{label(hid, state)} attacks {name}: {hits} skull{'' if hits == 1 else 's'}"
     if hits:
         msg += f", {name} blocks {blocks}"
     if dmg and m["body"] <= 0:
@@ -249,7 +249,7 @@ def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: di
     log(state, msg)
     if fx_.remove(h, "extraAttack"):
         # Heroic Brew: this attack does not use up the action, so the hero may attack once more.
-        log(state, f"Heroic Brew: the {label(hid)} may attack again.", True)
+        log(state, f"Heroic Brew: {the(hid, state)} may attack again.", True)
     else:
         finish_action(state)
 
@@ -268,7 +268,7 @@ def attack_now(state: GameState, mid: str, hid: str, fx: dict[str, Any], tag: st
         ev["pid"] = pid
     state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}
     state["dice"] = {"label": f"{monster_name(m)} attacks", "combat": roll, "mark": "skull"}
-    log(state, f"{monster_name(m)} attacks the {label(hid)}: {hits} skull{'' if hits == 1 else 's'}.", True)
+    log(state, f"{monster_name(m)} attacks {the(hid, state)}: {hits} skull{'' if hits == 1 else 's'}.", True)
     return {"roll": roll, "skulls": hits}
 
 
@@ -299,12 +299,12 @@ def defend(state: GameState, pid: str | None, fx: dict[str, Any]) -> None:
         "type": "defend", "pid": p["id"], "a": mref(pm) if pm else None,
         "d": {"k": "h", "id": hero, "x": h["x"], "y": h["y"]}, "hits": p["hits"], "def": roll, "dm": "white",
         "dmg": dmg, "fell": h["body"] <= 0, "left": h["body"]}]}
-    state["dice"] = {"label": f"{label(hero)} defends", "combat": roll, "mark": "white"}
-    msg = f"{label(hero)} blocks {min(blocks, p['hits'])} of {p['hits']}"
+    state["dice"] = {"label": f"{label(hero, state)} defends", "combat": roll, "mark": "white"}
+    msg = f"{label(hero, state)} blocks {min(blocks, p['hits'])} of {p['hits']}"
     msg += f" and loses {dmg} Body ({h['body']} left)." if dmg else " and takes no damage."
     if h["body"] <= 0:
         fx_.fall(state, hero)
-        msg += f" {label(hero)} has fallen!"
+        msg += f" {label(hero, state)} has fallen!"
     log(state, msg)
     state["pending"] = [x for x in pending if x["id"] != p["id"]]
     if h["body"] <= 0:

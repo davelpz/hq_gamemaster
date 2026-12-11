@@ -40,7 +40,7 @@ from typing import Any
 
 from .. import cards, dice
 from ..roster import monster_name
-from .figures import label
+from .figures import The, label, the
 from .reveal import log
 from .schema import Effect, Figure, GameState, Monster
 
@@ -105,7 +105,7 @@ def stone_block(state: GameState, hid: str) -> str | None:
     """Why hero ``hid`` cannot be attacked or targeted now (a stone statue), or None."""
     h = (state.get("heroes") or {}).get(hid)
     if h is not None and stone(h):
-        return f"The {label(hid)} is a stone statue and cannot be harmed."
+        return f"{The(hid, state)} is a stone statue and cannot be harmed."
     return None
 
 
@@ -122,7 +122,7 @@ def mind_break_roll(mind: int) -> tuple[list[int], bool]:
 def try_break(state: GameState, hid: str, kind: str) -> bool:
     """One attempt to throw off ``kind``. Logs the roll. Returns True when the effect is gone."""
     h = state["heroes"][hid]
-    who = label(hid)
+    who = label(hid, state)
     src = (get(h, kind) or [{}])[0].get("src", kind)
     if kind in MIND_BREAK:
         roll, broken = mind_break_roll(h["mind"])
@@ -155,7 +155,7 @@ def hero_turn_starts(state: GameState, hid: str) -> str | None:
             more = f" ({left - 1} more turn{'' if left - 1 == 1 else 's'})" if left > 1 else " (for the last turn)"
             return DISABLING["stone"] + more
         remove(h, "stone")
-        log(state, f"The {label(hid)} turns from stone back to flesh and comes back to life!", True)
+        log(state, f"{The(hid, state)} turns from stone back to flesh and comes back to life!", True)
     for kind in ("sleep", "paralyzed", "commanded", "fear", "dreadlights"):
         if has(h, kind):
             try_break(state, hid, kind)
@@ -183,7 +183,7 @@ def hero_damaged(state: GameState, hid: str, amount: int) -> None:
         return
     h = state["heroes"][hid]
     if remove(h, "rockSkin"):
-        log(state, f"The {label(hid)}'s Rock Skin crumbles.", True)
+        log(state, f"{The(hid, state)}'s Rock Skin crumbles.", True)
 
 
 def fall(state: GameState, hid: str) -> None:
@@ -206,16 +206,16 @@ def damage_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     """Take ``amount`` Body from a hero (not below 0), fell them at 0. Returns the damage done."""
     h = state["heroes"][hid]
     if stone(h):
-        log(state, f"{why}: the {label(hid)} is a stone statue and cannot be harmed.", True)
+        log(state, f"{why}: {the(hid, state)} is a stone statue and cannot be harmed.", True)
         return 0
     dmg = max(0, min(amount, h["body"]))
     h["body"] -= dmg
     hero_damaged(state, hid, dmg)
-    who = label(hid)
-    msg = f"{why}: the {who} loses {dmg} Body ({h['body']} left)." if dmg else f"{why}: the {who} takes no damage."
+    msg = (f"{why}: {the(hid, state)} loses {dmg} Body ({h['body']} left)." if dmg
+           else f"{why}: {the(hid, state)} takes no damage.")
     if h["body"] <= 0 and h.get("alive"):
         fall(state, hid)
-        msg += f" The {who} has fallen!"
+        msg += f" {The(hid, state)} has fallen!"
     log(state, msg, True)
     return dmg
 
@@ -285,10 +285,9 @@ def heal_hero(state: GameState, hid: str, amount: int, why: str) -> int:
     h = state["heroes"][hid]
     healed = max(0, min(amount, h["maxBody"] - h["body"]))
     h["body"] += healed
-    who = label(hid)
-    msg = f"{why}: the {who} regains {healed} Body ({h['body']}/{h['maxBody']})."
+    msg = f"{why}: {the(hid, state)} regains {healed} Body ({h['body']}/{h['maxBody']})."
     if h["body"] > 0 and not h.get("alive"):
         h["alive"] = True
-        msg += f" The {who} rises!"
+        msg += f" {The(hid, state)} rises!"
     log(state, msg, True)
     return healed

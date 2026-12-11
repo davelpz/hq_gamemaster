@@ -6,8 +6,9 @@ which had drifted apart in small ways. Everything here is a pure read of ``state
 ``quest`` (the private zargon/questN map); nothing is changed.
 
 What it owns:
-* :func:`label`: a hero's display name ("Barbarian"), and :func:`mref`, the monster reference the combat
-  animations use.
+* :func:`label`: a hero's display name, the name the players gave them ("Borin", issue #98) or else their type
+  ("Dwarf"); :func:`the` / :func:`The` for a sentence ("Borin", "the Dwarf"), :func:`full_label` for Claude
+  ("Borin (Dwarf)"); and :func:`mref`, the monster reference the combat animations use.
 * Occupancy: :func:`hero_squares`, :func:`monster_squares`, :func:`ally_squares`, :func:`occupied`,
   :func:`hero_at`, :func:`ally_at`, :func:`living_allies`, :func:`on_stairs`.
 * Squares nobody may enter: :func:`known_traps`, :func:`rubble`, :func:`in_pit`, :func:`furniture_in_place`,
@@ -29,7 +30,7 @@ geometry and reveal, so every other rules module can import it at the top withou
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from ..board import cell_key, door_cells, in_bounds, parse_edge, reg
@@ -48,9 +49,39 @@ Blocker = Callable[[int, int], str | None]
 
 # ----- names -----
 
-def label(hid: str | None) -> str:
-    """A hero's display name for log lines and messages ("Barbarian"); an unknown id comes back as is."""
-    return hero_label(hid)
+# A hero may have a name the players gave them (the New campaign screen or the armory, issue #98): it is kept
+# on the hero in the campaign (campaign.heroes[hid].name) and copied into game/state at the start of each quest
+# (game/state.heroes[hid].name). ``where`` is either document: anything with a "heroes" map. Without it, or
+# for a hero without a name, the type from their character card is used ("Dwarf"), as before names existed.
+
+def hero_name(hid: str | None, where: Mapping[str, Any] | None) -> str | None:
+    """The name the players gave this hero in ``where`` (game/state or the campaign), or None."""
+    heroes = (where or {}).get("heroes") or {}
+    h = heroes.get(hid) if hid else None
+    name = h.get("name") if isinstance(h, Mapping) else None
+    return name.strip() if isinstance(name, str) and name.strip() else None
+
+
+def label(hid: str | None, where: Mapping[str, Any] | None = None) -> str:
+    """A hero's display name for log lines and messages: their name ("Borin") or else their type ("Dwarf"). An
+    unknown id (an ally such as "ragnar") comes back as is."""
+    return hero_name(hid, where) or hero_label(hid)
+
+
+def the(hid: str | None, where: Mapping[str, Any] | None = None) -> str:
+    """A hero in the middle of a sentence: "Borin", or "the Dwarf" for a hero without a name."""
+    return hero_name(hid, where) or f"the {hero_label(hid)}"
+
+
+def The(hid: str | None, where: Mapping[str, Any] | None = None) -> str:  # noqa: N802 (reads as the sentence it starts)
+    """A hero at the start of a sentence: "Borin", or "The Dwarf" for a hero without a name."""
+    return hero_name(hid, where) or f"The {hero_label(hid)}"
+
+
+def full_label(hid: str | None, where: Mapping[str, Any] | None = None) -> str:
+    """For Claude: the name with the type, so the rules still read right ("Borin (Dwarf)"); "Dwarf" without one."""
+    name = hero_name(hid, where)
+    return f"{name} ({hero_label(hid)})" if name else hero_label(hid)
 
 
 def mref(m: Monster) -> dict[str, Any]:

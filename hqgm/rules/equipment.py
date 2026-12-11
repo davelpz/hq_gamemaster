@@ -44,7 +44,7 @@ from typing import Any, cast
 from .. import cards, roster
 from ..board import reg
 from . import Illegal
-from .figures import label
+from .figures import The
 from .reveal import log
 from .schema import GameState, Hero, Quest
 
@@ -104,7 +104,7 @@ def wear(state: GameState) -> list[str]:
             h[top] = h.get(top, h.get(k, 0)) + more
             h[k] = min(h.get(k, 0) + more, h[top]) if h.get("alive", True) else min(h.get(k, 0), h[top])
         h["worn"] = now
-        log(state, f"The {label(hid)} " + ("puts on" if any(now.get(k, 0) > was.get(k, 0) for k in BONUS_FIELDS)
+        log(state, f"{The(hid, state)} " + ("puts on" if any(now.get(k, 0) > was.get(k, 0) for k in BONUS_FIELDS)
                                            else "no longer wears") + " an artifact: Defend "
             f"{h['defend']}, Body {h.get('body')}/{h.get('maxBody')}, Mind {h.get('mind')}/{h.get('maxMind')}.", True)
         out.append(hid)
@@ -191,7 +191,7 @@ def collect(state: GameState) -> list[str]:
     for hid, h in state["heroes"].items():
         if taken(h) and h.get("alive") and reg(h["x"], h["y"]) == room:
             give_back(state, hid)
-            log(state, f"The {label(hid)} collects their equipment"
+            log(state, f"{The(hid, state)} collects their equipment"
                 + (" and can cast spells again." if roster.spell_schools(hid) else "."), True)
             out.append(hid)
     return out
@@ -215,14 +215,14 @@ def kit(state: GameState, hid: str) -> dict[str, Any]:
 def spell_block(h: Hero, hid: str) -> str | None:
     """Why the hero cannot cast a spell now, or None."""
     if taken(h):
-        return f"The {label(hid)} cannot cast spells until they collect their equipment."
+        return f"{The(hid, {'heroes': {hid: h}})} cannot cast spells until they collect their equipment."
     return None
 
 
 def item_block(h: Hero, hid: str) -> str | None:
     """Why the hero cannot use an item now, or None."""
     if taken(h):
-        return f"The {label(hid)} cannot use any equipment until they collect their own."
+        return f"{The(hid, {'heroes': {hid: h}})} cannot use any equipment until they collect their own."
     return None
 
 
@@ -269,13 +269,13 @@ def wear_refusal(state: GameState, hid: str, item: str) -> str | None:
     if card.get("slot") not in ARMOR_SLOTS:
         return f"{item} is not armor."
     if item not in ((state.get("items") or {}).get(hid) or []):
-        return f"The {label(hid)} does not carry {item}."
+        return f"{The(hid, state)} does not carry {item}."
     if hid in (card.get("notFor") or []):
-        return f"The {label(hid)} may not use {item}."
+        return f"{The(hid, state)} may not use {item}."
     if taken(h):
-        return f"The {label(hid)} cannot use any equipment until they collect their own."
+        return f"{The(hid, state)} cannot use any equipment until they collect their own."
     if item in armor_pieces(h):
-        return f"The {label(hid)} already wears {item}."
+        return f"{The(hid, state)} already wears {item}."
     held = h.get("weapon")
     if card["slot"] == "shield" and held and "Shield" in (cards.find(held) or {}).get("notWith", []):
         return f"No shield with the {held}."
@@ -303,7 +303,7 @@ def put_on(state: GameState, hid: str, item: str) -> str:
     elif "Plate Mail" in off:
         h.pop("moveDice", None)
     _set_pieces(h, pieces)
-    line = f"The {label(hid)} puts on {item}" + (f" and takes off {', '.join(off)}" if off else "") \
+    line = f"{The(hid, state)} puts on {item}" + (f" and takes off {', '.join(off)}" if off else "") \
         + f": Defend {h['defend']}."
     log(state, line)
     return line

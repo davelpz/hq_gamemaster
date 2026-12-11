@@ -16,6 +16,13 @@ import { checkSfx, sfx } from "./sfx.js";
 import { bootTitle, titleEscape, titleGame } from "./title.js";
 import { checkQuestBook, closeQuestBook, questBookOpen } from "./questbook.js";
 
+// No browser menu on a right-click (Dave, 10 Dec 2026): the board is a game screen, and a stray right-click on the
+// action bar or a card opened "Save Page As..." over the game. The 3D canvas already used right-drag to pan
+// (OrbitControls); now nothing else shows the menu either. Text boxes (hero and campaign names) keep it, for paste.
+document.addEventListener("contextmenu", e => {
+  if (!(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]"))) e.preventDefault();
+});
+
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (ui.title) { titleEscape(); return; }

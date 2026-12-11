@@ -11,8 +11,12 @@ import { $, esc } from "./core.js";
 import { hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
 import { setVoice, setVoiceSource, voiceOn, voiceSources } from "./voice.js";
 import { setSfxLevel, SFX_LEVELS, sfxLevel } from "./sfx.js";
+import { KEYS } from "./keys.js";
 
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// The action bar's shortcut keys (board/keys.js), listed on this screen.
+const KEY_NAMES = { roll: "Roll to move", undo: "Take back move", attack: "Attack", cast: "Cast spell",
+  treasure: "Search treasure", doors: "Search doors", traps: "Search traps", ask: "Ask Zargon", end: "End turn" };
 function select(id, label, value, options, title = "") {
   return `<label class="st-row"${title ? ` title="${esc(title)}"` : ""}><span>${esc(label)}</span><select id="${id}">` +
     options.map(([v, t, off]) => `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}${off ? " disabled" : ""}>${esc(t)}</option>`).join("") +
@@ -42,6 +46,10 @@ function drawSettings() {
       ${select("stTex", "Textures", s.tex, [["painted", "Painted"], ["drawn", "Simple"]])}
       ${check("stTorch", "Torchlight", s.torches)}
       ${check("stFollow", "Camera follows the hero", s.follow, "The camera glides to the hero whose turn it is")}
+    </div>
+    <div class="st-group"><h3>Keyboard</h3>
+      <p class="st-keys">${Object.entries(KEY_NAMES).map(([a, n]) => `<span><kbd>${esc(KEYS[a].show)}</kbd> ${esc(n)}</span>`).join("")}</p>
+      <p class="ts-note">In 3D: Q and E orbit, F centres on the hero, R turns them, + and - zoom. Escape closes a pop-up.</p>
     </div>
     <p class="ts-note">Saved in this browser, so each screen at the table keeps its own.</p>`;
 }

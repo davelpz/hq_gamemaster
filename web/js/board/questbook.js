@@ -68,11 +68,14 @@ $("qbClose").addEventListener("click", closeQuestBook);
 $("qbModal").addEventListener("click", e => { if (e.target === $("qbModal")) closeQuestBook(); });
 $("qbArmory").addEventListener("click", () => { closeQuestBook(); openArmory(); });
 
-// After every render: once a quest has ended and its scroll is read (and nothing else is open), the quest book
-// opens by itself, once per ending. A new quest closes it.
+// After every render: once Claude has ended the quest (phase "armory") and its ending scroll is read (and nothing
+// else is open), the quest book opens by itself, once per ending. A new quest closes it. Not in phase "over" (no
+// hero left on the board: all escaped or fallen): the quest is not ended yet, Claude still has to end it with its
+// closing words and the ending scroll (Dave, 10 Dec 2026: the book opened the moment the last hero escaped).
 function checkQuestBook() {
   if (!S) return;
-  if (S.phase !== "armory" && S.phase !== "over") { if (questBookOpen() && book && book.between) closeQuestBook(); return; }
+  if (S.phase === "over") return;
+  if (S.phase !== "armory") { if (questBookOpen() && book && book.between) closeQuestBook(); return; }
   const key = (S.note && S.note.kind === "ending" && S.note.id) || `q${S.quest}`;
   if (shownFor === key) return;
   if (ui.title || !$("qnote").hidden || !$("armoryModal").hidden || !$("cardView").hidden) return;

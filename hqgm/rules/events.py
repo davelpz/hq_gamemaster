@@ -67,7 +67,7 @@ from . import Illegal, equipment
 from . import effects as fx_
 from .allies import add_ally
 from .combat import attack_now, hero_weapons
-from .figures import blocked_squares, furniture_in_place, label, occupied
+from .figures import The, blocked_squares, furniture_in_place, occupied, the
 from .geometry import can_melee
 from .reveal import QUEST_MONSTER_FIELDS, find_secret_door, log, reveal_all
 from .schema import GameState, Monster, Note, Quest, QuestEffect
@@ -166,7 +166,7 @@ def _attack(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     if not m or not h or not h.get("alive"):
         return {"attack": None}
     if not can_melee(c.state.get("doors") or {}, m["x"], m["y"], h["x"], h["y"]):
-        log(c.state, f"{monster_name(m)} is not next to the {label(hid)}: it comes for them on Zargon's turn.", True)
+        log(c.state, f"{monster_name(m)} is not next to {the(hid, c.state)}: it comes for them on Zargon's turn.", True)
         return {"attack": None, "note": "not adjacent"}
     if m.get("statue"):
         del m["statue"]                       # it has attacked: from now on it can be harmed
@@ -222,7 +222,7 @@ def _give(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     if e["item"] in (c.quest.get("questItems") or {}) and e["item"] not in (c.state.get("questItems") or []):
         # Only the name goes into game/state (the board offers Use for it); what it does stays in the quest.
         c.state["questItems"] = (c.state.get("questItems") or []) + [e["item"]]
-    log(c.state, f"The {label(hid)} takes the {e['item']}.", True)
+    log(c.state, f"{The(hid, c.state)} takes the {e['item']}.", True)
     return {"give": e["item"], "to": hid}
 
 
@@ -235,7 +235,7 @@ def _stone(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     turns = int(e.get("turns") or 5)
     fx_.remove(h, "stone")
     fx_.add(h, "stone", c.letter, turns=turns)
-    log(c.state, f"The {label(hid)} turns into a stone statue for {turns} of their turns!", True)
+    log(c.state, f"{The(hid, c.state)} turns into a stone statue for {turns} of their turns!", True)
     return {"stone": hid, "turns": turns}
 
 

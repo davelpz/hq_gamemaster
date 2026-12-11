@@ -12,7 +12,7 @@
 // Who waits for whom: the story is never interrupted; a call-out that arrives while it reads is dropped (as
 // before). Zargon's words wait their turn and are always said. Call-outs queue behind Zargon, but only the
 // newest one waits: on a busy Zargon turn stale lines are dropped so the voice keeps pace with the board.
-import { $, S } from "./core.js";
+import { $, heroName, S } from "./core.js";
 import { fxWho } from "./fx.js";
 
 // ---------- Where the sound comes from ----------
@@ -206,8 +206,9 @@ function pick(lines, seed) {
 function say(text) { enqueue("callout", "callout", text); }
 const NUM = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
 const num = n => NUM[n] || String(n);
-// "the Orc", "the Barbarian", but "Sir Ragnar" and "Verag" (named figures) without "the".
-function who(w, f) { return w && (w.k === "a" || w.name) ? f.label : `the ${f.label}`; }
+// "the Orc", "the Barbarian", but "Sir Ragnar", "Verag" and a hero the players named ("Borin", issue #98)
+// without "the".
+function who(w, f) { return w && (w.k === "a" || w.name || (w.k === "h" && heroName(w.id))) ? f.label : `the ${f.label}`; }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // The line for a combat result, when its dice have landed. stage: "attack" (hero attack), "mattack"
 // (monster's attack roll), "defend" (the defender's roll that settles it).
