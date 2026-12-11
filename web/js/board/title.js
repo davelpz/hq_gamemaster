@@ -15,6 +15,7 @@ import { $, esc, HERO_META, peek, S, ui } from "./core.js";
 import { newCampaignBack, openNewCampaign } from "./newcampaign.js";
 import { openQuestBook } from "./questbook.js";
 import { drawSettings } from "./settings.js";
+import { titleHidden, titlePanel, titleShown } from "../title/backdrop.js";
 
 const IN_GAME = "hq.inGame";
 const session = {
@@ -30,6 +31,7 @@ function showTitle(which = "menu") {
   session.set(IN_GAME, null);
   $("title").hidden = false;
   document.body.classList.add("titled");
+  titleShown();                                       // the look and its moving backdrop (title/backdrop.js)
   panel(which);
   refresh();
 }
@@ -39,10 +41,12 @@ function closeTitle() {
   session.set(IN_GAME, "1");
   $("title").hidden = true;
   document.body.classList.remove("titled");
+  titleHidden();
   if (window.render) window.render();                 // the parchment, cards and voice the title held back
 }
 function panel(name) {
   for (const p of document.querySelectorAll("#title .ts-panel")) p.hidden = p.dataset.panel !== name;
+  titlePanel(name);
   $("tsMsg").textContent = "";
   if (name === "load") renderLoad();
   if (name === "new") openNewCampaign({ say: t => { $("tsMsg").textContent = t; },

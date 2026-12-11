@@ -5,13 +5,15 @@
 // What it owns: drawing the controls from the current values and handing each change to the module that owns
 // the setting. What it does not own: the settings themselves. Each stays where it was, stored as it was
 // (localStorage), so nothing changes for a browser that already played: the view and the 3D options in
-// board/view3d.js ("hq.boardView", "hq.settings3d"), the voice in board/voice.js ("hqVoice", and "hq.voiceSource"
+// board/view3d.js ("hq.boardView", "hq.settings3d"), the title screen's look in title/backdrop.js
+// ("hq.titleStyle"), the voice in board/voice.js ("hqVoice", and "hq.voiceSource"
 // for server or browser voice), the sound effects in board/sfx.js ("hq.sfx").
 import { $, esc } from "./core.js";
 import { hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
 import { setVoice, setVoiceSource, voiceOn, voiceSources } from "./voice.js";
 import { setSfxLevel, SFX_LEVELS, sfxLevel } from "./sfx.js";
 import { KEYS } from "./keys.js";
+import { setTitleStyle, TITLE_STYLES, titleStyle } from "../title/backdrop.js";
 
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // The action bar's shortcut keys (board/keys.js), listed on this screen.
@@ -32,6 +34,7 @@ function drawSettings() {
   $("stBody").innerHTML = `
     <div class="st-group"><h3>Board</h3>
       ${select("stView", "View", viewMode(), [["2d", "2D: the flat board"], ["3d", hasWebGL2 ? "3D" : "3D (this browser has no WebGL 2)", !hasWebGL2]])}
+      ${select("stTitle", "Title screen", titleStyle(), TITLE_STYLES, "The scene behind the menu: the heroes in a torchlit hall, or Zargon himself")}
     </div>
     <div class="st-group"><h3>Sound</h3>
       ${check("stVoice", "Voice: the story, call-outs and Zargon", voiceOn)}
@@ -58,6 +61,7 @@ $("stBody").addEventListener("change", e => {
   const t = e.target, v = t.type === "checkbox" ? t.checked : t.value;
   switch (t.id) {
     case "stView": setMode(v); break;
+    case "stTitle": setTitleStyle(v); break;
     case "stVoice": setVoice(v); break;
     case "stVoiceSrc": setVoiceSource(v); break;
     case "stSfx": setSfxLevel(Number(v)); break;

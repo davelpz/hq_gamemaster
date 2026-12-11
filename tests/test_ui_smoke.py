@@ -1240,6 +1240,30 @@ def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_se
     expect(page.locator("#menuBtn")).to_be_visible()
 
 
+def test_the_title_screen_shows_the_hall_and_settings_switch_it_to_zargons_gaze(page, live_server):
+    """Dave, 11 Dec 2026: the title screen's look. The Hall by default (the heroes in a torchlit hall, a 3D scene
+    behind the menu, freed when the title closes); Settings switches it to Zargon's Gaze or the plain screen at
+    once, behind the Settings panel, and the choice is still there after a reload."""
+    expect = sync_api.expect
+    page.locator("#menuBtn").click()
+    expect(page.locator("#title")).to_have_class(re.compile(r"\bts-hall\b"))
+    page.wait_for_function("document.querySelector('#title .ts-stage').classList.contains('on')", timeout=LOAD_3D)
+    page.locator("#tsSettingsBtn").click()
+    expect(page.locator("#stTitle")).to_have_value("hall")
+    page.select_option("#stTitle", "gaze")
+    expect(page.locator("#title")).to_have_class(re.compile(r"\bts-gaze\b"))
+    page.wait_for_function("document.querySelector('#title .ts-stage').classList.contains('on')", timeout=LOAD_3D)
+    page.reload()
+    expect(page.locator("#title")).to_have_class(re.compile(r"\bts-gaze\b"))
+    page.locator("#tsSettingsBtn").click()
+    page.select_option("#stTitle", "plain")
+    expect(page.locator("#title")).to_have_class(re.compile(r"\bts-plain\b"))
+    expect(page.locator("#title .ts-stage")).not_to_have_class(re.compile(r"\bon\b"))   # no 3D scene for plain
+    page.keyboard.press("Escape")
+    page.locator("#tsContinue").click()
+    expect(page.locator("#title")).to_be_hidden()
+
+
 @pytest.mark.slots
 def test_a_hero_named_on_the_new_campaign_screen_is_called_by_name_and_renamed_in_the_armory(page, live_server):
     """Issue #98: the party step takes an optional name per hero; the board then calls the hero by it (the type
