@@ -107,7 +107,7 @@ window.addEventListener("hashchange", render);
   }, err => { clearTimeout(timer); showMsg("Lost connection to the game server (" + err.code + "). Reconnecting…"); });
 })();
 
-// The build the server runs (/api/version, hqgm/version.py), on the 3D Settings panel and the 2D sidebar's
+// The build the server runs (/api/version, hqgm/version.py), on the title screen and the 2D sidebar's
 // footer. Asked again on every reconnect: a restarted server may run newer code than the page was loaded from.
 async function showVersion() {
   try {

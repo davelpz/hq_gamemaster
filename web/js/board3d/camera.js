@@ -21,7 +21,7 @@ function focusActive() {
   const off = camera.position.clone().sub(controls.target);
   if (off.length() > 9) camera.position.copy(controls.target).add(off.setLength(9));
 }
-// Follow (issue #59, opt.follow, the Settings panel's "Camera follows the hero"): when a hero's turn starts the
+// Follow (issue #59, opt.follow, the Settings screen's "Camera follows the hero"): when a hero's turn starts the
 // camera glides over to them, and while they walk it glides along whenever they get more than FOLLOW_SLACK
 // squares from the spot it looks at, so a short step does not swing the view. Only the spot looked at moves:
 // the angle and zoom the player chose stay. Never while the player is dragging the camera, never on Zargon's

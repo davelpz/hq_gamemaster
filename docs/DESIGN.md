@@ -87,7 +87,7 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                               hero.js   the hero popup (stats, items, spells); armory.js; spells.js (spell picker)
                               fx.js     combat animation, battle panel, toasts
                               main.js   render(), restart, Escape, boot
-                              view3d.js the 2D / 3D switch over the map (section 3.1)
+                              view3d.js the 2D or 3D view over the map and the 3D options (section 3.1)
                             renders, animates, sends intents; draws S.options (no rules)
     js/layout.js            the printed board (size, rooms, walls), shared by js/board/ and js/board3d/
     js/board3d/             the 3D view (section 3.1), ES modules (split in issue #77):
@@ -133,8 +133,9 @@ session manager runs inside the app lifespan (`server.py`). No threads, no extra
 The map has two views over the same `game/state` (tracking issue #30). Both are drawing only: the rules, the
 options (`S.options`) and every intent stay on the server, as for the SVG board.
 
-- **3D**: `js/board3d/` (entry `board3d.js`), a three.js scene, the default view (phase 8, issue #29). A 2D / 3D switch
-  over the map (`js/board/view3d.js`) swaps the SVG for its canvas. `render()` hands each new state to it
+- **3D**: `js/board3d/` (entry `board3d.js`), a three.js scene, the default view (phase 8, issue #29). The view, 2D or 3D,
+  is chosen on the Settings screen (Menu > Settings); `js/board/view3d.js` swaps the SVG for the canvas. The game
+  screen has no switch or settings panel (Dave, 10 Dec 2026): only Menu and, in 3D, the camera buttons. `render()` hands each new state to it
   (`update(state)`) while 3D is on screen.
   - Game HUD (issue #57): in 3D the canvas fills the window and the sidebar's parts float over it (board.css,
     "Game HUD"; `js/board/hud.js`): the heroes as a portrait rail on the left with Zargon's card under them
@@ -155,8 +156,8 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
   `web/sounds/` are made by `scripts/make_sfx.py` (synthesised, so they are ours); any can be replaced by a
   recorded CC0 clip of the same name, and a missing one is silent. The Effects button beside the voice button
   steps Off, Low, Medium, High (localStorage `hq.sfx`).
-- **2D**: the SVG board (`js/board/view.js`): one click away, and the fallback. A browser without WebGL 2
-  starts in 2D with the 3D button off; if the 3D view fails to start (its script, or the WebGL context), the
+- **2D**: the SVG board (`js/board/view.js`): chosen in Settings, and the fallback. A browser without WebGL 2
+  starts in 2D with 3D greyed out in Settings; if the 3D view fails to start (its script, or the WebGL context), the
   board shows 2D with a toast for that visit only, so 3D is tried again next time.
   - Loaded on demand: three.js and the models load only when 3D is on screen (a dynamic import), so a 2D
     board starts as fast as before.
@@ -180,7 +181,7 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     miniatures or artwork. The floor and wall textures are pictures Dave made too
     (`web/models/textures/`: room floor, corridor floor, wall, each tiling seamlessly); the room picture
     covers 2 by 2 squares and the corridor one 4 by 4, so the stones run on across squares, with a groove
-    painted at each square's edge. The textures drawn in code stay as the Settings panel's "Simple" choice
+    painted at each square's edge. The textures drawn in code stay as the Settings screen's "Simple" choice
     and until the pictures load.
   - Room dressing (`models.json` "decor", `web/models/decor/`): a seen room with no furniture gets one or two
     hangings on its walls (banner, chains, crossed weapons; never on a door, a torch's wall or beside a
@@ -514,7 +515,8 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
   `GET /api/campaigns/new` lists, from `rules/campaign.new_campaign_options`), Quest book (`web/js/board/questbook.js`,
   issue #69: between quests the players start the next quest or replay a lost one with the `start_quest` action;
   `GET /api/questbook` lists the quests with their status, `rules/campaign.quest_book_status`), Settings
-  (`web/js/board/settings.js`, issue #70: per browser, in localStorage, as before), Load
+  (`web/js/board/settings.js`, issue #70: per browser, in localStorage, as before; the only place the view and the
+  3D options are set), the server's version, Load
   campaign (each slot's public summary, `hqgm.slots.summary`), Credits. `DELETE /api/campaigns/{slug}` moves the
   slot's folder to `saves/deleted/` and refuses the open campaign. When a campaign is opened every board reloads
   (its game/state goes away first, `DocStore.switch`), which resets everything the page had seen of the old game.

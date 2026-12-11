@@ -37,12 +37,6 @@ body.is3d #board, body.is3d #fxsvg { display: none; }
 .viewbar .v3 { display: none; gap: 4px; margin-left: 6px; }
 body.is3d .viewbar .v3 { display: flex; }
 /* The 3D settings panel, under the view bar (only while 3D is on screen). */
-.set3d { position: absolute; top: 50px; left: 16px; z-index: 6; display: grid; gap: 8px; min-width: 220px; padding: 12px 14px; background: rgba(23,20,28,.95); border: 1px solid #4a4155; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); font-size: 14px; }
-.set3d label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.set3d label.chk { justify-content: flex-start; gap: 8px; cursor: pointer; }
-.set3d select { font: 700 13px var(--f-body); color: var(--ink); background: var(--stone-3); border: 1px solid #4a4155; border-radius: 6px; padding: 2px 6px; }
-.set3d small { color: var(--ink-dim); }
-.set3d[hidden], body:not(.is3d) .set3d { display: none; }
 .side > * { flex-shrink: 0; }
 .side .log { flex: 1 1 0; min-height: 90px; }
 /* The HUD wrappers (index.html) take no room of their own in the sidebar; the 3D HUD below places them. */
@@ -342,7 +336,6 @@ body.is3d .banner, body.is3d .hero, body.is3d .zcard, body.is3d .actions, body.i
 body.is3d .quest { top: 12px; right: 12px; padding: 6px 10px 6px 14px; border-radius: 10px; max-width: 40vw; }
 body.is3d .quest h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.is3d .viewbar { position: fixed; top: 58px; left: auto; right: 12px; z-index: 11; }
-body.is3d .set3d { position: fixed; top: 92px; left: auto; right: 12px; }
 
 /* left: the portrait rail */
 body.is3d .hud-rail { --pt-h: clamp(48px, calc((100vh - 56px) / 5 - 70px), 104px); left: 4px; top: 4px; bottom: 4px; width: 160px; padding: 8px 28px 8px 8px; pointer-events: none; display: flex; flex-direction: column; gap: 8px; }
@@ -539,6 +532,8 @@ body.is3d.has-ally .dice { left: 238px; }
 .ts-msg { min-height: 1.2em; font-size: 14px; color: #f0d9b5; text-align: center; }
 /* The menu button on the board's view bar: back to the title screen. */
 .viewbar .menu-btn { margin-right: 6px; }
+/* The version the server runs, on the title screen (it was on the in-game 3D panel). */
+.ts-ver { display: block; text-align: center; margin: -6px 0 10px; font-size: 11px; color: var(--ink-dim); opacity: .7; }
 
 /* ---------- The quest book between quests (board/questbook.js, issue #69) ---------- */
 .modal.qb { width: min(620px, 100%); }
@@ -578,5 +573,4 @@ body.is3d.has-ally .dice { left: 238px; }
 .st-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
 .st-row select { font: inherit; font-size: 14px; color: var(--ink); background: var(--stone-2); border: 1px solid #5a4e66; border-radius: 6px; padding: 4px 8px; min-width: 190px; }
 .st-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brass); }
-#set3dAll { font-size: 13px; padding: 4px 10px; }
 

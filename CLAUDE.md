@@ -45,7 +45,7 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 ## Versioning
 
 The version is `__version__` in `hqgm/__init__.py`, the one place it is written (pyproject.toml reads it).
-The board shows it with the git commit (3D Settings panel, under the 2D sidebar), the server prints it at
+The board shows it with the git commit (the title screen, under the 2D sidebar), the server prints it at
 start, and Claude's `get_situation` returns it as `build`; "changed" in it means the server runs uncommitted
 code. `hqgm/version.py` builds that label.
 

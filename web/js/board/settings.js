@@ -1,12 +1,12 @@
 // board/settings.js: The Settings screen (issue #70), a panel of the title screen: the board view, the voice and
-// where it comes from, the sound effects, and every 3D option of the in-game panel.
+// where it comes from, the sound effects, and every 3D option. It is the only place these are set: the game
+// screen keeps just the Menu button and the 3D camera buttons.
 //
 // What it owns: drawing the controls from the current values and handing each change to the module that owns
 // the setting. What it does not own: the settings themselves. Each stays where it was, stored as it was
 // (localStorage), so nothing changes for a browser that already played: the view and the 3D options in
 // board/view3d.js ("hq.boardView", "hq.settings3d"), the voice in board/voice.js ("hqVoice", and "hq.voiceSource"
-// for server or browser voice), the sound effects in board/sfx.js ("hq.sfx"). The in-game 3D panel stays as a
-// shortcut; both show the same values.
+// for server or browser voice), the sound effects in board/sfx.js ("hq.sfx").
 import { $, esc } from "./core.js";
 import { hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
 import { setVoice, setVoiceSource, voiceOn, voiceSources } from "./voice.js";

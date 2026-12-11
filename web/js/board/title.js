@@ -139,7 +139,6 @@ $("tsBook").addEventListener("click", () => { closeTitle(); openQuestBook(); });
 $("tsLoadBtn").addEventListener("click", () => { panel("load"); refresh(); });
 $("tsCreditsBtn").addEventListener("click", () => panel("credits"));
 $("tsSettingsBtn").addEventListener("click", () => panel("settings"));
-$("set3dAll").addEventListener("click", () => showTitle("settings"));       // the in-game 3D panel's way in
 for (const b of document.querySelectorAll("#title [data-back]")) b.addEventListener("click", () => panel("menu"));
 $("tsSlots").addEventListener("click", e => {
   const load = e.target.closest("[data-load]"), del = e.target.closest("[data-del]");
