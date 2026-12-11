@@ -56,6 +56,7 @@ from . import effects as fx_
 from .figures import (
     ORTHOGONAL,
     Blocker,
+    The,
     blocker_at,
     free_neighbours,
     hero_at,
@@ -63,6 +64,7 @@ from .figures import (
     known_traps,
     label,
     monster_squares,
+    the,
 )
 from .geometry import can_melee, step_edge_blocks
 from .reveal import log, reveal_from
@@ -225,7 +227,7 @@ def spring(state: GameState, hid: str, key: str, kind: str, how: str,
     h = state["heroes"][hid]
     turn = state.get("turn") or {}
     turn["noUndo"] = True
-    v = Victim(obj=f"the {label(hid)}", damage=lambda n, why: fx_.damage_hero(state, hid, n, why),
+    v = Victim(obj=f"{the(hid, state)}", damage=lambda n, why: fx_.damage_hero(state, hid, n, why),
                alive=lambda: bool(h.get("alive")), dodge_tail=" and carries on",
                block_tail="Step off the rubble, ahead or back: that ends the turn.")
     out: dict[str, Any] = {"trap": kind, "at": [h["x"], h["y"]]}
@@ -257,7 +259,7 @@ def on_step(state: GameState, quest: Quest, hid: str, fx: dict[str, Any] | None 
         # Into a pit that is already open (p.19: to reach a monster on the far side). The move ends here.
         turn["noUndo"] = True
         turn["moveLeft"] = 0
-        dmg = fx_.damage_hero(state, hid, 1, f"The {label(hid)} drops into the pit")
+        dmg = fx_.damage_hero(state, hid, 1, f"{The(hid, state)} drops into the pit")
         if not h.get("alive") and state.get("active") == hid:
             end_turn(state)
         return {"trap": "pit", "at": [h["x"], h["y"]], "damage": dmg, "moveEnded": True}
@@ -268,7 +270,7 @@ def left_block(state: GameState, hid: str) -> None:
     """After the step off fallen rubble: that step ends the turn (p.18)."""
     turn = state.get("turn") or {}
     if turn.get("leaveBlock"):
-        log(state, f"The {label(hid)} scrambles clear of the rubble.", True)
+        log(state, f"{The(hid, state)} scrambles clear of the rubble.", True)
         end_turn(state)
 
 
@@ -359,19 +361,18 @@ def jump(state: GameState, quest: Quest, trap: list[int], to: list[int], hid: st
     t = square_trap(state, quest, tx, ty)
     assert t is not None                          # jump_refusal found a live trap the heroes know there
     roll = dice.roll_combat(1)
-    state["dice"] = {"label": f"{label(hid)} jumps", "combat": roll, "mark": "skull"}
+    state["dice"] = {"label": f"{label(hid, state)} jumps", "combat": roll, "mark": "skull"}
     turn["noUndo"] = True
     turn["moved"] = True
-    who = label(hid)
     if roll[0] == "skull":
-        log(state, f"The {who} tries to jump the {KIND_NAMES[t['kind']]} and falls short!", True)
+        log(state, f"{The(hid, state)} tries to jump the {KIND_NAMES[t['kind']]} and falls short!", True)
         h["x"], h["y"] = tx, ty
         reveal_from(state, quest, tx, ty)
         if t["sprung"]:   # an open pit: in it, and that ends the turn
             dmg = fx_.damage_hero(state, hid, 1, "A pit trap")
             # The scroll every board shows, and the voice's call-out with it (it was missing here: Quest 5
             # playtest, 8 Dec 2026, the Dwarf fell short of the open pit in silence).
-            note(state, fx, "A pit!", f"The {who} falls short and tumbles into the pit, losing {dmg} Body Point"
+            note(state, fx, "A pit!", f"{The(hid, state)} falls short and tumbles into the pit, losing {dmg} Body Point"
                  f"{'' if dmg == 1 else 's'}.", hid)
             if state.get("active") == hid:
                 end_turn(state)
@@ -384,7 +385,7 @@ def jump(state: GameState, quest: Quest, trap: list[int], to: list[int], hid: st
     h["x"], h["y"] = lx, ly
     turn["moveLeft"] -= 2
     reveal_from(state, quest, lx, ly)
-    log(state, f"The {who} leaps over the {KIND_NAMES[t['kind']]}.", True)
+    log(state, f"{The(hid, state)} leaps over the {KIND_NAMES[t['kind']]}.", True)
     return {"jumped": True, "roll": roll, "at": [lx, ly]}
 
 
@@ -423,7 +424,7 @@ def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
     needs no Tool Kit and fails only on a black shield; with a Tool Kit a skull fails."""
     h = state["heroes"][hid]
     turn = state["turn"]
-    who = label(hid)
+    who = label(hid, state)
     tx, ty = int(trap[0]), int(trap[1])
     why = disarm_refusal(state, hid, (tx, ty))
     if why:
@@ -449,7 +450,7 @@ def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
                 h["poisonDamage"] = int(h.get("poisonDamage") or 0) + dmg
             out.update(disarmed=False, damage=dmg)
         else:
-            log(state, f"The {who} disarms the {name}.", True)
+            log(state, f"{The(hid, state)} disarms the {name}.", True)
             out["disarmed"] = True
         finish_action(state)
         if state.get("active") == hid and not h.get("alive"):
@@ -464,7 +465,7 @@ def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
         turn["moveLeft"] -= 1
     reveal_from(state, quest, tx, ty)
     if failed:
-        log(state, f"The {who} fumbles the {name}!", True)
+        log(state, f"{The(hid, state)} fumbles the {name}!", True)
         out.update(disarmed=False, **spring(state, hid, key, k["kind"], "disarm", fx))
         if state.get("active") == hid and not out.get("mustLeave"):
             end_turn(state)
@@ -473,7 +474,7 @@ def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
             turn["actionDone"] = True
         return out
     _gone(state, key)
-    log(state, f"The {who} disarms the {name}. The square is safe now.", True)
+    log(state, f"{The(hid, state)} disarms the {name}. The square is safe now.", True)
     out["disarmed"] = True
     # Disarming is the action, but the book lets the hero carry on with the move afterwards (p.19).
     turn["actionDone"] = True

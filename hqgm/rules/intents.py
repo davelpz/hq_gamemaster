@@ -27,7 +27,7 @@ from typing import Any
 from .. import dice, roster
 from ..board import cell_key, reg
 from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, traps
-from .figures import blocker_at, can_see, door_refusal, hero_step_refusal, label, on_stairs, search_refusal
+from .figures import The, blocker_at, can_see, door_refusal, hero_step_refusal, label, on_stairs, search_refusal, the
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
 from .schema import GameState, Hero, PublicBoard, Quest, QuestMonster
@@ -60,7 +60,8 @@ def parchment_note(quest: Quest, rev: int, now: int) -> dict[str, Any] | None:
 
 def new_game(quest: Quest, prev_rev: int = 0, now: int | None = None,
              party: list[str] | None = None) -> GameState:
-    """The starting state for ``quest``: heroes on the stairs, the first hero's turn, the stairway revealed.
+    """The starting state for ``quest``: heroes on the stairs, the first hero's turn, the stairway revealed
+    (a quest with its own ``start`` puts them there instead, and the stairway stays hidden until seen).
 
     ``party``: the hero ids in turn order (the campaign's, hqgm.rules.campaign.party); the default party when
     None. Stats come from the character cards (data/heroes.json); the campaign's kit goes on top
@@ -94,9 +95,11 @@ def new_game(quest: Quest, prev_rev: int = 0, now: int | None = None,
     note = parchment_note(quest, prev_rev + 1, now) if now is not None else None
     if note:
         state["note"] = note
+    if quest.get("start"):
+        state["board"]["stairsHidden"] = True    # the heroes start away from it: unseen until a hero sees it
     reveal_from(state, quest, int(starts[0][0]), int(starts[0][1]))
     log(state, f"Quest {quest['id']}: {quest['name']}. {quest.get('goal', '')}")
-    log(state, f"{label(order[0])}'s turn.")
+    log(state, f"{label(order[0], state)}'s turn.")
     return state
 
 
@@ -112,10 +115,10 @@ def _active_hero(state: GameState, hero: str | None, own_turn: bool = True) -> t
         raise Illegal("Your own turn is over: you are moving your ally now. End the turn when he has moved.")
     active = state["active"] or ""
     if hero and hero != active:
-        raise Illegal(f"It is the {label(active)}'s turn, not the {label(hero)}'s.")
+        raise Illegal(f"It is {the(active, state)}'s turn, not {the(hero, state)}'s.")
     h = state["heroes"][active]
     if not h.get("alive", True):
-        raise Illegal(f"The {label(active)} has fallen.")
+        raise Illegal(f"{The(active, state)} has fallen.")
     return active, h
 
 
@@ -166,8 +169,8 @@ def roll_move(state: GameState, hero: str | None = None) -> list[int]:
     effects.remove(h, "moveDice")
     effects.remove(h, "moveBonus")
     turn["moveRoll"] = turn["moveLeft"] = total
-    state["dice"] = {"label": f"{label(hid)} moves", "red": reds}
-    log(state, f"{label(hid)} rolls {total} for movement.")
+    state["dice"] = {"label": f"{label(hid, state)} moves", "red": reds}
+    log(state, f"{label(hid, state)} rolls {total} for movement.")
     if srcs:
         log(state, f"({', '.join(srcs)}: {len(reds)} red dice" + (f" + {bonus}" if bonus else "") + ")", True)
     return reds
@@ -208,13 +211,13 @@ def step(state: GameState, quest: Quest, to: list[int] | tuple[int, int],
         h["effects"] = [e for e in effects.effects(h) if not (e.get("kind") == "attackDice" and e.get("breakNoLos"))]
         if not h["effects"]:
             del h["effects"]
-        log(state, f"No monster in sight: the {label(hid)}'s Courage fades.", True)
+        log(state, f"No monster in sight: {the(hid, state)}'s Courage fades.", True)
     if last:
         for kind in effects.MOVE_ONLY:
             effects.remove(h, kind)
         if rock_walk and cell_key(x, y) in rock_set(quest):
             h["alive"] = False
-            log(state, f"The {label(hid)} ends the move inside solid rock and is trapped forever!")
+            log(state, f"{The(hid, state)} ends the move inside solid rock and is trapped forever!")
             end_turn(state)
             return found
         if turn.get("actionDone"):
@@ -242,7 +245,7 @@ def pick_up(state: GameState, quest: Quest, furniture: str, hero: str | None = N
     if not f or not qf or note.get("kind") != "carry":
         raise Illegal("There is nothing here the heroes can carry.")
     if h.get("carrying"):
-        raise Illegal(f"The {label(hid)} already carries a {h['carrying']}: one at a time.")
+        raise Illegal(f"{The(hid, state)} already carries a {h['carrying']}: one at a time.")
     if not can_melee(state.get("doors") or {}, h["x"], h["y"], qf["x"], qf["y"]):
         raise Illegal("Stand right next to it to pick it up.")
     item = note.get("item") or "Chest"
@@ -250,7 +253,7 @@ def pick_up(state: GameState, quest: Quest, furniture: str, hero: str | None = N
     state["furnitureGone"] = (state.get("furnitureGone") or []) + [furniture]
     state.setdefault("items", {}).setdefault(hid, []).append(item)
     h["carrying"] = item
-    log(state, f"The {label(hid)} picks up a {item}. Carrying it, they roll only 1 red die to move.")
+    log(state, f"{The(hid, state)} picks up a {item}. Carrying it, they roll only 1 red die to move.")
 
 
 def free_hero(state: GameState, target: str, hero: str | None = None) -> None:
@@ -265,7 +268,7 @@ def free_hero(state: GameState, target: str, hero: str | None = None) -> None:
     if target != hid and abs(t["x"] - h["x"]) + abs(t["y"] - h["y"]) != 1:
         raise Illegal("Stand next to the hero to cut them free.")
     effects.remove(t, "restrained")
-    log(state, f"The {label(hid)} tears away the vines" + ("." if target == hid else f" holding the {label(target)}."))
+    log(state, f"{The(hid, state)} tears away the vines" + ("." if target == hid else f" holding {the(target, state)}."))
     finish_action(state)
 
 
@@ -279,7 +282,7 @@ def undo_move(state: GameState, hero: str | None = None) -> None:
     h["x"], h["y"] = turn["sx"], turn["sy"]
     turn["moveLeft"] = turn["moveRoll"] or 0
     turn["moved"] = False
-    log(state, f"{label(hid)} takes the move back.")
+    log(state, f"{label(hid, state)} takes the move back.")
 
 
 REQUEST_LABELS = {"treasure": "searches for treasure", "secret": "searches for secret doors",
@@ -310,8 +313,8 @@ def request(state: GameState, kind: str, hero: str | None = None, *, quest: Ques
     if kind != "other" and state["turn"].get("actionDone"):
         raise Illegal("You have already taken your action this turn.")
     if kind == "spell" and not roster.spell_schools(hid):
-        casters = [label(h) for h in state.get("order") or [] if roster.spell_schools(h)]
-        raise Illegal(f"The {label(hid)} casts no spells" + (f" (spellcasters: {', '.join(casters)})." if casters else "."))
+        casters = [label(h, state) for h in state.get("order") or [] if roster.spell_schools(h)]
+        raise Illegal(f"{The(hid, state)} casts no spells" + (f" (spellcasters: {', '.join(casters)})." if casters else "."))
     if kind in ("treasure", "secret", "traps"):
         # Monsters in the room or in sight, and a second treasure search of the same room (rulebook pp.15-16).
         if why := search_refusal(state, hid, kind, sight(state, quest)):
@@ -325,7 +328,7 @@ def request(state: GameState, kind: str, hero: str | None = None, *, quest: Ques
     state.setdefault("requests", []).append({"hero": hid, "kind": kind, "round": state.get("round"), "x": h["x"], "y": h["y"]})
     # Searches resolve at once (hqgm.rules.search.resolve_now, run by the request action); only a spell
     # request or a question waits for Claude.
-    log(state, f"{label(hid)} {REQUEST_LABELS[kind]}." + (" Type go in Claude." if kind in ("spell", "other") else ""))
+    log(state, f"{label(hid, state)} {REQUEST_LABELS[kind]}." + (" Type go in Claude." if kind in ("spell", "other") else ""))
     if kind != "other":
         finish_action(state)
 
@@ -351,7 +354,7 @@ def adjust_body(state: GameState, hero: str, delta: int) -> None:
     if nb == h["body"]:
         raise Illegal("Body is already at its limit.")
     h["body"] = nb
-    who = label(hero)
+    who = label(hero, state)
     if nb == 0 and h.get("alive"):
         effects.fall(state, hero)
         log(state, f"{who}'s Body set to 0 by hand. {who} has fallen.")
@@ -388,7 +391,7 @@ def open_door(state: GameState, quest: Quest, key: str, hero: str | None = None,
     if door.get("false"):
         raise Illegal("This door is false: it cannot be opened at all.")      # Quest 12's A
     if check_turn:
-        log(state, f"{label(hid)} opens a door.")
+        log(state, f"{label(hid, state)} opens a door.")
     else:
         active = state.get("active")
         if active and state.get("heroes", {}).get(active, {}).get("alive"):

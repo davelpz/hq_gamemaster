@@ -32,7 +32,7 @@ from typing import Any
 from .. import dice
 from ..board import cell_key
 from . import Illegal
-from .figures import ally_at, check_step, free_neighbours, hero_at, known_traps, label, on_stairs
+from .figures import The, ally_at, check_step, free_neighbours, hero_at, known_traps, on_stairs, the
 from .reveal import log
 from .schema import Ally, GameState, Quest
 from .traps import Victim, spring_square, square_trap
@@ -54,7 +54,7 @@ def add_ally(state: GameState, spec: dict[str, Any], escort: str | None) -> Ally
     if spec.get("init"):
         a["init"] = str(spec["init"])
     state.setdefault("allies", {})[aid] = a
-    who = f" The {label(escort)} escorts him." if escort else ""
+    who = f" {The(escort, state)} escorts him." if escort else ""
     log(state, f"{a['name']} joins the heroes (Body {a['body']}, Defend {a['defend']}, cannot attack).{who}", True)
     return a
 
@@ -70,10 +70,10 @@ def _escorted(state: GameState, aid: str, hero: str | None) -> tuple[str, Ally]:
         raise Illegal("It is not a hero's turn.")
     hid: str = state.get("active") or ""
     if hero and hero != hid:
-        raise Illegal(f"It is the {label(hid)}'s turn.")
+        raise Illegal(f"It is {the(hid, state)}'s turn.")
     if a.get("escort") != hid:
         esc = a.get("escort")
-        raise Illegal(f"{a['name']} is moved by the {label(esc)}." if esc
+        raise Illegal(f"{a['name']} is moved by {the(esc, state)}." if esc
                       else f"Nobody escorts {a['name']} yet: ask Zargon.")
     if state.get("pending"):
         raise Illegal("Roll defense for the attack first.")
@@ -92,7 +92,7 @@ def roll(state: GameState, aid: str, hero: str | None = None) -> list[int]:
     turn["allyRoll"] = turn["allyLeft"] = sum(reds)
     turn["moveLeft"] = 0                     # the escort's own turn is over
     state["dice"] = {"label": f"{a['name']} moves", "red": reds}
-    log(state, f"The {label(hid)} rolls {sum(reds)} to move {a['name']}.")
+    log(state, f"{The(hid, state)} rolls {sum(reds)} to move {a['name']}.")
     return reds
 
 
@@ -184,6 +184,6 @@ def summary_lines(state: GameState) -> list[str]:
         out.append(f"Ally {a['name']} ({a['id']}) at {a['x']},{a['y']}: Body {a['body']}/{a['maxBody']}, Defend "
                    f"{a['defend']}" + ("" if a.get("alive", True) else " (FALLEN: no reward)")
                    + (" ON THE STAIRWAY" if a.get("safe") else "")
-                   + (f", escorted by the {label(esc)}" if alive_esc else
+                   + (f", escorted by {the(esc, state)}" if alive_esc else
                       ". NO LIVING ESCORT: set one with gm_adjust {\"allies\": {\"" + a["id"] + "\": {\"escort\": hero}}}"))
     return out

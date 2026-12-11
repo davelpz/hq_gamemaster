@@ -50,7 +50,9 @@ def summary(docs: dict[str, Any]) -> dict[str, Any]:
     campaign = docs.get("campaign") or {}
     state = docs.get("game/state") or {}
     board = state.get("board") or {}
+    names = {h: c["name"] for h, c in (campaign.get("heroes") or {}).items() if isinstance(c, dict) and c.get("name")}
     return {"party": list(campaign.get("party") or state.get("order") or []),
+            "names": names,                    # the players' names for the heroes (issue #98)
             "questBook": campaign.get("questBook"),
             "completed": len(campaign.get("completed") or []),
             "quest": {"n": state.get("quest"), "name": board.get("name")} if state.get("quest") else None}

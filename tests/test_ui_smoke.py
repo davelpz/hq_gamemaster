@@ -346,6 +346,11 @@ def test_the_quest_book_starts_the_next_quest_between_quests(page, live_server):
     expect(page.locator("#qbSub")).to_have_text("Quest 1 is in progress.")
     expect(page.locator("#qbBody [data-start]")).to_have_count(0)
     page.locator("#qbClose").click()
+    # No hero left on the board (Dave, 10 Dec 2026: all escaped in Quest 9): phase "over", but the quest is not
+    # ended until Claude ends it, so the book stays shut and the board waits for the ending scroll.
+    page.evaluate("S.phase = 'over'; window.render()")                 # as the server sends it then
+    page.wait_for_timeout(600)
+    expect(page.locator("#qbModal")).to_be_hidden()
     assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
     expect(page.locator("#qnote.ending")).to_be_visible()
     page.locator("#qnote").click()
@@ -1233,3 +1238,111 @@ def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_se
     expect(page.locator("#title")).to_be_hidden()
     expect(page.locator("#view2dBtn, #view3dBtn, #set3dBtn, #set3d")).to_have_count(0)   # the game screen keeps Menu
     expect(page.locator("#menuBtn")).to_be_visible()
+
+
+@pytest.mark.slots
+def test_a_hero_named_on_the_new_campaign_screen_is_called_by_name_and_renamed_in_the_armory(page, live_server):
+    """Issue #98: the party step takes an optional name per hero; the board then calls the hero by it (the type
+    shown small beside it), and the armory renames them. A name the server refuses is explained."""
+    expect = sync_api.expect
+    page.locator("#menuBtn").click()
+    page.locator("#tsNew").click()
+    page.locator("#ncNext").click()
+    page.locator('.nc-hname[data-hname="dwarf"]').fill("Elf")              # a hero type: refused at Start
+    page.locator('.nc-hero[data-hero="elf"]').click()                      # a redraw keeps what was typed
+    expect(page.locator('.nc-hname[data-hname="dwarf"]')).to_have_value("Elf")
+    page.locator("#ncNext").click()
+    page.locator("#ncNext").click()
+    expect(page.locator("#tsMsg")).to_contain_text("is a hero type")
+    page.locator("#ncBack").click()
+    page.locator('.nc-hname[data-hname="dwarf"]').fill("Borin")
+    page.locator("#ncNext").click()
+    expect(page.locator(".nc-sum")).to_contain_text("Barbarian, Borin (Dwarf), Wizard")
+    page.locator("#ncName").fill("Named")
+    page.locator("#ncNext").click()
+    expect(page.locator("#title")).to_be_hidden()
+    page.wait_for_function("S && S.heroes.dwarf.name === 'Borin'")
+    if page.locator("#qnote.open").is_visible():
+        page.locator("#qnote").click()
+    card = page.locator('#heroes [data-hero="dwarf"]')
+    expect(card).to_contain_text("Borin")
+    expect(card.locator(".htype").first).to_have_text("Dwarf")
+    page.locator("#actions button", has_text="End turn").click()           # the Barbarian's turn ends
+    expect(page.locator("#banner")).to_contain_text("Borin's turn")
+
+    assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "won"})["ok"]
+    close_ending(page)
+    page.locator("#actions button", has_text="Open the armory").click()
+    page.locator('#armoryModal [data-ahero="dwarf"]').click()
+    expect(page.locator("#armoryName")).to_have_value("Borin")
+    page.locator("#armoryName").fill("Gimrik")
+    page.locator("#armoryModal .arename button").click()
+    page.wait_for_function("S.heroes.dwarf.name === 'Gimrik'")
+    expect(page.locator('#armoryModal [data-ahero="dwarf"]')).to_contain_text("Gimrik")
+    assert mcp_call(live_server.mcp_url, "get_campaign", {})["heroes"]["dwarf"]["name"] == "Gimrik"
+
+
+@pytest.mark.slots
+def test_a_right_click_shows_no_browser_menu_except_in_a_text_box(page, live_server):
+    """Dave, 10 Dec 2026: a right-click on the action bar opened the browser's menu ("Save Page As...") over the
+    game. The board blocks it everywhere but text boxes (the campaign and hero names), which keep it for paste."""
+    sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    blocked = """sel => {
+        const el = document.querySelector(sel);
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+        el.dispatchEvent(ev);
+        return ev.defaultPrevented;
+    }"""
+    for sel in ("#actions button", "#heroes .hero", "#board", "#menuBtn", "body"):
+        assert page.evaluate(blocked, sel) is True, sel
+    page.locator("#menuBtn").click()
+    page.locator("#tsNew").click()
+    page.locator("#ncNext").click()
+    page.locator("#ncNext").click()
+    assert page.evaluate(blocked, "#ncName") is False                  # the campaign name box keeps its menu
+
+
+def test_shortcut_keys_press_the_action_bar_buttons(page, live_server):
+    """Dave, 10 Dec 2026: Space rolls to move, Enter ends the turn, a letter for each common action. A key only
+    presses its own button on the action bar, so a greyed-out action ignores it; each button shows its key."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    roll = page.locator("#actions button[data-key=' ']")
+    expect(roll).to_contain_text("Space")
+    expect(roll).to_have_attribute("title", re.compile(r"Roll to move \(Space\)"))
+    expect(page.locator("#actions button[data-key='Enter']")).to_contain_text("End turn")
+    page.keyboard.press("u")                                              # nothing to take back: no effect
+    page.keyboard.press("Space")
+    page.wait_for_function("S.turn && S.turn.moveRoll > 0")
+    page.keyboard.press("Space")                                          # already rolled: the key does nothing
+    page.keyboard.press("Enter")
+    expect(page.locator("#banner")).to_contain_text("Dwarf's turn")
+    assert page.evaluate("S.turn.moveRoll || 0") == 0
+
+    page.locator("#menuBtn").click()                                      # the title screen: Enter is Continue,
+    expect(page.locator("#tsContinue")).to_be_focused()
+    page.keyboard.press("Enter")                                          # its focused button, not End turn
+    expect(page.locator("#title")).to_be_hidden()
+    expect(page.locator("#banner")).to_contain_text("Dwarf's turn")
+    page.locator("#menuBtn").click()
+    page.locator("#tsSettingsBtn").click()
+    expect(page.locator(".st-keys")).to_contain_text("Space Roll to move")
+    expect(page.locator(".st-keys")).to_contain_text("Enter End turn")
+    page.keyboard.press("Escape")
+    page.locator("#tsContinue").click()
+    expect(page.locator("#banner")).to_contain_text("Dwarf's turn")       # Enter on the title did not end a turn
+
+
+def test_enter_or_space_closes_a_scroll_without_also_ending_the_turn(page, live_server):
+    """Dave, 10 Dec 2026: the scrolls (a search result, a quest note) closed only by a click or Escape. Enter and
+    Space close them too, and the key that closes a scroll does nothing else (Enter is also End turn)."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    for key in ("Enter", "Space"):
+        page.reload()                                                     # the parchment opens again (under 45 s old)
+        expect(page.locator("#qnote.open")).to_be_visible()
+        expect(page.locator("#qnote .hint")).to_have_text("Click, or press Enter, to close")
+        page.keyboard.press(key)
+        expect(page.locator("#qnote")).to_be_hidden()
+        expect(page.locator("#banner")).to_contain_text("Barbarian's turn")   # no turn ended, no move rolled
+        assert page.evaluate("S.turn.moveRoll || 0") == 0

@@ -1,6 +1,6 @@
 // board/spells.js: The spell picker: the caster's spell cards, then the targets.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, esc, HERO_META, heroOpt, lastActError, MON_META, S, send, spellSchoolsOf } from "./core.js";
+import { $, esc, HERO_META, heroOpt, lastActError, MON_META, S, send, spellSchoolsOf, theHero } from "./core.js";
 import { cardFace } from "./cards.js";
 
 let spellPick = null;   // {caster, spell, msg}
@@ -26,7 +26,7 @@ function renderSpells() {
     targets = `<div class="spelltgt"><div class="sec">${esc(spellPick.spell)}</div><div class="muted">${esc(desc)}</div>
       <div class="tgts">${opts.join("") || '<span class="muted">Nothing to cast it on right now.</span>'}</div></div>`;
   }
-  $("spellModalBody").innerHTML = `<div class="mhead"><div><h2><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>The ${hm.label} casts a spell</h2>
+  $("spellModalBody").innerHTML = `<div class="mhead"><div><h2><span style="width:16px;height:16px;border-radius:50%;background:${hm.color};flex:none"></span>${esc(theHero(id, true))} casts a spell</h2>
       <div class="sub">Pick a spell, then its target. The caster must be able to see the target.</div></div>
       <button type="button" class="x" data-act="close" aria-label="Close">&#x2715;</button></div>
     <div class="mbody">${targets}${spellPick.msg ? `<div class="spellmsg" role="alert">${esc(spellPick.msg)}</div>` : ""}${cardsHtml}</div>

@@ -36,7 +36,7 @@ class Hero(TypedDict, total=False):
     defend: int
     gold: int
     alive: bool
-    name: str | None
+    name: str | None          # the players' name for the hero (issue #98), from the campaign; absent: the type
     weapon: str | None        # the weapon in use
     weapons: list[str]        # every weapon carried
     armor: str | None         # worn armor, for display ("Helmet, Shield")
@@ -129,6 +129,7 @@ class PublicBoard(TypedDict, total=False):
     goal: str
     parchment: str
     stairs: dict[str, int]
+    stairsHidden: bool        # Quests 6 and 9: not seen yet, so not sent to the browser (hqgm.rules.reveal)
     rock: list[str]
 
 
@@ -190,7 +191,7 @@ class GameState(TypedDict, total=False):
 
 
 class CampaignHero(TypedDict, total=False):
-    name: str | None
+    name: str | None          # the players' name for the hero (issue #98; rules.campaign.name_refusal), or None
     gold: int
     items: list[str]
     weapons: list[str]

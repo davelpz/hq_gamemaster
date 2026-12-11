@@ -91,13 +91,22 @@ def browser_view(path: str, doc: Doc | None) -> dict[str, Any] | None:
     from game/state alone (hqgm.rules.options; issue #7). It is not stored.
     """
     if path == "game/state":
-        return with_options(doc.data) if doc else None
+        return with_options(hide_stairs(doc.data)) if doc else None
     if path == "campaign":
         return doc.data if doc else None
     if path == "zargon/deck":
         # The board flips up new draws itself; what is left in the deck stays secret.
         return {"quest": doc.data.get("quest"), "drawn": doc.data.get("drawn", [])} if doc else None
     return None
+
+
+def hide_stairs(state: dict[str, Any]) -> dict[str, Any]:
+    """game/state without the stairway's place while no hero has seen it (Quests 6 and 9 start away from it;
+    hqgm.rules.reveal.stairs_hidden). The board then draws no stairway; the stored state keeps it."""
+    board = state.get("board") or {}
+    if not board.get("stairsHidden"):
+        return state
+    return {**state, "board": {k: v for k, v in board.items() if k != "stairs"}}
 
 
 def with_options(state: dict[str, Any]) -> dict[str, Any]:
@@ -295,18 +304,21 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
 
     @app.post("/api/campaigns")
     async def new_campaign_api(body: dict[str, Any]) -> JSONResponse:
-        """Start a new campaign in a new slot and open it: {"name", "questBook", "heroSets", "party"} (all
-        optional: the base game, its four heroes). Quest 1 of the quest book is set up and ready."""
+        """Start a new campaign in a new slot and open it: {"name", "questBook", "heroSets", "party", "names"}
+        (all optional: the base game, its four heroes; "names" maps a hero id to the name the players gave them,
+        issue #98). Quest 1 of the quest book is set up and ready."""
         if slots is None:
             return no_slots()
         book = body.get("questBook") or sets.BASE
         hero_sets = body.get("heroSets") or [book]
         party = body.get("party")
-        why = camp.party_refusal(book, hero_sets, party)
+        names = body.get("names")
+        why = camp.party_refusal(book, hero_sets, party) or \
+            camp.names_refusal(list(party or roster.default_party(hero_sets)), names)
         if why:
             return JSONResponse({"ok": False, "error": "bad-campaign", "message": why}, status_code=400)
         entry = slots.create(str(body.get("name") or "Campaign"))
-        await open_slot(entry["slug"], camp.new_campaign(book, hero_sets, party))
+        await open_slot(entry["slug"], camp.new_campaign(book, hero_sets, party, names))
         return JSONResponse({"ok": True, "slot": slots.find(entry["slug"])})
 
     @app.post("/api/campaigns/{slug}/open")

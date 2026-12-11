@@ -45,7 +45,7 @@ from ..roster import has_tag, monster_name, new_monster, spell_schools
 from . import Illegal, equipment, fx_rev
 from . import effects as fx_
 from .combat import hero_weapons
-from .figures import can_see, free_squares_around, label, occupied
+from .figures import The, can_see, free_squares_around, label, occupied, the
 from .geometry import edge_blocks
 from .reveal import QUEST_MONSTER_FIELDS, log, open_door_reveal, visible_corridor
 from .schema import GameState, Hero, Monster, Quest
@@ -100,9 +100,10 @@ class HeroCast:
             raise Illegal(f"{self.spell} needs a hero as the target.")
         if not self.at_death and not t.get("alive"):
             # Rulebook: a fallen hero is saved only at the moment of death (at_death), not on a later turn.
-            raise Illegal(f"The {label(self.target)} has fallen. A hero can only be saved at the moment of death (at_death).")
+            raise Illegal(f"{The(self.target, self.state)} has fallen. "
+                          "A hero can only be saved at the moment of death (at_death).")
         if not self.at_death and not can_see(self.state, self.quest, self.me, (t["x"], t["y"])):
-            raise Illegal(f"The {label(self.caster)} cannot see the {label(self.target)}.")
+            raise Illegal(f"{The(self.caster, self.state)} cannot see {the(self.target, self.state)}.")
         return str(self.target), t
 
     def monster_target(self) -> tuple[str, Monster]:
@@ -111,7 +112,7 @@ class HeroCast:
         if not m:
             raise Illegal(f"{self.spell} needs a monster on the board as the target.")
         if not can_see(self.state, self.quest, self.me, (m["x"], m["y"])):
-            raise Illegal(f"The {label(self.caster)} cannot see the {monster_name(m)}.")
+            raise Illegal(f"{The(self.caster, self.state)} cannot see the {monster_name(m)}.")
         blocked = fx_.immune(m, spell=self.spell)      # Balur and Fire spells, the Witch Lord and every spell
         if blocked:
             raise Illegal(blocked)
@@ -145,7 +146,7 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
     if school is None:
         raise Illegal(f"{spell!r} is not a hero spell. Hero spells: {', '.join(cards.names('spells'))}.")
     if school not in spell_schools(caster):
-        raise Illegal(f"The {label(caster)} does not know {school} spells.")
+        raise Illegal(f"{The(caster, state)} does not know {school} spells.")
     if (why := equipment.spell_block(h, caster)):
         raise Illegal(why)
     used = (state.get("spellsUsed") or {}).get(caster, [])
@@ -155,7 +156,7 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
         if "Spell Ring" in items and h.get("spellRing") == spell and used.count(spell) == 1:
             ring_second = True
         else:
-            raise Illegal(f"The {label(caster)} has already cast {spell} this quest.")
+            raise Illegal(f"{The(caster, state)} has already cast {spell} this quest.")
 
     # When may it be cast?
     turn = state.get("turn") or {}
@@ -170,12 +171,12 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
             if spell != "Water of Healing":
                 raise Illegal("Only Water of Healing can save another hero at the moment of death.")
             if not h.get("alive") or h["mind"] < 1:
-                raise Illegal(f"The {label(caster)} needs to be standing with at least 1 Mind to do that.")
+                raise Illegal(f"{The(caster, state)} needs to be standing with at least 1 Mind to do that.")
     else:
         if not h.get("alive"):
-            raise Illegal(f"The {label(caster)} has fallen.")
+            raise Illegal(f"{The(caster, state)} has fallen.")
         if state.get("phase") != "heroes" or state.get("active") != caster:
-            raise Illegal(f"Spells are cast on the caster's own turn (it is not the {label(caster)}'s turn).")
+            raise Illegal(f"Spells are cast on the caster's own turn (it is not {the(caster, state)}'s turn).")
         if state.get("pending"):
             raise Illegal("Roll defense for the attack first.")
         if turn.get("actionDone"):
@@ -183,7 +184,7 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
         if turn.get("attackRoll"):
             raise Illegal("Finish the attack first: keep the roll or drink the Potion of Battle.")
         if fx_.disabled(h):
-            raise Illegal(f"The {label(caster)} {fx_.disabled(h)}.")
+            raise Illegal(f"{The(caster, state)} {fx_.disabled(h)}.")
         cast_now = turn.get("spellsCast") or []
         if cast_now:
             if "Wand of Magic" not in (state.get("items") or {}).get(caster, []) or len(cast_now) >= 2 or spell in cast_now:
@@ -194,7 +195,7 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
     if handler is None:   # a card in the spells deck this code does not know
         return {"needs_ruling": f"{spell} is not handled by the server yet. Apply it with gm_adjust."}
     c = HeroCast(state, quest, caster, spell, target, fx, door, at_death,
-                 caption=f"The {label(caster)} casts {spell}", result={"spell": spell, "caster": caster})
+                 caption=f"{The(caster, state)} casts {spell}", result={"spell": spell, "caster": caster})
     mark = _log_mark(state)
     early = handler(c)
     if early is not None:
@@ -257,8 +258,8 @@ def _hero_effect(kind: str, **opts: Any) -> HeroHandler:
     def run(c: HeroCast) -> None:
         tid, t = c.hero_target()
         fx_.add(t, kind, c.spell, **opts)
-        log(c.state, f"{c.spell} on the {label(tid)}.", True)
-        c.caption += f" on the {label(tid)}" if tid != c.caster else ""
+        log(c.state, f"{c.spell} on {the(tid, c.state)}.", True)
+        c.caption += f" on {the(tid, c.state)}" if tid != c.caster else ""
         c.result["target"] = tid
     return run
 
@@ -275,9 +276,9 @@ def _healing(c: HeroCast) -> None:
     tid, _ = c.hero_target()
     if c.at_death and c.caster != tid:
         c.h["mind"] -= 1
-        log(c.state, f"The {label(c.caster)} spends 1 Mind to reach the fallen {label(tid)}.", True)
+        log(c.state, f"{The(c.caster, c.state)} spends 1 Mind to reach the fallen {label(tid, c.state)}.", True)
     c.result.update(target=tid, healed=fx_.heal_hero(c.state, tid, 4, c.spell))
-    c.caption += f" on the {label(tid)}" if tid != c.caster else ""
+    c.caption += f" on {the(tid, c.state)}" if tid != c.caster else ""
 
 
 def _flame(dice_n: int, damage: int) -> HeroHandler:
@@ -345,7 +346,7 @@ class DreadCast:
         if not t or not t.get("alive"):
             raise Illegal(f"{self.spell} needs a living hero as the target.")
         if self.card.get("lineOfSight") and not can_see(self.state, self.quest, self.me, (t["x"], t["y"])):
-            raise Illegal(f"The {self.name} cannot see the {label(self.target)}.")
+            raise Illegal(f"The {self.name} cannot see {the(self.target, self.state)}.")
         return str(self.target), t
 
 
@@ -446,10 +447,10 @@ def _dread_effect(kind: str, break_at_once: bool = False) -> DreadHandler:
     def run(c: DreadCast) -> None:
         tid, t = c.hero_target()
         fx_.add(t, kind, c.spell)
-        log(c.state, f"{c.spell} grips the {label(tid)}.", True)
+        log(c.state, f"{c.spell} grips {the(tid, c.state)}.", True)
         if break_at_once:
             c.result["brokenAtOnce"] = fx_.try_break(c.state, tid, kind)
-        c.caption += f" on the {label(tid)}"
+        c.caption += f" on {the(tid, c.state)}"
         c.result["target"] = tid
     return run
 
@@ -474,29 +475,29 @@ def _rust(c: DreadCast) -> None:
     choice = c.item or ("sword" if sword else "helmet" if has_helmet else None)
     if choice == "sword":
         if not sword:
-            raise Illegal(f"The {label(tid)} has no metal sword to rust (artifacts are immune).")
+            raise Illegal(f"{The(tid, state)} has no metal sword to rust (artifacts are immune).")
         left = hero_weapons(t)
         left.remove(sword)                                   # one copy: a second sword of the same kind stays
         t["weapons"] = left
         t["weapon"] = None
         t["attack"] = 1
         state.setdefault("lostItems", {}).setdefault(tid, []).append(sword)
-        log(state, f"The {label(tid)}'s {sword} rusts away. Until they find another weapon they attack with 1 die.", True)
+        log(state, f"{The(tid, state)}'s {sword} rusts away. Until they find another weapon they attack with 1 die.", True)
         c.result.update(target=tid, destroyed=sword)
     elif choice == "helmet":
         if not has_helmet:
-            raise Illegal(f"The {label(tid)} wears no helmet.")
+            raise Illegal(f"{The(tid, state)} wears no helmet.")
         if worn_helmet:
             equipment.take_off(t, "Helmet")
             t["defend"] = max(0, t["defend"] - 1)
         else:
             hero_items.remove("Helmet")                     # carried, not worn: it added no Defend die
         state.setdefault("lostItems", {}).setdefault(tid, []).append("Helmet")
-        log(state, f"The {label(tid)}'s Helmet rusts away (defend {t['defend']}).", True)
+        log(state, f"{The(tid, state)}'s Helmet rusts away (defend {t['defend']}).", True)
         c.result.update(target=tid, destroyed="Helmet")
     else:
-        raise Illegal(f"The {label(tid)} has no metal sword or helmet; Rust has nothing to destroy.")
-    c.caption += f" on the {label(tid)}"
+        raise Illegal(f"{The(tid, state)} has no metal sword or helmet; Rust has nothing to destroy.")
+    c.caption += f" on {the(tid, state)}"
 
 
 @dread_spell("Escape")
@@ -546,10 +547,10 @@ def _summon_specters(c: DreadCast) -> dict[str, Any]:
 def _dread_ball_of_flame(c: DreadCast) -> None:
     tid, _ = c.hero_target()
     roll, saves = _reds_5_6(2)
-    c.state["dice"] = {"label": f"{label(tid)} resists", "red": roll}
+    c.state["dice"] = {"label": f"{label(tid, c.state)} resists", "red": roll}
     c.result.update(target=tid, resist=roll,
                     damage=fx_.damage_hero(c.state, tid, max(0, 2 - saves), f"Ball of Flame (rolls {', '.join(map(str, roll))})"))
-    c.caption += f" at the {label(tid)}"
+    c.caption += f" at {the(tid, c.state)}"
 
 
 @dread_spell("Channel Dread")
@@ -562,8 +563,8 @@ def _channel_dread(c: DreadCast) -> None:
     c.result.update(target=tid, roll=roll, total=total,
                     damage=fx_.damage_hero(c.state, tid, dmg, f"Channel Dread (rolls {roll[0]}, total {total})") if dmg else 0)
     if not dmg:
-        log(c.state, f"The {label(tid)} resists Channel Dread (total {total}).", True)
-    c.caption += f" on the {label(tid)}"
+        log(c.state, f"{The(tid, c.state)} resists Channel Dread (total {total}).", True)
+    c.caption += f" on {the(tid, c.state)}"
 
 
 @dread_spell("Creeping Grasp")
@@ -575,9 +576,9 @@ def _creeping_grasp(c: DreadCast) -> None:
         if t.get("alive"):
             fx_.add(t, "restrained", c.spell)
     else:
-        log(c.state, f"The vines miss the {label(tid)}.", True)
+        log(c.state, f"The vines miss {the(tid, c.state)}.", True)
     c.result.update(target=tid, roll=grasp, held=grasp[0] == "skull")
-    c.caption += f" on the {label(tid)}"
+    c.caption += f" on {the(tid, c.state)}"
 
 
 @dread_spell("Firestorm")

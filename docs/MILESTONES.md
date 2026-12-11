@@ -326,9 +326,15 @@ between quests, #70 settings.
   opens.
 - #68 New campaign (`web/js/board/newcampaign.js`): quest book (with its quest count), party (hero cards with their
   card stats from the sets turned on, 1 to 4, turn order with up and down), name, Start. What it offers comes from
-  `GET /api/campaigns/new` (`rules/campaign.new_campaign_options`); `POST /api/campaigns` checks it again. Not done:
-  naming each hero (every log line, voice line and Claude's text name heroes by type through `label(hid)`; a
-  follow-up if Dave wants it).
+  `GET /api/campaigns/new` (`rules/campaign.new_campaign_options`); `POST /api/campaigns` checks it again.
+- Hero names (issue #98, Dave 10 Dec 2026: the name in the log and the banner, the type beside it on the hero's
+  card and for Claude; named on the New campaign screen and renamed in the armory): the name lives on the
+  campaign's hero and is copied into game/state at each quest's start. `rules/figures.label(hid, state)` gives the
+  name or the type; `the()` / `The()` write "Borin" or "the Dwarf" in a sentence; `full_label()` gives Claude
+  "Borin (Dwarf)". A name is up to 20 letters, not a hero type and not another hero's name
+  (`rules/campaign.name_refusal`); the armory's `rename_hero` action changes it, an empty name clears it. A new
+  character after a death starts without one. On the board `HERO_META[id].label` reads the name (the type is
+  `.type`) and `theHero()` writes the sentence form.
 - #69 quest book between quests (`web/js/board/questbook.js`): opens by itself once the ending scroll is read, from
   the sidebar between quests and from the title menu. Each quest's status from `rules/campaign.quest_book_status`
   (done, next, lost and replayable, locked, not transcribed); the next quest follows the highest one played, won or

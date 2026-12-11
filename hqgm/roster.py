@@ -57,6 +57,11 @@ def hero_label(hid: str | None) -> str:
     return h["label"] if h else (hid or "")
 
 
+def hero_ids() -> list[str]:
+    """Every hero id of every set, in file order (a name may not be one of their types: rules.campaign)."""
+    return list(_heroes())
+
+
 def spell_schools(hid: str) -> list[str]:
     """The Spell card schools a hero draws from; empty for a hero who casts no spells."""
     h = _heroes().get(hid)

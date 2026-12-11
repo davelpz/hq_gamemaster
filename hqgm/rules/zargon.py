@@ -27,7 +27,7 @@ from . import Illegal, events
 from . import effects as fx_
 from .allies import summary_lines
 from .allies import target as ally_target
-from .figures import blocked_squares, label, mref, occupied
+from .figures import The, blocked_squares, full_label, hero_name, label, mref, occupied, the
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach, monster_route
 from .options import death_saves
@@ -99,6 +99,8 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
         h = state["heroes"][hid]
         e: dict[str, Any] = {"id": hid, "at": [h["x"], h["y"]], "body": h["body"], "maxBody": h["maxBody"], "mind": h["mind"],
              "attack": h["attack"], "defend": h["defend"], "alive": h.get("alive", True), "gold": h.get("gold", 0)}
+        if hero_name(hid, state):
+            e["name"] = hero_name(hid, state)   # the players' name for them (issue #98); "id" stays the type
         hd = cast(dict[str, Any], h)
         for k in ("bonusAttack", "rockSkin", "armor", "effects", "spellRing", "carrying"):
             if hd.get(k):
@@ -147,15 +149,15 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
             e["questNote"] = note
         requests.append(e)
     lines = [f"Round {state.get('round')}, phase {state.get('phase')}"
-             + (f", {label(state['active'])}'s turn" if state.get("active") else "")
+             + (f", {label(state['active'], state)}'s turn" if state.get("active") else "")
              + (", Zargon's turn already done" if state.get("phase") == "zargon" and state.get("zargonDone") else "")]
     for hv in heroes:
-        lines.append(f"{label(hv['id'])} at {hv['at'][0]},{hv['at'][1]}: Body {hv['body']}/{hv['maxBody']}"
+        lines.append(f"{full_label(hv['id'], state)} at {hv['at'][0]},{hv['at'][1]}: Body {hv['body']}/{hv['maxBody']}"
                      + ("" if hv["alive"] else " (fallen)") + (" IN A PIT" if hv.get("inPit") else "")
                      + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in hv['effects'])}]" if hv.get("effects") else ""))
     for mv in monsters:
-        opts = "; ".join(f"can attack {o['hero'] if o.get('ally') else label(o['hero'])} from {o['from'][0]},{o['from'][1]} "
-                         f"({o['steps']} steps)" for o in mv["canAttack"])
+        opts = "; ".join(f"can attack {o['hero'] if o.get('ally') else label(o['hero'], state)} "
+                         f"from {o['from'][0]},{o['from'][1]} ({o['steps']} steps)" for o in mv["canAttack"])
         lines.append(f"{mv['name']} ({mv['id']}) at {mv['at'][0]},{mv['at'][1]}: Body {mv['body']}, Move {mv['move']}, "
                      f"Attack {mv['attack']}" + (" SKIPS THIS TURN" if mv.get("skipsThisTurn") else "")
                      + (f". {opts}" if opts else ". No hero in reach.")
@@ -171,10 +173,10 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
         lines.append(f"{len(state['pending'])} defense(s) waiting on the board.")
     for r in requests:
         qn = r.get("questNote")
-        lines.append(f"Open request: {label(r['hero'])} {r['kind']} at {r['x']},{r['y']}"
+        lines.append(f"Open request: {label(r['hero'], state)} {r['kind']} at {r['x']},{r['y']}"
                      + (f" (quest note {qn['letter']}{', already taken' if qn['taken'] else ''})" if qn else ""))
     for d in death_saves(state):
-        lines.append(f"The {label(d['hero'])} is at the moment of death: the board asks the players whether to save "
+        lines.append(f"{The(d['hero'], state)} is at the moment of death: the board asks the players whether to save "
                      f"them ({'; '.join(c['label'] for c in d['choices'])}) or let them fall. Wait for their choice.")
     nxt = next_step(state)
     lines.append(f"Next: {nxt['do']} ({nxt['why']})")
@@ -203,13 +205,13 @@ def next_step(state: GameState) -> dict[str, str]:
     hero's turn, and that hero waits on them."""
     saving = death_saves(state)
     if saving:
-        return {"do": "wait", "why": f"the players decide whether to save the {label(saving[0]['hero'])}"}
+        return {"do": "wait", "why": f"the players decide whether to save {the(saving[0]['hero'], state)}"}
     over = state.get("questOver")
     if over and state.get("phase") != "armory":
         return {"do": "end_quest", "outcome": over["outcome"], "why": over["why"]}
     if state.get("requests"):
         r = state["requests"][0]
-        return {"do": "resolve", "why": f"the {label(r['hero'])}'s {REQUEST_WORDS.get(r['kind'], r['kind'])} is waiting"}
+        return {"do": "resolve", "why": f"{the(r['hero'], state)}'s {REQUEST_WORDS.get(r['kind'], r['kind'])} is waiting"}
     phase = state.get("phase")
     if phase == "armory":
         return {"do": "wait", "why": "between quests: the players shop at the armory and start the next quest from "
@@ -221,7 +223,7 @@ def next_step(state: GameState) -> dict[str, str]:
             return {"do": "wait", "why": "Zargon's turn is done; the next round starts on the board"}
         return {"do": "zargon_turn", "why": "it is Zargon's turn"}
     active = state.get("active")
-    return {"do": "wait", "why": f"it is the {label(active)}'s turn" if active else "nothing to do yet"}
+    return {"do": "wait", "why": f"it is {the(active, state)}'s turn" if active else "nothing to do yet"}
 
 
 # ----- acting -----
@@ -332,11 +334,11 @@ class _Turn:
         if not h:
             raise Illegal(f"{where}: no hero or ally {target!r}.")
         if not h.get("alive", True):
-            raise Illegal(f"{where}: {h['name'] if ally else 'the ' + label(target)} has already fallen.")
+            raise Illegal(f"{where}: {h['name'] if ally else the(target, state)} has already fallen.")
         if not ally and (why := fx_.stone_block(state, target)):
             raise Illegal(f"{where}: {why} Attack someone else or leave the attack out.")
         if not can_melee(state.get("doors") or {}, m["x"], m["y"], h["x"], h["y"]):
-            raise Illegal(f"{where}: {h['name'] if ally else 'the ' + label(target)} at {h['x']},{h['y']} is not next to "
+            raise Illegal(f"{where}: {h['name'] if ally else the(target, state)} at {h['x']},{h['y']} is not next to "
                           f"{m['x']},{m['y']} (or a wall or closed door is between them).")
         dread = 1 if fx_.has(h, "dreadlights") else 0                    # Dreadlights: +1 die
         roll = dice.roll_combat(monster_dice(state, m, m["attack"]) + dread)
@@ -366,7 +368,7 @@ class _Turn:
         for r in self.results:
             if "attack" in r:
                 n = r["skulls"]
-                who = (state.get("allies") or {}).get(r["attack"], {}).get("name") or "the " + label(str(r["attack"]))
+                who = (state.get("allies") or {}).get(r["attack"], {}).get("name") or the(str(r["attack"]), state)
                 log(state, f"{monster_name(state['monsters'][r['monster']])} attacks {who}: "
                            + (f"{n} skull{'' if n == 1 else 's'}." if n else "no skulls."), True)
         state["pending"] = (state.get("pending") or []) + self.pending

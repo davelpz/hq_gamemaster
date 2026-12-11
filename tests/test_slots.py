@@ -172,8 +172,8 @@ def test_the_load_list_shows_each_campaigns_party_and_progress_and_nothing_secre
         assert slots["pair"]["party"] == ["elf", "wizard"] and slots["pair"]["completed"] == 0
         assert slots["my-campaign"]["quest"] == {"n": 1, "name": "The Trial"}       # from its save file
         assert slots["my-campaign"]["questBookTitle"] == "The Quest Book"
-        assert set(slots["pair"]) == {"slug", "name", "created", "lastPlayed", "party", "questBook", "completed",
-                                      "quest", "questBookTitle"}
+        assert set(slots["pair"]) == {"slug", "name", "created", "lastPlayed", "party", "names", "questBook",
+                                      "completed", "quest", "questBookTitle"}
         text = json.dumps(slots)
         for secret in ("notes", "remaining", "monsters", "parchment"):
             assert secret not in text, secret
