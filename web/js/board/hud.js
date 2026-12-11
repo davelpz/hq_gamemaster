@@ -34,7 +34,8 @@ const RULES = [
   [/^(roll|rolled)/i, "dice"], [/^take back/i, "undo"], [/^shoot/i, "bow"], [/^throw/i, "axe"],
   [/\(1 die\)$/, "fist"], [/^attack/i, "sword"], [/^cast/i, "spell"], [/^search treasure/i, "chest"],
   [/^search doors/i, "door"], [/^search traps/i, "trap"], [/^ask/i, "ask"], [/^end turn/i, "end"],
-  [/^(break free|free the)/i, "free"], [/^pick up/i, "lift"], [/^disarm/i, "tool"], [/^move .*red die/i, "ally"],
+  [/^(break free|free the)/i, "free"], [/^pick up/i, "lift"], [/^through the door/i, "door"],
+  [/^take the gold/i, "chest"], [/^put down/i, "lift"], [/^disarm/i, "tool"], [/^move .*red die/i, "ally"],
   [/armory/i, "armory"], [/^reroll/i, "dice"], [/^keep/i, "keep"],
 ];
 function actionIcon(label) {

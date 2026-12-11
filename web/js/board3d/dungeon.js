@@ -208,6 +208,7 @@ function buildDungeon() {
   for (const f of Object.values(S.furniture || {})) if (isKnown(f.x, f.y)) addFurniture(f, open, isRock);
   for (const b of Object.values(S.blocked || {})) if (isKnown(b.x, b.y)) rubble(b.x, b.y, 0.55, 40 + b.x * 7 + b.y);
   for (const t of Object.values(S.traps || {})) if (isKnown(t.x, t.y)) addTrap(t);
+  if (S.mine && S.mine.x != null && isKnown(S.mine.x, S.mine.y)) addMine(S.mine.x, S.mine.y);
 
   // Torches: a warm flickering light over every explored room, sized to the room, and dimmer ones along the
   // explored corridors, at least TORCH_GAP squares apart, so the whole board is lit evenly when everything
@@ -336,6 +337,26 @@ function rubble(x, y, size, seed) {
     m.position.set((r() - .5) * .6, s * .7 + (i > 5 ? .2 : 0), (r() - .5) * .6);
     m.rotation.set(r() * 3, r() * 3, r() * 3);
     m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+  }
+}
+
+// Quest 10's mine entrance: a dark shaft mouth in a low timber frame, a heap of gold coins at its lip. Kept flat
+// (under 0.1 high) because it is a marker, not furniture: a hero may stand on it.
+function addMine(x, y) {
+  const g = new THREE.Group();
+  g.position.set(x + .5, 0, y + .5);
+  dungeon.add(g);
+  box(M.pit, .8, .01, .8, 0, .011, 0, g, false);
+  for (const [sx, sz, px, pz] of [[.96, .1, 0, -.43], [.96, .1, 0, .43], [.1, .76, -.43, 0], [.1, .76, .43, 0]])
+    box(M.wood, sx, .07, sz, px, 0, pz, g, true);
+  const r = rng(77 + x * 5 + y);
+  const coin = new THREE.CylinderGeometry(.045, .045, .012, 12);
+  for (let i = 0; i < 14; i++) {
+    const m = new THREE.Mesh(coin, M.gold);
+    m.position.set(-.18 + r() * .36, .02 + (i % 3) * .012, .2 + r() * .1);
+    m.rotation.set((r() - .5) * .5, r() * 3, (r() - .5) * .5);
+    m.castShadow = true;
     g.add(m);
   }
 }

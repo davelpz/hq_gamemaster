@@ -45,7 +45,7 @@ function drawSettings() {
       ${select("stCam", "Camera speed", s.camSpeed, [[0.6, "Slow"], [1, "Normal"], [1.6, "Fast"]])}
       ${select("stTex", "Textures", s.tex, [["painted", "Painted"], ["drawn", "Simple"]])}
       ${check("stTorch", "Torchlight", s.torches)}
-      ${check("stFollow", "Camera follows the hero", s.follow, "The camera glides to the hero whose turn it is")}
+      ${check("stFollow", "Camera follows the action", s.follow, "The camera glides to the hero whose turn it is, and on Zargon's turn to each monster that moves or attacks")}
     </div>
     <div class="st-group"><h3>Keyboard</h3>
       <p class="st-keys">${Object.entries(KEY_NAMES).map(([a, n]) => `<span><kbd>${esc(KEYS[a].show)}</kbd> ${esc(n)}</span>`).join("")}</p>

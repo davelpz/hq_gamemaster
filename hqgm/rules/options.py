@@ -44,10 +44,10 @@ from collections import deque
 from typing import Any
 
 from .. import cards, roster
-from ..board import cell_key, in_bounds
+from ..board import cell_key, in_bounds, reg
 from . import effects as fx_
 from . import equipment
-from .combat import FISTS, hero_weapons
+from .combat import FISTS, defend_dice, hero_weapons
 from .figures import (
     ORTHOGONAL,
     The,
@@ -67,6 +67,7 @@ from .geometry import can_melee, can_melee_diagonal, los
 from .items import ITEMS, WORN_SLOTS
 from .reveal import explored
 from .schema import GameState, Hero, Monster
+from .teleport import through_door_refusal
 from .traps import disarm_refusal, jump_targets
 
 # ----- what the heroes can see of the map -----
@@ -244,6 +245,7 @@ def item_options(state: GameState, hid: str) -> list[dict[str, Any]]:
     or worn while the hero's equipment is taken (Quest 6, hqgm.rules.equipment)."""
     out = []
     robbed = equipment.taken(state["heroes"][hid]) if hid in state["heroes"] else False
+    robbed = robbed or bool((state["heroes"].get(hid) or {}).get("escaped"))   # gone up the stairway
     for it in (state.get("items") or {}).get(hid, []):
         handler = ITEMS.get(cards.norm(it))
         worn = cards.flag(it, "passive") or (cards.find(it) or {}).get("slot") in WORN_SLOTS
@@ -311,6 +313,8 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
     out["jumps"] = jumps(state, hid)
     out["disarm"] = disarmable(state, hid)
     out["attacks"] = {mid: opts for mid, m in (state.get("monsters") or {}).items() if (opts := attacks(state, h, m))}
+    if h.get("mineGold"):
+        out["attacks"] = {}                    # Quest 10: no attacking while carrying the mine's gold
     # Every monster the hero can attack now (a crossbow or a thrown dagger reaches past the sword in hand), so
     # the board rings them all and picks the target when there is only one (Dave, 3 Dec 2026: the Dwarf's
     # crossbow shot did not show, because only monsters next to him were marked).
@@ -325,6 +329,11 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
                         and (vid == hid or abs(v["x"] - h["x"]) + abs(v["y"] - h["y"]) == 1)]
     out["pickUp"] = [fid for fid, f in (state.get("furniture") or {}).items()
                      if f.get("carry") and not h.get("carrying") and can_melee(doors, h["x"], h["y"], f["x"], f["y"])]
+    # Quest 10: the door the hero can go through (and teleport), and the mine's gold to take or put down.
+    out["throughDoor"] = through_door_refusal(state, hid)[0]
+    mine = state.get("mine")
+    out["takeGold"] = bool(mine and reg(h["x"], h["y"]) == mine.get("room") and not h.get("mineGold"))
+    out["dropGold"] = bool(h.get("mineGold"))
     return out
 
 
@@ -334,4 +343,8 @@ def hero_options(state: GameState) -> dict[str, Any]:
                              "taken": equipment.taken(state["heroes"][hid])}
                        for hid in state.get("order") or list(state.get("heroes") or {})
                        if hid in (state.get("heroes") or {})},
-            "turn": turn_options(state), "dying": death_saves(state)}
+            "turn": turn_options(state), "dying": death_saves(state),
+            # The dice each waiting attack's hero will roll to Defend, by pending id (the board's Defend button).
+            "defendDice": {p["id"]: defend_dice(state, state["heroes"][p["hero"]])
+                           for p in state.get("pending") or []
+                           if not p.get("ally") and p.get("hero") in (state.get("heroes") or {})}}

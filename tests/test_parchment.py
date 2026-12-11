@@ -17,7 +17,7 @@ from hqgm.rules.intents import new_game
 from hqgm.store import DocStore
 
 ROOT = Path(__file__).resolve().parent.parent
-QUESTS = sorted((ROOT / "data" / "quests" / "base").glob("quest*.json"))
+QUESTS = sorted((ROOT / "data" / "quests" / "base").glob("quest*.json"), key=lambda p: int(p.stem[5:]))   # 2 before 10
 
 
 @pytest.mark.parametrize("path", QUESTS, ids=lambda p: p.stem)

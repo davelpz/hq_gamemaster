@@ -50,7 +50,7 @@ def test_every_quest_monster_is_a_known_type():
     for f in sorted((ROOT / "data" / "quests" / "base").glob("quest*.json")):
         q = json.loads(f.read_text(encoding="utf-8"))
         assert "heroStats" not in q, f            # hero cards live in data/heroes.json only
-        assert roster.is_monster_type(q["wandering"]), f
+        assert roster.is_monster_type(q["wandering"]) or (q["wandering"] is None and q.get("wanderingText")), f
         for m in q["monsters"]:
             assert roster.is_monster_type(m["t"]), (f, m)
 

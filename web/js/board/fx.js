@@ -186,6 +186,12 @@ function fxLunge(a, d) {
   renderBoard(); setTimeout(() => { if (S) renderBoard(); }, T(560));
 }
 async function playFx(e) {
+  // Zargon's turn in 3D: the camera first glides to where it happens (a monster's walk: the middle of its route;
+  // an attack or a Defend roll: the hero), when that is off to one side. The heroes' own attacks happen where the
+  // camera already follows them.
+  const route = e.type === "move" ? (e.path && e.path.length ? e.path : (e.a && e.to ? [[e.a.x, e.a.y], e.to] : null)) : null;
+  if (route) await fx3d.look((route[0][0] + route[route.length - 1][0]) / 2, (route[0][1] + route[route.length - 1][1]) / 2);
+  else if ((e.type === "mattack" || e.type === "defend") && e.d) await fx3d.look(e.d.x, e.d.y);
   if (e.type === "move") {               // no battle panel: the monster walks in 3D (2D shows it there already)
     delete held.moves[e.a.id];
     const n = e.path ? e.path.length - 1 : 1;
@@ -246,7 +252,9 @@ async function playFx(e) {
     // Hold the panel open until this hero rolls Defend, here or in the sidebar.
     const hh = S.heroes[e.d.id] || (S.allies || {})[e.d.id];
     box.querySelector(".skip").textContent = "";
-    cbD.innerHTML = `<button class="primary cbbtn" type="button">${esc(D.label)}: roll ${hh ? hh.defend : 2} Defend dice</button>`;
+    // The count comes from the server (S.options.defendDice): potions, pits and Quest 10's gold change it.
+    const nd = ((S.options || {}).defendDice || {})[e.pid] ?? (hh ? hh.defend : 2);
+    cbD.innerHTML = `<button class="primary cbbtn" type="button">${esc(D.label)}: ${nd ? `roll ${nd} Defend dice` : "no Defend dice: take the blow"}</button>`;
     const btn = cbD.querySelector("button");
     btn.addEventListener("click", ev => { ev.stopPropagation(); btn.disabled = true; defend(e.pid); });
     fxUnplayed.delete(e.pid); renderSide();

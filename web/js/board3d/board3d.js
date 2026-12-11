@@ -74,7 +74,7 @@ import { decorModels, furnModels, loadModels, models, pieces } from "./models.js
 import { assignedAt, assignLights, dropLights, lightPool, lightsUsed, torches } from "./lights.js";
 import { buildDungeon, loadPainted, painted, updateCutaway } from "./dungeon.js";
 import { addFigures, modelFigs, standees, turnActive, updateModels, updateStandees } from "./figures.js";
-import { focus, follow, frameOrFollow, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
+import { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
 import { fogEdgeCount } from "./reveal.js";
 import { anims, applyAnims, burst, checkFalls, effects, figGroups, flash, float, lunge, move, shot, startGlides } from "./anim.js";
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
@@ -95,7 +95,7 @@ function build(force = true) {
 }
 // Everything the dungeon layer draws from: when none of it changes, a state push only moves figures.
 function dungeonKey() {
-  return JSON.stringify([S.board, S.seenCells, S.rooms, S.doors, S.secretFound, S.furniture, S.traps, S.blocked, opt.all, opt.walls,
+  return JSON.stringify([S.board, S.seenCells, S.rooms, S.doors, S.secretFound, S.furniture, S.traps, S.blocked, S.mine, opt.all, opt.walls,
     opt.torches, opt.tex, Object.keys(furnModels).length, Object.keys(pieces).length, Object.keys(painted).length,
     Object.keys(decorModels).length]);
 }
@@ -224,6 +224,6 @@ const debug = {
 };
 
 // The combat and movement effects, for the page's fx (js/board/fx.js through view3d.js).
-const fx = { burst, flash, float, lunge, move, shake, shot };
+const fx = { burst, flash, float, lunge, move, shake, shot, watch };
 
 export { build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };

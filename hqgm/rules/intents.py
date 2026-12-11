@@ -26,7 +26,7 @@ from typing import Any
 
 from .. import dice, roster
 from ..board import cell_key, reg
-from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, traps
+from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, teleport, traps
 from .figures import The, blocker_at, can_see, door_refusal, hero_step_refusal, label, on_stairs, search_refusal, the
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
@@ -45,8 +45,12 @@ def public_board(quest: Quest) -> PublicBoard:
     to read aloud to all players at the start (Dave, 29 Nov 2026). Doors, furniture, monsters, blocked
     squares, letters, notes and hero stats stay private.
     """
-    return {"quest": quest["id"], "name": quest["name"], "goal": quest.get("goal", ""),
-            "parchment": quest.get("parchment", ""), "stairs": quest["stairs"], "rock": list(quest.get("rock", []))}
+    board: PublicBoard = {"quest": quest["id"], "name": quest["name"], "goal": quest.get("goal", ""),
+                          "parchment": quest.get("parchment", ""), "stairs": quest["stairs"],
+                          "rock": list(quest.get("rock", []))}
+    if quest.get("teleport"):
+        board["teleport"] = True              # Quest 10: the doors teleport (the numbered squares stay private)
+    return board
 
 
 def parchment_note(quest: Quest, rev: int, now: int) -> dict[str, Any] | None:
@@ -221,6 +225,7 @@ def step(state: GameState, quest: Quest, to: list[int] | tuple[int, int],
             end_turn(state)
             return found
         if turn.get("actionDone"):
+            teleport.keep_door_step(state, hid)   # Quest 10: the door can still finish this move
             turn["moveLeft"] = 0
     if quest.get("escape") and on_stairs(state, x, y) and not came_from_stairs:
         # An escape quest (6, 9, 10): reaching the stairway takes the hero off the board (hqgm.rules.ending).
@@ -231,6 +236,29 @@ def step(state: GameState, quest: Quest, to: list[int] | tuple[int, int],
     if leaving_rubble and state.get("turn") is turn:
         traps.left_block(state, hid)          # stepping off a fallen block ends the turn
     return found
+
+
+def take_gold(state: GameState, hero: str | None = None) -> None:
+    """Quest 10's mine (note B, played as the "mine" event when a hero enters its room): the active hero standing in
+    the room takes the gold. While carrying it they may not attack or defend (hqgm.rules.combat). No action used."""
+    hid, h = _active_hero(state, hero)
+    mine = state.get("mine")
+    if not mine or reg(h["x"], h["y"]) != mine.get("room"):
+        raise Illegal("There is no gold to take here.")
+    if h.get("mineGold"):
+        raise Illegal(f"{The(hid, state)} already carries the gold.")
+    h["mineGold"] = int(mine.get("gold") or 0)
+    log(state, f"{The(hid, state)} takes {h['mineGold']:,} gold coins from the mine. Carrying them, "
+               f"{the(hid, state)} may not attack or defend.")
+
+
+def drop_gold(state: GameState, hero: str | None = None) -> None:
+    """Put the mine's gold down: it disappears back into the mine (Quest 10, note B). No action used."""
+    hid, h = _active_hero(state, hero)
+    if not h.get("mineGold"):
+        raise Illegal(f"{The(hid, state)} carries no gold from the mine.")
+    del h["mineGold"]
+    log(state, f"{The(hid, state)} puts the gold down, and it vanishes back into the mine.")
 
 
 def pick_up(state: GameState, quest: Quest, furniture: str, hero: str | None = None) -> None:

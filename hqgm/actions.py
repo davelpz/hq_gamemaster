@@ -24,7 +24,7 @@ from typing import Any, cast
 
 from . import sets
 from .changes import Draft, campaign_of, change, quest_number, start_quest
-from .rules import Illegal, allies, combat, equipment, fx_rev, intents, items, search, spells, traps
+from .rules import Illegal, allies, combat, equipment, fx_rev, intents, items, search, spells, teleport, traps
 from .rules import campaign as camp
 from .rules import effects as fx_
 from .rules.after_change import after_change
@@ -199,6 +199,18 @@ def _pick_up(c: Ctx) -> None:
     intents.pick_up(c.state, c.quest, str(c.args.get("furniture")), c.hero)
 
 
+def _through_door(c: Ctx) -> None:
+    teleport.through_door(c.state, c.quest, str(c.hero))
+
+
+def _take_gold(c: Ctx) -> None:
+    intents.take_gold(c.state, c.hero)
+
+
+def _drop_gold(c: Ctx) -> None:
+    intents.drop_gold(c.state, c.hero)
+
+
 def _free_hero(c: Ctx) -> None:
     intents.free_hero(c.state, str(c.args.get("target")), c.hero)
 
@@ -232,6 +244,10 @@ REGISTRY: dict[str, Action] = {
     "give_item": Action('"item" and "to" (another hero), on the giver\'s turn', _give_item),
     "free_hero": Action('"target": the hero held by vines (yourself or a hero next to you)', _free_hero),
     "pick_up": Action('"furniture": the id of a piece the quest lets heroes carry (Quest 4\'s chests)', _pick_up),
+    "through_door": Action('nothing more: the active hero goes through the open door next to them and teleports '
+                           '(Quest 10; a step of movement left, one door per turn)', _through_door),
+    "take_gold": Action("nothing more: take the gold in the mine room (Quest 10); no action used", _take_gold),
+    "drop_gold": Action("nothing more: put the mine's gold down; it vanishes (Quest 10)", _drop_gold),
     "jump": Action('"trap": [x, y] of a known trap next to the hero, "to": [x, y] the landing square beyond it', _jump),
     "disarm": Action('"trap": [x, y] of a found, unsprung trap next to the hero (the Dwarf, or a Tool Kit)', _disarm),
     "ally_roll": Action('"ally": the ally id (Sir Ragnar: "ragnar"); his escort rolls his movement after their own turn',

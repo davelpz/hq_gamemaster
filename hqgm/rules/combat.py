@@ -147,6 +147,8 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     if turn.get("actionDone"):
         raise Illegal("You have already taken your action this turn.")
     h = state["heroes"][hid]
+    if h.get("mineGold"):
+        raise Illegal("Carrying the mine's gold, a hero may not attack. Put it down first (it vanishes).")
     m = (state.get("monsters") or {}).get(mid)
     if not m:
         raise Illegal("There is no such monster on the board.")
@@ -272,6 +274,16 @@ def attack_now(state: GameState, mid: str, hid: str, fx: dict[str, Any], tag: st
     return {"roll": roll, "skulls": hits}
 
 
+def defend_dice(state: GameState, h: Hero) -> int:
+    """The Defend dice hero ``h`` rolls now: their Defend, plus a Potion of Defense (once) or Rock Skin (until
+    hurt), one fewer in a pit; none when asleep or paralyzed, or carrying the mine's gold (Quest 10). The board's
+    Defend button shows this number (hqgm.rules.options ``defendDice``)."""
+    extra_fx = fx_.get(h, "defendDice") + fx_.get(h, "rockSkin")
+    if fx_.cannot_defend(h) or h.get("mineGold"):
+        return 0
+    return hero_dice(state, h, h["defend"] + sum(e.get("n", 0) for e in extra_fx))
+
+
 def defend(state: GameState, pid: str | None, fx: dict[str, Any]) -> None:
     """Roll defense for pending attack ``pid`` (must be the first one; None means the first one)."""
     pending = state.get("pending") or []
@@ -284,11 +296,7 @@ def defend(state: GameState, pid: str | None, fx: dict[str, Any]) -> None:
     if p.get("ally"):
         return _ally_defends(state, p, fx)
     h = state["heroes"][hero]
-    extra_fx = fx_.get(h, "defendDice") + fx_.get(h, "rockSkin")   # Potion of Defense (once), Rock Skin (until hurt)
-    n_dice = hero_dice(state, h, h["defend"] + sum(e.get("n", 0) for e in extra_fx))   # in a pit: one fewer
-    if fx_.cannot_defend(h):
-        n_dice = 0                                                   # asleep or paralyzed
-    roll = dice.roll_combat(n_dice)
+    roll = dice.roll_combat(defend_dice(state, h))
     fx_.remove(h, "defendDice")
     blocks = _count(roll, "white")
     dmg = 0 if fx_.stone(h) else max(0, p["hits"] - blocks)        # a stone statue cannot be harmed (Quest 7)
