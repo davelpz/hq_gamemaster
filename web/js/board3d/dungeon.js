@@ -208,6 +208,10 @@ function buildDungeon() {
   for (const f of Object.values(S.furniture || {})) if (isKnown(f.x, f.y)) addFurniture(f, open, isRock);
   for (const b of Object.values(S.blocked || {})) if (isKnown(b.x, b.y)) rubble(b.x, b.y, 0.55, 40 + b.x * 7 + b.y);
   for (const t of Object.values(S.traps || {})) if (isKnown(t.x, t.y)) addTrap(t);
+  for (const k of S.looseCeiling || []) {           // Quest 13: loose ceiling a hero has stepped under
+    const [lx, ly] = k.split(",").map(Number);
+    if (isKnown(lx, ly)) looseStones(lx, ly);
+  }
   if (S.mine && S.mine.x != null && isKnown(S.mine.x, S.mine.y)) addMine(S.mine.x, S.mine.y);
 
   // Torches: a warm flickering light over every explored room, sized to the room, and dimmer ones along the
@@ -335,6 +339,31 @@ function rubble(x, y, size, seed) {
     const s = (.12 + r() * .2) * size / .55;
     const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), r() < .5 ? M.stone : M.darkStone);
     m.position.set((r() - .5) * .6, s * .7 + (i > 5 ? .2 : 0), (r() - .5) * .6);
+    m.rotation.set(r() * 3, r() * 3, r() * 3);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+  }
+}
+
+// Quest 13's loose ceiling, once a hero has stepped there: a pale patch of dust and a few small stones on the floor.
+// Kept low (a figure stands on it, it blocks nothing) and unlike the falling-block tile, which this quest never
+// places (Dave, 12 Dec 2026).
+let dustMat = null;
+function looseStones(x, y) {
+  const r = rng(500 + x * 31 + y);
+  const g = new THREE.Group();
+  g.position.set(x + .5, 0, y + .5);
+  dungeon.add(g);
+  dustMat = dustMat || new THREE.MeshStandardMaterial({ color: 0xb8ad9c, transparent: true, opacity: .45, roughness: 1, depthWrite: false });
+  const dust = new THREE.Mesh(new THREE.CircleGeometry(.38, 20), dustMat);
+  dust.rotation.x = -Math.PI / 2;
+  dust.position.y = .011;
+  dust.receiveShadow = true;
+  g.add(dust);
+  for (let i = 0; i < 6; i++) {
+    const s = .03 + r() * .04;
+    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), r() < .5 ? M.stone : M.darkStone);
+    m.position.set((r() - .5) * .6, s * .6, (r() - .5) * .6);
     m.rotation.set(r() * 3, r() * 3, r() * 3);
     m.castShadow = true; m.receiveShadow = true;
     g.add(m);

@@ -316,6 +316,10 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   around the searcher instead of needing a ruling (`figures.free_squares_around`). Quest 12's staff had a mangled
   apostrophe; `quests.py` now checks that a treasure item is a card or a quest item. Quest 12 played through; its
   false doors and the Witch Lord's immunity are still to be tried in play.
+- Playing Quest 13 (12 Dec 2026): in 3D the thrown dice land just under the turn banner. The loose-ceiling roll is
+  told in a scroll, hit or miss, and no longer replaces the movement roll in the dice tray; a loose-ceiling square
+  a hero has stepped onto is marked on the floor (`game/state.looseCeiling`: cracks and stones, not the
+  falling-block tile). Quest 13 played through.
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 

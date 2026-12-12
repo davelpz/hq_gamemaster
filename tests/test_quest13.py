@@ -45,7 +45,9 @@ def test_a_4_on_the_red_die_costs_1_body_and_the_hero_walks_on(rig):
     b = s["heroes"]["barbarian"]
     assert b["body"] == body - 1 and (b["x"], b["y"]) == (9, 11)
     assert s["active"] == "barbarian" and s["turn"]["moveLeft"] == 5      # the move goes on
-    assert s["dice"] == {"label": "Loose ceiling", "red": [4], "hero": "barbarian"} and s["note"]["title"] == "Falling rubble!"
+    assert s["note"]["title"] == "Falling rubble!" and "rolls a 4 on the red die" in s["note"]["text"]
+    assert (s.get("dice") or {}).get("label") != "Loose ceiling"          # the movement tray keeps the move
+    assert s["looseCeiling"] == ["9,11"]                                    # known now: the board marks it
     assert "9,11" not in rubble(s) and "9,11" not in (s.get("traps") or {})   # nothing falls, no tile
     apply_action(s, Q13, "step", {"to": [9, 12]}, FX)                         # and it never blocks
 
@@ -56,6 +58,7 @@ def test_a_3_does_nothing_and_every_step_onto_it_rolls_again(rig):
     rig(reds=(3, 5))
     apply_action(s, Q13, "step", {"to": [9, 11]}, FX)
     assert s["heroes"]["barbarian"]["body"] == body
+    assert s["note"]["title"] == "Loose ceiling" and "rolls a 3" in s["note"]["text"]   # a miss is told too
     apply_action(s, Q13, "step", {"to": [9, 10]}, FX)
     apply_action(s, Q13, "step", {"to": [9, 11]}, FX)
     assert s["heroes"]["barbarian"]["body"] == body - 1                       # the 5, the second time

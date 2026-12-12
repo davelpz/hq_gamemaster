@@ -306,25 +306,35 @@ def on_step(state: GameState, quest: Quest, hid: str, fx: dict[str, Any] | None 
 
 def loose_ceiling(state: GameState, hid: str, fx: dict[str, Any] | None = None) -> dict[str, Any]:
     """Quest 13: the hero stepped onto a falling-block square. 1 red die: 4 to 6 costs 1 Body, only a 6 with a
-    helmet worn. Nothing falls, the move goes on (the book says no more), and the next step onto it rolls again."""
+    helmet worn. Nothing falls, the move goes on (the book says no more), and the next step onto it rolls again.
+
+    The roll is told in a scroll, hit or miss, and never put in ``state.dice``: that is the movement roll the board
+    shows in its dice tray, and a lone trap die there looked like the hero's move (Dave, 12 Dec 2026)."""
     h = state["heroes"][hid]
     turn = state.get("turn") or {}
     turn["noUndo"] = True
     helmet = "Helmet" in equipment.armor_pieces(h)
     roll = dice.roll_red(1)
-    state["dice"] = {"label": "Loose ceiling", "red": roll, "hero": hid}
+    # Now the heroes know this square: the board marks it (dust and stones on the floor, not the falling-block
+    # tile, which the book says is never placed in this quest), so they can steer round it (Dave, 12 Dec 2026).
+    known = state.setdefault("looseCeiling", [])
+    if cell_key(h["x"], h["y"]) not in known:
+        known.append(cell_key(h["x"], h["y"]))
     hit = roll[0] >= (6 if helmet else 4)
     out: dict[str, Any] = {"trap": "loose", "at": [h["x"], h["y"]], "roll": roll, "helmet": helmet}
+    rolled = f"{The(hid, state)} rolls a {roll[0]} on the red die"
     if hit:
-        note(state, fx, "Falling rubble!", f"Stones break loose from the ceiling and strike {the(hid, state)}"
-             f"{', denting the helmet' if helmet else ''}.", hid)
+        note(state, fx, "Falling rubble!", f"{rolled}: stones break loose from the ceiling and strike "
+             f"{the(hid, state)}{', denting the helmet' if helmet else ''}. 1 Body lost.", hid)
         out["damage"] = fx_.damage_hero(state, hid, 1, "Falling rubble")
         if not h.get("alive") and state.get("active") == hid:
             end_turn(state)
             out["turnEnded"] = True
     else:
-        log(state, f"Dust trickles from the ceiling above {the(hid, state)}"
-            f"{', and the helmet turns a falling stone' if helmet and roll[0] >= 4 else ''}.", True)
+        turned = helmet and roll[0] >= 4
+        note(state, fx, "Loose ceiling", f"{rolled}: dust trickles from the ceiling"
+             f"{', and the helmet turns a falling stone' if turned else ''}. No harm done.", hid)
+        log(state, f"{rolled}: dust trickles from the ceiling. No harm done.", True)
         out["damage"] = 0
     return out
 

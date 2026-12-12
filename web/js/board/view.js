@@ -167,6 +167,17 @@ function renderBoard() {
     }
     el("title", {}, gg, (t.sprung ? "Sprung " : "Found: ") + TRAP_NAME[t.kind]);
   }
+  // Quest 13's loose ceiling, where a hero has stepped (S.looseCeiling): cracks and a few fallen stones on the
+  // floor (not the falling-block tile, which the book never places), so the heroes can steer round it.
+  for (const k of S.looseCeiling || []) {
+    const [lx, ly] = k.split(",").map(Number), x = lx*CS, y = ly*CS;
+    const gg = el("g", { "pointer-events": "none" }, g);
+    el("path", { d: `M${x+CS*.18} ${y+CS*.22} L${x+CS*.42} ${y+CS*.45} L${x+CS*.36} ${y+CS*.7} M${x+CS*.42} ${y+CS*.45} L${x+CS*.78} ${y+CS*.38}`,
+      stroke: "#3a322c", "stroke-width": 1.6, fill: "none", opacity: .8 }, gg);
+    for (const [cx, cy, r] of [[.66,.68,.07],[.28,.78,.05],[.74,.22,.05],[.52,.58,.04]])
+      el("circle", { cx: x+cx*CS, cy: y+cy*CS, r: r*CS, fill: "#8d8378", stroke: "#3a322c", "stroke-width": 1 }, gg);
+    el("title", {}, gg, "Loose ceiling: roll 1 red die on stepping here (4 to 6 costs 1 Body; only a 6 with a helmet)");
+  }
   for (const j of (to && to.jumps) || []) {
     const [lx,ly] = j.to;
     const r = el("rect", { x:lx*CS+5, y:ly*CS+5, width:CS-10, height:CS-10, rx:5, fill:"#4f7fd955", stroke:"#4f7fd9", "stroke-width":2, "stroke-dasharray":"4 3", class:"cell-hot" }, g);
