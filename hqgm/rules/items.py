@@ -197,7 +197,7 @@ def _venom_antidote(c: ItemUse) -> None:
 @item("Potion of Healing", fallen=True)
 def _potion_of_healing(c: ItemUse) -> None:
     roll = dice.roll_red(1)
-    c.state["dice"] = {"label": f"{c.who} drinks", "red": roll}
+    c.state["dice"] = {"label": f"{c.who} drinks", "red": roll, "hero": c.hero}
     c.result["healed"] = fx_.heal_hero(c.state, c.hero, roll[0], f"Potion of Healing (rolls {roll[0]})")
     c.caption = f"{The(c.hero, c.state)} drinks a Potion of Healing"
 
@@ -296,7 +296,11 @@ def _rod_of_telekinesis(c: ItemUse) -> None:
 # ----- handing items over -----
 
 def give_item(state: GameState, giver: str, to: str, item: str) -> None:
-    """Hand an item to another hero. Only on the giver's turn; it does not use the action."""
+    """Hand an item or a weapon to another hero. Only on the giver's turn; it does not use the action.
+
+    Weapons too (Dave, 12 Dec 2026: Quest 12's Wizard's Staff was found by the Barbarian, who cannot fight with
+    it, and nothing could pass it to the Wizard). A weapon leaves the giver's weapons (their hand falls back to
+    the next one, hqgm.rules.combat.part_with) and joins the taker's if they can use it, else their items."""
     if state.get("phase") != "heroes" or state.get("active") != giver:
         raise Illegal(f"Items are given on the giver's own turn (it is not {the(giver, state)}'s turn).")
     if state.get("pending"):
@@ -306,16 +310,20 @@ def give_item(state: GameState, giver: str, to: str, item: str) -> None:
     if not state["heroes"][to].get("alive"):
         raise Illegal(f"{The(to, state)} has fallen.")
     items = (state.get("items") or {}).get(giver, [])
-    if item not in items:
-        raise Illegal(f"{The(giver, state)} does not carry {item}.")
     g, r = state["heroes"][giver], state["heroes"][to]
+    weapon = item not in items and item in combat.hero_weapons(g)
+    if item not in items and not weapon:
+        raise Illegal(f"{The(giver, state)} does not carry {item}.")
     if g.get("carrying") == item:
         # A carried chest (Quest 4) changes hands; the new bearer may carry only one.
         if r.get("carrying"):
             raise Illegal(f"{The(to, state)} already carries a {r['carrying']}.")
         del g["carrying"]
         r["carrying"] = item
-    items.remove(item)
+    if weapon:
+        combat.part_with(g, item)
+    else:
+        items.remove(item)
     if combat.usable_weapon(to, item):
         r["weapons"] = combat.hero_weapons(r) + [item]     # a weapon handed over is ready to fight with
         if not r.get("weapon"):

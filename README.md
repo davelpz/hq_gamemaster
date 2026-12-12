@@ -8,8 +8,8 @@ monsters, answer questions and narrate the quest.
 
 ## Status (7 Dec 2026)
 
-- **Quests 1 to 10** of the 2021 base game are transcribed and playable, and Quests 4 to 10 are being
-  playtested now. Quests 11 to 14 come next (`docs/MILESTONES.md`, M7).
+- **All 14 quests** of the 2021 base game are transcribed and playable. Quests 1 to 11 have been played
+  through; Quests 12 to 14 are next (`docs/MILESTONES.md`, M7).
 - **A whole campaign:** gold, treasure and equipment carry from quest to quest. Between quests the armory opens,
   and a fallen hero's things can go to a friend.
 - **The server applies the rules.** Hero moves, attacks, defense, searches, traps, doors, spells and items
@@ -150,7 +150,7 @@ Work goes on a feature branch with a pull request to `main`; `CLAUDE.md` has the
 | `hqgm/` | the server: store, MCP tools, dice, Treasure deck, backups, stdio relay |
 | `hqgm/rules/` | the rules, as pure functions over the game state (moves, combat, spells, items, searches, quest events, campaign) |
 | `web/` | the board: plain ES modules in `web/js/board/` (2D) and `web/js/board3d/` (3D), the card art, the 3D models |
-| `data/` | heroes, monsters, cards, and the quests (`quests/base/quest1.json` to `quest10.json`) |
+| `data/` | heroes, monsters, cards, and the quests (`quests/base/quest1.json` to `quest14.json`) |
 | `docs/` | requirements, design, milestones, Zargon's instructions, the Quest Book text, the screenshots |
 | `scripts/` | start the server, smoke test, quest check and overlay, model shrinking, showcase |
 | `tests/` | pytest suite: rules, MCP over real HTTP, the stdio relay, and the board in a real browser (2D and 3D) |

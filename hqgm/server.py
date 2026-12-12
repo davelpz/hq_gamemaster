@@ -91,7 +91,14 @@ def browser_view(path: str, doc: Doc | None) -> dict[str, Any] | None:
     from game/state alone (hqgm.rules.options; issue #7). It is not stored.
     """
     if path == "game/state":
-        return with_options(hide_stairs(doc.data)) if doc else None
+        if not doc:
+            return None
+        # trapWatch and the turn's "watched" (Quest 12's self-dropping block, hqgm.rules.traps.drop_behind and
+        # unwatch) name the hidden trap's square: the board must not learn where it is before it falls.
+        state = {k: v for k, v in doc.data.items() if k != "trapWatch"}
+        if isinstance(state.get("turn"), dict) and "watched" in state["turn"]:
+            state["turn"] = {k: v for k, v in state["turn"].items() if k != "watched"}
+        return with_options(hide_stairs(state))
     if path == "campaign":
         return doc.data if doc else None
     if path == "zargon/deck":

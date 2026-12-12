@@ -106,3 +106,30 @@ def test_a_weapon_given_is_ready_to_fight_with():
     assert "wizard" not in s["items"] or "Staff" not in s["items"]["wizard"]
     give_item(s, "dwarf", "wizard", "Broadsword")                 # not for the Wizard: carried as an item
     assert s["items"]["wizard"] == ["Broadsword"] and s["heroes"]["wizard"]["weapons"] == ["Staff"]
+
+
+def test_a_hero_gives_away_a_weapon_they_carry():
+    """Dave, 12 Dec 2026: the Barbarian found the Wizard's Staff (Quest 12), which only the Wizard can use, and
+    nothing could pass it on. Weapons are given like items, on the giver's own turn."""
+    s = turn_of("barbarian")
+    b = s["heroes"]["barbarian"]
+    b.update(weapons=["Broadsword", "Wizard\u2019s Staff"], weapon="Broadsword", attack=3)
+    s["heroes"]["wizard"].update(weapons=["Dagger"], weapon="Dagger", attack=1)
+    apply_action(s, QUEST, "give_item", {"item": "Wizard\u2019s Staff", "to": "wizard"}, FX)
+    assert b["weapons"] == ["Broadsword"] and b["weapon"] == "Broadsword" and b["attack"] == 3
+    w = s["heroes"]["wizard"]
+    assert w["weapons"] == ["Dagger", "Wizard\u2019s Staff"] and w["weapon"] == "Dagger"   # ready, not yet in hand
+    assert not s["turn"].get("actionDone")                                                 # giving is free
+
+
+def test_giving_the_weapon_in_hand_takes_up_the_next_or_bare_hands():
+    s = turn_of("barbarian")
+    b = s["heroes"]["barbarian"]
+    b.update(weapons=["Broadsword", "Dagger"], weapon="Broadsword", attack=3)
+    give_item(s, "barbarian", "dwarf", "Broadsword")
+    assert b["weapons"] == ["Dagger"] and b["weapon"] == "Dagger" and b["attack"] == 1
+    give_item(s, "barbarian", "dwarf", "Dagger")
+    assert b["weapons"] == [] and b["weapon"] is None and b["attack"] == 1                 # bare hands: 1 die
+    assert s["heroes"]["dwarf"]["weapons"][-2:] == ["Broadsword", "Dagger"]
+    with pytest.raises(Illegal, match="does not carry"):
+        give_item(s, "barbarian", "dwarf", "Broadsword")

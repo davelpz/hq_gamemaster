@@ -14,7 +14,7 @@
 // per browser with the 2D / 3D choice and the camera. Both are chosen on the Settings screen (board/settings.js,
 // Menu > Settings); the game screen keeps only the camera buttons (orbit, Focus), which are play, not settings.
 import { armoryOpen, renderArmory } from "./armory.js";
-import { $, HERO_META, S, send, setStatus, T, TOPT, ui } from "./core.js";
+import { $, HERO_META, S, send, setStatus, shownState, T, TOPT, ui } from "./core.js";
 import { held, toast } from "./fx.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
 import { render } from "./main.js";
@@ -92,7 +92,7 @@ function setMode(m, remember = true) {
   document.body.classList.toggle("is3d", is3d);
   $("view3dBox").hidden = !is3d;
   if (is3d) load();
-  if (view) { view.setRunning(is3d && !covered); if (is3d && S) view.update(S, context()); }
+  if (view) { view.setRunning(is3d && !covered); if (is3d && S) view.update(shownState(), context()); }
   if (S) render();                        // the sidebar or the HUD: the action bar and rail draw a little differently
 }
 
@@ -101,7 +101,7 @@ function setMode(m, remember = true) {
 const context = () => ({ interactive: !!(S && S.phase === "heroes" && S.turn && !ui.busy), selected: ui.selected, held });
 
 // Called by render() with every new game/state; only the 3D view on screen is kept up to date.
-function render3d() { if (view && mode === "3d" && S) { view.update(S, context()); takePortraits(); } }
+function render3d() { if (view && mode === "3d" && S) { view.update(shownState(), context()); takePortraits(); } }
 
 // The board effects of js/board/fx.js, played in 3D too when 3D is on screen (phase 5, issue #26). move resolves
 // when the monster has walked its route, so fx.js plays Zargon's turn one monster at a time.

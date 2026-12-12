@@ -70,7 +70,9 @@ def _met(state: GameState, quest: Quest, cond: WinCondition) -> bool:
         return False
     if cond.get("carried"):
         holders = survivors(state)
-        if not any(cond["carried"] in (state.get("items") or {}).get(h, []) for h in holders):
+        # A weapon found goes among the hero's weapons, not their items (Quest 13's Spirit Blade).
+        if not any(cond["carried"] in (state.get("items") or {}).get(h, []) + (heroes[h].get("weapons") or [])
+                   for h in holders):
             return False
     if cond.get("carrying"):
         want = cond["carrying"]

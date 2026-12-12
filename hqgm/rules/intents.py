@@ -173,7 +173,7 @@ def roll_move(state: GameState, hero: str | None = None) -> list[int]:
     effects.remove(h, "moveDice")
     effects.remove(h, "moveBonus")
     turn["moveRoll"] = turn["moveLeft"] = total
-    state["dice"] = {"label": f"{label(hid, state)} moves", "red": reds}
+    state["dice"] = {"label": f"{label(hid, state)} moves", "red": reds, "hero": hid}
     log(state, f"{label(hid, state)} rolls {total} for movement.")
     if srcs:
         log(state, f"({', '.join(srcs)}: {len(reds)} red dice" + (f" + {bonus}" if bonus else "") + ")", True)
@@ -310,6 +310,7 @@ def undo_move(state: GameState, hero: str | None = None) -> None:
     h["x"], h["y"] = turn["sx"], turn["sy"]
     turn["moveLeft"] = turn["moveRoll"] or 0
     turn["moved"] = False
+    traps.unwatch(state, hid)                 # Quest 12: a self-dropping block they stepped onto is not passed
     log(state, f"{label(hid, state)} takes the move back.")
 
 

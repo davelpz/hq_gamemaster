@@ -1,9 +1,9 @@
 // board/fx.js: Combat animation (state.fx), the battle panel, toasts and hero fall / rise effects.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, CS, esc, figMeta, H, HERO_META, MON_META, S, T } from "./core.js";
+import { $, CS, esc, figMeta, H, HERO_META, MON_META, S, shownHero, T, ui } from "./core.js";
 import { defend } from "./turn.js";
 import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
-import { combatLine, prefetch, say } from "./voice.js";
+import { combatLine, narrationDone, prefetch, say } from "./voice.js";
 import { fx3d } from "./view3d.js";
 import { sfx, steps } from "./sfx.js";
 
@@ -31,7 +31,25 @@ function fxWho(w) {
   if (w.k === "a") { const am = figMeta(w.id); return { label: am.label, color: am.color, init: am.init }; }
   const mm = MON_META[w.t] || ["Monster", "?"]; return { label: w.name || mm[0], color: w.name ? "#1f4d2c" : "#2f6a3c", init: mm[1] };
 }
+// Each hero's Body and life as of the last update, for holding them as they were (below).
+let seenHeroes = null;
+function lastSeen() {
+  const before = seenHeroes;
+  seenHeroes = {};
+  for (const [id, h] of Object.entries((S && S.heroes) || {})) seenHeroes[id] = { body: h.body, alive: !!h.alive };
+  return before;
+}
+// A hero being struck is drawn as they were (their Body, still standing) until the battle panel shows the blow:
+// the result slams in, the hold is let go and the board redraws, so the portrait loses its Body, or the hero falls
+// and the "has fallen" banner comes, at that moment (Dave, 12 Dec 2026: the portrait told the outcome while the
+// Defend dice still rolled). Everything that draws a hero reads through core.js shownHero / shownState.
+function releaseHero(id) {
+  if (!(id in ui.heldHeroes)) return;
+  delete ui.heldHeroes[id];
+  if (ui.rerender) ui.rerender();
+}
 function checkFx() {
+  const before = lastSeen();
   const f = S && S.fx; if (!f || !f.id) return;
   const first = lastFxId === undefined;
   if (f.id === lastFxId) return;
@@ -41,6 +59,9 @@ function checkFx() {
   for (const e of evs) {
     if (e.type === "move" && e.a) held.moves[e.a.id] = [e.a.x, e.a.y];
     if (e.type === "attack" && e.kill && e.d) held.ghosts[e.d.id] = e.d;
+    // A hero's Defend roll: hold them as they were before this update until its result shows (releaseHero).
+    if (e.type === "defend" && e.d && e.d.k === "h" && before && before[e.d.id] && !(e.d.id in ui.heldHeroes))
+      ui.heldHeroes[e.d.id] = before[e.d.id];
   }
   // Tie each Zargon attack to its pending defense, so the next attack waits until that defense is rolled.
   const claimed = new Set();
@@ -79,7 +100,7 @@ function showAttack(pid) {
   const box = $("cbx");
   if (!box.hidden && box.classList.contains("show")) return;
   fxQ.length = 0; defWaiter = null; fxBusy = false;
-  held.moves = {}; held.ghosts = {};
+  held.moves = {}; held.ghosts = {}; ui.heldHeroes = {};
   resumedPids.delete(pid); fxUnplayed.delete(pid);
   maybeResume();
 }
@@ -110,14 +131,19 @@ function nextFx() {
   if (!e) {
     fxBusy = false;
     if (S) { maybeResume(); if (fxBusy) return; }     // another defense still open: reopen the panel for it
-    box.classList.remove("show"); setTimeout(() => { if (!fxBusy) box.hidden = true; }, 200); return;
+    box.classList.remove("show"); setTimeout(() => { if (!fxBusy) box.hidden = true; }, 200);
+    // The battle is over: let go of anything still held, and draw what waited for it (a quest note: main.js).
+    ui.heldHeroes = {};
+    if (S && ui.rerender) ui.rerender();
+    return;
   }
   fxBusy = true;
   const after = () => {
     if (e.pid) { fxUnplayed.delete(e.pid); if (S) renderSide(); }
     setTimeout(nextFx, 120);
   };
-  waitOverlays().then(() => playFx(e)).then(after, after);
+  // A scroll or card first, then whatever Zargon is saying (he announces, then acts), then the animation.
+  waitOverlays().then(narrationDone).then(() => playFx(e)).then(after, after);
 }
 // Hold combat animations while a card reveal or quest-note scroll is up, so the overlay never hides them.
 function overlayUp() { return !$("cardView").hidden || !$("qnote").hidden || !$("title").hidden; }
@@ -246,6 +272,7 @@ async function playFx(e) {
   } else { box.classList.remove("show"); return; }
   R.textContent = res; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
   try { boardFx(); } catch (err) {}
+  if (e.type === "defend" && e.d) releaseHero(e.d.id);
   if (e.kill || e.fell || (e.type !== "mattack" && e.dmg >= 2)) setTimeout(() => fx3d.shake(e.kill || e.fell ? 1.5 : 1), T(220));
   if (!e.resume) say(combatLine(e.type, e, e.type === "mattack" ? mHits : e, `${e.fx}:${e.pid || ""}:${e.type}`));
   if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {
@@ -270,6 +297,7 @@ async function playFx(e) {
       else { res = `-${dEv.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${dEv.left} Body left`; bfx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${dEv.dmg}`, "#ff7a70"); }; }
       R.textContent = res; void R.offsetWidth; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
       try { bfx(); } catch (err) {}
+      releaseHero(e.d.id);
       if (dEv.fell || dEv.dmg >= 2) fx3d.shake(dEv.fell ? 1.5 : 1);
       say(combatLine("defend", e, dEv, `${dEv.fx || e.fx}:${e.pid}:defend`));
       await fxWait(skipped ? 350 : T(1500));
@@ -300,7 +328,7 @@ function heroFxActive(id, type) {
   const dt = performance.now() - f.t; return dt < FX_MS ? Math.max(1, Math.round(dt)) : 0;
 }
 function checkHeroFx() {
-  const now = {}; for (const [id, h] of Object.entries(S.heroes || {})) now[id] = !!h.alive;
+  const now = {}; for (const id of Object.keys(S.heroes || {})) now[id] = !!shownHero(id).alive;   // held: not fallen yet
   const events = [];
   if (prevAlive) for (const id of Object.keys(now)) {
     if (prevAlive[id] === true && now[id] === false && S.heroes[id].escaped) events.push(["escape", id]);

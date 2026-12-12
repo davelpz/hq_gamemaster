@@ -68,6 +68,22 @@ def hold(h: Hero, name: str) -> None:
         h.pop("diagonal", None)
 
 
+def part_with(h: Hero, name: str) -> None:
+    """Take one copy of weapon ``name`` out of the hero's weapons: thrown (lost) or handed to a friend
+    (hqgm.rules.items.give_item). If it was the one in hand and no second copy is left, the hand falls back to
+    their next weapon, or to bare hands (1 die) when none is left."""
+    left = hero_weapons(h)
+    left.remove(name)
+    h["weapons"] = left
+    if h.get("weapon") == name and name not in left:
+        if left:
+            hold(h, left[0])
+        else:
+            h["weapon"] = None
+            h["attack"] = 1
+            h.pop("diagonal", None)
+
+
 def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
              quest: Quest) -> tuple[int, bool]:
     """Ready ``weapon`` against monster ``m``: check it can reach, put it in the hero's hand, and return
@@ -107,14 +123,9 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
                        (h["x"], h["y"]), (m["x"], m["y"])):
             raise Illegal(f"{The(hid, state)} cannot see the {monster_name(m)}.")
         # Thrown: gone for good. The hero's hand falls back to another weapon, or to bare hands.
-        left = hero_weapons(h)
-        left.remove(weapon)
-        h["weapons"] = left
+        part_with(h, weapon)
+        h.pop("diagonal", None)              # the throw is this attack's reach, whatever comes to hand next
         state.setdefault("lostItems", {}).setdefault(hid, []).append(weapon)
-        nxt = left[0] if left else None
-        h["weapon"] = nxt
-        h["attack"] = int(_weapon_card(nxt).get("attack") or 1) if nxt else 1
-        h.pop("diagonal", None)
         log(state, f"{The(hid, state)} throws the {weapon}.", True)
         return dice_n, True
     else:
@@ -127,6 +138,16 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
     else:
         h.pop("diagonal", None)
     return dice_n, ranged
+
+
+def _attack_vs(weapon: str | None, m: Monster) -> int:
+    """Extra Attack dice a weapon rolls against a kind of monster: cards.json ``attackVs`` {tag: dice} (the
+    Spirit Blade: 4 dice instead of 3 against undead, a skeleton, zombie or mummy). 0 for any other weapon."""
+    c = _weapon_card(weapon or FISTS)
+    for tag, n in (c.get("attackVs") or {}).items():
+        if has_tag(m["t"], tag):
+            return max(0, int(n) - int(c.get("attack") or 0))
+    return 0
 
 
 def _a(word: str) -> str:
@@ -179,6 +200,11 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     in_hand = h.get("weapon")
     if weapon is None and in_hand and _weapon_card(in_hand).get("ranged"):
         raise Illegal(f"The {h['weapon']} cannot shoot at a monster next to you. Pick another weapon, or fight with 1 die.")
+    vs = _attack_vs(weapon if weapon is not None else in_hand, m)
+    if vs:
+        base += vs
+        log(state, f"{label(hid, state)} rolls {vs} more die against the {monster_name(m)} "
+                   f"({weapon if weapon is not None else in_hand}).", True)
     bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
     extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)
     extra = sum(e.get("n", 0) for e in extra_fx)

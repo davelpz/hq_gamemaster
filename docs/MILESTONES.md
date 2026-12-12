@@ -117,8 +117,9 @@ spell picker, potion button and give-item action. Effects list on figures (DESIG
 `load_quest`, campaign document (gold, items, armory), armory shop screen, quest transcription workflow
 (PDF page -> JSON -> overlay check image -> load). Scope: the 2021 base game only (Quests 1 to 14).
 
-- Status (in progress, 10 Dec 2026): campaign, armory and Quests 1 to 9 done (Quests 5 to 9 in the
-  sections below); still to do: Quests 10 to 14, artifact weapon powers.
+- Status (in progress, 12 Dec 2026): campaign, armory and all 14 quests transcribed (Quests 5 to 14 in the
+  sections below); Quests 12 to 14 still to be played through. Artifact weapon powers: Orc's Bane and the Spirit
+  Blade are built; Phantom Blade and Fortune's Longsword (which no quest gives out) are left to Claude.
   Armor found or handed over mid-quest (Quest 7's Borin's Armor) is put on from the hero popup on the hero's own
   turn, without using the action, as Quest 6's heroes put theirs back on (Dave, 10 Dec 2026; `wear_armor`).
 - Log (24 Nov 2026): campaign, armory and Quest 2 done. 423 pytest tests pass.
@@ -285,6 +286,36 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   sleeping statues are on the board ("Nothing stirs"), and Orc's Bane's power is built: attacking an orc with it
   allows one more attack, with Orc's Bane, at an orc (cards.json `twiceVs`, the orc's new `orc` tag, the options'
   `again`).
+- #40 (the falling-block variants, 12 Dec 2026, `hqgm/rules/traps.py`): a block with `auto` is not sprung by
+  stepping on it; the server notes each hero who passes it (`game/state.trapWatch`, stripped before the board sees
+  it) and brings it down as rubble for good once every hero on the board has passed and the square is clear
+  (`drop_behind`, run after every action). A quest with `"fallingBlocks": "hurt"` makes every block square loose
+  ceiling: 1 red die on stepping onto one, 4 to 6 costs 1 Body (a 6 with a helmet worn), every time, and the move
+  goes on (`loose_ceiling`). Searches find neither. The Spirit Blade rolls 4 Attack dice against undead
+  (cards.json `attackVs`, `hqgm/rules/combat.py`). Also: a quest item with no `do` list is only carried and is
+  handed in at the quest's end, and the `carried` win condition counts a weapon (a found weapon goes among the
+  hero's weapons, not their items).
+- Quest 12 (Barak Tor, PDF page 27) transcribed and checked with the overlay: three false doors (A), the Star of
+  the West (a quest item) for whoever kills the zombie in the central room (B), the corner block that drops once
+  every hero has passed it (C), the Witch Lord woken at X when a hero enters his tomb (D: Move 1, Attack 2, Quest
+  14's Defend, Body and Mind; only the Spirit Blade harms him), the Wizard's Staff behind the bookcase (E). Won when
+  the Star is carried back to the stairway; 200 gold split among the survivors.
+- Quest 13 (Quest for the Spirit Blade, PDF page 28) transcribed and checked with the overlay: six loose-ceiling
+  squares (`fallingBlocks: "hurt"`), the Spirit Blade in the far room (A), 200 gold in the chest (B). Won when the
+  Spirit Blade is carried back to the stairway.
+- Quest 14 (Return to Barak Tor, PDF page 29) transcribed and checked with the overlay: the Witch Lord beside his
+  throne with his own stats (Move 10, Attack 5, Defend 6, Body 4, Mind 6), Fear twice and four more Dread spells;
+  the Spell Ring for whoever destroys him (X); the tomb is empty (A). Won when he is destroyed and the heroes are
+  home; every survivor is named Champion. With it the base Quest Book is transcribed.
+- Playing Quest 12 (12 Dec 2026): red dice rolls are thrown across the screen with sound (`web/js/board/diceroll.js`),
+  and in 3D the dice tray sits beside the card of the hero who rolled (`game/state.dice.hero`). Weapons can be given
+  to another hero like items (`give_item`, `combat.part_with`). The board no longer tells an outcome before its
+  animation: a hero being struck is drawn as they were until the Defend result shows (`ui.heldHeroes`), and quest
+  scrolls and the round banners wait for the battle; Zargon's narration is spoken before his monsters act, and a
+  call-out that would come late is dropped (`voice.js narrationDone`). A wandering monster appears past heroes
+  around the searcher instead of needing a ruling (`figures.free_squares_around`). Quest 12's staff had a mangled
+  apostrophe; `quests.py` now checks that a treasure item is a card or a quest item. Quest 12 played through; its
+  false doors and the Witch Lord's immunity are still to be tried in play.
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 

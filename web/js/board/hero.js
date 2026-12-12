@@ -27,7 +27,8 @@ function openHero(id) {
   const held = h.weapon ? owned.indexOf(h.weapon) : -1;
   const weapons = held >= 0 ? [owned[held], ...owned.filter((_, i) => i !== held)] : owned;
   const equip = weapons.length
-    ? weapons.map((w, i) => cardThumb(w, "armory", "", held >= 0 && i === 0 && weapons.length > 1 ? "Weapon (in use)" : "Weapon"))
+    ? weapons.map((w, i) => cardThumb(w, "armory", "", held >= 0 && i === 0 && weapons.length > 1 ? "Weapon (in use)" : "Weapon",
+        weaponGive(id, w, i)))
     : [cardThumb("None", "armory", "", "Weapon")];
   // h.armor is the worn pieces as one display string ("Helmet, Shield"); one card each (no card name has a comma).
   const pieces = a => (a || "").split(",").map(s => s.trim()).filter(Boolean);
@@ -68,7 +69,7 @@ $("heroModalBody").addEventListener("click", e => {
   if (b.dataset.card !== undefined) { showCard(b.dataset.card, b.dataset.deck || null, { stamp: b.dataset.stamp || "" }); return; }
   if (b.dataset.school) { openSchool = b.dataset.school; openHero(id); return; }
   if (b.dataset.use !== undefined || b.dataset.wear !== undefined || b.dataset.give !== undefined
-      || b.dataset.pick !== undefined) { itemClick(id, b); return; }
+      || b.dataset.givew !== undefined || b.dataset.pick !== undefined) { itemClick(id, b); return; }
   const act = b.dataset.act;
   if (act === "close") closeHero();
   else if (act === "body-") adjustBody(id, -1);
@@ -83,7 +84,20 @@ function closeHero() { openHeroId = null; openSchool = null; itemPick = null; it
 // Potions and usable artifacts get a Use button (any time; Holy Water and Heroic Brew on the hero's own turn),
 // and on the holder's turn a Give button. Items that need a target ask for it inline.
 // heroOpt(id).items[i] = {name, use, target}: whether the card can be used, and what it asks for first.
-let itemPick = null, itemMsg = "";   // itemPick = {hero, idx, mode: "use" | "give"}
+// itemPick = {hero, idx, mode: "use" | "give"} for an item, or {hero, widx, weapon, mode: "give"} for a weapon.
+let itemPick = null, itemMsg = "";
+// A weapon's Give button, on the holder's own turn, like an item's (give_item takes weapons too since Dave's
+// 12 Dec 2026 request: the Barbarian found the Wizard's Staff and could not pass it on). ``i`` is its place in
+// the popup's weapon list, so only that card opens the picker when a hero carries two of the same weapon.
+function weaponGive(id, w, i) {
+  const mine = S.phase === "heroes" && S.active === id && !(S.pending || []).length;
+  const others = S.order.filter(o => o !== id && S.heroes[o].alive);
+  if (!mine || !others.length) return "";
+  let out = `<div class="itemacts"><button type="button" class="mini" data-givew="${i}" data-weapon="${esc(w)}">Give</button></div>`;
+  if (itemPick && itemPick.hero === id && itemPick.widx === i)
+    out += `<div class="itempick">${others.map(o => `<button type="button" class="tgt" data-pick="${esc(o)}">${esc(HERO_META[o].label)}</button>`).join("")}</div>`;
+  return out;
+}
 function itemThumb(name, extra, cap) {
   return `<div class="cardcell"><button type="button" class="card" data-card="${esc(name)}" data-deck="" data-stamp="" aria-label="${esc(name)}: show full size">${cardFace(name, null, "")}</button>${cap ? `<div class="cap">${esc(cap)}</div>` : ""}${extra || ""}</div>`;
 }
@@ -120,8 +134,10 @@ async function itemClick(id, b) {
     itemMsg = (await send("wear_armor", { hero: id, item: items[+b.dataset.wear] })) ? "" : lastActError;
   } else if (b.dataset.give !== undefined) {
     itemPick = { hero: id, idx: +b.dataset.give, mode: "give" }; itemMsg = ""; openHero(id); return;
+  } else if (b.dataset.givew !== undefined) {
+    itemPick = { hero: id, widx: +b.dataset.givew, weapon: b.dataset.weapon, mode: "give" }; itemMsg = ""; openHero(id); return;
   } else if (b.dataset.pick !== undefined && itemPick) {
-    const it = items[itemPick.idx], ok = itemPick.mode === "give"
+    const it = itemPick.weapon || items[itemPick.idx], ok = itemPick.mode === "give"
       ? await send("give_item", { hero: id, item: it, to: b.dataset.pick })
       : await send("use_item", { hero: id, item: it, target: b.dataset.pick });
     itemMsg = ok ? "" : lastActError;

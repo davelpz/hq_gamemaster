@@ -171,3 +171,19 @@ def test_no_door_or_trap_search_with_a_monster_in_sight(kind):
     s["doors"] = {"H:3:18": "closed"}
     apply_action(s, QUEST, "request", {"kind": kind}, FX)
     assert s["turn"]["actionDone"] and s["requests"] == []
+
+
+def test_a_wandering_monster_appears_past_the_heroes_around_the_searcher():
+    """Dave, 12 Dec 2026 (Quest 12): the Barbarian searched in a corner with his friends beside him, and the
+    server found nowhere for the wandering monster. The heroes fill their squares; the floor past them is free."""
+    s = turn_of("elf")
+    h = s["heroes"]
+    h["elf"].update(x=1, y=17)                           # room O's corner: walls to the west and south
+    h["dwarf"].update(x=2, y=17)
+    h["barbarian"].update(x=1, y=16)
+    out = apply_action(s, QUEST, "request", {"kind": "treasure"}, FX, deck=_one_card("Wandering Monster"))
+    assert not s.get("requests"), s.get("requests")      # no ruling needed
+    [m] = [m for m in s["monsters"].values() if m["id"].startswith("wm")]
+    assert (m["x"], m["y"]) in {(3, 17), (2, 16), (1, 15)}   # two squares away, past a friend
+    assert not s.get("pending")                          # not next to the Elf: it cannot attack at once
+    assert out["deck"]["drawn"][-1]["card"] == "Wandering Monster"

@@ -39,8 +39,8 @@ attack diagonally.
 
 Heroes carry every weapon they own into a quest (game/state heroes[id].weapons) and pick one per attack
 (hqgm.rules.combat: crossbow shots, thrown daggers and handaxes, bare hands). Not modelled yet (Claude rules
-on them): the artifact weapons' special powers (Spirit Blade against undead, Phantom Blade, Fortune's
-Longsword). Orc's Bane's second attack against an orc is in hqgm.rules.combat (cards.json ``twiceVs``).
+on them): the special powers of Phantom Blade and Fortune's Longsword. Orc's Bane's second attack against an orc
+(cards.json ``twiceVs``) and the Spirit Blade's fourth die against undead (``attackVs``) are in hqgm.rules.combat.
 """
 
 from __future__ import annotations
@@ -385,6 +385,9 @@ def end_quest(campaign: Campaign, state: GameState, quest: Quest, outcome: str,
             ch["armor"] = list(own["armor"])       # armor put on mid-quest (equipment.put_on) goes home
         if sh.get("carrying") in ch["items"]:
             ch["items"].remove(sh["carrying"])     # Quest 4: the King's chests are not the heroes' to keep
+        # A quest item that is only carried (no "do": Quest 12's Star of the West) is handed in, not kept.
+        tokens = {n for n, spec in (quest.get("questItems") or {}).items() if "do" not in spec}
+        ch["items"] = [i for i in ch["items"] if i not in tokens]
         weapons_kept = sh.get("weapons") is not None
         if weapons_kept:
             # The quest's list is the whole truth: it started as the campaign's, gained what was found or

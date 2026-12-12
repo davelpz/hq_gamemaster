@@ -35,10 +35,16 @@ function render() {
   // Behind the title screen the board draws, but nothing pops up, plays or speaks; the first render after
   // Continue does it all, as if the page had just been opened (old notes, cards and lines are not replayed).
   if (ui.title) { renderBoard(); render3d(); renderSide(); renderDice(); return; }
-  const fx = checkHeroFx();
-  checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws
+  checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws,
+  const fx = checkHeroFx();        // and hold a struck hero as they were before the fall check reads them
   maybeResume();
-  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal(); checkNote(); checkSpeech(); checkDying(); checkSfx(); checkQuestBook();
+  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal();
+  // A quest note (a scroll: what was found, what happened) waits until the battle animation is over: it tells
+  // the outcome (Dave, 12 Dec 2026: Clay's Star of the West scroll opened while his dice still rolled). fx.js
+  // renders again when the last animation ends. Cards do not wait: a spell or potion card shows the action
+  // itself, before its attack plays (the Genie), and the attack waits for it (fx.js waitOverlays).
+  if (!fxBusy && !fxQ.length) checkNote();
+  checkSpeech(); checkDying(); checkSfx(); checkQuestBook();
   for (const [type, id] of fx) {
     const lbl = HERO_META[id].label;
     if (type === "fall") {
@@ -50,11 +56,15 @@ function render() {
       say(`The ${lbl} escapes!`);
     } else toast(`The ${lbl} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
   }
-  if (ui.lastRound !== null && S.phase === "heroes" && (S.round||1) > ui.lastRound)
-    toast("Zargon's turn is over", `Round ${S.round} · ${HERO_META[S.active].label}'s turn`);
-  else if (ui.lastPhase === "heroes" && S.phase === "zargon")
-    toast("Zargon's turn", "Type go in Claude");
-  ui.lastRound = S.round || 1; ui.lastPhase = S.phase;
+  // The round and turn banners wait for the battle too: the Defend roll that ends Zargon's turn plays first, and
+  // a hero who falls to it gets their banner before "Zargon's turn is over" (Dave, 12 Dec 2026).
+  if (!fxBusy && !fxQ.length) {
+    if (ui.lastRound !== null && S.phase === "heroes" && (S.round||1) > ui.lastRound)
+      toast("Zargon's turn is over", `Round ${S.round} · ${HERO_META[S.active].label}'s turn`);
+    else if (ui.lastPhase === "heroes" && S.phase === "zargon")
+      toast("Zargon's turn", "Type go in Claude");
+    ui.lastRound = S.round || 1; ui.lastPhase = S.phase;
+  }
 }
 
 // ---------- A new game ----------
@@ -120,6 +130,7 @@ async function showVersion() {
 
 // For the console and the Playwright tests (tests/test_ui_smoke.py): modules keep their names to themselves,
 // so the few the tests drive are put on window. S and db are read live (they change with every update).
+ui.rerender = render;
 Object.assign(window, { closeSpells, combatLine, exploredSet, moveHero, openDoor, openSpells, render, say, ui });
 Object.defineProperty(window, "S", { get: () => S });
 Object.defineProperty(window, "db", { get: () => ui.db });
