@@ -39,8 +39,8 @@ attack diagonally.
 
 Heroes carry every weapon they own into a quest (game/state heroes[id].weapons) and pick one per attack
 (hqgm.rules.combat: crossbow shots, thrown daggers and handaxes, bare hands). Not modelled yet (Claude rules
-on them): the artifact weapons' special powers (Spirit Blade against undead, Orc's Bane, Phantom Blade,
-Fortune's Longsword).
+on them): the artifact weapons' special powers (Spirit Blade against undead, Phantom Blade, Fortune's
+Longsword). Orc's Bane's second attack against an orc is in hqgm.rules.combat (cards.json ``twiceVs``).
 """
 
 from __future__ import annotations

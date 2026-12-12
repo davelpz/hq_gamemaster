@@ -109,6 +109,8 @@ class Turn(TypedDict, total=False):
     sy: int
     noUndo: bool
     attackRoll: dict[str, Any] | None   # an attack roll waiting for the Potion of Battle choice
+    again: dict[str, str]     # a second attack is allowed: {"vs": monster tag, "weapon"} (Orc's Bane)
+    twiceUsed: bool           # the second attack a weapon gives has been made this turn
     spellsCast: list[str]
     leaveBlock: str           # "x,y" of the fallen rubble the hero stands on: must step off
     allyRoll: int | None      # the escort rolled for their ally
@@ -285,6 +287,7 @@ class NoteTrap(TypedDict, total=False):
     poison: bool
     text: str
     do: list[QuestEffect]     # effects instead of damage (Quest 11)
+    disarmText: str           # told to the hero who disarms it: what it would have done (Quest 11)
 
 
 class Condition(TypedDict, total=False):

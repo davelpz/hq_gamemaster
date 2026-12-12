@@ -7,6 +7,7 @@ from rigs import FX, QUEST, orc, ranged_state
 
 from hqgm.rules import Illegal, combat
 from hqgm.rules.intents import new_game
+from hqgm.rules.options import turn_options
 
 
 def test_throwing_the_wizards_only_dagger_leaves_him_bare_handed(rig):
@@ -61,3 +62,39 @@ def test_thrown_weapon_stays_lost_in_the_campaign():
     s["lostItems"] = {"wizard": ["Dagger"]}
     camp.end_quest(c, s, QUEST, "won")
     assert c["heroes"]["wizard"]["weapons"] == [] and c["heroes"]["wizard"]["weapon"] is None
+
+
+def goblin(mid, x, y):
+    return {"id": mid, "t": "goblin", "x": x, "y": y, "name": None, "body": 1, "maxBody": 1, "attack": 2,
+            "defend": 1, "move": 10, "mind": 1}
+
+
+def test_orcs_bane_attacks_an_orc_twice_and_no_more(rig):
+    # The card: "You may attack twice if attacking an orc." (Dave, 11 Dec 2026: the board refused the second.)
+    rig(faces=("white",))                                     # no skulls: every orc survives
+    s = ranged_state("barbarian", 2, 17, orc("or1", 3, 17), orc("or2", 2, 16), goblin("go1", 1, 17),
+                     weapons=["Broadsword", "Orc’s Bane"])
+    combat.attack(s, "barbarian", "or1", FX, "Orc’s Bane", QUEST)
+    t = s["turn"]
+    assert t["actionDone"] and t["again"] == {"vs": "orc", "weapon": "Orc’s Bane"}
+    opts = turn_options(s)
+    assert opts["again"] and set(opts["attacks"]) == {"or1", "or2"}                   # orcs only, not the goblin
+    assert all(o["weapon"] == "Orc’s Bane" for o in opts["attacks"]["or1"])
+    with pytest.raises(Illegal, match="second attack must be with Orc’s Bane, at an orc"):
+        combat.attack(s, "barbarian", "go1", FX, "Orc’s Bane", QUEST)
+    with pytest.raises(Illegal, match="second attack"):
+        combat.attack(s, "barbarian", "or2", FX, "Broadsword", QUEST)
+    combat.attack(s, "barbarian", "or2", FX, "Orc’s Bane", QUEST)                   # the second attack
+    assert "again" not in s["turn"] and turn_options(s)["again"] is None
+    with pytest.raises(Illegal, match="already taken your action"):
+        combat.attack(s, "barbarian", "or1", FX, "Orc’s Bane", QUEST)               # no third
+
+
+def test_orcs_bane_against_a_goblin_or_another_sword_against_an_orc_is_one_attack(rig):
+    rig(faces=("white",))
+    s = ranged_state("barbarian", 2, 17, orc("or1", 3, 17), goblin("go1", 1, 17), weapons=["Broadsword", "Orc’s Bane"])
+    combat.attack(s, "barbarian", "go1", FX, "Orc’s Bane", QUEST)
+    assert "again" not in s["turn"] and s["turn"]["actionDone"]
+    s = ranged_state("barbarian", 2, 17, orc("or1", 3, 17), weapons=["Broadsword", "Orc’s Bane"])
+    combat.attack(s, "barbarian", "or1", FX, "Broadsword", QUEST)
+    assert "again" not in s["turn"]

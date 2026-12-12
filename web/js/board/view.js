@@ -212,13 +212,14 @@ function renderBoard() {
   const mons = Object.values(S.monsters||{});
   const hidM = [];
   const near = new Set((to && to.near) || []);
+  const canStrike = S.turn && (!S.turn.actionDone || (to && to.again));   // a second attack (Orc's Bane) rings too
   for (const [list, ghost] of [[mons,false],[hidM,true]]) for (const m of list) {
     const adj = !ghost && near.has(m.id);
     const gg = el("g", { opacity: ghost ? .4 : 1, class: (!ghost) ? "cell-hot" : "" }, g);
     const lu = !ghost && lungeOf("m:" + m.id);
     if (lu) { gg.classList.add("lunge"); gg.setAttribute("style", `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms`); }
     const cx = (m.x+.5)*CS, cy = (m.y+.5)*CS;
-    el("circle", { cx, cy, r:16, fill: m.name ? "#1f4d2c" : "#2f6a3c", stroke: ui.selected===m.id ? "#d1a84c" : (adj && !S.turn.actionDone ? "#e0483f" : "#0f2416"), "stroke-width": ui.selected===m.id || (adj && !S.turn.actionDone) ? 4 : 2.5, "stroke-dasharray": ghost ? "4 3" : "" }, gg);
+    el("circle", { cx, cy, r:16, fill: m.name ? "#1f4d2c" : "#2f6a3c", stroke: ui.selected===m.id ? "#d1a84c" : (adj && canStrike ? "#e0483f" : "#0f2416"), "stroke-width": ui.selected===m.id || (adj && canStrike) ? 4 : 2.5, "stroke-dasharray": ghost ? "4 3" : "" }, gg);
     el("text", { x:cx, y:cy+5, "text-anchor":"middle", "font-size":13, "font-weight":700, fill:"#f2ebdb" }, gg, MON_META[m.t][1]);
     if (!ghost && m.maxBody > 1) for (let i=0; i<m.maxBody; i++)
       el("rect", { x:cx-(m.maxBody*7)/2+i*7, y:cy+12, width:5, height:5, fill: i < m.body ? "#6fae6a" : "#4b3f3f" }, gg);
@@ -372,8 +373,10 @@ function renderSide() {
     const target = (ui.selected && S.monsters[ui.selected]) || sel;
     const opts = target ? attackLabels(hh, target, (to.attacks || {})[target.id] || []) : [];
     if (!opts.length) btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), true, "primary");
+    // to.again: the action is taken but the weapon allows one more attack (Orc's Bane against an orc); the
+    // options then list only those attacks (hqgm/rules/options.py).
     opts.forEach((o, i) => btn(o.label, () => send("attack", { hero: S.active, monster: target.id, weapon: o.weapon }),
-      t.actionDone || ui.busy, i === 0 ? "primary" : "", i === 0 ? "attack" : ""));
+      (t.actionDone && !to.again) || ui.busy, i === 0 ? "primary" : "", i === 0 ? "attack" : ""));
     btn("Cast spell", () => openSpells(), t.actionDone || ui.busy || !to.canCast, "", "cast");
     // Searches the rules forbid right now (a monster in the room or in sight, a room this hero has already
     // searched for treasure) are greyed out, with the server's reason as the tooltip (hqgm/rules/options.py).
@@ -406,6 +409,7 @@ function renderSide() {
     if (t.leaveBlock) hint = "The ceiling is coming down! Click a square next to you to scramble clear: that ends your turn.";
     else if ((to.jumps || []).length && !hint) hint = "Blue squares: jump the trap (2 moves, a skull means you fall in).";
     if (hint) { /* a trap hint (above) wins */ }
+    else if (to.again && near.length) hint = `${to.again.weapon}: you may attack ${to.again.vs === "orc" ? "an orc" : "a " + to.again.vs} once more.`;
     else if (near.length > 1 && !adj && !t.actionDone) hint = "Several monsters are in reach (red rings). Click the one to attack.";
     else if (ui.selected && S.monsters[ui.selected] && !opts.length) hint = "Move next to a monster to attack it.";
     else if (!target && Object.values(to.attacks || {}).some(l => l.some(o => o.how === "shoot" || o.how === "throw"))) hint = "Click a monster to shoot or throw at it.";

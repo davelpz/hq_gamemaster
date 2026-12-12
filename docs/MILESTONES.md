@@ -273,6 +273,18 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   that moves or attacks off screen (Settings: "Camera follows the action"); a new `escaped` win condition (the
   heroes start on the stairway, so "every hero home" held at once); an escaped hero is never fallen or dying, cannot
   be healed or use items, and Claude's situation says "escaped".
+- Quest 11 (Bastion of Dread, PDF page 26) transcribed and checked with the overlay: 9 goblins, 7 orcs, 4 Dread
+  warriors, 2 abominations and a gargoyle; a bounty by monster type (10/20/30/50 gold a goblin/orc/abomination/Dread
+  warrior) to whoever destroys each; the armory's Shield in the weapons room (A); Orc's Bane to whoever kills the
+  Dread warrior by the throne (C). Note B: the gargoyle behind the secret door is a sleeping statue, and searching
+  its trapped chest wakes it; it steps up to the searcher and attacks at once (the `attack` effect's new
+  `approach`). A failed disarm does the same instead of hurting; a disarmed one tells the hero what it would have
+  done (the chest trap's new `disarmText`). Won when every monster is dead and the heroes are home; a statue that
+  never woke does not count as a monster to kill (`killed: "all"`). Fixed while Dave played it (11 Dec 2026): a
+  sleeping statue no longer stops a search in its room (Quests 5 and 11), Zargon's turn passes by itself when only
+  sleeping statues are on the board ("Nothing stirs"), and Orc's Bane's power is built: attacking an orc with it
+  allows one more attack, with Orc's Bane, at an orc (cards.json `twiceVs`, the orc's new `orc` tag, the options'
+  `again`).
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 

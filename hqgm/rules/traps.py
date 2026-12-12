@@ -443,8 +443,13 @@ def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
         letter = qt.get("note")
         _gone(state, key)
         state["trapsDisarmed"] = (state.get("trapsDisarmed") or []) + ([letter] if letter else [])
-        if failed:
-            trap_def = ((quest.get("notes") or {}).get(letter or "") or {}).get("trap") or {}
+        trap_def = ((quest.get("notes") or {}).get(letter or "") or {}).get("trap") or {}
+        if failed and trap_def.get("do") is not None:
+            # A trap with its own effects (Quest 11's B: the gargoyle wakes and attacks). They need the quest
+            # events, which sit above this module, so the caller runs them (hqgm.actions._disarm).
+            log(state, trap_def.get("text") or "The trap springs!", True)
+            out.update(disarmed=False, springs=letter)
+        elif failed:
             dmg = fx_.damage_hero(state, hid, int(trap_def.get("damage") or 1), trap_def.get("text") or "The trap springs")
             if trap_def.get("poison"):
                 h["poisonDamage"] = int(h.get("poisonDamage") or 0) + dmg
@@ -452,6 +457,8 @@ def disarm(state: GameState, quest: Quest, trap: list[int], hid: str,
         else:
             log(state, f"{The(hid, state)} disarms the {name}.", True)
             out["disarmed"] = True
+            if trap_def.get("disarmText"):        # Quest 11: the hero learns what it would have done
+                note(state, fx, "Trap disarmed", trap_def["disarmText"], hid)
         finish_action(state)
         if state.get("active") == hid and not h.get("alive"):
             end_turn(state)

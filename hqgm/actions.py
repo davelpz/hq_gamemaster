@@ -24,7 +24,7 @@ from typing import Any, cast
 
 from . import sets
 from .changes import Draft, campaign_of, change, quest_number, start_quest
-from .rules import Illegal, allies, combat, equipment, fx_rev, intents, items, search, spells, teleport, traps
+from .rules import Illegal, allies, combat, equipment, events, fx_rev, intents, items, search, spells, teleport, traps
 from .rules import campaign as camp
 from .rules import effects as fx_
 from .rules.after_change import after_change
@@ -183,7 +183,13 @@ def _jump(c: Ctx) -> None:
 
 def _disarm(c: Ctx) -> None:
     hid = _hero_turn(c.state, c.args, check_defense=True)
-    traps.disarm(c.state, c.quest, _xy(c.args, "trap", "disarm"), hid, c.fx)
+    res = traps.disarm(c.state, c.quest, _xy(c.args, "trap", "disarm"), hid, c.fx)
+    if res.get("springs"):
+        # A failed disarm of a trap with its own effects (Quest 11's chest wakes the gargoyle): run them here,
+        # where the quest events are in reach (hqgm.rules.traps sits below them).
+        letter = res["springs"]
+        trap_def = ((c.quest.get("notes") or {}).get(letter) or {}).get("trap") or {}
+        events.apply(c.state, c.quest, letter, trap_def.get("do") or [], hid, c.fx, fx_rev(c.fx), int(c.fx["ts"]))
 
 
 def _ally_roll(c: Ctx) -> None:

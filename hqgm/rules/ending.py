@@ -10,8 +10,8 @@ quest file says what its goal is, as facts game/state records, in ``win``::
     "win": {"carried": "Talisman of Lore"}           Quest 5: a living hero holds it
     "win": [{"killed": "all", "home": false}, {"escaped": true}]   Quest 10: every monster dead, or everyone gone
 
-Each condition holds when all its parts do: ``killed`` (those monster ids, or "all" of the quest's monsters, in
-``dead``), ``carried`` (a living or escaped hero holds the item), ``carrying`` (that many heroes carry it),
+Each condition holds when all its parts do: ``killed`` (those monster ids, or "all" of the quest's monsters but a statue
+still asleep, in ``dead``), ``carried`` (a living or escaped hero holds the item), ``carrying`` (that many heroes carry it),
 ``allyHome`` (that ally alive on the stairway), and ``home`` (true unless said otherwise: every hero still on
 the board stands on the stairway, and at least one hero is alive or escaped) and ``escaped`` (no hero is left on
 the board and at least one escaped: Quest 10, whose heroes start on the stairway, so ``home`` alone holds at the
@@ -61,7 +61,11 @@ def _met(state: GameState, quest: Quest, cond: WinCondition) -> bool:
     dead = set(state.get("dead") or [])
     killed = cond.get("killed")
     if killed == "all":
-        killed = [m["id"] for m in quest.get("monsters", [])]
+        # A statue that never woke (Quest 11's gargoyle, when the heroes disarm the chest that wakes it) cannot be
+        # harmed, so it is part of the room, not a monster still to kill.
+        placed = state.get("monsters") or {}
+        killed = [m["id"] for m in quest.get("monsters", [])
+                  if (placed.get(m["id"]) or m).get("statue") != "asleep"]
     if killed and not all(m in dead for m in killed):
         return False
     if cond.get("carried"):
