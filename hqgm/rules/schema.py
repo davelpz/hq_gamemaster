@@ -116,6 +116,7 @@ class Turn(TypedDict, total=False):
     allyRoll: int | None      # the escort rolled for their ally
     allyLeft: int
     allyLeaveBlock: str       # the same for the escorted ally
+    watched: list[str]        # self-dropping blocks this move stepped onto, for undo (Quest 12); server only
 
 
 class Trap(TypedDict, total=False):
@@ -181,6 +182,8 @@ class GameState(TypedDict, total=False):
     dreadUsed: dict[str, list[str]]
     traps: dict[str, Trap]
     trapsGone: list[str]
+    trapWatch: dict[str, list[str]]  # "x,y" of a self-dropping block -> heroes who have passed it (Quest 12);
+                                     # server only: hqgm.server.browser_view strips it, it would show the trap
     trapsDisarmed: list[str]
     notesTaken: list[str]
     reveal: dict[str, Any] | None    # the card being shown
@@ -279,6 +282,7 @@ class QuestTrap(TypedDict, total=False):
     y: int
     kind: str
     note: str
+    auto: bool                # a falling block that drops by itself once every hero has passed it (Quest 12)
 
 
 class NoteTrap(TypedDict, total=False):
@@ -348,7 +352,8 @@ class WinCondition(TypedDict, total=False):
 
 
 class QuestItem(TypedDict, total=False):
-    """An item that is not a card (Quest 7's flask): what using it does."""
+    """An item that is not a card. With ``do``: what using it does (Quest 7's flask). Without: only carried, and
+    handed in when the quest ends instead of going home with the hero (Quest 12's Star of the West)."""
     do: list[QuestEffect]
 
 
@@ -380,3 +385,4 @@ class Quest(TypedDict, total=False):
     equipmentTaken: dict[str, int]  # {"attack", "defend"}: the bare dice (Quest 6)
     questItems: dict[str, QuestItem]
     bounty: dict[str, int]    # monster type -> gold to the hero who destroyed it (Quest 11)
+    fallingBlocks: str        # "hurt": falling-block squares cost Body on a red die and never block (Quest 13)

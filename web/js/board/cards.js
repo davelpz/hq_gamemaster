@@ -34,8 +34,9 @@ function cardFace(name, deck, stamp) {
   const src = cardSrc(name, deck);
   return (src ? `<img src="${src}" alt="${esc(name)}" draggable="false">` : `<span class="card-ph">${esc(name)}</span>`) + (stamp ? `<span class="stamp">${esc(stamp)}</span>` : "");
 }
-function cardThumb(name, deck, stamp, cap) {
-  return `<div class="cardcell"><button type="button" class="card${stamp ? " spent" : ""}" data-card="${esc(name)}" data-deck="${deck || ""}" data-stamp="${stamp || ""}" aria-label="${esc(name)}${stamp ? ` (${stamp.toLowerCase()})` : ""}: show full size">${cardFace(name, deck, stamp)}</button>${cap ? `<div class="cap">${esc(cap)}</div>` : ""}</div>`;
+// ``extra``: markup under the card (a weapon's Give button and its picker, hero.js).
+function cardThumb(name, deck, stamp, cap, extra = "") {
+  return `<div class="cardcell"><button type="button" class="card${stamp ? " spent" : ""}" data-card="${esc(name)}" data-deck="${deck || ""}" data-stamp="${stamp || ""}" aria-label="${esc(name)}${stamp ? ` (${stamp.toLowerCase()})` : ""}: show full size">${cardFace(name, deck, stamp)}</button>${cap ? `<div class="cap">${esc(cap)}</div>` : ""}${extra}</div>`;
 }
 // One viewer for both zoom (instant) and reveal (card back first, then flips, auto-closes).
 let cvTimer = null, cvFlipTimer = null, cvSeq = 0;

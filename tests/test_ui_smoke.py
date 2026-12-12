@@ -276,6 +276,14 @@ def test_spells_and_items_from_the_board(page, live_server):
     page.wait_for_function("S.items.elf && S.items.elf.includes('Potion of Defense')")
     assert page.evaluate("S.items.wizard") == []
     expect(page.locator('#heroes [data-hero="wizard"] .fxchip')).to_contain_text("+2 attack")
+    # A weapon is given the same way (Dave, 12 Dec 2026): the Wizard hands the weapon in his hand to the Dwarf.
+    held = page.evaluate("S.heroes.wizard.weapon")
+    page.locator('#heroModal button[data-givew="0"]').click()
+    page.locator("#heroModal button.tgt", has_text="Dwarf").click()
+    # The Dwarf takes it as a weapon if he can fight with it, or carries it among his items if not. (Wait for
+    # that, not for the Wizard to lose it: a hero with no weapons list has nothing to lose before the reply.)
+    page.wait_for_function(f"[...(S.heroes.dwarf.weapons || []), ...((S.items || {{}}).dwarf || [])].includes({held!r})")
+    assert page.evaluate("S.heroes.wizard.weapon") != held
 
 
 def test_the_version_shows_in_the_2d_footer_and_on_the_title_screen(page, live_server):
@@ -879,7 +887,14 @@ def test_a_hero_who_falls_to_a_monster_gets_no_rises_banner(page, live_server):
     try:
         res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "elf"}]})
         assert res["ok"], res
+        page.emulate_media(reduced_motion="no-preference")     # the dice must roll for the hold to show
         page.locator("#cbx button.cbbtn").click()
+        # Dave, 12 Dec 2026: the portrait told the outcome while the Defend dice still rolled. The server says she
+        # fell, but her card shows her standing (Body 1) until the result shows on the battle panel, then falls.
+        page.wait_for_function("S.heroes.elf.alive === false")
+        card = '#heroes [data-hero="elf"]'
+        assert page.evaluate(f"!document.querySelector('{card}').classList.contains('dead')")
+        page.wait_for_function(f"document.querySelector('{card}').classList.contains('dead')")
         expect(page.locator("#round")).to_have_text("Round 2")
     finally:
         dice.set_rng(previous)
@@ -1128,6 +1143,45 @@ def test_the_server_voice_reads_the_story_and_speaks_for_zargon(page, live_serve
     page.wait_for_timeout(500)
     assert asked.count(("zargon", "You hear laughter in the dark.")) == 1
     assert page.evaluate("window.__said || []") == []
+
+
+def test_zargon_speaks_before_his_monsters_act(page, live_server):
+    """Dave, 12 Dec 2026: Zargon's narration came after the animations, telling what had already happened. Now
+    the board waits for his words (voice.js narrationDone), then plays the attack."""
+    np = pytest.importorskip("numpy")
+
+    class Slow:
+        def create(self, text, voice, speed, lang):
+            return np.zeros(24000 * 2, dtype=np.float32), 24000     # two seconds of silence for every line
+
+    expect = sync_api.expect
+    live_server.speaker.set_engine(Slow())
+    page.reload()
+    expect(page.locator("#qnote.parchment.open")).to_be_visible()
+    page.locator("#qnote").click()
+    page.locator("#voiceBtn").click()                                 # also the click browsers want before audio
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [1, 16]})["ok"]
+    for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "Type go in Claude"):
+        end_turn_and_expect(page, nxt)
+    page.wait_for_timeout(2500)                                       # "Voice on." has had its say
+    page.evaluate("""() => { window.__t = {};
+      new MutationObserver(() => { if (!__t.panel && document.querySelector('#cbx.show')) __t.panel = performance.now(); })
+        .observe(document.querySelector('#cbx'), {attributes: true});
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (!__t.voice) {
+          __t.voice = performance.now();
+          this.addEventListener('ended', () => { __t.ended = performance.now(); });
+        }
+        return play.call(this);
+      }; }""")
+    res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "wm1", "attack": "elf"}],
+                                                        "narration": "The orc lunges at the Elf."})
+    assert res["ok"], res
+    page.wait_for_function("window.__t.panel", timeout=LOAD_3D)
+    t = page.evaluate("window.__t")
+    assert t.get("voice") and t.get("ended"), t                       # he spoke, and finished ...
+    assert t["panel"] >= t["ended"] - 50, t                           # ... before the attack played
 
 
 def post_json(base: str, path: str, body: dict | None = None, method: str = "POST") -> dict:

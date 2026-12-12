@@ -10,8 +10,10 @@
 // combat lines, "zargon" what Claude narrates as Zargon (state.speech, hqgm/rules/zargon.py speak()).
 //
 // Who waits for whom: the story is never interrupted; a call-out that arrives while it reads is dropped (as
-// before). Zargon's words wait their turn and are always said. Call-outs queue behind Zargon, but only the
-// newest one waits: on a busy Zargon turn stale lines are dropped so the voice keeps pace with the board.
+// before). Zargon's words wait their turn and are always said, and the board's animations wait for them
+// (narrationDone: he announces his turn, then the monsters act). Call-outs queue behind Zargon, but only the
+// newest one waits, and one that cannot start within CALLOUT_LATE of its dice landing is dropped: a line about
+// what is already over is worse than none (Dave, 12 Dec 2026: Zargon told what had already happened).
 import { $, heroName, S } from "./core.js";
 import { fxWho } from "./fx.js";
 
@@ -93,10 +95,19 @@ function browserSay(role, text) {
 // One part: the server's clip if it can be had, else the browser's voice. Resolves when it has finished.
 // play() is refused before the page has had a click (browsers' autoplay rule): then the part is silent,
 // like the browser voice would be.
-async function playPart(role, text, myGen) {
+// ``by``: a call-out's deadline (performance.now()). If its clip is not ready by then it is not said at all
+// (it is still made, for next time).
+const LATE = Symbol("late");
+async function playPart(role, text, myGen, by) {
   let url = null;
-  if (server) { try { url = await clip(role, text); } catch (e) { url = null; } }
-  if (myGen !== gen) return;
+  if (server) {
+    try {
+      const c = clip(role, text);
+      url = by ? await Promise.race([c, new Promise(res => setTimeout(() => res(LATE), Math.max(0, by - performance.now())))]) : await c;
+    } catch (e) { url = null; }
+  }
+  if (myGen !== gen || url === LATE) return;
+  if (by && performance.now() > by) return;
   if (!url) return browserSay(role, text);
   await new Promise(done => {
     const a = new Audio(url);
@@ -112,7 +123,8 @@ async function playTrack(t) {
   playing = t.kind;
   if (t.kind === "story") reading = t;
   for (let i = 0; i < t.parts.length && myGen === gen; i++) {
-    const part = playPart(t.role, t.parts[i], myGen);   // asks for this part first ...
+    if (i === 0 && t.by && performance.now() > t.by) break;   // a call-out whose moment has passed
+    const part = playPart(t.role, t.parts[i], myGen, i === 0 ? t.by : 0);   // asks for this part first ...
     if (server && t.parts[i + 1]) clip(t.role, t.parts[i + 1]).catch(() => {});   // ... then the next, made meanwhile
     await part;
   }
@@ -121,6 +133,21 @@ async function playTrack(t) {
   next();
 }
 function next() { if (!playing && queue.length) playTrack(queue.shift()); }
+// How long a call-out may wait to start after it is asked for (its dice landed): past this it is dropped.
+const CALLOUT_LATE = 2000;
+// Resolves when Zargon has nothing left to say: fx.js waits on it before each battle or move animation, so his
+// narration of a turn comes before the monsters act, and their call-outs come with their dice. At most
+// NARRATION_MAX, so a voice that never ends cannot hold up the game; at once when the voice is off.
+const NARRATION_MAX = 30000;
+function narrationDone() {
+  const busy = () => playing === "zargon" || queue.some(q => q.kind === "zargon");
+  if (!busy()) return Promise.resolve();
+  const start = performance.now();
+  return new Promise(res => {
+    const tick = () => (busy() && performance.now() - start < NARRATION_MAX ? setTimeout(tick, 120) : res());
+    tick();
+  });
+}
 function stopAll() {
   gen++; queue.length = 0; playing = null; reading = null;
   if (audio) { const a = audio; audio = null; a.pause(); }   // its part ends; the track sees gen and quits
@@ -130,7 +157,7 @@ function enqueue(kind, role, text) {
   if (!voiceOn || !canSpeak() || !text) return;
   const parts = sentences(text);
   if (!parts.length) return;
-  const t = { kind, role, parts };
+  const t = { kind, role, parts, by: kind === "callout" ? performance.now() + CALLOUT_LATE : 0 };
   if (kind === "callout") {
     if (playing === "story" || queue.some(q => q.kind === "story")) return;
     for (let i = queue.length - 1; i >= 0; i--) if (queue[i].kind === "callout") queue.splice(i, 1);
@@ -230,4 +257,4 @@ function combatLine(stage, e, r, seed) {
   return `${cap(D)} loses ${num(r.dmg).toLowerCase()} Body.`;
 }
 
-export { canRead, canSpeak, cap, checkSpeech, combatLine, NUM, num, pick, prefetch, reading, say, sentences, setVoice, setVoiceBtn, setVoiceSource, startReading, stopReading, storyVoice, voiceOn, voiceSources, who };
+export { canRead, canSpeak, cap, checkSpeech, combatLine, narrationDone, NUM, num, pick, prefetch, reading, say, sentences, setVoice, setVoiceBtn, setVoiceSource, startReading, stopReading, storyVoice, voiceOn, voiceSources, who };

@@ -547,7 +547,7 @@ def _summon_specters(c: DreadCast) -> dict[str, Any]:
 def _dread_ball_of_flame(c: DreadCast) -> None:
     tid, _ = c.hero_target()
     roll, saves = _reds_5_6(2)
-    c.state["dice"] = {"label": f"{label(tid, c.state)} resists", "red": roll}
+    c.state["dice"] = {"label": f"{label(tid, c.state)} resists", "red": roll, "hero": tid}
     c.result.update(target=tid, resist=roll,
                     damage=fx_.damage_hero(c.state, tid, max(0, 2 - saves), f"Ball of Flame (rolls {', '.join(map(str, roll))})"))
     c.caption += f" at {the(tid, c.state)}"

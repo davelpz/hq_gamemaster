@@ -202,6 +202,12 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     (`view3d.js fx3d`) at the same moments, plus a bolt for ranged attacks; a monster is held on its old
     square until its move plays and a slain one stays until its burst. Heroes topple when they fall and stand
     when they rise. Durations follow `SLOW` (core.js `T`); reduced motion turns the movement off.
+  - Nothing tells an outcome before its animation (12 Dec 2026). A hero being struck is drawn as they were
+    (`ui.heldHeroes`: Body, still standing) until the battle panel shows the Defend result, in the portraits,
+    the 2D tokens and the 3D figures alike (`core.js shownHero` / `shownState`); the "has fallen" banner and the
+    fall come then. Quest scrolls (`state.note`) and the round and turn banners wait until the battle is over.
+    Cards (`state.reveal`) do not wait: a spell or potion card shows the action, and its attack waits for the
+    card instead (`fx.js waitOverlays`).
   - Reveals (phase 4, issue #25): squares newly explored since the last build start under black veils that
     fade in a wave from the active hero (slower for a big reveal such as Quest 2's alarm); a newly revealed
     room's torch warms up as its veil lifts. Where explored floor meets unexplored open floor with no wall
@@ -220,7 +226,9 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
 The board speaks three things when its Voice toggle is on (per browser, so only one screen talks): the quest
 parchment and ending scroll (role `story`), short combat call-outs as the dice land (`callout`), and what
 Claude narrates as Zargon (`zargon`: the text of `narrate` and of `zargon_turn`'s narration, which the rules
-put in `game/state.speech = {id, text, ts}`; each board says a new id once).
+put in `game/state.speech = {id, text, ts}`; each board says a new id once). Zargon speaks before his monsters
+act: the battle and move animations wait until he has finished (`voice.js narrationDone`, at most 30 s). A
+call-out that cannot start within 2 s of its dice landing is dropped rather than said late.
 
 The sound is made on the server (`hqgm/tts.py`, added 7 Dec 2026 because the browser voices sounded robotic):
 Kokoro-82M, an Apache-2.0 speech model, run with onnxruntime on the CPU. It is local only, nothing leaves the
@@ -324,6 +332,9 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | quest `escape` (issue #38) | true: a hero who steps onto the stairway leaves the board (`escaped`), a survivor at the end | 6, 9, 10 |
 | quest `teleport` | `{"2": [x, y], ..., "12": [x, y]}`: every door teleports the hero who goes through it (a Through the door button; 2 red dice pick the square, the move ends, one door per turn; a figure landed on loses 1 Body and teleports in turn). The board gets only `board.teleport: true` (`hqgm/rules/teleport.py`) | 10 |
 | `do` effect `mine` | `gold`: from then on a hero in the note's room may take that gold (`heroes[id].mineGold`, `game/state.mine`); carrying it they may not attack or defend; put down it vanishes; it is never paid | 10 |
+| trap `auto` (issue #40) | true, on a `block`: not sprung by stepping on it; once every hero on the board has passed it and nobody stands on it, it drops as rubble for good (`traps.drop_behind`; who has passed is `game/state.trapWatch`, which `server.browser_view` strips). A search does not find it | 12 |
+| quest `fallingBlocks` (issue #40) | `"hurt"`: every `block` square is loose ceiling: a hero stepping onto one rolls 1 red die, 4 to 6 costs 1 Body (only a 6 with a helmet worn), every time; the move goes on, nothing falls or blocks, no tile, a search does not find it (`traps.loose_ceiling`) | 13 |
+| `questItems` entry without `do` | only carried (no Use button), handed in at `end_quest` instead of going home | 12 |
 | quest `bounty` (issue #39) | `{"goblin": 10, ...}`: gold to the surviving hero who destroyed each monster of that type (`killedBy`, `killedType`) | 11 |
 
 Quest notes written before this (`revealAll`, `openAllDoors`, `ally`, `title`, `scroll` on the note itself) are
@@ -433,7 +444,7 @@ all-or-nothing (rules run on a copy) and stamped `by = "zargon"`; results carry 
 | `zargon_turn(actions, narration)` | One call per ZT. `actions = [{"monster":"or2","to":[8,9],"attack":"elf"}, {"monster":"go1","to":[3,4]}]`. Server validates every path in order, moves, rolls attacks, writes `pending` + `fx` + `dice` + log, sets `zargonDone`. Rejects the whole batch with a clear reason if any step is illegal (nothing applied). |
 | `resolve_request(index?, ruling?)` (M6, done) | Applies the open request: treasure (quest note or deck draw incl. hazards and wandering monster placement), secret doors, traps, questions, rulings. Returns what happened so Claude can narrate. Since 8 Dec 2026 the board's searches resolve themselves in the `request` action (`rules/search.resolve_now`, same code), so what is left open is a question, a spell request, or a `ruling` request: a search the server could not finish (`need` says why). The `request` action refuses a search the rulebook forbids (pp.15-16, `rules/figures.search_refusal`, 9 Dec 2026): treasure with a monster in the room or in a room this hero has already searched (`searched` in game/state), secret doors or traps with a monster in sight; the board greys those buttons out with the same reason (`searchWhy` in the options). |
 | `cast_spell(caster, spell, target)` (M6, done) | Hero or Dread spell: checks once-per-quest and line of sight, rolls, applies the effect, writes `reveal`. Unknown or judgment spells return `needs_ruling` and Claude uses `gm_adjust`. |
-| `use_item(hero, item, target?)` (M6, done) | Potions and artifacts; giving is a board intent (`give_item`). |
+| `use_item(hero, item, target?)` (M6, done) | Potions and artifacts; giving is a board intent (`give_item`), for an item or a weapon (Dec 2026). |
 | `narrate(text, note?, card?)` | Log line, optional parchment `note` or card `reveal`. |
 | `gm_adjust(patch, reason)` | Escape hatch: validated partial update of heroes/monsters/flags with a logged reason. |
 | `place_monster(type, at, name?)` | Wandering monsters, summons. |

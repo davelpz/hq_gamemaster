@@ -363,8 +363,11 @@ def can_see(state: GameState, quest: Quest, a: tuple[int, int], b: tuple[int, in
 
 def free_squares_around(state: GameState, quest: Quest, x: int, y: int, n: int) -> list[tuple[int, int]]:
     """The ``n`` free squares closest to (x, y), walking out through open edges (summoned and wandering
-    monsters). Squares with a figure on them, allies included, are skipped."""
-    blocked = blocked_squares(state, quest) | occupied(state)
+    monsters). Squares with a figure on them, allies included, are never chosen, but the walk goes on past them:
+    a figure fills its square, it does not wall off the floor behind it (Dave, 12 Dec 2026: the Barbarian searched
+    in a corner with his three friends around him, and the wandering monster found nowhere to appear)."""
+    walls = blocked_squares(state, quest)
+    taken = occupied(state)
     doors = state.get("doors") or {}
     seen, frontier = {(x, y)}, [(x, y)]
     out: list[tuple[int, int]] = []
@@ -375,9 +378,10 @@ def free_squares_around(state: GameState, quest: Quest, x: int, y: int, n: int) 
                 if (nx, ny) in seen or not in_bounds(nx, ny) or step_edge_blocks(doors, cx, cy, nx, ny):
                     continue
                 seen.add((nx, ny))
-                if cell_key(nx, ny) in blocked:
+                if cell_key(nx, ny) in walls:
                     continue
-                out.append((nx, ny))
                 nxt.append((nx, ny))
+                if cell_key(nx, ny) not in taken:
+                    out.append((nx, ny))
         frontier = nxt
     return out[:n]

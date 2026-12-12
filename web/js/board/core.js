@@ -156,7 +156,25 @@ export const ui = {
   portraits: {},     // hero id or "zargon" -> a picture of its 3D model (view3d.js), for the HUD's rail
   resetArmed: false,
   selected: null,
-  title: true          // the title screen is up (board/title.js): the board draws behind it, but nothing pops up
+  title: true,         // the title screen is up (board/title.js): the board draws behind it, but nothing pops up
+  // Heroes drawn as they were until the battle panel shows what happened to them (Dave, 12 Dec 2026: the portrait
+  // lost its Body while the Defend dice still rolled). id -> {body, alive}. fx.js holds and releases them; the
+  // board reads heroes through shownHero / shownState, never S.heroes, wherever it draws them.
+  heldHeroes: {},
+  rerender: null       // main.js render(), for fx.js to redraw when it lets something go
 };
 
-export { $, act, acting, adopt, allyMeta, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };
+// A hero as the board should draw them now: the server's state, with what a battle animation still holds back.
+function shownHero(id) {
+  const h = S && S.heroes[id], o = ui.heldHeroes[id];
+  return h && o ? { ...h, ...o } : h;
+}
+// The state the 3D view draws: S, with the held heroes put back as they were (the same object when nothing is held).
+function shownState() {
+  if (!S || !Object.keys(ui.heldHeroes).length) return S;
+  const heroes = { ...S.heroes };
+  for (const id of Object.keys(ui.heldHeroes)) if (heroes[id]) heroes[id] = shownHero(id);
+  return { ...S, heroes };
+}
+
+export { $, act, acting, adopt, allyMeta, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, send, setStatus, showMsg, shownHero, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };

@@ -145,6 +145,11 @@ def validate(q: dict[str, Any]) -> list[str]:
                 out.append(f"trap {t}: a chest trap must sit on the furniture carrying note {t['note']}")
         elif t.get("kind") not in ("pit", "spear", "block"):
             out.append(f"trap {t}: kind must be pit, spear or block (or give a note for a chest trap)")
+        # Issue #40: "auto" is Quest 12's block that drops by itself once every hero has passed it.
+        if "auto" in t and (t.get("kind") != "block" or t["auto"] is not True):
+            out.append(f"trap {t}: auto (drops by itself once every hero has passed) is true, on a block only")
+    if q.get("fallingBlocks") not in (None, "hurt"):
+        out.append('fallingBlocks: only "hurt" (Quest 13: block squares cost Body and never block)')
     if q.get("escapeTo") is not None:
         e = q["escapeTo"]
         square("escapeTo", e[0], e[1])
@@ -265,10 +270,11 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
     for name, spec in quest_items.items():
         if cards.find(name):
             out.append(f"quest item {name!r}: a card has that name; give quest items a name of their own")
-        if not isinstance(spec, dict) or not isinstance(spec.get("do"), list):
-            out.append(f"quest item {name!r}: needs a do list (what using it does)")
-        else:
+        if not isinstance(spec, dict) or ("do" in spec and not isinstance(spec["do"], list)):
+            out.append(f"quest item {name!r}: give an object, with a do list if using it does something")
+        elif "do" in spec:
             fx.check(f"quest item {name!r}", spec["do"])
+        # Without "do" it is only carried (Quest 12's Star of the West) and handed in at the quest's end.
     out += _check_equipment(q)
     for letter, n in q["notes"].items():          # after every placeMonster is known
         if n.get("when") and "killed" in n["when"]:
@@ -323,6 +329,11 @@ def _check_note(q: dict[str, Any], fx: _Effects, letter: str, n: dict[str, Any])
     trap = n.get("trap") or {}
     if trap.get("do") is not None:
         fx.check(f"{where} trap", trap["do"])
+    for item in n.get("items") or []:
+        # Found by a treasure search: a card (the board draws its picture) or one of the quest's own items.
+        # Quest 12's staff once went out as "Wizardâ€™s Staff", its apostrophe mangled, and nobody noticed.
+        if not cards.find(item) and item not in fx.quest_items:
+            out.append(f"{where}: item {item!r} is not a card or a quest item (questItems)")
     for mid in (n.get("requires") or {}).get("killed", []):
         if not fx.is_monster(mid):
             out.append(f"{where}: requires killed {mid!r}, which is not in the monster list")

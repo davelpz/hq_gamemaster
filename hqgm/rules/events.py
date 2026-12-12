@@ -253,8 +253,10 @@ def _give(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
         h["weapons"] = hero_weapons(h) + [e["item"]]            # ready to fight with at once, kept afterwards
     else:
         c.state.setdefault("items", {}).setdefault(hid, []).append(e["item"])
-    if e["item"] in (c.quest.get("questItems") or {}) and e["item"] not in (c.state.get("questItems") or []):
+    spec = (c.quest.get("questItems") or {}).get(e["item"])
+    if spec is not None and "do" in spec and e["item"] not in (c.state.get("questItems") or []):
         # Only the name goes into game/state (the board offers Use for it); what it does stays in the quest.
+        # An item with no "do" (Quest 12's Star of the West) is only carried: nothing to use.
         c.state["questItems"] = (c.state.get("questItems") or []) + [e["item"]]
     log(c.state, f"{The(hid, c.state)} takes the {e['item']}.", True)
     return {"give": e["item"], "to": hid}

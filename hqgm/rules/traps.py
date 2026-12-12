@@ -16,6 +16,18 @@ What it owns:
   and the board's options (issue #76), like :func:`hqgm.rules.figures.search_refusal`.
 * :func:`spring_square`: what a trap does to whoever stands on it, hero or ally (the parts both share);
   :func:`spring` adds the hero's side (turn ends, step off rubble). Allies use it from hqgm.rules.allies.
+* The two falling-block variants of the late quests (issue #40):
+  - a block with ``auto`` (Quest 12's C) is not sprung by stepping on it. Each hero who steps onto it is noted
+    in ``game/state.trapWatch`` (server only: the board would see the trap's square), and once every hero
+    still on the board has passed it and nobody stands on it, :func:`drop_behind` brings it down as rubble for
+    good, sealing that way back. hqgm.rules.after_change calls it after every action. A move taken back
+    (undo) unnotes the hero (:func:`unwatch`, from ``turn.watched``, also kept from the board); the move that
+    brings the block down cannot be taken back;
+  - a quest with ``"fallingBlocks": "hurt"`` (Quest 13) turns every block square into loose ceiling: a hero
+    who steps onto one rolls 1 red die and loses 1 Body on a 4 to 6 (only on a 6 with a helmet worn), every
+    time, and carries on moving (:func:`loose_ceiling`). Nothing falls and nothing blocks; there are no tiles.
+  Neither is found by a search for traps: one is not a trap a hero can spring, the other has no tile to put
+  down. Neither can be jumped or disarmed, since the heroes never know of them as traps.
 
 The trap list lookups (:func:`hqgm.rules.figures.known_traps`, :func:`hqgm.rules.figures.rubble`) live in the
 figures module, because movement and every figure need them.
@@ -51,12 +63,13 @@ from typing import Any, cast
 from .. import dice
 from ..board import cell_key
 from ..roster import has_ability
-from . import Illegal
+from . import Illegal, equipment
 from . import effects as fx_
 from .figures import (
     ORTHOGONAL,
     Blocker,
     The,
+    ally_at,
     blocker_at,
     free_neighbours,
     hero_at,
@@ -93,8 +106,8 @@ def square_trap(state: GameState, quest: Quest, x: int, y: int) -> dict[str, Any
     if key in (state.get("trapsGone") or []):
         return None
     t = _quest_trap(quest, key)
-    if not t or t.get("note") or t.get("kind") not in SQUARE_KINDS:
-        return None
+    if not t or t.get("note") or t.get("kind") not in SQUARE_KINDS or not _searchable(quest, t):
+        return None                 # the two late-quest blocks are handled by on_step itself (issue #40)
     k = known_traps(state).get(key)
     return {"kind": t["kind"], "known": bool(k), "sprung": bool(k and k.get("sprung"))}
 
@@ -118,6 +131,17 @@ def _has_tool_kit(state: GameState, hid: str) -> bool:
     return TOOL_KIT in ((state.get("items") or {}).get(hid) or [])
 
 
+def hurting_blocks(quest: Quest) -> bool:
+    """Quest 13: falling-block squares cost Body instead of falling (``"fallingBlocks": "hurt"``)."""
+    return quest.get("fallingBlocks") == "hurt"
+
+
+def _searchable(quest: Quest, t: QuestTrap) -> bool:
+    """Can a search for traps find this one? Not a self-dropping block (Quest 12's C), nor Quest 13's loose
+    ceiling squares: the heroes cannot spring either, and the book puts no tile down for them."""
+    return not t.get("auto") and not (t.get("kind") == "block" and hurting_blocks(quest))
+
+
 # ----- changing the trap list -----
 
 def _mark(state: GameState, key: str, kind: str, sprung: bool, **extra: Any) -> None:
@@ -138,7 +162,7 @@ def found_by_search(state: GameState, quest: Quest, view: set[str]) -> list[Trap
     gone = set(state.get("trapsGone") or [])
     for t in quest.get("traps") or []:
         key = cell_key(t["x"], t["y"])
-        if key not in view or key in gone or key in known_traps(state):
+        if key not in view or key in gone or key in known_traps(state) or not _searchable(quest, t):
             continue
         if t.get("note"):
             if t["note"] in (state.get("trapsDisarmed") or []):
@@ -247,9 +271,23 @@ def spring(state: GameState, hid: str, key: str, kind: str, how: str,
 
 
 def on_step(state: GameState, quest: Quest, hid: str, fx: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """The hero has just moved onto their square. Spring a live trap there, or fall into a sprung pit."""
+    """The hero has just moved onto their square. Spring a live trap there, or fall into a sprung pit. On one of
+    the late quests' blocks (issue #40): note the hero as having passed a self-dropping block, or roll for loose
+    ceiling."""
     h = state["heroes"][hid]
     turn = state.get("turn") or {}
+    key = cell_key(h["x"], h["y"])
+    qt = _quest_trap(quest, key)
+    if qt and qt.get("kind") == "block" and key not in (state.get("trapsGone") or []) \
+            and key not in known_traps(state):
+        if qt.get("auto"):
+            watch = state.setdefault("trapWatch", {})
+            if hid not in watch.get(key, []):
+                watch[key] = watch.get(key, []) + [hid]
+                turn["watched"] = (turn.get("watched") or []) + [key]     # for unwatch, if the move is undone
+            return None
+        if hurting_blocks(quest):
+            return loose_ceiling(state, hid, fx)
     t = square_trap(state, quest, h["x"], h["y"])
     if not t:
         return None
@@ -264,6 +302,76 @@ def on_step(state: GameState, quest: Quest, hid: str, fx: dict[str, Any] | None 
             end_turn(state)
         return {"trap": "pit", "at": [h["x"], h["y"]], "damage": dmg, "moveEnded": True}
     return spring(state, hid, cell_key(h["x"], h["y"]), t["kind"], "step", fx)
+
+
+def loose_ceiling(state: GameState, hid: str, fx: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Quest 13: the hero stepped onto a falling-block square. 1 red die: 4 to 6 costs 1 Body, only a 6 with a
+    helmet worn. Nothing falls, the move goes on (the book says no more), and the next step onto it rolls again."""
+    h = state["heroes"][hid]
+    turn = state.get("turn") or {}
+    turn["noUndo"] = True
+    helmet = "Helmet" in equipment.armor_pieces(h)
+    roll = dice.roll_red(1)
+    state["dice"] = {"label": "Loose ceiling", "red": roll, "hero": hid}
+    hit = roll[0] >= (6 if helmet else 4)
+    out: dict[str, Any] = {"trap": "loose", "at": [h["x"], h["y"]], "roll": roll, "helmet": helmet}
+    if hit:
+        note(state, fx, "Falling rubble!", f"Stones break loose from the ceiling and strike {the(hid, state)}"
+             f"{', denting the helmet' if helmet else ''}.", hid)
+        out["damage"] = fx_.damage_hero(state, hid, 1, "Falling rubble")
+        if not h.get("alive") and state.get("active") == hid:
+            end_turn(state)
+            out["turnEnded"] = True
+    else:
+        log(state, f"Dust trickles from the ceiling above {the(hid, state)}"
+            f"{', and the helmet turns a falling stone' if helmet and roll[0] >= 4 else ''}.", True)
+        out["damage"] = 0
+    return out
+
+
+def drop_behind(state: GameState, quest: Quest, fx: dict[str, Any] | None = None) -> list[str]:
+    """Quest 12: bring down every self-dropping block (``auto``) that every hero still on the board has passed,
+    once nobody stands on it. It becomes rubble the heroes know about, blocking that way for good. Returns the
+    squares that fell. Run after every action (hqgm.rules.after_change)."""
+    watch = state.get("trapWatch") or {}
+    if not watch:
+        return []
+    fell = []
+    heroes = [hid for hid, h in state["heroes"].items() if h.get("alive")]
+    gone = set(state.get("trapsGone") or [])
+    for t in quest.get("traps") or []:
+        key = cell_key(t["x"], t["y"])
+        if not t.get("auto") or key in gone or key in known_traps(state) or key not in watch:
+            continue
+        if not heroes or any(hid not in watch[key] for hid in heroes):
+            continue                                    # someone has not come past yet
+        if hero_at(state, t["x"], t["y"]) or ally_at(state, t["x"], t["y"]) or key in monster_squares(state):
+            continue                                    # it waits until the square is clear
+        _mark(state, key, "block", True)
+        del watch[key]
+        fell.append(key)
+        if state.get("turn"):
+            state["turn"]["noUndo"] = True              # the move that brought it down cannot be taken back
+        note(state, fx, "The ceiling collapses!", "With a roar the ceiling behind you comes down. Rubble now "
+             "blocks that way back to the stairs for good.", heroes[0])
+        log(state, "A falling block crashes down behind the heroes and seals the passage.", True)
+    if not watch:
+        state.pop("trapWatch", None)
+    return fell
+
+
+def unwatch(state: GameState, hid: str) -> None:
+    """The hero takes the move back (hqgm.rules.intents.undo_move): they have not passed the self-dropping block
+    they stepped onto during it after all."""
+    turn = state.get("turn") or {}
+    watch = state.get("trapWatch") or {}
+    for key in turn.pop("watched", None) or []:
+        if hid in watch.get(key, []):
+            watch[key] = [h for h in watch[key] if h != hid]
+            if not watch[key]:
+                del watch[key]
+    if "trapWatch" in state and not watch:
+        del state["trapWatch"]
 
 
 def left_block(state: GameState, hid: str) -> None:

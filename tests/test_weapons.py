@@ -98,3 +98,15 @@ def test_orcs_bane_against_a_goblin_or_another_sword_against_an_orc_is_one_attac
     s = ranged_state("barbarian", 2, 17, orc("or1", 3, 17), weapons=["Broadsword", "Orc’s Bane"])
     combat.attack(s, "barbarian", "or1", FX, "Broadsword", QUEST)
     assert "again" not in s["turn"]
+
+
+def test_the_spirit_blade_rolls_4_dice_against_undead_and_3_against_anything_else(rig):
+    """Its card: "roll 3 Attack dice, or roll 4 if attacking an undead monster" (cards.json attackVs)."""
+    rig(faces=("white",))
+    zombie = orc("zo9", 2, 17, t="zombie", defend=3)
+    s = ranged_state("barbarian", 1, 17, zombie, weapons=["Broadsword", "Spirit Blade"])
+    combat.attack(s, "barbarian", "zo9", FX, "Spirit Blade", QUEST)
+    assert len(s["fx"]["ev"][0]["atk"]) == 4
+    s = ranged_state("barbarian", 1, 17, orc("or9", 2, 17), weapons=["Broadsword", "Spirit Blade"])
+    combat.attack(s, "barbarian", "or9", FX, "Spirit Blade", QUEST)
+    assert len(s["fx"]["ev"][0]["atk"]) == 3

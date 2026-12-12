@@ -1,7 +1,7 @@
 // board/view.js: Drawing: the dice tray, the board (squares, furniture, traps, doors, figures, the move highlights
 // from S.options) and the side panel with the action buttons.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, rockSet, S, send, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
+import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, rockSet, S, send, shownHero, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
 import { KEYS, markKey } from "./keys.js";
 import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
 import { openHero, openHeroId } from "./hero.js";
@@ -9,7 +9,7 @@ import { openSpells } from "./spells.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
 import { render } from "./main.js";
 import { actionIcon, renderZargonCard, statHtml, sweepBanner } from "./hud.js";
-import { sfx } from "./sfx.js";
+import { throwDice } from "./diceroll.js";
 
 // ---------- Rendering ----------
 const svgNS = "http://www.w3.org/2000/svg";
@@ -36,15 +36,21 @@ function renderDice() {
   // combat roll there would give the result away before the panel's dice land. The exception is a Potion of
   // Battle roll waiting for Reroll or Keep, which only the tray shows.
   box.classList.toggle("combat", !!(d && d.combat) && !(S.turn && S.turn.attackRoll));
-  if (!d) { box.innerHTML = `<span class="label">No roll yet</span><div class="faces"></div>`; return; }
+  if (!d) {
+    box.innerHTML = `<span class="label">No roll yet</span><div class="faces"></div>`;
+    lastDiceSig = null;          // seen: the first roll after this is new and gets thrown (it used to go silent)
+    return;
+  }
   let faces = "";
   if (d.red) faces = d.red.map(n => `<span class="die red">${n}</span>`).join("");
   if (d.combat) faces = d.combat.map(f => faceHtml(f, f===d.mark)).join("");
   if (d.vs && d.vs.length) faces += `<span style="align-self:center;color:var(--ink-dim)">vs</span>` + d.vs.map(f => faceHtml(f, f===d.vsMark)).join("");
   box.innerHTML = `<span class="label">${esc(d.label)}</span><div class="faces">${faces}</div>`;
+  requestAnimationFrame(() => placeTray(box, d.hero));
   const sig = JSON.stringify(d);
-  // A new movement roll rattles (combat dice rattle in the battle panel, fx.js).
-  if (lastDiceSig !== undefined && sig !== lastDiceSig && d.red) sfx("dice", { gain: .8, gap: 150 });
+  // A new red roll (movement, an ally's move, a resist roll) is thrown across the middle of the screen with its
+  // own sounds (diceroll.js); combat dice tumble in the battle panel (fx.js).
+  if (lastDiceSig !== undefined && sig !== lastDiceSig && d.red) throwDice(d.red);
   if (lastDiceSig !== undefined && sig !== lastDiceSig && !reduceMotion()) {
     box.querySelectorAll(".die").forEach((die, i) => {
       const fin = die.innerHTML, red = die.classList.contains("red");
@@ -56,6 +62,18 @@ function renderDice() {
   lastDiceSig = sig;
 }
 let lastDiceSig;
+// In 3D the tray floats beside the hero rail: level with the card of the hero who rolled (game/state.dice.hero;
+// Dave, 12 Dec 2026), so it is plain whose roll it is, and it stays there when the turn passes. A roll by no hero
+// (a monster resisting a spell) goes back to the top.
+function placeTray(box, hid) {
+  if (!document.body.classList.contains("is3d")) { box.style.top = ""; return; }
+  const card = hid && document.querySelector(`.hero[data-hero="${hid}"]`);
+  if (!card) { box.style.top = ""; return; }
+  // The 3D HUD's tray is position: fixed (no offsetParent), so its top is measured from the window.
+  const parent = box.offsetParent;
+  const top = card.getBoundingClientRect().top - (parent ? parent.getBoundingClientRect().top : 0);
+  box.style.top = Math.max(12, Math.round(top)) + "px";
+}
 const FACES = ["skull","skull","skull","white","white","black"];
 function faceInner(f) { return f === "skull" ? "&#9760;" : f === "white" ? shieldSvg("#fff","#222") : shieldSvg("#1b1b1b","#1b1b1b"); }
 const reduceMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
@@ -195,7 +213,7 @@ function renderBoard() {
   }
   // fallen heroes: tipped-over token with a skull badge (cosmetic only, does not block movement)
   for (const id of S.order) {
-    const hh = S.heroes[id]; if (!hh || hh.alive || hh.escaped) continue;     // an escaped hero has left the board
+    const hh = shownHero(id); if (!hh || hh.alive || hh.escaped) continue;    // an escaped hero has left the board
     const cx = (hh.x+.5)*CS, cy = (hh.y+.5)*CS;
     const f = heroFxActive(id, "fall");
     const gg = el("g", { "pointer-events": "none" }, g);
@@ -253,7 +271,7 @@ function renderBoard() {
   // heroes (offset when sharing the stairs)
   const placed = {};
   for (const id of S.order) {
-    const hh = S.heroes[id]; if (!hh.alive) continue;
+    const hh = shownHero(id); if (!hh.alive) continue;
     const k = K(hh.x,hh.y); const n = placed[k] = (placed[k]||0) + 1;
     const off = n > 1 ? [[0,0],[8,-8],[-8,8],[8,8]][n-1] : [0,0];
     const cx = (hh.x+.5)*CS + off[0], cy = (hh.y+.5)*CS + off[1];
@@ -420,7 +438,7 @@ function renderSide() {
 function renderHeroCards() {
   // heroes
   $("heroes").innerHTML = S.order.map(id => {
-    const h = S.heroes[id], hm = HERO_META[id];
+    const h = shownHero(id), hm = HERO_META[id];        // held as they were while a blow still plays (fx.js)
     const hurt = h.alive && h.body <= Math.max(1, Math.floor(h.maxBody / 3));
     const pt = ui.portraits[id] ? `<img alt="" src="${ui.portraits[id]}">` : `<span class="init">${esc(hm.init)}</span>`;
     return `<button type="button" class="hero${S.active===id && S.phase==="heroes"?" active":""}${h.alive?"":h.escaped?" escaped":" dead"}${hurt?" hurt":""}" data-hero="${id}" aria-label="${esc(hm.label)} details" style="--hc:${hm.color}">
