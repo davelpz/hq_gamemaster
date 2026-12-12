@@ -846,7 +846,9 @@ def test_a_hero_turn_and_a_door_from_the_3d_view(page, live_server):
 def test_selecting_and_attacking_a_monster_from_the_3d_view(page, live_server):
     """A monster in reach gets a red ring; clicking its figure selects it for the side panel's attack button."""
     go_3d(page)
-    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 15}}})
+    # The Barbarian stands beside the orc, not south of it: there, between it and the camera, his taller figure
+    # (1.1 squares since #104, the orc 1.05) took the click meant for the orc.
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 4, "y": 14}}})
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [3, 14]})["ok"]
     page.wait_for_function("b3d.state().monsters && b3d.state().monsters.wm1")
     assert page.evaluate("S.options.turn.near").count("wm1") == 1     # next to the Barbarian
