@@ -67,8 +67,9 @@ from . import Illegal, equipment
 from . import effects as fx_
 from .allies import add_ally
 from .combat import attack_now, hero_weapons
-from .figures import The, blocked_squares, furniture_in_place, occupied, the
+from .figures import The, blocked_squares, furniture_in_place, mref, occupied, the
 from .geometry import can_melee
+from .movement import monster_reach, monster_route
 from .reveal import QUEST_MONSTER_FIELDS, find_secret_door, log, reveal_all
 from .schema import GameState, Monster, Note, Quest, QuestEffect
 
@@ -165,12 +166,45 @@ def _attack(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     h = c.state["heroes"].get(hid or "")
     if not m or not h or not h.get("alive"):
         return {"attack": None}
-    if not can_melee(c.state.get("doors") or {}, m["x"], m["y"], h["x"], h["y"]):
+    doors = c.state.get("doors") or {}
+    move_ev = _approach(c, mid, str(hid)) if e.get("approach") else None
+    if not can_melee(doors, m["x"], m["y"], h["x"], h["y"]):
         log(c.state, f"{monster_name(m)} is not next to {the(hid, c.state)}: it comes for them on Zargon's turn.", True)
         return {"attack": None, "note": "not adjacent"}
     if m.get("statue"):
         del m["statue"]                       # it has attacked: from now on it can be harmed
-    return {"attack": hid, **attack_now(c.state, mid, str(hid), c.fx, f"e{c.letter}")}
+    out = attack_now(c.state, mid, str(hid), c.fx, f"e{c.letter}")
+    if move_ev:
+        shown = c.state.get("fx")
+        if shown:
+            shown["ev"].insert(0, move_ev)   # the board shows the step, then the blow
+    return {"attack": hid, **out}
+
+
+def _approach(c: Ctx, mid: str, hid: str) -> dict[str, Any] | None:
+    """``approach``: the monster first steps, within its Move, to the nearest square from which it can attack the
+    hero (Quest 11's gargoyle "springs to life and immediately attacks" whoever opened the chest, wherever in its
+    room they stand). Returns the board's move event, or None when it already stands there or cannot get there."""
+    m, h = c.state["monsters"][mid], c.state["heroes"][hid]
+    doors = c.state.get("doors") or {}
+    if can_melee(doors, m["x"], m["y"], h["x"], h["y"]):
+        return None
+    reach = monster_reach(c.state, c.quest, mid)
+    spots = []
+    for k, d in reach.items():
+        sx, sy = (int(v) for v in k.split(","))
+        if can_melee(doors, sx, sy, h["x"], h["y"]):
+            spots.append((d, sx, sy))
+    if not spots:
+        return None
+    _, tx, ty = min(spots)
+    to = (tx, ty)
+    route = monster_route(c.state, c.quest, mid, to)
+    m["x"], m["y"] = to
+    ev: dict[str, Any] = {"type": "move", "a": mref(m), "to": [m["x"], m["y"]]}
+    if route:
+        ev["path"] = route
+    return ev
 
 
 @effect("revealSecretDoor")

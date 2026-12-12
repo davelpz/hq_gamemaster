@@ -1,0 +1,801 @@
+{
+ "_comment": "Transcribed 11 Dec 2026 from the 2021 Quest Book page 25 (docs/F3649...rulebook.pdf, PDF page 26; text in docs/reference/questbook.md), checked with scripts/quest_check.py and the overlay. The bounty (10/20/30/50 gold a goblin/orc/abomination/Dread warrior) goes to the hero who destroys each (quest bounty, hqgm.rules.campaign). Note B: the gargoyle in the small room behind the secret door (V:5:11) is a sleeping statue; searching the trapped chest wakes it and it steps up to the searcher and attacks at once (trap do: wake, attack with approach); a failed disarm does the same; a disarmed trap tells the hero what it would have done (disarmText). A statue that never woke does not count for killed 'all' (hqgm.rules.ending). Note C: the Dread warrior beside the throne (dw1) carries Orc's Bane, given to whoever kills him. Note A's shield is the armory's Shield card. The win: every monster dead and the heroes back on the stairway, as in Quest 1.",
+ "id": 11,
+ "name": "Bastion of Dread",
+ "goal": "Fight your way in and kill every monster in the Bastion of Dread, then return to the stairway.",
+ "parchment": "Lands to the east have been plagued by marauding orcs and goblins who have allied themselves with Zargon. The King has ordered that a band of worthy heroes should be sent forth to destroy them. The orcs are well-protected in a strong underground fortress known as the Bastion of Dread. They are led by a small group of Dread warriors. You must fight your way in and kill all of the monsters you find. A hero earns a bounty of 10 gold coins for each goblin killed; 20 gold coins for each orc killed; 30 gold coins for each abomination killed; and 50 gold coins for each Dread warrior killed.",
+ "win": {
+  "killed": "all"
+ },
+ "bounty": {
+  "goblin": 10,
+  "orc": 20,
+  "abomination": 30,
+  "dread_warrior": 50
+ },
+ "stairs": {
+  "x": 7,
+  "y": 10
+ },
+ "rock": [
+  "0,0",
+  "0,1",
+  "0,2",
+  "1,0",
+  "1,1",
+  "1,2",
+  "1,3",
+  "10,0",
+  "11,0",
+  "12,0",
+  "12,1",
+  "12,2",
+  "12,3",
+  "12,4",
+  "13,0",
+  "13,1",
+  "13,2",
+  "13,3",
+  "13,4",
+  "13,5",
+  "13,6",
+  "14,0",
+  "14,1",
+  "14,13",
+  "14,14",
+  "14,15",
+  "14,16",
+  "14,17",
+  "14,2",
+  "14,3",
+  "14,4",
+  "14,5",
+  "14,6",
+  "15,0",
+  "15,1",
+  "15,13",
+  "15,14",
+  "15,15",
+  "15,16",
+  "15,17",
+  "15,2",
+  "15,3",
+  "15,4",
+  "15,5",
+  "15,6",
+  "16,0",
+  "16,1",
+  "16,13",
+  "16,14",
+  "16,15",
+  "16,16",
+  "16,17",
+  "16,2",
+  "16,3",
+  "16,4",
+  "16,5",
+  "16,6",
+  "16,7",
+  "17,0",
+  "17,1",
+  "17,13",
+  "17,14",
+  "17,15",
+  "17,16",
+  "17,17",
+  "17,2",
+  "17,3",
+  "17,4",
+  "17,5",
+  "17,6",
+  "17,7",
+  "17,8",
+  "18,0",
+  "18,1",
+  "18,2",
+  "18,3",
+  "18,4",
+  "18,5",
+  "18,6",
+  "18,7",
+  "18,8",
+  "19,0",
+  "19,1",
+  "19,2",
+  "19,3",
+  "19,4",
+  "19,5",
+  "19,6",
+  "19,7",
+  "19,8",
+  "2,0",
+  "2,1",
+  "2,2",
+  "2,3",
+  "20,0",
+  "20,1",
+  "20,2",
+  "20,3",
+  "20,4",
+  "20,5",
+  "20,6",
+  "20,7",
+  "20,8",
+  "21,0",
+  "21,1",
+  "21,10",
+  "21,11",
+  "21,12",
+  "21,13",
+  "21,2",
+  "21,3",
+  "21,4",
+  "21,5",
+  "21,6",
+  "21,7",
+  "21,8",
+  "22,0",
+  "22,1",
+  "22,10",
+  "22,11",
+  "22,12",
+  "22,13",
+  "22,2",
+  "22,3",
+  "22,4",
+  "22,5",
+  "22,6",
+  "22,7",
+  "22,8",
+  "23,0",
+  "23,1",
+  "23,10",
+  "23,11",
+  "23,12",
+  "23,13",
+  "23,2",
+  "23,3",
+  "23,4",
+  "23,5",
+  "23,6",
+  "23,7",
+  "23,8",
+  "24,0",
+  "24,1",
+  "24,10",
+  "24,11",
+  "24,12",
+  "24,13",
+  "24,2",
+  "24,3",
+  "24,4",
+  "24,5",
+  "24,6",
+  "24,7",
+  "24,8",
+  "25,0",
+  "25,1",
+  "25,2",
+  "25,3",
+  "25,4",
+  "25,5",
+  "25,6",
+  "25,7",
+  "3,0",
+  "3,1",
+  "3,2",
+  "3,3",
+  "4,0",
+  "4,1",
+  "4,2",
+  "4,3",
+  "5,0",
+  "5,1",
+  "5,2",
+  "5,3",
+  "6,0",
+  "6,1",
+  "6,2",
+  "6,3",
+  "7,0",
+  "7,1",
+  "7,2",
+  "7,3",
+  "8,0",
+  "8,1",
+  "8,2",
+  "8,3",
+  "9,0"
+ ],
+ "doors": [
+  {
+   "x": 1,
+   "y": 5,
+   "d": "V",
+   "key": "V:1:5"
+  },
+  {
+   "x": 9,
+   "y": 4,
+   "d": "V",
+   "key": "V:9:4"
+  },
+  {
+   "x": 9,
+   "y": 6,
+   "d": "H",
+   "key": "H:9:6"
+  },
+  {
+   "x": 5,
+   "y": 7,
+   "d": "V",
+   "key": "V:5:7"
+  },
+  {
+   "x": 11,
+   "y": 7,
+   "d": "H",
+   "key": "H:11:7"
+  },
+  {
+   "x": 10,
+   "y": 8,
+   "d": "V",
+   "key": "V:10:8"
+  },
+  {
+   "x": 2,
+   "y": 10,
+   "d": "H",
+   "key": "H:2:10"
+  },
+  {
+   "x": 13,
+   "y": 12,
+   "d": "H",
+   "key": "H:13:12"
+  },
+  {
+   "x": 18,
+   "y": 10,
+   "d": "H",
+   "key": "H:18:10"
+  },
+  {
+   "x": 7,
+   "y": 13,
+   "d": "H",
+   "key": "H:7:13"
+  },
+  {
+   "x": 5,
+   "y": 16,
+   "d": "V",
+   "key": "V:5:16"
+  },
+  {
+   "x": 9,
+   "y": 16,
+   "d": "V",
+   "key": "V:9:16"
+  },
+  {
+   "x": 2,
+   "y": 18,
+   "d": "H",
+   "key": "H:2:18"
+  },
+  {
+   "x": 19,
+   "y": 18,
+   "d": "H",
+   "key": "H:19:18"
+  },
+  {
+   "x": 22,
+   "y": 18,
+   "d": "H",
+   "key": "H:22:18"
+  },
+  {
+   "x": 25,
+   "y": 15,
+   "d": "V",
+   "key": "V:25:15"
+  }
+ ],
+ "secretDoors": [
+  {
+   "x": 5,
+   "y": 11,
+   "d": "V",
+   "key": "V:5:11"
+  }
+ ],
+ "blocked": [
+  {
+   "id": "b1",
+   "x": 0,
+   "y": 3
+  },
+  {
+   "id": "b2",
+   "x": 1,
+   "y": 9
+  },
+  {
+   "id": "b3",
+   "x": 9,
+   "y": 7
+  },
+  {
+   "id": "b4",
+   "x": 12,
+   "y": 5
+  },
+  {
+   "id": "b5",
+   "x": 12,
+   "y": 6
+  },
+  {
+   "id": "b6",
+   "x": 16,
+   "y": 8
+  },
+  {
+   "id": "b7",
+   "x": 25,
+   "y": 8
+  },
+  {
+   "id": "b8",
+   "x": 12,
+   "y": 16
+  },
+  {
+   "id": "b9",
+   "x": 13,
+   "y": 16
+  }
+ ],
+ "furniture": [
+  {
+   "id": "f1",
+   "t": "rack",
+   "x": 9,
+   "y": 1,
+   "w": 3,
+   "h": 2
+  },
+  {
+   "id": "f2",
+   "t": "bookcase",
+   "x": 4,
+   "y": 4,
+   "w": 1,
+   "h": 3
+  },
+  {
+   "id": "f3",
+   "t": "table",
+   "x": 5,
+   "y": 4,
+   "w": 3,
+   "h": 2
+  },
+  {
+   "id": "f4",
+   "t": "table",
+   "x": 12,
+   "y": 8,
+   "w": 2,
+   "h": 3
+  },
+  {
+   "id": "f5",
+   "t": "throne",
+   "x": 15,
+   "y": 9,
+   "w": 1,
+   "h": 1
+  },
+  {
+   "id": "f6",
+   "t": "alchemists_bench",
+   "x": 1,
+   "y": 12,
+   "w": 3,
+   "h": 2
+  },
+  {
+   "id": "f7",
+   "t": "chest",
+   "x": 5,
+   "y": 10,
+   "w": 1,
+   "h": 1,
+   "note": "B"
+  },
+  {
+   "id": "f8",
+   "t": "cupboard",
+   "x": 20,
+   "y": 10,
+   "w": 1,
+   "h": 3
+  },
+  {
+   "id": "f9",
+   "t": "fireplace",
+   "x": 9,
+   "y": 13,
+   "w": 3,
+   "h": 1
+  },
+  {
+   "id": "f10",
+   "t": "weapons_rack",
+   "x": 18,
+   "y": 14,
+   "w": 1,
+   "h": 3,
+   "note": "A"
+  }
+ ],
+ "monsters": [
+  {
+   "id": "dw1",
+   "t": "dread_warrior",
+   "x": 14,
+   "y": 9,
+   "move": 7,
+   "attack": 4,
+   "defend": 4,
+   "body": 3,
+   "mind": 3
+  },
+  {
+   "id": "dw2",
+   "t": "dread_warrior",
+   "x": 2,
+   "y": 11,
+   "move": 7,
+   "attack": 4,
+   "defend": 4,
+   "body": 3,
+   "mind": 3
+  },
+  {
+   "id": "dw3",
+   "t": "dread_warrior",
+   "x": 18,
+   "y": 11,
+   "move": 7,
+   "attack": 4,
+   "defend": 4,
+   "body": 3,
+   "mind": 3
+  },
+  {
+   "id": "dw4",
+   "t": "dread_warrior",
+   "x": 19,
+   "y": 15,
+   "move": 7,
+   "attack": 4,
+   "defend": 4,
+   "body": 3,
+   "mind": 3
+  },
+  {
+   "id": "ga1",
+   "t": "gargoyle",
+   "x": 5,
+   "y": 12,
+   "move": 6,
+   "attack": 4,
+   "defend": 5,
+   "body": 3,
+   "mind": 4,
+   "statue": "asleep"
+  },
+  {
+   "id": "ab1",
+   "t": "abomination",
+   "x": 3,
+   "y": 7,
+   "move": 6,
+   "attack": 3,
+   "defend": 3,
+   "body": 2,
+   "mind": 3
+  },
+  {
+   "id": "ab2",
+   "t": "abomination",
+   "x": 7,
+   "y": 6,
+   "move": 6,
+   "attack": 3,
+   "defend": 3,
+   "body": 2,
+   "mind": 3
+  },
+  {
+   "id": "or1",
+   "t": "orc",
+   "x": 10,
+   "y": 3,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or2",
+   "t": "orc",
+   "x": 14,
+   "y": 8,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or3",
+   "t": "orc",
+   "x": 14,
+   "y": 10,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or4",
+   "t": "orc",
+   "x": 11,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or5",
+   "t": "orc",
+   "x": 20,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or6",
+   "t": "orc",
+   "x": 22,
+   "y": 15,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "or7",
+   "t": "orc",
+   "x": 23,
+   "y": 16,
+   "move": 8,
+   "attack": 3,
+   "defend": 2,
+   "body": 1,
+   "mind": 2
+  },
+  {
+   "id": "go1",
+   "t": "goblin",
+   "x": 13,
+   "y": 7,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go2",
+   "t": "goblin",
+   "x": 14,
+   "y": 11,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go3",
+   "t": "goblin",
+   "x": 6,
+   "y": 15,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go4",
+   "t": "goblin",
+   "x": 7,
+   "y": 15,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go5",
+   "t": "goblin",
+   "x": 10,
+   "y": 15,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go6",
+   "t": "goblin",
+   "x": 10,
+   "y": 16,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go7",
+   "t": "goblin",
+   "x": 10,
+   "y": 17,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go8",
+   "t": "goblin",
+   "x": 12,
+   "y": 17,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  },
+  {
+   "id": "go9",
+   "t": "goblin",
+   "x": 13,
+   "y": 17,
+   "move": 10,
+   "attack": 2,
+   "defend": 1,
+   "body": 1,
+   "mind": 1
+  }
+ ],
+ "letters": {
+  "A": [
+   19,
+   14
+  ],
+  "B": [
+   6,
+   11
+  ],
+  "C": [
+   15,
+   10
+  ]
+ },
+ "notes": {
+  "A": {
+   "kind": "treasure",
+   "once": true,
+   "gold": 0,
+   "items": [
+    "Shield"
+   ],
+   "text": "This is the armory. Among the racks you find a shield exactly like the one sold in the armory. All the other weapons here are unusable."
+  },
+  "B": {
+   "kind": "treasure",
+   "once": true,
+   "gold": 0,
+   "text": "The chest holds nothing: it was only bait for the trap.",
+   "trap": {
+    "text": "As the chest's lid lifts, the stone gargoyle springs to life!",
+    "disarmText": "Inside the lock you find a hidden catch linked to the gargoyle. Had you opened the chest without disarming it, the statue would have sprung to life and attacked at once.",
+    "do": [
+     {
+      "do": "wake",
+      "monster": "ga1"
+     },
+     {
+      "do": "attack",
+      "monster": "ga1",
+      "hero": "searcher",
+      "approach": true
+     }
+    ]
+   }
+  },
+  "C": {
+   "kind": "event",
+   "when": {
+    "killed": [
+     "dw1"
+    ]
+   },
+   "text": "This Dread warrior has a magic sword. Whoever kills the Dread warrior may take the sword as a prize: the artifact Orc's Bane.",
+   "do": [
+    {
+     "do": "give",
+     "item": "Orc’s Bane",
+     "to": "killer",
+     "monster": "dw1"
+    },
+    {
+     "do": "scroll",
+     "title": "Orc's Bane",
+     "text": "The Dread warrior falls. His sword, Orc's Bane, is the victor's prize."
+    }
+   ]
+  }
+ },
+ "traps": [
+  {
+   "x": 9,
+   "y": 12,
+   "kind": "pit"
+  },
+  {
+   "x": 12,
+   "y": 13,
+   "kind": "pit"
+  },
+  {
+   "x": 13,
+   "y": 13,
+   "kind": "pit"
+  },
+  {
+   "x": 25,
+   "y": 18,
+   "kind": "pit"
+  },
+  {
+   "x": 5,
+   "y": 10,
+   "kind": "chest",
+   "note": "B"
+  }
+ ],
+ "wandering": "abomination"
+}

@@ -336,7 +336,10 @@ def search_refusal(state: GameState, hid: str, kind: str,
     (which grey the button out with the same words), so the two never disagree (Dave, 9 Dec 2026: since
     searches resolve on the server nothing checked this; Claude used to, as game master)."""
     h = state["heroes"][hid]
-    monsters = list((state.get("monsters") or {}).values())
+    # A statue still asleep (Quests 5 and 11: "appears to be a stone statue") is not a monster to the heroes
+    # until it wakes, so it does not stop a search. In Quest 11 it must not: searching the chest beside it is
+    # what wakes it (Dave, 11 Dec 2026: no search was offered in that room).
+    monsters = [m for m in (state.get("monsters") or {}).values() if m.get("statue") != "asleep"]
     if kind == "treasure":
         room = reg(h["x"], h["y"])
         if not room:

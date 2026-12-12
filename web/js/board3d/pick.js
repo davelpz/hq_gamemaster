@@ -77,7 +77,7 @@ function buildMarks() {
   clear(marks);
   reach = new Map(); reachInfo = null; pathGroup = null;
   const to = ctx.interactive && S && S.options && S.options.turn;
-  const near = new Set(to && !(S.turn || {}).actionDone ? to.near || [] : []);
+  const near = new Set(to && (!(S.turn || {}).actionDone || to.again) ? to.near || [] : []);   // to.again: Orc's Bane
   for (const m of Object.values((S && S.monsters) || {})) {
     const mat = ctx.selected === m.id ? MK.sel : near.has(m.id) ? MK.near : null;
     if (!mat) continue;

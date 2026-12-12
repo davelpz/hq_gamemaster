@@ -155,7 +155,7 @@
      "text": "Armor—This magical suit of plate mail gives you 2 extra Defend dice. Unlike normal plate mail, this mysterious, ultralight metal armor does not slow down its wearer. May be combined with the helmet and/or shield. May not be used by the wizard."},
     {"name": "Spirit Blade", "slot": "weapon", "attack": 3, "notFor": ["wizard"], "questOnly": false, "year": 2021,
      "text": "Weapon—This magical broadsword has an eerie handle of carved bone. When using it, roll 3 Attack dice, or roll 4 if attacking an undead monster (skeleton, zombie, or mummy). May not be used by the wizard."},
-    {"name": "Orc’s Bane", "slot": "weapon", "attack": 2, "notFor": ["wizard"], "questOnly": false, "year": 2021,
+    {"name": "Orc’s Bane", "slot": "weapon", "attack": 2, "twiceVs": "orc", "notFor": ["wizard"], "questOnly": false, "year": 2021,
      "text": "Weapon—When using this magical shortsword, you roll 2 Attack die. You may attack twice if attacking an orc. May not be used by the wizard."},
     {"name": "Ring of Return", "slot": "misc", "notFor": [], "questOnly": false, "year": 2021,
      "text": "When invoked, this magical ring returns all heroes that the ring wearer can see to the starting point of the quest. It can only be used once."},

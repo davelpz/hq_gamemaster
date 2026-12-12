@@ -290,7 +290,8 @@ Same as the artifact's `zargon/questN`, plus quest notes so Claude no longer nee
 // goes back into the quest map there, hidden until seen; in a room already revealed it appears at once.
 ```
 
-`kind` is `treasure` (optional `gold`, `items`, `once`, and `trap` {damage, poison, text}: a trapped chest that
+`kind` is `treasure` (optional `gold`, `items`, `once`, and `trap` {damage, poison, text, and optional `do` effects instead of damage and `disarmText` told to the hero who
+disarms it}: a trapped chest that
 springs on the first search unless the trap was disarmed, listed in `game/state.trapsDisarmed`), `event` (a
 scripted moment, see "Quest events" below; Quest 2's alarm), `rule` (a room rule with nothing else, such as
 `noTreasure` in Quest 6's cell), `carry` (furniture the heroes can pick up and carry, with
@@ -305,7 +306,7 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | Field | Values | Quests |
 |---|---|---|
 | `when` | `{"door": key}`, `{"revealed": letter}`, `{"enter": letter}`, `{"killed": [ids]}` | 2, 5, 6, 11, 12, 14 |
-| `do` effects | `revealAll` (`openDoors`), `scroll` (`title`, `text`), `addAlly` (`ally` with `color`, `init`), `placeMonster` (`monster`), `wake`, `attack` (`monster`, `hero`), `revealSecretDoor` (`door`), `moveFurniture` (`furniture`, `to`: [x, y] squares in order; the first free one), `give` (`item`, `to`: killer / searcher / hero id, `monster`), `findEquipment` (the taken equipment is in this note's room), `stone` (`turns`: the hero it concerns is a stone statue for that many of their own turns) | 2, 5, 6, 7, 11, 12, 14 |
+| `do` effects | `revealAll` (`openDoors`), `scroll` (`title`, `text`), `addAlly` (`ally` with `color`, `init`), `placeMonster` (`monster`), `wake`, `attack` (`monster`, `hero`, `approach`: it first steps within its Move to the hero), `revealSecretDoor` (`door`), `moveFurniture` (`furniture`, `to`: [x, y] squares in order; the first free one), `give` (`item`, `to`: killer / searcher / hero id, `monster`), `findEquipment` (the taken equipment is in this note's room), `stone` (`turns`: the hero it concerns is a stone statue for that many of their own turns) | 2, 5, 6, 7, 11, 12, 14 |
 | note `noTreasure` | a treasure search in that room is refused | 2, 6 |
 | treasure `requires` | `{"killed": [ids]}`: nothing is found until they are dead | 7, 10 |
 | treasure `do`, trap `do` | effects after a treasure search; a chest trap that runs effects instead of hurting | 5, 11 |
@@ -317,7 +318,7 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | quest `start` | `[[x, y], ...]` in party order instead of the stairway | 6, 9 |
 | quest `wandering: null` + `wanderingText` | no wandering monster, a line of text instead | 10 |
 | quest `reward` (issue #39) | one or a list of `{"gold": n, "split": true?, "title": "...", "when": "won" or {"killed": [ids]}, "condition": "..."}`, paid by `end_quest` to the surviving heroes (`split` divides the gold, rounded down; a title goes into the campaign hero's `titles`) | 2, 3, 4, 7, 8, 12, 14 |
-| quest `win` (issue #38) | one condition or a list (any one): `killed` (ids or "all"), `carried` (an item a hero holds), `carrying` (`{"item", "count"}`), `allyHome` (ally id), `home` (default true: every hero on the board is on the stairway). The server keeps `game/state.questOver` and `go` tells Claude to end the quest (`hqgm/rules/ending.py`) | 1 to 5, all later quests |
+| quest `win` (issue #38) | one condition or a list (any one): `killed` (ids or "all", which leaves out a statue still asleep), `carried` (an item a hero holds), `carrying` (`{"item", "count"}`), `allyHome` (ally id), `home` (default true: every hero on the board is on the stairway). The server keeps `game/state.questOver` and `go` tells Claude to end the quest (`hqgm/rules/ending.py`) | 1 to 5, all later quests |
 | quest `equipmentTaken` (issue #41) | `{"attack": 1, "defend": 2}`: every hero starts robbed (kit in `heroes[id].taken`), with those dice, no items and no spells; after a `findEquipment` note each hero collects theirs on standing in that room (`game/state.equipmentRoom`, `hqgm/rules/equipment.py`) | 6 |
 | quest `questItems` (issue #43) | `{"Flask of Purple Liquid": {"do": [effects]}}`: items that are not cards, given by a note's `give`; using one runs its `do` list for that hero (`hqgm/rules/items.py`). The list stays in the quest file, so the players learn what it does only by using it | 7 |
 | quest `escape` (issue #38) | true: a hero who steps onto the stairway leaves the board (`escaped`), a survivor at the end | 6, 9, 10 |

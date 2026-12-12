@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import cards, dice
-from ..roster import monster_name
+from ..roster import has_tag, monster_name
 from . import Illegal, fx_rev
 from . import effects as fx_
 from .allies import fall as ally_fall
@@ -129,6 +129,11 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
     return dice_n, ranged
 
 
+def _a(word: str) -> str:
+    """"an orc", "a goblin": a monster tag in a sentence."""
+    return ("an " if word[:1] in "aeiou" else "a ") + word.replace("_", " ")
+
+
 def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str | None = None,
            quest: Quest | None = None) -> None:
     """``hid`` (the active hero, already checked by the caller) attacks monster ``mid``.
@@ -144,9 +149,17 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     attack resolves at once, exactly as before.
     """
     turn = state["turn"]
-    if turn.get("actionDone"):
-        raise Illegal("You have already taken your action this turn.")
     h = state["heroes"][hid]
+    again = turn.get("again") if turn.get("actionDone") else None
+    if turn.get("actionDone") and not again:
+        raise Illegal("You have already taken your action this turn.")
+    if again:
+        # The second attack a weapon gives (Orc's Bane: "You may attack twice if attacking an orc"): with that
+        # weapon, at a monster of that kind.
+        tm = (state.get("monsters") or {}).get(mid)
+        used = weapon if weapon is not None else h.get("weapon")
+        if not tm or not has_tag(tm["t"], again["vs"]) or used != again["weapon"]:
+            raise Illegal(f"The second attack must be with {again['weapon']}, at {_a(again['vs'])}.")
     if h.get("mineGold"):
         raise Illegal("Carrying the mine's gold, a hero may not attack. Put it down first (it vanishes).")
     m = (state.get("monsters") or {}).get(mid)
@@ -173,6 +186,9 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     if fx_.has(h, "fear"):
         n_dice = 1                                           # Fear: only 1 Attack die
     atk = dice.roll_combat(n_dice)
+    if again:
+        del turn["again"]
+        turn["twiceUsed"] = True             # one second attack a turn
     if bonus:
         del h["bonusAttack"]
         log(state, f"{label(hid, state)} rolls {bonus} extra dice from Courage.", True)
@@ -252,8 +268,16 @@ def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: di
     if fx_.remove(h, "extraAttack"):
         # Heroic Brew: this attack does not use up the action, so the hero may attack once more.
         log(state, f"Heroic Brew: {the(hid, state)} may attack again.", True)
-    else:
-        finish_action(state)
+        return
+    finish_action(state)
+    turn = state["turn"]
+    vs = _weapon_card(h.get("weapon") or FISTS).get("twiceVs")
+    if vs and has_tag(m["t"], vs) and not turn.get("twiceUsed") and not turn.get("again"):
+        # A weapon that attacks twice against one kind of monster (Orc's Bane against orcs, Dave, 11 Dec 2026):
+        # the action is taken, so the hero cannot search or cast as well, but one more attack with the same
+        # weapon at a monster of that kind is allowed (:func:`attack`, and the board's options).
+        turn["again"] = {"vs": vs, "weapon": str(h["weapon"])}
+        log(state, f"{h['weapon']}: {the(hid, state)} may attack {_a(vs)} again.", True)
 
 
 def attack_now(state: GameState, mid: str, hid: str, fx: dict[str, Any], tag: str = "w") -> dict[str, Any]:

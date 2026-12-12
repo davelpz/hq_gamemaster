@@ -315,6 +315,15 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
     out["attacks"] = {mid: opts for mid, m in (state.get("monsters") or {}).items() if (opts := attacks(state, h, m))}
     if h.get("mineGold"):
         out["attacks"] = {}                    # Quest 10: no attacking while carrying the mine's gold
+    # The second attack a weapon gives (Orc's Bane against an orc, hqgm.rules.combat): the action is taken, but
+    # the board still offers that weapon against monsters of that kind. "again" tells it so.
+    again = turn.get("again") if turn.get("actionDone") else None
+    out["again"] = again
+    if again:
+        mons = state.get("monsters") or {}
+        out["attacks"] = {mid: [o for o in opts if o["weapon"] == again["weapon"]]
+                          for mid, opts in out["attacks"].items() if roster.has_tag(mons[mid]["t"], again["vs"])}
+        out["attacks"] = {mid: opts for mid, opts in out["attacks"].items() if opts}
     # Every monster the hero can attack now (a crossbow or a thrown dagger reaches past the sword in hand), so
     # the board rings them all and picks the target when there is only one (Dave, 3 Dec 2026: the Dwarf's
     # crossbow shot did not show, because only monsters next to him were marked).

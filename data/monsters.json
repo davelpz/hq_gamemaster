@@ -4,7 +4,7 @@
     {"id": "goblin",        "name": "Goblin",        "abbr": "Go", "move": 10, "attack": 2, "defend": 1, "body": 1, "mind": 1, "tags": []},
     {"id": "skeleton",      "name": "Skeleton",      "abbr": "Sk", "move": 6,  "attack": 2, "defend": 2, "body": 1, "mind": 0, "tags": ["undead"]},
     {"id": "zombie",        "name": "Zombie",        "abbr": "Zo", "move": 5,  "attack": 2, "defend": 3, "body": 1, "mind": 0, "tags": ["undead"]},
-    {"id": "orc",           "name": "Orc",           "abbr": "Or", "move": 8,  "attack": 3, "defend": 2, "body": 1, "mind": 2, "tags": []},
+    {"id": "orc",           "name": "Orc",           "abbr": "Or", "move": 8,  "attack": 3, "defend": 2, "body": 1, "mind": 2, "tags": ["orc"]},
     {"id": "abomination",   "name": "Abomination",   "abbr": "Ab", "move": 6,  "attack": 3, "defend": 3, "body": 2, "mind": 3, "tags": []},
     {"id": "mummy",         "name": "Mummy",         "abbr": "Mu", "move": 4,  "attack": 3, "defend": 4, "body": 2, "mind": 0, "tags": ["undead"]},
     {"id": "dread_warrior", "name": "Dread Warrior", "abbr": "DW", "move": 7,  "attack": 4, "defend": 4, "body": 3, "mind": 3, "tags": []},

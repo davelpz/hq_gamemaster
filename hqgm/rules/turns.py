@@ -88,10 +88,14 @@ def end_turn(state: GameState) -> None:
         fresh_turn(state, nxt)
         log(state, f"{label(nxt, state)}'s turn.")
         _turn_begins(state, nxt)
-    elif not state.get("monsters") and not state.get("requests") and not state.get("pending"):
-        # Nothing on the board for Zargon to move: skip his turn without a round trip to Claude.
+    elif not awake(state) and not state.get("requests") and not state.get("pending"):
+        # Nothing on the board for Zargon to move: skip his turn without a round trip to Claude. A statue still
+        # asleep (Quests 5 and 11) cannot act until something wakes it, so it does not count (Dave, 11 Dec 2026:
+        # with only Quest 11's gargoyle on the board, every round asked for "go" and Claude had nothing to do).
+        # The words give nothing away about the statue.
         state["turn"] = None  # type: ignore[typeddict-item]  # null between hero turns (schema.GameState.turn)
-        log(state, "No monsters on the board. Zargon's turn passes.")
+        log(state, "Nothing stirs. Zargon's turn passes." if state.get("monsters")
+            else "No monsters on the board. Zargon's turn passes.")
         state["dice"] = None
         start_round(state)
     else:
@@ -100,6 +104,11 @@ def end_turn(state: GameState) -> None:
         state["zargonDone"] = False
         state["turn"] = None  # type: ignore[typeddict-item]  # null between hero turns (schema.GameState.turn)
         log(state, "The heroes have moved. Zargon's turn.")
+
+
+def awake(state: GameState) -> list[str]:
+    """The monsters on the board that can act on Zargon's turn: all but a statue still asleep."""
+    return [mid for mid, m in (state.get("monsters") or {}).items() if m.get("statue") != "asleep"]
 
 
 def settle(state: GameState) -> bool:
