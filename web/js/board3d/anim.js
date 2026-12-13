@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { FIGURE_MODELS, pace, reducedMotion, S, scene, wake } from "./core.js";
 import { M } from "./materials.js";
 import { models } from "./models.js";
-import { figureKey, towardNearestHero } from "./figures.js";
+import { aims, figureKey, towardNearestHero } from "./figures.js";
 import { proxyMat } from "./pick.js";
 import { build } from "./board3d.js";
 
@@ -125,9 +125,23 @@ function applyAnims(now) {
 function effect(obj, dur, step, end) { scene.add(obj); effects.push({ obj, t0: performance.now(), dur, step, end }); wake(); }
 
 // ---- The combat effects (fx.js calls these through the page, at the same moments as its 2D ones) ----
+// A monster in a battle turns to the one it fights, attacker or defender, at once and for as long as they stay
+// next to it (figures.js aims). Heroes keep the facing the player gave them.
+function aim(a, d) {
+  if (!a || !d) return;
+  for (const [m, o] of [[a, d], [d, a]]) {
+    if (m.k !== "m" || o.k === "m") continue;
+    aims[m.id] = { k: o.k, id: o.id };
+    const g = figGroups.get("m:" + m.id), model = g && g.getObjectByName("model");
+    if (!model) continue;
+    model.rotation.y = g.userData.rot0 = Math.atan2(o.x - m.x, o.y - m.y);
+    wake();
+  }
+}
 const refKey = w => (w.k === "h" ? "h:" : w.k === "a" ? "a:" : "m:") + w.id;
 // The attacker steps toward the defender and back (a shot or a throw has no lunge: see shot).
 function lunge(a, d) {
+  aim(a, d);
   if (!a || !d || a.ranged || reducedMotion()) return;
   const dx = d.x - a.x, dy = d.y - a.y, len = Math.hypot(dx, dy) || 1;
   anims.set(refKey(a), { kind: "lunge", dir: [dx / len, dy / len], t0: performance.now(), dur: pace(520) });
@@ -135,6 +149,7 @@ function lunge(a, d) {
 }
 // A bolt or a thrown blade flies from the attacker to the defender.
 function shot(a, d) {
+  aim(a, d);
   if (!a || !d) return;
   const from = new THREE.Vector3(a.x + .5, .7, a.y + .5), to = new THREE.Vector3(d.x + .5, .6, d.y + .5);
   const bolt = new THREE.Mesh(new THREE.BoxGeometry(.04, .04, .42), new THREE.MeshBasicMaterial({ color: "#f4e2b0" }));
@@ -222,4 +237,4 @@ function move(e) {
   return dur;
 }
 
-export { anims, applyAnims, burst, checkFalls, effect, effects, figGroups, flash, float, lunge, move, shot, startGlides, toppling, track };
+export { aim, anims, applyAnims, burst, checkFalls, effect, effects, figGroups, flash, float, lunge, move, shot, startGlides, toppling, track };

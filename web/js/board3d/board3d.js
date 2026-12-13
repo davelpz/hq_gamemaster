@@ -76,7 +76,7 @@ import { buildDungeon, loadPainted, painted, updateCutaway } from "./dungeon.js"
 import { addFigures, modelFigs, standees, turnActive, updateModels, updateStandees } from "./figures.js";
 import { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
 import { fogEdgeCount } from "./reveal.js";
-import { anims, applyAnims, burst, checkFalls, effects, figGroups, flash, float, lunge, move, shot, startGlides } from "./anim.js";
+import { aim, anims, applyAnims, burst, checkFalls, effects, figGroups, flash, float, lunge, move, shot, startGlides } from "./anim.js";
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
 import { portrait } from "./portraits.js";
 
@@ -224,6 +224,6 @@ const debug = {
 };
 
 // The combat and movement effects, for the page's fx (js/board/fx.js through view3d.js).
-const fx = { burst, flash, float, lunge, move, shake, shot, watch };
+const fx = { aim, burst, flash, float, lunge, move, shake, shot, watch };
 
 export { build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };

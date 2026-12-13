@@ -95,9 +95,10 @@ function addFigures() {
     const mm = MON[m.t] || { abbr: "?" };
     const key = figureKey(m);
     if (opt.fig === "model" && models[key]) {
-      // A monster has no facing in game/state: it turns to the nearest living hero.
+      // A monster has no facing in game/state: it turns to the one it last fought, while that one stands next to
+      // it, else to the nearest living hero.
       const g = modelFigure(key, m.x + .5, m.y + .5, null);
-      g.getObjectByName("model").rotation.y = towardNearestHero(m.x, m.y);
+      g.getObjectByName("model").rotation.y = monsterFacing(m);
       track("m:" + m.id, g);
       if (m.ghost) continue;
       if (m.name || m.maxBody > 1) {
@@ -220,6 +221,21 @@ function towardNearestMonster(x, y, mons) {
   return best ? Math.atan2(best.x - x, best.y - y) : null;
 }
 // The model rotation (about y) that turns a figure on square (x, y) to the nearest living hero; south if none.
+// Who each monster last fought (monster id -> {k: "h"|"a", id}), set by anim.js aim when a battle plays: it keeps
+// facing that hero or ally while they stand next to it (Dave, 12 Dec 2026: a zombie beside two heroes faced the
+// nearer one while it attacked the other).
+const aims = {};
+function foe(ref) {
+  if (!ref) return null;
+  const f = ref.k === "a" ? (S.allies || {})[ref.id] : (S.heroes || {})[ref.id];
+  return f && f.alive !== false && f.x != null ? f : null;
+}
+function monsterFacing(m) {
+  const f = foe(aims[m.id]);
+  if (f && Math.max(Math.abs(f.x - m.x), Math.abs(f.y - m.y)) <= 1) return Math.atan2(f.x - m.x, f.y - m.y);
+  return towardNearestHero(m.x, m.y);
+}
+
 function towardNearestHero(x, y) {
   let best = null, bd = Infinity;
   for (const h of Object.values(S.heroes || {})) {
@@ -307,4 +323,4 @@ function turnActive() {
   build(false);
 }
 
-export { addFigures, figureKey, modelFigs, standees, towardNearestHero, turnActive, updateModels, updateStandees };
+export { addFigures, aims, figureKey, modelFigs, standees, towardNearestHero, turnActive, updateModels, updateStandees };
