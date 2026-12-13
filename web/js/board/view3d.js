@@ -107,6 +107,7 @@ function render3d() { if (view && mode === "3d" && S) { view.update(shownState()
 // when the monster has walked its route, so fx.js plays Zargon's turn one monster at a time.
 const on3d = () => !!view && mode === "3d";
 const fx3d = {
+  aim: (a, d) => { if (on3d()) view.fx.aim(a, d); },
   lunge: (a, d) => { if (on3d()) view.fx.lunge(a, d); },
   shot: (a, d) => { if (on3d()) view.fx.shot(a, d); },
   flash: (x, y, c) => { if (on3d()) view.fx.flash(x, y, c); },

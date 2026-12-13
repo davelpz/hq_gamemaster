@@ -225,6 +225,7 @@ async function playFx(e) {
     await fx3d.move(e);
     return;
   }
+  fx3d.aim(e.a, e.d);                    // in 3D a monster in this battle turns to the one it fights, now
   const box = $("cbx"); let skipped = false; const isSkipped = () => skipped;
   box.onclick = () => { skipped = true; if (fxSkip) fxSkip(); };
   const A = fxWho(e.a), D = fxWho(e.d);

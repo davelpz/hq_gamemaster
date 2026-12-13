@@ -320,6 +320,9 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
   told in a scroll, hit or miss, and no longer replaces the movement roll in the dice tray; a loose-ceiling square
   a hero has stepped onto is marked on the floor (`game/state.looseCeiling`: cracks and stones, not the
   falling-block tile). Quest 13 played through.
+- Playing Quest 14 (12 Dec 2026): in 3D a monster in a battle turns to the hero it fights when the battle panel
+  opens, and keeps facing them while they stand next to it (`board3d/figures.js aims`), instead of always facing
+  the nearest hero. Quest 14 played through: all fourteen base quests have now been played.
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 
