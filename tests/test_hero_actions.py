@@ -151,10 +151,21 @@ def test_a_move_cannot_end_on_another_hero_but_may_pass_over_one():
     step(s, QUEST, (3, 17), last=True)
 
 
-def test_after_acting_the_last_step_ends_the_move():
+def test_after_acting_the_move_goes_on_until_the_roll_is_spent():
+    """Dave, 12 Dec 2026: Karl searched, rolled 6, walked 2 squares to a door and lost the other 4. With the action
+    taken there is nothing to split the move around, so the end of one click does not end the move."""
     s = game(moves=6, at=(3, 15))
     s["turn"]["actionDone"] = True
     step(s, QUEST, (3, 16), last=True)
+    assert s["turn"]["moveLeft"] == 5
+    step(s, QUEST, (3, 17), last=True)                    # a second click walks on
+    assert s["turn"]["moveLeft"] == 4
+
+
+def test_moving_then_acting_still_ends_the_move():
+    s = game(moves=6, at=(3, 15))
+    step(s, QUEST, (3, 16), last=True)
+    turns.finish_action(s)
     assert s["turn"]["moveLeft"] == 0
 
 

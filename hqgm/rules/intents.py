@@ -26,7 +26,7 @@ from typing import Any
 
 from .. import dice, roster
 from ..board import cell_key, reg
-from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, teleport, traps
+from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, traps
 from .figures import The, blocker_at, can_see, door_refusal, hero_step_refusal, label, on_stairs, search_refusal, the
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
@@ -185,8 +185,10 @@ def step(state: GameState, quest: Quest, to: list[int] | tuple[int, int],
     """Move the active hero one square to ``to`` and look around. Returns monsters revealed.
 
     Heroes may pass over other heroes but not end a move on one (except on the stairway), so the
-    ``last`` step of a move is checked for that. After the last step a hero who already acted loses the
-    rest of the move. A trap on the square springs (:func:`hqgm.rules.traps.on_step`), which can end the
+    ``last`` step of a move is checked for that. A hero who already acted keeps walking until the roll is spent
+    or the turn ends: there is nothing left to split the move around, so stopping at a door (or anywhere) to look
+    does not cost the rest of it (Dave, 12 Dec 2026). Moving first and then acting still ends the move
+    (:func:`hqgm.rules.turns.finish_action`). A trap on the square springs (:func:`hqgm.rules.traps.on_step`), which can end the
     move or the turn; the board stops sending steps when it does.
     """
     hid, h = _active_hero(state, hero)
@@ -224,9 +226,6 @@ def step(state: GameState, quest: Quest, to: list[int] | tuple[int, int],
             log(state, f"{The(hid, state)} ends the move inside solid rock and is trapped forever!")
             end_turn(state)
             return found
-        if turn.get("actionDone"):
-            teleport.keep_door_step(state, hid)   # Quest 10: the door can still finish this move
-            turn["moveLeft"] = 0
     if quest.get("escape") and on_stairs(state, x, y) and not came_from_stairs:
         # An escape quest (6, 9, 10): reaching the stairway takes the hero off the board (hqgm.rules.ending).
         ending.escape(state, hid)

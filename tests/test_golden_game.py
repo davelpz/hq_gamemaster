@@ -10,7 +10,9 @@ Claude would write (deep merge, then the round rule hqgm.rules.turns.settle). Af
 state must match the recording, apart from fields that are new on the server or made differently:
 ``rev``/``by`` (who wrote it), ``board``/``notesTaken`` (added in M3), fx ``id``/``ts`` (random and clock
 in the browser, ``s<rev>`` and server time now), furniture ``note`` (no longer public since M3)
-heroes' ``worn`` (artifact bonuses, Dec 2026) and the dice's ``hero`` (who rolled, 12 Dec 2026).
+heroes' ``worn`` (artifact bonuses, Dec 2026) and the dice's ``hero`` (who rolled, 12 Dec 2026). A hero who
+acted and then moved kept no squares in the recording; since 12 Dec 2026 they keep the rest of the roll, so the
+``moveLeft`` of such a turn is not compared.
 
 Searches: in the recording a search stayed open until Zargon's patch cleared it. Since 8 Dec 2026 the request
 action resolves a search on the spot (hqgm.rules.search.resolve_now), drawing dice and cards the recording
@@ -71,6 +73,9 @@ def normalize(state: dict, keep_log: int | None = None) -> dict:
         h.pop("worn", None)                 # artifact bonuses already counted (hqgm.rules.equipment.wear, Dec 2026)
     if isinstance(s.get("dice"), dict):
         s["dice"].pop("hero", None)         # who rolled, for the 3D tray beside their card (12 Dec 2026)
+    t = s.get("turn")
+    if isinstance(t, dict) and t.get("actionDone") and t.get("moved"):
+        t.pop("moveLeft", None)             # acted, then moved: the rest of the roll is kept now (12 Dec 2026)
     # The quest-end line (hqgm.rules.ending, issue #38) is new on the server: the M2 board never wrote it.
     s["log"] = [e for e in s.get("log", []) if not str(e.get("m", "")).startswith(("The quest is lost.", "The quest is won!"))]
     if keep_log is not None:
