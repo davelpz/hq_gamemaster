@@ -182,6 +182,8 @@ class GameState(TypedDict, total=False):
     dreadUsed: dict[str, list[str]]
     traps: dict[str, Trap]
     trapsGone: list[str]
+    looseCeiling: list[str]          # "x,y" of loose-ceiling squares a hero has stepped onto (Quest 13): the board
+                                     # marks them; they still roll on every step and never block
     trapWatch: dict[str, list[str]]  # "x,y" of a self-dropping block -> heroes who have passed it (Quest 12);
                                      # server only: hqgm.server.browser_view strips it, it would show the trap
     trapsDisarmed: list[str]

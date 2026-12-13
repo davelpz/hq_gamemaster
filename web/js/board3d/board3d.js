@@ -95,7 +95,7 @@ function build(force = true) {
 }
 // Everything the dungeon layer draws from: when none of it changes, a state push only moves figures.
 function dungeonKey() {
-  return JSON.stringify([S.board, S.seenCells, S.rooms, S.doors, S.secretFound, S.furniture, S.traps, S.blocked, S.mine, opt.all, opt.walls,
+  return JSON.stringify([S.board, S.seenCells, S.rooms, S.doors, S.secretFound, S.furniture, S.traps, S.looseCeiling, S.blocked, S.mine, opt.all, opt.walls,
     opt.torches, opt.tex, Object.keys(furnModels).length, Object.keys(pieces).length, Object.keys(painted).length,
     Object.keys(decorModels).length]);
 }

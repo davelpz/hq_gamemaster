@@ -28,7 +28,7 @@ function overlay() {
   box.id = "diceThrow";
   box.className = "dthrow";
   box.setAttribute("aria-hidden", "true");
-  box.innerHTML = `<div class="dtable"></div><div class="dtotal"><span class="n"></span></div>`;
+  box.innerHTML = `<div class="dstage"><div class="dtable"></div><div class="dtotal"><span class="n"></span></div></div>`;
   document.body.appendChild(box);
   return box;
 }
@@ -50,6 +50,17 @@ function cube(value) {
   return c;
 }
 
+// Where the throw lands: in 3D just under the turn banner (the top group of the HUD, so an open defense or
+// request line under the banner is not covered; Dave, 12 Dec 2026), else in the middle of the screen (the CSS).
+function place(stage) {
+  const top = document.body.classList.contains("is3d") && document.querySelector(".hud-top");
+  if (!top) { stage.style.left = stage.style.top = stage.style.transform = ""; return; }
+  const r = top.getBoundingClientRect();
+  stage.style.left = Math.round(r.left + r.width / 2) + "px";
+  stage.style.top = Math.round(r.bottom + 28) + "px";
+  stage.style.transform = "translateX(-50%)";
+}
+
 // Throw ``values`` (the server's red dice). Only the total shows under them (Dave, 12 Dec 2026: no caption;
 // the tray beside the hero's card says whose roll it is). A new throw replaces one still playing.
 function throwDice(values) {
@@ -61,6 +72,7 @@ function throwDice(values) {
   table.innerHTML = "";
   total.classList.remove("show");
   total.querySelector(".n").textContent = values.reduce((a, b) => a + b, 0);
+  place(o.querySelector(".dstage"));
   o.classList.add("on");
   const still = reduceMotion();
   const fly = T(1050);              // the throw (Dave, 12 Dec 2026: 1550 felt long; half a second off)

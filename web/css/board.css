@@ -623,9 +623,11 @@ body.is3d.has-ally .dice { left: 238px; }
 /* The red dice thrown across the screen (js/board/diceroll.js): CSS 3D cubes, under scrolls and cards. A die is
    73px (Dave, 12 Dec 2026: 10% bigger than the first 66px); translateZ is half of it. */
 /* Shown and hidden at once; the fade-out is diceroll.js's own animation, after the dice stop moving. */
-.dthrow { position: fixed; inset: 0; z-index: 45; pointer-events: none; display: grid; place-items: center; opacity: 0; }
+.dthrow { position: fixed; inset: 0; z-index: 45; pointer-events: none; opacity: 0; }
+/* The dice and the total, in the middle of the screen; in 3D diceroll.js moves it just under the turn banner. */
+.dthrow .dstage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 34px; }
 .dthrow.on { opacity: 1; }
-.dthrow .dtable { display: flex; gap: 37px; perspective: 900px; margin-bottom: 44px; }
+.dthrow .dtable { display: flex; gap: 37px; perspective: 900px; }
 /* No filter on the slot and no backface-visibility on the faces: Chrome sometimes dropped one die for a moment
    with either (Dave, 12 Dec 2026). The faces are opaque, so the cube's own depth order hides its back. The shadow
    is a plain ellipse under the die. */
@@ -641,7 +643,7 @@ body.is3d.has-ally .dice { left: 238px; }
 .dthrow .left   { transform: rotateY(-90deg) translateZ(36.5px); }
 .dthrow .top    { transform: rotateX(90deg) translateZ(36.5px); }
 .dthrow .bottom { transform: rotateX(-90deg) translateZ(36.5px); }
-.dthrow .dtotal { position: absolute; top: calc(50% + 55px); display: flex; flex-direction: column; align-items: center; opacity: 0; transform: scale(.6);
+.dthrow .dtotal { display: flex; flex-direction: column; align-items: center; opacity: 0; transform: scale(.6);
   transition: opacity calc(.2s * var(--slow)), transform calc(.35s * var(--slow)) cubic-bezier(.2,1.7,.4,1); }
 .dthrow .dtotal.show { opacity: 1; transform: scale(1); }
 /* A dark yellow outline so the total stands out on the board (Dave, 12 Dec 2026, after white and grey): eight shadows around the
