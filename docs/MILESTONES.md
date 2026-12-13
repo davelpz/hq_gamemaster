@@ -323,6 +323,9 @@ Code review before Quests 5 to 14 and the expansions; findings are GitHub issues
 - Playing Quest 14 (12 Dec 2026): in 3D a monster in a battle turns to the hero it fights when the battle panel
   opens, and keeps facing them while they stand next to it (`board3d/figures.js aims`), instead of always facing
   the nearest hero. Quest 14 played through: all fourteen base quests have now been played.
+- A hero who acted first keeps walking until the roll is spent or the turn ends (12 Dec 2026): the end of one click
+  no longer ends the move, which cost Karl 4 squares when he stopped at a door to open it. Moving first and then
+  acting still ends the move. Quest 10's `turn.doorStep` is no longer needed (kept for old saves).
 
 ## 3D board (tracking issue #30, 1 to 2 Dec 2026)
 

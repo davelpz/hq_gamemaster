@@ -104,7 +104,7 @@ class Turn(TypedDict, total=False):
     moved: bool
     actionDone: bool
     teleported: bool          # went through a teleporting door this turn (Quest 10: one per turn)
-    doorStep: bool            # acted first, and the move stopped beside an open door with squares unspent
+    doorStep: bool            # old saves only (before 12 Dec 2026): acted first, the move stopped beside an open door
     sx: int                   # where the move started, for undo
     sy: int
     noUndo: bool

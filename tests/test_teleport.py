@@ -129,15 +129,15 @@ def test_the_mine_room_offers_its_gold_which_forbids_attacking_and_defending(rig
 
 
 def test_a_hero_who_acted_first_can_finish_the_move_through_the_door(rig):
-    """Dave, 11 Dec 2026: Karl searched, rolled 9 and walked to the door; his move ended there (acting first means
-    the move cannot be split) and the door was gone. The door is the rest of that same move."""
+    """Dave, 11 Dec 2026: Karl searched, rolled 9 and walked to the door; his move ended there and the door was
+    gone. Since 12 Dec 2026 a hero who acted first keeps the rest of the roll, so the door is still on offer."""
     s = new_game(Q10)
     s["heroes"]["barbarian"].update(x=4, y=14)
     intents.open_door(s, Q10, "H:4:14", "barbarian")
     s["heroes"]["barbarian"].update(x=4, y=15)                                # a step back from it
     s["turn"].update(moveLeft=9, moveRoll=9, actionDone=True)
     intents.step(s, Q10, [4, 14], "barbarian", last=True)
-    assert s["turn"]["moveLeft"] == 0                                         # no more walking
+    assert s["turn"]["moveLeft"] == 8                                         # the rest of the roll is kept
     assert teleport.through_door_refusal(s, "barbarian") == ("H:4:14", None)
     assert op.turn_options(s)["throughDoor"] == "H:4:14"                     # the board shows the button
     rig(reds=(3, 4))

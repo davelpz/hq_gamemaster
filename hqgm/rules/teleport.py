@@ -45,6 +45,7 @@ def through_door_refusal(state: GameState, hid: str) -> tuple[str | None, str | 
         return None, "It is not this hero's turn."
     if turn.get("teleported"):
         return None, "Heroes may only pass through one door per turn."
+    # doorStep: a turn saved before 12 Dec 2026, when a hero who acted first lost the rest of the move at a door.
     if (turn.get("moveLeft") or 0) <= 0 and not turn.get("doorStep"):
         return None, "Going through a door is a step: roll to move first (and have a square of movement left)."
     key = open_door_beside(state, hid)
@@ -64,16 +65,6 @@ def open_door_beside(state: GameState, hid: str) -> str | None:
         if (h["x"], h["y"]) in ((ax, ay), (bx, by)):
             return key
     return None
-
-
-def keep_door_step(state: GameState, hid: str) -> None:
-    """A hero who acted first ends their move where it stops (hqgm.rules.intents.move zeroes ``moveLeft``). If they
-    stop beside an open door with movement still unspent, the door is the rest of that same move (Dave, 11 Dec
-    2026: Karl searched, then walked to the door), so ``turn.doorStep`` keeps it on offer."""
-    turn = state.get("turn") or {}
-    if (state.get("board") or {}).get("teleport") and (turn.get("moveLeft") or 0) > 0 \
-            and not turn.get("teleported") and open_door_beside(state, hid):
-        turn["doorStep"] = True
 
 
 def _roll_square(state: GameState, quest: Quest, here: tuple[int, int]) -> tuple[list[int], tuple[int, int]]:
