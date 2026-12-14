@@ -55,9 +55,9 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from . import actions, migrations, roster, sets, tts
@@ -75,18 +75,31 @@ from .store import Doc, DocStore, SaveUnreadable, VersionConflict
 from .version import build_info, build_label
 
 
-class BoardFiles(StaticFiles):
-    """The board's own files (css/, js/, cards/) with ``Cache-Control: no-cache``.
+class NoCache:
+    """ASGI wrapper: every response of the wrapped app (the board's files: css/, js/, cards/) gets
+    ``Cache-Control: no-cache``.
 
     Without it a browser may keep using an old board.css or board.js after an update, even on reload
     (playtest, 29 Nov 2026: the armory filters looked unchanged). ``no-cache`` still lets the browser keep
     a copy; it only asks the server first, and an unchanged file comes back as a cheap 304.
-    """
 
-    def file_response(self, *args: Any, **kwargs: Any):  # type: ignore[override]
-        resp = super().file_response(*args, **kwargs)
-        resp.headers["Cache-Control"] = "no-cache"
-        return resp
+    A wrapper around the public ASGI interface, not a StaticFiles subclass: overriding its ``file_response``
+    leaned on a method whose signature Starlette has changed between releases (issue #129)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_no_cache(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["Cache-Control"] = "no-cache"
+            await send(message)
+        await self.app(scope, receive, send_no_cache)
 
 log = logging.getLogger("hqgm")
 
@@ -624,5 +637,5 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             reply({"op": "err", "id": rid, "code": "bad-op", "message": f"unknown op {op!r}"})
 
     app.router.routes.extend(mcp_app.routes)
-    app.mount("/", BoardFiles(directory=WEB), name="web")   # css/, js/, cards/
+    app.mount("/", NoCache(StaticFiles(directory=WEB)), name="web")   # css/, js/, cards/
     return app

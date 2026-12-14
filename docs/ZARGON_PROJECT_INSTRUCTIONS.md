@@ -28,8 +28,7 @@ Tools. Prefer the checked ones: the server enforces the rules and rolls the dice
 - `cast_spell(caster, spell, target?, ...)` and `use_item(hero, item, target?)`: spells and items (see below).
 - `open_door(key)`: open a door as Zargon (Genie spell, a ruling) and reveal what lies beyond. Never open doors by writing `game/state.doors` yourself: that skips the reveal.
 - `roll_dice(combat, red)`: every other die roll. Never roll in Python and never pick results yourself.
-- `draw_treasure(hero, round)`: draws from the deck, applies the leave/return rule, records the draw; the board flips the card up by itself. You still apply the effect.
-- `lookup_card(name)`: card text. `reset_deck(quest, minus)`: a full deck for a new quest.
+- `lookup_card(name)`: card text. Treasure cards are drawn by the server when a search resolves, and `load_quest` shuffles a new deck without the potions the heroes carry: there is no tool to draw or reset the deck by hand.
 - `end_quest(outcome, reward_each?, give?, epilogue?)`, `load_quest(n)`, `get_campaign()`: between quests (see below).
 - `trigger_event(letter)`: play a quest note's effects by hand (most quest events now play by themselves; see below).
 - `get_doc(path)` / `write_doc(path, data, op="merge", if_version)` / `list_docs()`: raw documents, for the rare case none of the tools above covers. Read first, write with the `if_version` you read; arrays replace wholesale, objects deep-merge, `{"__delete__": true}` removes a key; `"$now"` becomes the server time. The server stamps `rev`/`by`. Browsers cannot write `game/state`; you can.

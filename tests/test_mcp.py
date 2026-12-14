@@ -23,7 +23,7 @@ from hqgm.store import DocStore
 
 pytestmark = pytest.mark.anyio
 
-TOOLS = {"get_doc", "write_doc", "list_docs", "roll_dice", "draw_treasure", "reset_deck", "lookup_card", "open_door",
+TOOLS = {"get_doc", "write_doc", "list_docs", "roll_dice", "lookup_card", "open_door",
          "get_situation", "monster_options", "zargon_turn", "narrate", "gm_adjust", "place_monster",
          "resolve_request", "cast_spell", "use_item"}
 
@@ -85,8 +85,8 @@ async def exercise(s: ClientSession) -> None:
     roll = payload(await s.call_tool("roll_dice", {"combat": 3, "red": 2}))
     assert len(roll["combat"]) == 3 and len(roll["red"]) == 2 and roll["redTotal"] == sum(roll["red"])
 
-    card = payload(await s.call_tool("draw_treasure", {"hero": "elf", "round": 1}))
-    assert card["ok"] and card["text"] and card["leftInDeck"] in (23, 24)
+    names = {t.name for t in (await s.list_tools()).tools}
+    assert not names & {"draw_treasure", "reset_deck"}          # gone: they wrote the deck outside change() (#124)
 
 
 async def test_mcp_tools_over_http(live_server):

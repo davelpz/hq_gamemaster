@@ -442,8 +442,6 @@ that went out and lost its reply MAY have been applied, so Claude checks `get_si
 | `write_doc(path, data, op="merge"\|"set", if_version)` | write; conflict returns `ok:false` + current version; bumps `rev`/`by` on `game/state`; `"$now"` becomes epoch ms |
 | `list_docs()` | paths and versions |
 | `roll_dice(combat, red)` | faces, skull/white/black counts, red values and total |
-| `draw_treasure(hero, round)` | random draw from `zargon/deck`, applies leave/return rule, returns card text; the board flips the card up |
-| `reset_deck(quest, minus)` | full 24-card deck minus carried cards |
 | `lookup_card(name)` | card text from `data/cards.json` |
 | `open_door(key)` (M3) | open any door as Zargon (Genie spell, a ruling) with the same reveal as a hero opening it |
 

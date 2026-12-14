@@ -3,8 +3,10 @@
 The checked tools (get_situation, zargon_turn, narrate, gm_adjust, cast_spell, end_quest, ...) are thin wrappers
 over hqgm.gm_tools and hqgm.actions: the server enforces the rules and rolls every die. get_doc / write_doc /
 list_docs stay for the rare repair no checked tool covers; a game/state merge still goes the one write path
-(hqgm.changes). See docs/DESIGN.md section 6 for the tools, and docs/ZARGON_PROJECT_INSTRUCTIONS.md for how
-Claude is told to use them.
+(hqgm.changes). The artifact-era deck tools draw_treasure and reset_deck are gone (issue #124): a search draws and
+applies its card in one change (resolve_request), and load_quest shuffles the deck a quest starts with.
+See docs/DESIGN.md section 6 for the tools, and docs/ZARGON_PROJECT_INSTRUCTIONS.md for how Claude is told to use
+them.
 
 The tools are served over Streamable HTTP at http://127.0.0.1:8765/mcp by hqgm.server.
 Claude Desktop reaches them through a stdio relay (hqgm.relay; see config/claude_desktop_config.example.json).
@@ -23,8 +25,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import __version__, actions, dice, roster, sets
-from . import deck as deckmod
+from . import __version__, actions, dice, roster
 from . import gm_tools as zg
 from .changes import Draft, change, commit
 from .rules import Illegal
@@ -155,34 +156,6 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         faces = dice.roll_combat(combat)
         reds = dice.roll_red(red)
         return {"combat": faces, **dice.tally(faces), "red": reds, "redTotal": sum(reds)}
-
-    @mcp.tool()
-    async def draw_treasure(hero: str, round: int) -> dict[str, Any]:
-        """Draw one Treasure card at random for ``hero`` and record it in zargon/deck.
-
-        Gold, jewels, gems and potions leave the deck; hazards and wandering monsters go back.
-        The board flips the card up by itself. You still apply the effect to game/state
-        (gold, items, Body loss, wandering monster) in your next write_doc.
-        """
-        current = store.get("zargon/deck")
-        if not current:
-            return {"ok": False, "error": "no_deck", "message": "zargon/deck does not exist; call reset_deck first"}
-        try:
-            card, patch = deckmod.draw(current.data, hero, round)
-        except ValueError as e:
-            return {"ok": False, "error": "empty", "message": str(e)}
-        doc = await store.merge("zargon/deck", patch, current.version)
-        text = (deckmod.card_of(card) or {}).get("text", "")     # "Hazard! (pit)": the card with that variant
-        return {"ok": True, "card": card, "text": text, "leftInDeck": sum(doc.data["remaining"].values())}
-
-    @mcp.tool()
-    async def reset_deck(quest: int, minus: dict[str, int] | None = None) -> dict[str, Any]:
-        """Reset zargon/deck to the full Treasure deck (24 cards in the base game) for a new quest.
-        ``minus`` removes cards the heroes carry over, for example {"Potion of Healing": 1}.
-        """
-        cdoc = store.get("campaign")
-        doc = await store.set("zargon/deck", deckmod.new_deck(quest, minus, sets.enabled(cdoc.data if cdoc else None)))
-        return {"ok": True, "version": doc.version, "remaining": doc.data["remaining"]}
 
     @mcp.tool()
     async def open_door(key: str) -> dict[str, Any]:

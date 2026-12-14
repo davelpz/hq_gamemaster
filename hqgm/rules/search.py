@@ -237,11 +237,11 @@ def _draw_treasure(s: _Search, deck: dict[str, Any] | None) -> dict[str, Any]:
     """No quest treasure here: draw a Treasure card and apply it. Returns the deck patch."""
     state, hid, h = s.state, s.hid, s.hero
     if not deck:
-        raise Illegal("zargon/deck does not exist; call reset_deck first.")
+        raise Illegal("zargon/deck does not exist: it is made when a quest starts (load_quest).")
     try:
         card, deck_patch = deckmod.draw(deck, hid, state.get("round") or 1)
     except ValueError as e:
-        raise Illegal(f"{e}. Reset it with reset_deck.") from None
+        raise Illegal(f"{e}. A new deck is shuffled when a quest starts (load_quest).") from None
     ctype = cards.treasure_type(card)
     s.result["card"] = card
     if ctype == "gold":
