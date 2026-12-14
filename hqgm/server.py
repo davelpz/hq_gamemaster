@@ -65,6 +65,7 @@ from . import cards as cardmod
 from . import deck as deckmod
 from .backups import RoundBackups, unreadable_advice
 from .mcp_tools import build_mcp
+from .migrations import SaveTooNew
 from .rules import Illegal
 from .rules import campaign as camp
 from .rules.options import hero_options
@@ -293,6 +294,9 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     the server answers to besides LOCAL_HOSTS (hqgm.__main__: the bind address, the home-network names)."""
     slots = None if save_file else Slots(saves_dir or SAVES)
     store = DocStore(save_file)
+    store.writer = build_label()
+    # One backup writer, a store listener once the save is loaded; migrations use it for "premigrate" (issue #125).
+    round_backups = RoundBackups(store)
     voice = speaker or tts.Speaker()
     hub = Hub()
     store.add_listener(hub.broadcast)
@@ -309,16 +313,18 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     async def open_slot(slug: str, campaign: Campaign | None = None) -> None:
         """Open a campaign slot: switch the store to its save, then seed it (a new slot, with ``campaign``) or
         bring it up to date (migrations), and remember it as the slot played last. A save that cannot be read
-        raises SaveUnreadable with the store still on the campaign it had (DocStore.switch, issue #114).
-        The caller holds ``slot_lock``."""
+        raises SaveUnreadable with the store still on the campaign it had (DocStore.switch, issue #114), and one
+        a newer version of the game wrote raises SaveTooNew the same way (issue #125). The caller holds
+        ``slot_lock``."""
         assert slots is not None
         entry = slots.find(slug) or {"name": slug}
+        migrations.check_save(slots.save_file(slug))       # before anything opens it: nothing is written to it
         loaded = await store.switch(slots.save_file(slug))
         store.info = {"slot": slug, "name": entry["name"]}
         if not loaded:
             await seed(store, campaign)
         else:
-            for line in await migrations.migrate_store(store):
+            for line in await migrations.migrate_store(store, round_backups.write):
                 log.info("migrated %s", line)
         slots.played(slug)
         log.info("campaign %r open (%s)", entry["name"], store.save_path)
@@ -328,18 +334,21 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         log.info("HeroQuest table %s", build_label())
         if slots is not None:
             # RoundBackups follows the store from slot to slot (it takes the round of each save it opens).
-            store.add_listener(RoundBackups(store))
+            store.add_listener(round_backups)
             async with slot_lock:
                 await open_slot(slots.to_open())
         else:
+            if save_file is not None:
+                migrations.check_save(save_file)             # never play a save from a newer version (#125)
             loaded = store.load()
             # Registered after load (so the round in progress gets no duplicate backup) but before seeding
             # (so a brand new game gets its round 1 backup).
-            store.add_listener(RoundBackups(store))
+            round_backups.follow()
+            store.add_listener(round_backups)
             if not loaded:
                 await seed(store)
             else:
-                for line in await migrations.migrate_store(store):
+                for line in await migrations.migrate_store(store, round_backups.write):
                     log.info("migrated %s", line)
         why = voice.unavailable_reason()
         if why:
@@ -459,6 +468,16 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             return JSONResponse({"ok": False, "error": "save-unreadable",
                                  "message": f"The save of {name!r} cannot be read ({e.reason}). "
                                             + unreadable_advice(e.path, slug)},
+                                status_code=409)
+        except SaveTooNew as e:
+            # A newer version of the game wrote it (issue #125): refused before it was opened, so it is unchanged.
+            log.error("%s", e)
+            name = (slots.find(slug) or {}).get("name", slug)
+            return JSONResponse({"ok": False, "error": "save-too-new",
+                                 "message": f"{name!r} was saved by a newer version of the game"
+                                            + (f" ({e.build})" if e.build else "")
+                                            + ". It was not opened and is unchanged: update this copy of the game "
+                                              "(git pull on main) and restart the server."},
                                 status_code=409)
         return JSONResponse({"ok": True, "slot": slots.find(slug)})
 

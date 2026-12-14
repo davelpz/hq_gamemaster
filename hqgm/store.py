@@ -186,6 +186,9 @@ class DocStore:
         self._save_path = save_path
         # Goes up by one each time another save is opened (switch): see SaveSwitched.
         self.generation = 0
+        # The build of the code writing the save ("0.7.20 (abc1234)", hqgm.version), stamped into every save file
+        # and backup as "build", so a save too new for older code can say which version wrote it (issue #125).
+        self.writer: str | None = None
         # What is open, for reports (get_situation): {"slot", "name"} of the campaign save slot; empty for a
         # single save file (--save, tests). Set by whoever opens a slot (hqgm.server).
         self.info: dict[str, Any] = {}
@@ -241,6 +244,7 @@ class DocStore:
         return {
             "format": 1,
             "savedAt": time.time(),
+            **({"build": self.writer} if self.writer else {}),
             "docs": {p: {"data": d.data, "version": d.version, "updatedAt": d.updated_at} for p, d in self._docs.items()},
         }
 

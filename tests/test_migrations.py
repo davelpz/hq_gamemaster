@@ -8,6 +8,8 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
+
 from hqgm import migrations
 from hqgm.rules import CAMPAIGN_SCHEMA, STATE_SCHEMA
 from hqgm.rules import campaign as camp
@@ -144,3 +146,57 @@ def test_migrate_store_writes_both_documents_once():
     assert len(first) == STATE_SCHEMA + CAMPAIGN_SCHEMA and again == []
     assert state["schemaVersion"] == STATE_SCHEMA and state["rev"] == 41 and state["by"] == "server"
     assert campaign["schemaVersion"] == CAMPAIGN_SCHEMA and campaign["party"] == list(campaign["heroes"])
+
+
+# ----- a save from newer code is never played; a migration backs up first (issue #125) -----
+
+def _old_store(path):
+    """A save from before schema versions, in ``path``: every step has work to do."""
+    store = DocStore(path)
+    state = new_game(Q1)
+    state.pop("schemaVersion")
+    asyncio.run(store.set("game/state", state))
+    return store
+
+
+def test_a_migration_backs_up_the_save_before_it_changes_anything(tmp_path):
+    from hqgm import backups
+    save = tmp_path / "session.json"
+    store = _old_store(save)
+    done = asyncio.run(migrations.migrate_store(store, backups.RoundBackups(store).write))
+    assert done
+    written = backups.list_backups(save)
+    assert len(written) == 1 and written[0].name.endswith("-premigrate.json")
+    before = json.loads(written[0].read_text(encoding="utf-8"))["docs"]["game/state"]["data"]
+    assert "schemaVersion" not in before                                       # the save as it was
+    assert store.get("game/state").data["schemaVersion"] == STATE_SCHEMA
+    assert asyncio.run(migrations.migrate_store(store, backups.RoundBackups(store).write)) == []
+    assert len(backups.list_backups(save)) == 1                                # up to date: no backup
+
+
+def test_a_save_from_newer_code_is_refused_and_not_touched(tmp_path):
+    save = tmp_path / "session.json"
+    store = DocStore(save)
+    store.writer = "9.9.0 (abc1234)"
+    asyncio.run(store.set("game/state", {**new_game(Q1), "schemaVersion": STATE_SCHEMA + 1}))
+    raw = save.read_bytes()
+    assert json.loads(raw)["build"] == "9.9.0 (abc1234)"                       # every save names its build
+    with pytest.raises(migrations.SaveTooNew, match=r"9\.9\.0 \(abc1234\).*not opened"):
+        migrations.check_save(save)
+    with pytest.raises(migrations.SaveTooNew):
+        asyncio.run(migrations.migrate_store(store))                           # the last guard writes nothing
+    assert save.read_bytes() == raw
+    migrations.check_save(tmp_path / "none.json")                              # a new slot is fine
+
+
+def test_the_server_refuses_to_play_a_save_from_newer_code(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from hqgm.server import create_app
+    save = tmp_path / "session.json"
+    asyncio.run(DocStore(save).set("campaign", {"schemaVersion": CAMPAIGN_SCHEMA + 1}))
+    raw = save.read_bytes()
+    with pytest.raises(migrations.SaveTooNew):
+        with TestClient(create_app(save)):
+            pass
+    assert save.read_bytes() == raw
