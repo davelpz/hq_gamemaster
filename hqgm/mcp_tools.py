@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import __version__, actions, dice
+from . import __version__, actions, dice, roster, sets
 from . import deck as deckmod
 from . import gm_tools as zg
 from .changes import Draft, change, commit
@@ -48,6 +48,17 @@ The full procedures (turns, requests, spells, the campaign, quest events, traps)
 instructions (docs/ZARGON_PROJECT_INSTRUCTIONS.md in the repo) and heroquest-gm-reference.md. Each tool's
 description says how to call it.
 """
+
+
+# place_monster's description. The types come from data/monsters.json when the server is built, so a new monster
+# type (an expansion's) is listed without touching this text (issue #122: the hand list had missed dread_sorcerer).
+PLACE_MONSTER = """Put a monster on the board (wandering monster, summons) with its card stats. ``type`` is one of
+{types}. ``at`` = [x, y], a free square. The id is wm1, wm2, ... unless you give one. It attacks on Zargon's turn
+like any other monster. Wandering monsters from a treasure search come from resolve_request, which also makes them
+attack at once.
+``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing applied, if
+the game changed since: use it to call again after an error that says the call MAY have been applied, so it never
+happens twice."""
 
 
 def _now_ms() -> int:
@@ -161,19 +172,16 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         except ValueError as e:
             return {"ok": False, "error": "empty", "message": str(e)}
         doc = await store.merge("zargon/deck", patch, current.version)
-        text = next((c["text"] for c in cards["treasure"] if c["name"] == card.split(" (")[0]), "")
-        if card.startswith("Hazard!"):
-            # Two Hazard! cards share a name; pick the text by its kind.
-            kind = "hole" if "pit" in card else "arrow"
-            text = next((c["text"] for c in cards["treasure"] if c["name"] == "Hazard!" and kind in c["text"]), text)
+        text = (deckmod.card_of(card) or {}).get("text", "")     # "Hazard! (pit)": the card with that variant
         return {"ok": True, "card": card, "text": text, "leftInDeck": sum(doc.data["remaining"].values())}
 
     @mcp.tool()
     async def reset_deck(quest: int, minus: dict[str, int] | None = None) -> dict[str, Any]:
-        """Reset zargon/deck to the full 24-card Treasure deck for a new quest.
+        """Reset zargon/deck to the full Treasure deck (24 cards in the base game) for a new quest.
         ``minus`` removes cards the heroes carry over, for example {"Potion of Healing": 1}.
         """
-        doc = await store.set("zargon/deck", deckmod.new_deck(quest, minus))
+        cdoc = store.get("campaign")
+        doc = await store.set("zargon/deck", deckmod.new_deck(quest, minus, sets.enabled(cdoc.data if cdoc else None)))
         return {"ok": True, "version": doc.version, "remaining": doc.data["remaining"]}
 
     @mcp.tool()
@@ -265,18 +273,10 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         """
         return await zg.gm_adjust(store, patch, reason, expect_rev)
 
-    @mcp.tool()
+    @mcp.tool(description=PLACE_MONSTER.format(types=", ".join(roster.monster_types())))
     async def place_monster(type: str, at: list[int], name: str | None = None,
                             monster_id: str | None = None, expect_rev: int | None = None) -> dict[str, Any]:
-        """Put a monster on the board (wandering monster, summons) with its card stats. ``type`` is one of
-        goblin, skeleton, zombie, orc, abomination, mummy, dread_warrior, gargoyle. ``at`` = [x, y], a free
-        square. The id is wm1, wm2, ... unless you give one. It attacks on Zargon's turn like any other
-        monster. Wandering monsters from a treasure search come from resolve_request, which also makes
-        them attack at once.
-        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
-        applied, if the game changed since: use it to call again after an error that says the call MAY have
-        been applied, so it never happens twice.
-        """
+        # The description is PLACE_MONSTER, with the monster types of data/monsters.json (issue #122).
         return await zg.place_monster(store, type, at, name, monster_id, expect_rev)
 
     # ----- M6: searches, spells, items -----

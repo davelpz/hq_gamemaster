@@ -12,3 +12,6 @@ data/*.glb
 
 # The server voice: Kokoro model files (scripts/get_voice.py) and the clip cache.
 data/tts/
+
+# The JavaScript checkers (npm install / npm ci; scripts/check_js.py).
+node_modules/

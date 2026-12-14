@@ -240,7 +240,7 @@ function buildDungeon() {
       if (w) { sconce(w[3], w[4], w[5]); lit.add(w.slice(0, 3).join(":")); }
       return !!w;
     };
-    for (const [k, rects] of Object.entries(ROOMS)) {
+    for (const rects of Object.values(ROOMS)) {
       if (!roomKnown(rects)) continue;
       const [x1, y1, x2, y2] = rects[0], w = x2 - x1 + 1, h = y2 - y1 + 1;
       torch((x1 + x2 + 1) / 2, (y1 + y2 + 1) / 2, 6, Math.max(7, Math.hypot(w, h) + 3));

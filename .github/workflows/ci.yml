@@ -1,6 +1,8 @@
 # CI (issue #75): lint, type check and the quick tests on every pull request and every push to main.
-# The browser tests (pytest marker "ui", tests/test_ui_smoke.py) are left out: they need Playwright's Chromium
+# Most browser tests (pytest marker "ui", tests/test_ui_smoke.py) are left out: they need Playwright's Chromium
 # with a WebGL fallback and take minutes, so they run locally before a merge (CLAUDE.md, Definition of done).
+# The board's JavaScript is checked here (issue #123): ESLint and the TypeScript checker (scripts/check_js.py),
+# and the few 2D browser tests marked "smoke" play a hero turn and a Zargon turn in headless Chromium.
 # The voice extra (Kokoro) is not installed: tests/test_tts.py covers the server without the engine (with a fake
 # one built on numpy, which the dev extra installs).
 name: CI
@@ -42,3 +44,30 @@ jobs:
         run: mypy
       - name: Tests (without the browser tests)
         run: pytest -q -m "not ui"
+
+  board:
+    # The board's JavaScript: static checks, then the smoke browser tests (once, on one Python).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          npm ci
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: JavaScript checks (ESLint, TypeScript checker)
+        run: python scripts/check_js.py
+      - name: Browser smoke tests (Playwright, 2D)
+        run: |
+          python -m playwright install --with-deps chromium
+          pytest -q -m "ui and smoke"

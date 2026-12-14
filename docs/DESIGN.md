@@ -377,7 +377,11 @@ server -> client   {"op":"doc", "path":"game/state", "exists":true, "version":13
 ```
 
 "server-error" means an action raised something the rules did not expect: the server logs it and keeps the socket
-open (issue #72).
+open (issue #72). A frame that is not one JSON object gets `{"op":"err","code":"bad-frame"}`.
+
+Nothing that writes waits for a browser (issue #117): every socket has an outbox and its own sender task
+(`server.Client`); a write only queues frames. A document still waiting is replaced by its newer copy (a "gone"
+frame never is). A browser that takes no frame for `SEND_TIMEOUT` (10 s) is dropped and reconnects by itself.
 On the board, work that holds `ui.busy` (a move square by square, a door, a new game, starting a quest) runs through
 `busyWhile` (board/core.js), which always frees the board and redraws, and redraws inside it go through
 `safeRender`: a drawing error shows in the footer instead of ending the move and leaving every click ignored
@@ -605,6 +609,11 @@ functions over the store.
 
 - Unit: store semantics, deck rules, every rules module (table-driven, e.g. "orc at (14,8) with Move 8
   can reach (9,9) through open door V:16:9").
+- The board's JavaScript (issue #123): `scripts/check_js.py` runs ESLint (`eslint.config.mjs`, the recommended
+  rules) and the TypeScript checker (`jsconfig.json`, checkJs, nothing emitted) from `node_modules` (`npm ci`;
+  versions pinned in `package.json` and `package-lock.json`). The board has no type annotations, so only the
+  checker's error codes that always mean a mistake fail (missing names, imports or exports, a const assigned, a
+  name declared twice); `--all` lists the rest. CI runs it, and the browser tests marked `smoke` (2D).
 - Static checks: `ruff check hqgm tests scripts` and `mypy` (the rules against the TypedDicts in
   `hqgm/rules/schema.py`, plus actions, roster, cards, quests and migrations; `actions.game_state` is where the
   store's plain dicts become typed). Both must be clean, like the tests. `tests/test_schema.py` checks at run

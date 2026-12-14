@@ -188,20 +188,65 @@ def wire(path: str, doc: Doc | None) -> dict[str, Any]:
     return {"op": "doc", "path": path, "exists": doc is not None, "version": doc.version if doc else 0, "data": data}
 
 
+SEND_TIMEOUT = 10.0    # seconds a browser may take to take one frame before it is dropped (it reconnects)
+
+
+class Client:
+    """One browser socket: the paths it subscribed to and its outbox (issue #117).
+
+    Nothing that writes to the store waits for a browser. A write only puts frames in each outbox
+    (:meth:`push`, :meth:`reply`: plain calls, they never block), and every socket has its own sender task
+    (:meth:`run`) that sends them in order. Before, each write sent to every socket in turn and waited, so one
+    phone gone to sleep held up every move and every Zargon tool until its connection timed out.
+
+    A pushed document waiting in the outbox is replaced when a newer one of the same path comes, so a slow
+    browser gets the latest state instead of a backlog. A "gone" frame (the document was deleted, or a campaign
+    switch closed the save, hqgm.store.DocStore.switch) is never replaced or used as a replacement: the board
+    needs it to start over. Replies to requests are never dropped."""
+
+    def __init__(self, ws: WebSocket) -> None:
+        self.ws = ws
+        self.paths: set[str] = set()
+        self._out: list[tuple[str | None, str]] = []   # (path of a pushed document, or None for a reply; frame)
+        self._wake = asyncio.Event()
+
+    def push(self, path: str, doc: Doc | None) -> None:
+        """Queue the document at ``path`` (None: it is gone)."""
+        frame = json.dumps(wire(path, doc), ensure_ascii=False)
+        if doc is not None:
+            # A gone frame is queued under None, so it is never the one replaced.
+            self._out = [(p, f) for p, f in self._out if p != path]     # superseded: only the newest copy goes
+        self._out.append((path if doc is not None else None, frame))
+        self._wake.set()
+
+    def reply(self, frame: dict[str, Any]) -> None:
+        """Queue a reply (or any frame that must arrive as it is)."""
+        self._out.append((None, json.dumps(frame, ensure_ascii=False)))
+        self._wake.set()
+
+    async def run(self) -> None:
+        """Send what is queued, in order, for as long as the socket lives. Returns (and the socket is closed by
+        the caller) when a frame cannot be sent within SEND_TIMEOUT."""
+        while True:
+            await self._wake.wait()
+            self._wake.clear()
+            while self._out:
+                _, frame = self._out.pop(0)
+                await asyncio.wait_for(self.ws.send_text(frame), timeout=SEND_TIMEOUT)
+
+
 class Hub:
-    """Tracks open browser sockets and which paths each one subscribed to."""
+    """The open browser sockets (:class:`Client`) and what each one subscribed to."""
 
     def __init__(self) -> None:
-        self.subs: dict[WebSocket, set[str]] = {}
+        self.clients: dict[WebSocket, Client] = {}
 
     async def broadcast(self, path: str, doc: Doc | None) -> None:
-        frame = json.dumps(wire(path, doc), ensure_ascii=False)
-        for ws, paths in list(self.subs.items()):
-            if path in paths:
-                try:
-                    await ws.send_text(frame)
-                except Exception:
-                    self.subs.pop(ws, None)
+        """The store listener: queue the document for every browser that subscribed to it. Never waits on a
+        browser (issue #117)."""
+        for client in list(self.clients.values()):
+            if path in client.paths:
+                client.push(path, doc)
 
 
 async def seed(store: DocStore, campaign: Campaign | None = None) -> None:
@@ -209,7 +254,7 @@ async def seed(store: DocStore, campaign: Campaign | None = None) -> None:
     slot: its quest book, sets and party) the campaign is stored first, so the party plays it from round 1."""
     if campaign is not None:
         await store.set("campaign", campaign)
-    await store.set("zargon/deck", deckmod.new_deck(1))
+    await store.set("zargon/deck", deckmod.new_deck(1, set_ids=sets.enabled(campaign)))
     await actions.act(store, "new_game", {"quest": 1})
     log.info("seeded zargon/quest1, zargon/deck and game/state")
 
@@ -331,8 +376,11 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     async def roster_api() -> JSONResponse:
         """Heroes and monster types for the board to draw and label figures (hqgm.roster.public_catalog):
         names, token colors and letters, spell schools, abilities. Public card facts only. ``cardFiles``: the
-        card pictures of the open campaign's sets (:func:`card_files`)."""
-        return JSONResponse(roster.public_catalog() | {"cardFiles": card_files(enabled_sets(store))},
+        card pictures of the open campaign's sets (:func:`card_files`). ``party``: the open campaign's heroes in
+        turn order, for the title screen's hall (issue #122: it had its own list of the four base heroes)."""
+        cdoc = store.get("campaign")
+        party = camp.party(cast(Campaign, cdoc.data) if cdoc else None)
+        return JSONResponse(roster.public_catalog() | {"cardFiles": card_files(enabled_sets(store)), "party": party},
                             headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/sets")
@@ -483,65 +531,78 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
+        """One board's socket: a reader that handles its requests and a sender (Client.run) that sends its
+        outbox. When either ends (the board went away, or it stopped taking frames) the other is stopped and the
+        socket closed; the board reconnects by itself (web/js/hqdb.js)."""
         await ws.accept()
-        hub.subs[ws] = set()
-        try:
+        client = hub.clients[ws] = Client(ws)
+
+        async def read() -> None:
             while True:
                 try:
                     msg = json.loads(await ws.receive_text())
                 except ValueError:
+                    msg = None
+                if not isinstance(msg, dict):    # not JSON, or not an object such as [1]: say so, keep the socket
+                    client.reply({"op": "err", "code": "bad-frame", "message": "send one JSON object per frame"})
                     continue
-                await handle(ws, msg)
-        except WebSocketDisconnect:
-            pass
+                await handle(client, msg)
+
+        reader, sender = asyncio.create_task(read()), asyncio.create_task(client.run())
+        try:
+            done, _ = await asyncio.wait({reader, sender}, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                e = task.exception()
+                if e is not None and not isinstance(e, WebSocketDisconnect):
+                    log.info("dropped a board connection: %s", type(e).__name__)
         finally:
-            hub.subs.pop(ws, None)
+            hub.clients.pop(ws, None)
+            for task in (reader, sender):
+                task.cancel()
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(ws.close(), timeout=1)
 
-    async def reply(ws: WebSocket, frame: dict[str, Any]) -> None:
-        await ws.send_text(json.dumps(frame, ensure_ascii=False))
-
-    async def handle(ws: WebSocket, msg: dict[str, Any]) -> None:
+    async def handle(client: Client, msg: dict[str, Any]) -> None:
+        reply = client.reply
         op, path, rid = msg.get("op"), msg.get("path", ""), msg.get("id")
         if op in ("sub", "get") and not browser_may_read(path):
             if rid is not None:
-                await reply(ws, {"op": "err", "id": rid, "code": "permission-denied", "message": f"cannot read {path}"})
+                reply({"op": "err", "id": rid, "code": "permission-denied", "message": f"cannot read {path}"})
             return
         if op == "sub":
-            hub.subs[ws].add(path)
-            await reply(ws, wire(path, store.get(path)))
+            client.paths.add(path)
+            client.push(path, store.get(path))
         elif op == "unsub":
-            hub.subs[ws].discard(path)
+            client.paths.discard(path)
         elif op == "get":
             w = wire(path, store.get(path))
-            await reply(ws, {"op": "ok", "id": rid, "exists": w["exists"], "version": w["version"], "data": w["data"]})
+            reply({"op": "ok", "id": rid, "exists": w["exists"], "version": w["version"], "data": w["data"]})
         elif op in ("set", "merge"):
             # Browsers write nothing since M4. The ops are still answered by name, so an old board (or a
             # stray script) is told what to send instead rather than getting "unknown op".
-            await reply(ws, {"op": "err", "id": rid, "code": "permission-denied",
-                             "message": f"cannot write {path}: browsers send intents (op \"act\") since M4"})
+            reply({"op": "err", "id": rid, "code": "permission-denied",
+                   "message": f"cannot write {path}: browsers send intents (op \"act\") since M4"})
         elif op == "act":
             try:
                 doc = await actions.act(store, str(msg.get("action")), msg)
             except Illegal as e:
-                await reply(ws, {"op": "err", "id": rid, "code": "illegal", "message": str(e)})
+                reply({"op": "err", "id": rid, "code": "illegal", "message": str(e)})
                 return
             except VersionConflict as e:
-                await reply(ws, {"op": "err", "id": rid, "code": "conflict", "message": str(e), "version": e.actual})
+                reply({"op": "err", "id": rid, "code": "conflict", "message": str(e), "version": e.actual})
                 return
             except Exception as e:
                 # A bug in a handler or the rules (issue #72). Before, the exception closed the socket and the
                 # board waited for this reply forever. Log it for Dave, answer the board, keep the socket open.
-                # game/state is written last, so a failure leaves it as it was (zargon/deck may already have
-                # changed; one write path is issue #73).
+                # Every write of an action is one store transaction (hqgm.changes), so nothing was stored.
                 log.exception("action %r failed", msg.get("action"))
-                await reply(ws, {"op": "err", "id": rid, "code": "server-error",
-                                 "message": f"{type(e).__name__}: {e}"})
+                reply({"op": "err", "id": rid, "code": "server-error", "message": f"{type(e).__name__}: {e}"})
                 return
             # The new public state comes back in the reply, so the board can carry on without waiting
             # for the pushed copy (which it ignores while it animates a move).
-            await reply(ws, {"op": "ok", "id": rid, "version": doc.version, "data": browser_view("game/state", doc)})
+            reply({"op": "ok", "id": rid, "version": doc.version, "data": browser_view("game/state", doc)})
         elif rid is not None:
-            await reply(ws, {"op": "err", "id": rid, "code": "bad-op", "message": f"unknown op {op!r}"})
+            reply({"op": "err", "id": rid, "code": "bad-op", "message": f"unknown op {op!r}"})
 
     app.router.routes.extend(mcp_app.routes)
     app.mount("/", BoardFiles(directory=WEB), name="web")   # css/, js/, cards/

@@ -24,6 +24,7 @@ py -3.12 -m venv .venv          # Windows (any 3.11+, e.g. py -3.11); python3 -m
 .venv\Scripts\python -m pytest             # everything, with the browser tests (minutes; Playwright)
 .venv\Scripts\ruff check hqgm tests scripts  # lint (config in pyproject.toml)
 .venv\Scripts\mypy                           # type check the whole package (pyproject.toml)
+npm ci; .venv\Scripts\python scripts\check_js.py   # ESLint + TypeScript checker on web/js (needs Node.js)
 .venv\Scripts\python scripts\smoke_mcp.py  # with the server running (it seeds game/state itself since M3)
 ```
 
@@ -39,7 +40,8 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
   changed and how it was checked, and close the issue it fixes (`Closes #4`).
 - Dave merges pull requests. Do not merge one unless he asks.
 - CI (`.github/workflows/ci.yml`) runs ruff, mypy and `pytest -m "not ui"` on Python 3.11 and 3.12 for every
-  pull request. The browser tests are not in CI: run the full suite locally before saying a PR is ready.
+  pull request, and the JavaScript checks (`scripts/check_js.py`) with the few browser tests marked `smoke`. The
+  other browser tests are not in CI: run the full suite locally before saying a PR is ready.
 - Refactoring work is tracked as GitHub issues labelled `refactor`.
 
 ## Versioning
