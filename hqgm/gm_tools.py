@@ -14,12 +14,13 @@ own: the rules (hqgm.rules.zargon, hqgm.rules.search, spells, items, campaign), 
 
 from __future__ import annotations
 
+import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from . import sets
-from .changes import Draft, change, ensure_quest, quest_number, start_quest
+from .changes import Draft, RevMoved, change, ensure_quest, quest_number, start_quest
 from .rules import Illegal, items, search, spells
 from .rules import campaign as camp
 from .rules import zargon as rz
@@ -28,6 +29,8 @@ from .rules.schema import Campaign, Quest
 from .store import DocStore, VersionConflict
 from .version import build_label
 
+logger = logging.getLogger("hqgm.gm_tools")
+
 
 def _fail(e: Exception, code: str = "illegal") -> dict[str, Any]:
     return {"ok": False, "error": code, "message": str(e)}
@@ -35,6 +38,35 @@ def _fail(e: Exception, code: str = "illegal") -> dict[str, Any]:
 
 def _conflict(e: VersionConflict) -> dict[str, Any]:
     return _fail(e, "version_conflict") | {"message": f"{e}. The board changed at the same moment: call again."}
+
+
+def _rev_moved(e: RevMoved) -> dict[str, Any]:
+    return _fail(e, "rev_moved") | {
+        "rev": e.actual,
+        "message": f"{e}. Nothing was applied by this call. Call get_situation: if what you meant to do is already "
+                   f"there (an earlier try went through), do not call again; otherwise call again with "
+                   f"expect_rev={e.actual}."}
+
+
+async def _guard(call: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+    """Run a tool's change and turn whatever it raises into the tools' {"ok": False, "error", "message"} answer.
+
+    The rules raise Illegal for a call they refuse; anything else is a bug in the server. Before issue #119 that
+    reached Claude as a bare traceback with no hint what to do. A change raises before anything is stored
+    (hqgm.changes), so the game is as it was; the traceback goes to the server log for Dave."""
+    try:
+        return await call()
+    except Illegal as e:
+        return _fail(e)
+    except VersionConflict as e:
+        return _conflict(e)
+    except RevMoved as e:
+        return _rev_moved(e)
+    except Exception as e:
+        logger.exception("Zargon tool failed")
+        return _fail(e, "server_error") | {
+            "message": f"{type(e).__name__}: {e}. The server hit a bug; nothing was changed. Tell Dave (the server "
+                       "log has the details) and carry on another way, for example with a different call."}
 
 
 async def _load(store: DocStore) -> tuple[Any, Quest]:
@@ -46,17 +78,20 @@ async def _load(store: DocStore) -> tuple[Any, Quest]:
     return store.get("game/state"), quest   # re-read after the await
 
 
-async def _mutate(store: DocStore, fn: Callable[[Draft], Any], stop_on_ruling: bool = True) -> dict[str, Any]:
+async def _mutate(store: DocStore, fn: Callable[[Draft], Any], stop_on_ruling: bool = True,
+                  expect_rev: int | None = None) -> dict[str, Any]:
     """Run ``fn(draft)`` as one change by Zargon. Returns {"ok", "version", "rev", "result"} (plus "events"
     in the result when quest notes played), or {"ok", "result"} with nothing stored when the result asks for
-    a ruling (unless ``stop_on_ruling`` is False: see :func:`hqgm.changes.change`)."""
+    a ruling (unless ``stop_on_ruling`` is False: see :func:`hqgm.changes.change`). ``expect_rev``: refuse
+    unless game/state is still at that rev (a safe retry, issue #118). Failures come back as {"ok": False, ...}
+    (:func:`_guard`), never raised."""
+    return await _guard(lambda: _run_change(store, fn, stop_on_ruling, expect_rev))
+
+
+async def _run_change(store: DocStore, fn: Callable[[Draft], Any], stop_on_ruling: bool,
+                      expect_rev: int | None) -> dict[str, Any]:
     t0 = time.perf_counter()
-    try:
-        doc, result, played = await change(store, "zargon", fn, stop_on_ruling=stop_on_ruling)
-    except Illegal as e:
-        return _fail(e)
-    except VersionConflict as e:
-        return _conflict(e)
+    doc, result, played = await change(store, "zargon", fn, stop_on_ruling=stop_on_ruling, expect_rev=expect_rev)
     if doc is None:
         return {"ok": True, "result": result}          # nothing applied; the caller reports the ruling
     if played and isinstance(result, dict):
@@ -93,28 +128,33 @@ async def monster_options(store: DocStore, monster: str) -> dict[str, Any]:
         return _fail(e)
 
 
-async def zargon_turn(store: DocStore, actions: list[dict[str, Any]], narration: str = "") -> dict[str, Any]:
-    out = await _mutate(store, lambda d: rz.zargon_turn(d.state, d.quest, actions, narration, d.fx))
+async def zargon_turn(store: DocStore, actions: list[dict[str, Any]], narration: str = "",
+                      expect_rev: int | None = None) -> dict[str, Any]:
+    out = await _mutate(store, lambda d: rz.zargon_turn(d.state, d.quest, actions, narration, d.fx),
+                        expect_rev=expect_rev)
     if out["ok"]:
         out.update(out.pop("result"))
     return out
 
 
 async def narrate(store: DocStore, cards: dict[str, Any], text: str = "", note: dict[str, Any] | None = None,
-                  card: dict[str, Any] | None = None) -> dict[str, Any]:
-    out = await _mutate(store, lambda d: rz.narrate(d.state, text, d.rev, d.fx["ts"], cards, note, card))
+                  card: dict[str, Any] | None = None, expect_rev: int | None = None) -> dict[str, Any]:
+    out = await _mutate(store, lambda d: rz.narrate(d.state, text, d.rev, d.fx["ts"], cards, note, card),
+                        expect_rev=expect_rev)
     out.pop("result", None)
     return out
 
 
-async def gm_adjust(store: DocStore, patch: dict[str, Any], reason: str) -> dict[str, Any]:
-    out = await _mutate(store, lambda d: rz.gm_adjust(d.state, d.quest, patch, reason))
+async def gm_adjust(store: DocStore, patch: dict[str, Any], reason: str,
+                    expect_rev: int | None = None) -> dict[str, Any]:
+    out = await _mutate(store, lambda d: rz.gm_adjust(d.state, d.quest, patch, reason), expect_rev=expect_rev)
     if out["ok"]:
         out["changed"] = out.pop("result")
     return out
 
 
-async def resolve_request(store: DocStore, index: int | None = None, ruling: str | None = None) -> dict[str, Any]:
+async def resolve_request(store: DocStore, index: int | None = None, ruling: str | None = None,
+                          expect_rev: int | None = None) -> dict[str, Any]:
     """Apply an open request. A treasure draw also updates zargon/deck, stored with game/state."""
     def run(d: Draft) -> dict[str, Any]:
         res, patch = search.resolve_request(d.state, d.quest, d.read("zargon/deck"), index, ruling, d.rev,
@@ -122,7 +162,8 @@ async def resolve_request(store: DocStore, index: int | None = None, ruling: str
         if patch:
             d.write("zargon/deck", patch)
         return res
-    out = await _mutate(store, run, stop_on_ruling=False)   # the draw is kept even when Claude must place the monster
+    # The draw is kept even when Claude must place the monster.
+    out = await _mutate(store, run, stop_on_ruling=False, expect_rev=expect_rev)
     if out["ok"]:
         out.update(out.pop("result"))
     return out
@@ -130,7 +171,7 @@ async def resolve_request(store: DocStore, index: int | None = None, ruling: str
 
 async def cast_spell(store: DocStore, caster: str, spell: str, target: str | None = None, door: str | None = None,
                      at_death: bool = False, direction: str | None = None, adjacent_casters: int = 0,
-                     item: str | None = None) -> dict[str, Any]:
+                     item: str | None = None, expect_rev: int | None = None) -> dict[str, Any]:
     """A hero spell (caster = a hero id) or a Dread spell (caster = a monster id)."""
     def run(d: Draft) -> dict[str, Any]:
         if caster in d.state["heroes"]:
@@ -143,7 +184,7 @@ async def cast_spell(store: DocStore, caster: str, spell: str, target: str | Non
             # game/state (before #73 it was written afterwards, without a version check).
             d.write(f"zargon/quest{d.quest['id']}", {"monsters": qmons})
         return res
-    out = await _mutate(store, run)
+    out = await _mutate(store, run, expect_rev=expect_rev)
     if out["ok"]:
         res = out.pop("result")
         if res.get("needs_ruling"):
@@ -152,8 +193,10 @@ async def cast_spell(store: DocStore, caster: str, spell: str, target: str | Non
     return out
 
 
-async def use_item(store: DocStore, hero: str, item: str, target: str | None = None) -> dict[str, Any]:
-    out = await _mutate(store, lambda d: items.use_item(d.state, d.quest, hero, item, target, d.rev, d.fx["ts"]))
+async def use_item(store: DocStore, hero: str, item: str, target: str | None = None,
+                   expect_rev: int | None = None) -> dict[str, Any]:
+    out = await _mutate(store, lambda d: items.use_item(d.state, d.quest, hero, item, target, d.rev, d.fx["ts"]),
+                        expect_rev=expect_rev)
     if out["ok"]:
         res = out.pop("result")
         if res.get("needs_ruling"):
@@ -170,7 +213,8 @@ async def get_campaign(store: DocStore) -> dict[str, Any]:
 
 
 async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
-                    give: dict[str, str | None] | None = None, epilogue: str | None = None) -> dict[str, Any]:
+                    give: dict[str, str | None] | None = None, epilogue: str | None = None,
+                    expect_rev: int | None = None) -> dict[str, Any]:
     """Close the current quest into the campaign and open the armory (game/state phase "armory"). Every board
     shows the ending scroll (game/state.note, kind "ending"): the outcome, ``epilogue`` (Claude's closing
     words), the rewards paid and what became of the fallen. Campaign and game/state are stored together."""
@@ -190,39 +234,38 @@ async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
                                         d.state)
         d.write("campaign", campaign, "set")
         box.update(summary=summary, campaign=campaign)
-    try:
-        doc, _, _ = await change(store, "zargon", run)
-    except Illegal as e:
-        return _fail(e)
-    except VersionConflict as e:
-        return _fail(e, "version_conflict")
-    assert doc is not None
-    return {"ok": True, "version": doc.version, **box["summary"], "lostArtifacts": box["campaign"].get("lostArtifacts", [])}
+    async def go() -> dict[str, Any]:
+        doc, _, _ = await change(store, "zargon", run, expect_rev=expect_rev)
+        assert doc is not None
+        return {"ok": True, "version": doc.version, **box["summary"],
+                "lostArtifacts": box["campaign"].get("lostArtifacts", [])}
+    return await _guard(go)
 
 
 async def load_quest(store: DocStore, quest_no: int, force: bool = False) -> dict[str, Any]:
     """Start quest ``quest_no`` with the campaign heroes: fresh map, full Body and Mind, a new Treasure deck
     without the potions the heroes carry. Normally after end_quest; ``force`` replaces a quest in progress."""
-    try:
+    async def go() -> dict[str, Any]:
         doc, quest, minus, campaign = await start_quest(store, int(quest_no), "zargon", force=force)
-    except Illegal as e:
-        return _fail(e)
-    except VersionConflict as e:
-        return _fail(e, "version_conflict")
-    return {"ok": True, "version": doc.version, "quest": quest["id"], "name": quest["name"], "goal": quest.get("goal"),
-            "deckWithout": minus, "lostArtifacts": (campaign or {}).get("lostArtifacts", [])}
+        return {"ok": True, "version": doc.version, "quest": quest["id"], "name": quest["name"],
+                "goal": quest.get("goal"), "deckWithout": minus,
+                "lostArtifacts": (campaign or {}).get("lostArtifacts", [])}
+    return await _guard(go)
 
 
-async def trigger_event(store: DocStore, letter: str, escort: str | None = None) -> dict[str, Any]:
-    out = await _mutate(store, lambda d: rz.trigger_event(d.state, d.quest, letter, d.rev, d.fx["ts"], escort))
+async def trigger_event(store: DocStore, letter: str, escort: str | None = None,
+                        expect_rev: int | None = None) -> dict[str, Any]:
+    out = await _mutate(store, lambda d: rz.trigger_event(d.state, d.quest, letter, d.rev, d.fx["ts"], escort),
+                        expect_rev=expect_rev)
     if out["ok"]:
         out.update(out.pop("result"))
     return out
 
 
 async def place_monster(store: DocStore, kind: str, at: list[int], name: str | None = None,
-                        monster_id: str | None = None) -> dict[str, Any]:
-    out = await _mutate(store, lambda d: rz.place_monster(d.state, d.quest, kind, at, name, monster_id))
+                        monster_id: str | None = None, expect_rev: int | None = None) -> dict[str, Any]:
+    out = await _mutate(store, lambda d: rz.place_monster(d.state, d.quest, kind, at, name, monster_id),
+                        expect_rev=expect_rev)
     if out["ok"]:
         out["monster"] = out.pop("result")
     return out

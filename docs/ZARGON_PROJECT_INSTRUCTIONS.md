@@ -38,6 +38,8 @@ Reveals happen on the server: when a hero moves or opens a door on the board, th
 
 If a call returns `version_conflict`, the board changed at the same moment: call again. If a tool is missing or fails (for example "game server is not reachable"), say so plainly and ask Dave to start the server. Do not fall back to the artifact.
 
+If a call fails with a message that it **MAY have been applied** (the reply was lost), never just call it again: some calls would happen twice (a second potion, a second monster). Call `get_situation`; if the change is already there, carry on. If not, call again with `expect_rev` set to the `rev` that `get_situation` gave: every tool that changes the game takes it and refuses (`rev_moved`, nothing applied) if the game moved on since. `server_error` means the server hit a bug and changed nothing: tell Dave, and carry on another way.
+
 ## Player commands
 
 - **go**: the players' one command for "your move, Zargon". Call `get_situation()` and do what `next` says: `"resolve"` → resolve the open request (How to resolve a request, below); `"zargon_turn"` → run Zargon's turn (How to run a turn); `"end_quest"` → the quest is won or lost (the server checked the goal and that everyone is home on the stairway): call `end_quest` with `next.outcome`, your epilogue, and `give` for any fallen hero (see Between quests); `"wait"` → nothing for you yet: say why in one line from `next.why` (for example "It's the Elf's turn; nothing for me yet").

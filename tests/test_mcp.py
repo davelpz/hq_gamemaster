@@ -188,3 +188,38 @@ async def test_resolve_a_search_cast_a_dread_spell_and_get_a_ruling(live_server)
             assert ruling["ok"] is False and ruling["error"] == "needs_ruling"
             after = payload(await s.call_tool("get_doc", {"path": "game/state"}))
             assert after["version"] == before["version"]
+
+
+# ----- the relay says when a failed call may have been applied (issue #118) -----
+
+class _FakeSession:
+    def __init__(self, error: Exception):
+        self.error = error
+
+    async def call_tool(self, name, arguments):
+        raise self.error                # the server got the call and the reply was lost
+
+
+def _fake_upstream(error: Exception | None = None, connect_error: Exception | None = None):
+    import contextlib
+
+    @contextlib.asynccontextmanager
+    async def connect(url):
+        if connect_error is not None:
+            raise connect_error
+        yield _FakeSession(error)
+    return connect
+
+
+async def test_the_relay_says_a_call_may_have_been_applied_when_the_reply_is_lost():
+    import httpx
+
+    from hqgm.relay import relay_call
+    lost = await relay_call("http://x/mcp", "use_item", {}, _fake_upstream(httpx.ReadTimeout("slow")))
+    assert lost.is_error and "MAY have been applied" in lost.content[0].text and "expect_rev" in lost.content[0].text
+    down = await relay_call("http://x/mcp", "use_item", {},
+                            _fake_upstream(connect_error=httpx.ConnectError("refused")))
+    assert down.is_error and "not reachable" in down.content[0].text
+    # A refused connection on the call itself (the server stopped after initialize) never reached it either.
+    gone = await relay_call("http://x/mcp", "use_item", {}, _fake_upstream(httpx.ConnectError("refused")))
+    assert "not reachable" in gone.content[0].text

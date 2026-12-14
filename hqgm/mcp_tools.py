@@ -217,7 +217,8 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         return await zg.monster_options(store, monster)
 
     @mcp.tool()
-    async def zargon_turn(actions: list[dict[str, Any]], narration: str = "") -> dict[str, Any]:
+    async def zargon_turn(actions: list[dict[str, Any]], narration: str = "",
+                          expect_rev: int | None = None) -> dict[str, Any]:
         """Play Zargon's whole turn in one call. ``actions`` in the order the monsters move, for example
         [{"monster": "or2", "to": [8, 9], "attack": "elf"}, {"monster": "go1", "to": [3, 4]}].
         "to" is optional (stay put), "attack" is optional (a hero id next to the monster after its move).
@@ -230,45 +231,59 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         animations, writes your ``narration`` and the results to the log and marks the turn done. If any
         action is illegal nothing is applied and the message says which one and why.
         Returns each monster's result (roll, skulls) and the defenses the players must roll.
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
         """
-        return await zg.zargon_turn(store, actions, narration)
+        return await zg.zargon_turn(store, actions, narration, expect_rev)
 
     @mcp.tool()
     async def narrate(text: str = "", note: dict[str, Any] | None = None,
-                      card: dict[str, Any] | None = None) -> dict[str, Any]:
+                      card: dict[str, Any] | None = None, expect_rev: int | None = None) -> dict[str, Any]:
         """Tell the table something. ``text`` goes in the log in Zargon's voice. ``note`` shows a parchment
         scroll: {"title", "text", "gold"?, "hero"?}. ``card`` flips a card up big: {"card": exact name,
         "deck"?, "hero"?, "caption"?} (use for spells cast, potions drunk, items gained). Ids and times are
         filled in for you.
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
         """
-        return await zg.narrate(store, cards, text, note, card)
+        return await zg.narrate(store, cards, text, note, card, expect_rev)
 
     @mcp.tool()
-    async def gm_adjust(patch: dict[str, Any], reason: str) -> dict[str, Any]:
+    async def gm_adjust(patch: dict[str, Any], reason: str, expect_rev: int | None = None) -> dict[str, Any]:
         """Apply a ruling the other tools do not cover, with a reason the players see in the log.
         patch keys: "heroes" {id: {x, y, body, maxBody, mind, maxMind, attack, defend, gold, alive,
         bonusAttack, rockSkin, weapon, armor}}, "monsters" {id: {x, y, body, attack, defend, move, mind,
         name, skipRound} or {"__delete__": true}}, and top-level won, items, itemsUsed, spellsUsed,
         notesTaken, requests, doors. Body 0 fells a hero (above 0 revives); a monster at 0 Body is removed.
-        Use null to clear a field (for example "bonusAttack": null).
+        Use null to clear a field (for example "bonusAttack": null); position, Body, Mind, attack, defend,
+        move and alive cannot be cleared. Numbers are whole numbers (maxBody at least 1).
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
         """
-        return await zg.gm_adjust(store, patch, reason)
+        return await zg.gm_adjust(store, patch, reason, expect_rev)
 
     @mcp.tool()
     async def place_monster(type: str, at: list[int], name: str | None = None,
-                            monster_id: str | None = None) -> dict[str, Any]:
+                            monster_id: str | None = None, expect_rev: int | None = None) -> dict[str, Any]:
         """Put a monster on the board (wandering monster, summons) with its card stats. ``type`` is one of
         goblin, skeleton, zombie, orc, abomination, mummy, dread_warrior, gargoyle. ``at`` = [x, y], a free
         square. The id is wm1, wm2, ... unless you give one. It attacks on Zargon's turn like any other
         monster. Wandering monsters from a treasure search come from resolve_request, which also makes
         them attack at once.
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
         """
-        return await zg.place_monster(store, type, at, name, monster_id)
+        return await zg.place_monster(store, type, at, name, monster_id, expect_rev)
 
     # ----- M6: searches, spells, items -----
 
     @mcp.tool()
-    async def resolve_request(index: int | None = None, ruling: str | None = None) -> dict[str, Any]:
+    async def resolve_request(index: int | None = None, ruling: str | None = None,
+                              expect_rev: int | None = None) -> dict[str, Any]:
         """Resolve an open request from get_situation (the first one, or ``index``). Treasure: applies the
         quest note in that room, or draws from the Treasure deck and applies the card (gold, potion to items,
         Hazard! costs 1 Body and ends the turn, Wandering Monster appears next to the searcher and attacks at
@@ -277,13 +292,17 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         question ("other"): clears
         it and logs ``ruling``. ``ruling`` also replaces the scroll text, in your own words. Returns what
         happened so you can narrate.
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
         """
-        return await zg.resolve_request(store, index, ruling)
+        return await zg.resolve_request(store, index, ruling, expect_rev)
 
     @mcp.tool()
     async def cast_spell(caster: str, spell: str, target: str | None = None, door: str | None = None,
                          at_death: bool = False, direction: str | None = None,
-                         adjacent_casters: int = 0, item: str | None = None) -> dict[str, Any]:
+                         adjacent_casters: int = 0, item: str | None = None,
+                         expect_rev: int | None = None) -> dict[str, Any]:
         """Cast a spell with its card's effect, checked and rolled by the server.
         Hero spell: caster = "wizard" or "elf" on their turn; target = a hero or monster id; Genie opens a
         door with ``door`` = its key instead. ``at_death``: a healing spell at the moment a hero falls
@@ -294,33 +313,45 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         "cast": {"spell", "target", ...} in that monster's zargon_turn action instead of "attack".
         Escape needs the quest's escapeTo square; Summon Specters needs a ruling (no stat card yet).
         Players usually cast hero spells themselves from the board's spell picker.
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
         """
-        return await zg.cast_spell(store, caster, spell, target, door, at_death, direction, adjacent_casters, item)
+        return await zg.cast_spell(store, caster, spell, target, door, at_death, direction, adjacent_casters, item,
+                                   expect_rev)
 
     @mcp.tool()
-    async def use_item(hero: str, item: str, target: str | None = None) -> dict[str, Any]:
+    async def use_item(hero: str, item: str, target: str | None = None,
+                       expect_rev: int | None = None) -> dict[str, Any]:
         """Use a potion or artifact a hero carries (the board has Use buttons too). target: a monster for Holy
         Water or the Rod of Telekinesis, a fallen hero for Elixir of Life. A Potion of Healing works at the
         moment of death. Potion of Battle: only right after the hero's attack roll (the board offers it).
         Venom Antidote heals poison damage only: record it in the hero's poisonDamage with gm_adjust.
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
         """
-        return await zg.use_item(store, hero, item, target)
+        return await zg.use_item(store, hero, item, target, expect_rev)
 
     @mcp.tool()
-    async def trigger_event(letter: str, escort: str | None = None) -> dict[str, Any]:
+    async def trigger_event(letter: str, escort: str | None = None, expect_rev: int | None = None) -> dict[str, Any]:
         """Play a quest note's effects now (a note of kind "event", or any note with a "do" list; get_doc
         zargon/questN shows them). Notes with a "when" play by themselves after the action that makes them true
         (a door opened, a room revealed or entered, monsters killed): use this for notes without one, or to play
         a moment the server could not see. Quest 2's X now plays by itself when Sir Ragnar's cell is revealed:
         every room, monster and door appears, all doors open, and Sir Ragnar goes on the board moved by
-        ``escort`` (default: the hero whose turn it is). Returns each effect's result (revealed, ally, ...)."""
-        return await zg.trigger_event(store, letter, escort)
+        ``escort`` (default: the hero whose turn it is). Returns each effect's result (revealed, ally, ...).
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
+        """
+        return await zg.trigger_event(store, letter, escort, expect_rev)
 
     # ----- M7: campaign -----
 
     @mcp.tool()
     async def end_quest(outcome: str, reward_each: int = 0, give: dict[str, str | None] | None = None,
-                        epilogue: str = "") -> dict[str, Any]:
+                        epilogue: str = "", expect_rev: int | None = None) -> dict[str, Any]:
         """End the current quest and open the armory. ``outcome``: "won" (goal done and all living heroes back
         on the stairway), "abandoned" (they went back early) or "failed" (all heroes died). The quest file's
         reward and bounty are paid by themselves to the surviving heroes (see ``rewards`` in the result, also
@@ -331,8 +362,11 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         see lostArtifacts). Gold, items and kit are saved to the campaign; Body, Mind and spells are restored.
         ``epilogue``: two to four sentences closing the story, in your own words (the Quest Book has no ending
         text), shown to the players on the ending scroll with the rewards and the fallen; please write one.
+        ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
+        applied, if the game changed since: use it to call again after an error that says the call MAY have
+        been applied, so it never happens twice.
         """
-        return await zg.end_quest(store, outcome, reward_each, give, epilogue)
+        return await zg.end_quest(store, outcome, reward_each, give, epilogue, expect_rev)
 
     @mcp.tool()
     async def load_quest(quest: int, force: bool = False) -> dict[str, Any]:

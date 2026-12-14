@@ -119,3 +119,36 @@ def test_a_save_that_keeps_failing_does_not_fail_the_write(tmp_path, monkeypatch
     run(store.merge("game/state", {"round": 2}))
     fresh = DocStore(tmp_path / "s.json")
     assert fresh.load() and fresh.get("game/state").data == {"heroes": {"elf": {"x": 3}}, "round": 2}
+
+
+# ----- delete markers under a missing parent (issue #115) -----
+
+def test_a_delete_marker_is_never_stored():
+    dst = {"heroes": {"elf": {"body": 3}}, "log": "text"}
+    deep_merge(dst, {"heroes": {"elf": {"buffs": {"x": {"__delete__": True}, "y": 1}}},   # parent missing
+                     "allies": {"ragnar": {"__delete__": True}},                         # grandparent missing
+                     "log": {"old": {"__delete__": True}, "new": 2},                     # parent not an object
+                     "list": [{"a": {"__delete__": True}, "b": 1}]})                     # inside a list
+    assert dst == {"heroes": {"elf": {"body": 3, "buffs": {"y": 1}}}, "allies": {}, "log": {"new": 2},
+                   "list": [{"b": 1}]}
+    assert "__delete__" not in str(dst)
+
+
+# ----- a change made for one save never lands in another (issue #120) -----
+
+def test_a_transaction_from_before_a_switch_is_refused(tmp_path):
+    from hqgm.store import SaveSwitched, Write
+
+    async def go():
+        a = DocStore(tmp_path / "a.json")
+        await a.set("game/state", {"rev": 1})
+        b = DocStore(tmp_path / "b.json")
+        await b.set("game/state", {"rev": 9})
+        gen = a.generation
+        await a.switch(tmp_path / "b.json")
+        assert a.generation == gen + 1
+        with pytest.raises(SaveSwitched):
+            await a.transaction([Write("game/state", {"rev": 2})], generation=gen)
+        assert a.get("game/state").data == {"rev": 9}
+        await a.transaction([Write("game/state", {"rev": 10})], generation=a.generation)   # the current one is fine
+    run(go())

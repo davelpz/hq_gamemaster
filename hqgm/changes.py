@@ -42,6 +42,16 @@ from .store import Doc, DocStore, VersionConflict, Write
 By = Literal["server", "zargon"]
 
 
+class RevMoved(Exception):
+    """A change with ``expect_rev`` found game/state at another rev: something changed since the caller last
+    looked, maybe this very change, sent before and applied, whose reply was lost on the way (issue #118)."""
+
+    def __init__(self, expected: int, actual: int):
+        super().__init__(f"game/state is at rev {actual}, not {expected}: it changed since you read it")
+        self.expected = expected
+        self.actual = actual
+
+
 def quest_path(n: int) -> str:
     return f"zargon/quest{n}"
 
@@ -71,7 +81,7 @@ def campaign_of(doc: Doc | None) -> Campaign | None:
     return cast(Campaign, copy.deepcopy(doc.data)) if doc else None
 
 
-async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> Quest:
+async def ensure_quest(store: DocStore, n: int, fresh: bool = False, generation: int | None = None) -> Quest:
     """The private map of quest ``n``, loading it from the campaign's quest book (data/quests/<book>/, base
     without a campaign) into the store when missing.
 
@@ -80,7 +90,8 @@ async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> Quest:
     the quest file (Dave, 7 Dec 2026: Quest 3 replayed from a copy stored before quests had a ``win`` rule, so
     the quest never noticed it was won). Loading the map is its own write, outside any change: it only puts
     the quest file in the store. This is where the quest map's JSON becomes a typed :class:`Quest`: the file
-    is trusted to have that shape (hqgm.quests checks it, ``scripts/quest_check.py``)."""
+    is trusted to have that shape (hqgm.quests checks it, ``scripts/quest_check.py``). ``generation``: the store
+    generation the caller began in, so a map read for one campaign never lands in another (issue #120)."""
     doc = store.get(quest_path(n))
     if doc and not fresh:
         return cast(Quest, doc.data)
@@ -90,7 +101,7 @@ async def ensure_quest(store: DocStore, n: int, fresh: bool = False) -> Quest:
     if not f.exists():
         raise Illegal(f"Quest {n} is not available in {sets.quest_book_title(book)} (no {f.name}).")
     quest = cast(Quest, json.loads(f.read_text(encoding="utf-8")))
-    await store.set(quest_path(n), quest)
+    await store.transaction([Write(quest_path(n), quest)], generation=generation)
     return quest
 
 
@@ -120,18 +131,21 @@ class Draft:
         self.writes.append(Write(path, data, op, self._versions.get(path)))
 
 
-async def commit(store: DocStore, base: Doc | None, state: GameState, by: By, also: list[Write] | None = None) -> Doc:
+async def commit(store: DocStore, base: Doc | None, state: GameState, by: By, also: list[Write] | None = None,
+                 generation: int | None = None) -> Doc:
     """Store ``state`` as the next game/state after ``base`` (None: there is none yet), stamped ``rev = base's
     rev + 1`` and ``by``, together with ``also`` in one transaction. Raises VersionConflict, with nothing
-    written, if game/state is no longer ``base`` or any other write is out of date."""
+    written, if game/state is no longer ``base`` or any other write is out of date, or (SaveSwitched) another
+    campaign was opened since ``generation``."""
     state["rev"] = int((base.data.get("rev") if base else 0) or 0) + 1
     state["by"] = by
     writes = [*(also or []), Write("game/state", state, "set", base.version if base else 0)]
-    return (await store.transaction(writes))["game/state"]
+    return (await store.transaction(writes, generation=generation))["game/state"]
 
 
 async def change(store: DocStore, by: By, fn: Callable[[Draft], Any], *, if_version: int | None = None,
-                 clock: int | None = None, stop_on_ruling: bool = False) -> tuple[Doc | None, Any, list[dict[str, Any]]]:
+                 clock: int | None = None, stop_on_ruling: bool = False,
+                 expect_rev: int | None = None) -> tuple[Doc | None, Any, list[dict[str, Any]]]:
     """Apply one change to game/state. Returns (new game/state doc, what ``fn`` returned, events played).
 
     ``fn(draft)`` applies the rules to ``draft.state`` and may queue writes to other documents. It raises
@@ -139,17 +153,24 @@ async def change(store: DocStore, by: By, fn: Callable[[Draft], Any], *, if_vers
     ``needs_ruling``, nothing is stored either and the doc is None (Claude decides and calls again). Without
     it a ``needs_ruling`` is stored like any result: resolving a search draws the card and then asks Claude to
     place the monster, and the draw must stay. ``if_version``: refuse unless
-    game/state is still at that version (write_doc's check). ``clock`` fixes the fx time (tests).
+    game/state is still at that version (write_doc's check). ``expect_rev``: refuse with :class:`RevMoved` unless
+    game/state's rev is still that (Claude's tools, so a call repeated after a lost reply is not applied twice,
+    issue #118). ``clock`` fixes the fx time (tests).
     """
+    # The save this change reads. Loading the quest map awaits, and a campaign may be opened meanwhile: then the
+    # writes are refused (SaveSwitched) instead of landing in the other campaign's save (issue #120).
+    generation = store.generation
     current = store.get("game/state")
     if current is None:
         raise Illegal("No game yet: open the board once, or start a quest (load_quest).")
     qpath = quest_path(quest_number(current.data))
-    quest = await ensure_quest(store, quest_number(current.data))
+    quest = await ensure_quest(store, quest_number(current.data), generation=generation)
     current = store.get("game/state")              # re-read: another write may have landed during the await
     assert current is not None
     if if_version is not None and current.version != if_version:
         raise VersionConflict("game/state", if_version, current.version)
+    if expect_rev is not None and int(current.data.get("rev") or 0) != expect_rev:
+        raise RevMoved(expect_rev, int(current.data.get("rev") or 0))
     state = game_state(current)
     rev = int(state.get("rev") or 0) + 1
     fx: dict[str, Any] = {"id": f"{by[0]}{rev}", "ts": clock if clock is not None else now_ms()}
@@ -160,7 +181,7 @@ async def change(store: DocStore, by: By, fn: Callable[[Draft], Any], *, if_vers
     if stop_on_ruling and isinstance(result, dict) and result.get("needs_ruling"):
         return None, result, []
     played = after_change(state, quest, fx)
-    doc = await commit(store, current, state, by, draft.writes)
+    doc = await commit(store, current, state, by, draft.writes, generation)
     return doc, result, played
 
 
@@ -177,10 +198,11 @@ async def start_quest(store: DocStore, n: int, by: By, *, force: bool = True, cr
     Deck, campaign and game/state are stored in one transaction. The after-change checks do not run here: a
     quest starts with nothing done yet, and its first action runs them.
     """
+    generation = store.generation                  # as in change(): never start a quest in another campaign
     current = store.get("game/state")
     if current and current.data.get("phase") not in ("armory", "over") and not force:
         raise Illegal("A quest is in progress. End it first with end_quest (or pass force=true to throw it away).")
-    quest = await ensure_quest(store, int(n), fresh=True)
+    quest = await ensure_quest(store, int(n), fresh=True, generation=generation)
     cdoc = store.get("campaign")
     campaign = campaign_of(cdoc)
     created: Campaign | None = None
@@ -199,7 +221,7 @@ async def start_quest(store: DocStore, n: int, by: By, *, force: bool = True, cr
     also = [Write("zargon/deck", deckmod.new_deck(quest["id"], minus))]
     if created is not None:
         also.append(Write("campaign", created, "set", 0))
-    doc = await commit(store, current, state, by, also)
+    doc = await commit(store, current, state, by, also, generation)
     await drop_other_quest_maps(store, int(n))
     return doc, quest, minus, campaign
 

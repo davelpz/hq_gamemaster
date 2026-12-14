@@ -29,7 +29,7 @@ from pathlib import Path
 import uvicorn
 
 from . import backups
-from .server import SAVES, create_app
+from .server import LOCAL_HOSTS, SAVES, create_app
 from .slots import Slots
 from .store import SaveUnreadable, read_save
 from .version import build_label
@@ -49,6 +49,25 @@ def _network_address() -> str:
             return "127.0.0.1"
 
 
+def _allowed_hosts(host: str, extra: list[str]) -> list[str]:
+    """The names a browser may use to reach this server (issue #116): this computer's own (LOCAL_HOSTS), the bind
+    address, and when listening on every interface the computer's home-network address and name (as typed in a
+    phone or another computer's browser), plus any ``--allow-host``. Every other Host header is refused, which
+    is what stops a web page from reaching the server through a name of its own (DNS rebinding)."""
+    names = set(LOCAL_HOSTS) | set(extra)
+    if host in ("0.0.0.0", "::"):
+        names.add(_network_address())
+        name = socket.gethostname()
+        names |= {name, name.lower(), f"{name.lower()}.local"}
+        try:
+            names |= set(socket.gethostbyname_ex(name)[2])
+        except OSError:
+            pass
+    else:
+        names.add(host)
+    return sorted(names)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="hqgm", description="HeroQuest table: board + game store + MCP server")
     ap.add_argument("--host", default="127.0.0.1", help="bind address: 0.0.0.0 lets other computers at home in (no password)")
@@ -59,6 +78,8 @@ def main() -> None:
     ap.add_argument("--restore", metavar="FILE", default=None,
                     help="restore a round backup (path, or a file name from the save's history/ folder) before starting")
     ap.add_argument("--list-backups", action="store_true", help="list round backups for this save and exit")
+    ap.add_argument("--allow-host", metavar="NAME", action="append", default=[],
+                    help="also answer to this host name (another name for this computer); may be given again")
     ap.add_argument("--campaign", metavar="SLUG", default=None,
                     help="open this campaign slot (a folder name in saves/campaigns/) instead of the one played last")
     args = ap.parse_args()
@@ -112,7 +133,8 @@ def main() -> None:
               " only on a network you trust)")
     if args.open:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    uvicorn.run(create_app(args.save), host=args.host, port=args.port, log_level="info")
+    uvicorn.run(create_app(args.save, allowed_hosts=_allowed_hosts(args.host, args.allow_host)), host=args.host,
+                port=args.port, log_level="info")
 
 
 if __name__ == "__main__":

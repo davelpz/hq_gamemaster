@@ -269,3 +269,103 @@ def test_zargon_speaks_his_own_words_only():
     assert s["speech"] == {"id": "z9", "text": "The orc creeps closer.", "ts": 0}
     rz.narrate(s, "", 8, 0, CARDS, note={"text": "A dusty shelf."})
     assert s["speech"]["id"] == "z9"
+
+
+# ----- gm_adjust refuses malformed patches with a reason (issue #119) -----
+
+@pytest.mark.parametrize("patch, msg", [
+    ({"heroes": {"elf": {"body": None}}}, "cannot be cleared"),
+    ({"monsters": {"or9": {"body": None}}}, "cannot be cleared"),
+    ({"heroes": {"elf": 5}}, "must be an object of fields"),
+    ({"heroes": [1]}, "heroes must be an object"),
+    ({"monsters": "or9"}, "monsters must be an object"),
+    ({"doors": ["H:3:18"]}, "doors must be an object"),
+    ({"heroes": {"elf": {"body": True}}}, "whole number"),
+    ({"heroes": {"elf": {"maxBody": -3}}}, "at least 1"),
+    ({"heroes": {"elf": {"gold": -1}}}, "at least 0"),
+    ({"allies": {"ragnar": {"x": None}}}, "cannot be cleared"),
+])
+def test_gm_adjust_refuses_a_malformed_patch(patch, msg):
+    s = zstate(orc("or9", 4, 17))
+    s["allies"] = {"ragnar": {"id": "ragnar", "x": 4, "y": 14, "body": 2, "maxBody": 2, "alive": True,
+                              "escort": "elf", "safe": True}}
+    before = json.dumps(s, sort_keys=True)
+    with pytest.raises(Illegal, match=msg):
+        rz.gm_adjust(s, QUEST, patch, "test")
+    assert json.dumps(s, sort_keys=True) == before
+
+
+def test_gm_adjust_null_removes_an_optional_field_of_an_ally_too():
+    s = zstate()
+    s["allies"] = {"ragnar": {"id": "ragnar", "x": 4, "y": 14, "body": 2, "maxBody": 2, "alive": True,
+                              "escort": "elf", "safe": True}}
+    rz.gm_adjust(s, QUEST, {"allies": {"ragnar": {"safe": None, "body": 1}}}, "He trips.")
+    assert "safe" not in s["allies"]["ragnar"] and s["allies"]["ragnar"]["body"] == 1
+
+
+def test_a_tool_that_hits_a_bug_answers_server_error_and_changes_nothing(tmp_path, monkeypatch):
+    async def go():
+        store = DocStore(tmp_path / "s.json")
+        await store.set("zargon/quest1", QUEST)
+        await store.set("game/state", zstate(orc("or9", 4, 17)))
+        before = store.get("game/state")
+
+        def broken(*a, **kw):
+            raise KeyError("body")
+        monkeypatch.setattr(rz, "gm_adjust", broken)
+        out = await zg.gm_adjust(store, {"heroes": {"elf": {"body": 3}}}, "test")
+        assert out["ok"] is False and out["error"] == "server_error" and "KeyError" in out["message"]
+        assert store.get("game/state") is before
+    asyncio.run(go())
+
+
+# ----- expect_rev: a call repeated after a lost reply is not applied twice (issue #118) -----
+
+def test_expect_rev_refuses_a_call_once_the_game_moved_on(tmp_path):
+    async def go():
+        store = DocStore(tmp_path / "s.json")
+        await store.set("zargon/quest1", QUEST)
+        await store.set("game/state", {**zstate(), "rev": 7})
+        rev = (await zg.get_situation(store))["rev"]
+        assert rev == 7
+        first = await zg.place_monster(store, "orc", [4, 17], expect_rev=rev)
+        assert first["ok"] and first["rev"] == 8
+        again = await zg.place_monster(store, "orc", [4, 17], expect_rev=rev)      # the same call, sent twice
+        assert again["ok"] is False and again["error"] == "rev_moved" and again["rev"] == 8
+        assert "get_situation" in again["message"]
+        assert list(store.get("game/state").data["monsters"]) == [first["monster"]["id"]]
+        assert (await zg.narrate(store, CARDS, "Hm.", expect_rev=8))["ok"]
+    asyncio.run(go())
+
+
+# ----- a campaign opened in the middle of a change (issue #120) -----
+
+def test_a_change_is_refused_when_another_campaign_opens_while_it_waits(tmp_path):
+    from hqgm.changes import change
+
+    async def go():
+        a = DocStore(tmp_path / "a.json")
+        await a.set("game/state", zstate())                    # no quest map stored: change() loads it, and waits
+        b = DocStore(tmp_path / "b.json")
+        await b.set("game/state", {**zstate(), "marker": "b"})
+        b_before = (tmp_path / "b.json").read_text(encoding="utf-8")
+        gate, waiting = asyncio.Event(), asyncio.Event()
+
+        async def slow_board(path, doc):                         # a board that takes its time over the quest map
+            if path == "zargon/quest1" and doc is not None:
+                waiting.set()
+                await gate.wait()
+        a.add_listener(slow_board)
+
+        def fn(d):
+            d.state["round"] = 99
+        task = asyncio.create_task(change(a, "zargon", fn))
+        await waiting.wait()
+        await a.switch(tmp_path / "b.json")                     # the players open campaign b meanwhile
+        gate.set()
+        out = await zg._guard(lambda: task)
+        assert out["ok"] is False and out["error"] == "version_conflict"
+        assert a.get("game/state").data.get("round") != 99
+        assert "zargon/quest1" not in a.paths()
+        assert (tmp_path / "b.json").read_text(encoding="utf-8") == b_before
+    asyncio.run(go())

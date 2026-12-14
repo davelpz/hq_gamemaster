@@ -32,6 +32,13 @@ Access rules for browsers (from milestone M4):
   completed, the quest in play); anything else a slot holds reaches a browser only through the documents above,
   once it is open. Claude has no tool for it: Claude cannot switch or delete campaigns (Dave, 9 Dec 2026).
   Anyone who can open the board can use it (scripts/run.ps1 opens it to the home network with no password).
+
+Who may connect (issue #116): only requests that name this server in their Host header (``allowed_hosts``: this
+computer's names and addresses, TrustedHostMiddleware), so a page on another site cannot reach it by pointing a
+name of its own at 127.0.0.1 (DNS rebinding). And a browser page from another site may not play: a WebSocket, or a
+request that changes something (POST, DELETE ...), whose Origin is not this server is refused
+(:class:`SameOriginOnly`). Requests without an Origin (Claude's MCP clients, the relay, scripts) are not browsers
+and pass. There is no password: anyone on the home network who can open the board can play.
 """
 
 from __future__ import annotations
@@ -40,12 +47,18 @@ import asyncio
 import contextlib
 import json
 import logging
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.websockets import WebSocketClose
 
 from . import actions, migrations, roster, sets, tts
 from . import cards as cardmod
@@ -82,6 +95,45 @@ DATA = ROOT / "data"
 SAVES = ROOT / "saves"
 
 BROWSER_READABLE = {"game/state", "zargon/deck", "campaign"}   # campaign: gold and kit, nothing secret
+
+# The names this server answers to on this computer. hqgm.__main__ adds the bind address and, for --host 0.0.0.0,
+# the computer's home-network names and addresses (issue #116).
+LOCAL_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost", "::1")
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def same_origin(headers: Headers) -> bool:
+    """True unless the request comes from a page of another site: its Origin header (sent by browsers) names
+    another host than the one the request is for. No Origin: not a browser page (MCP clients, scripts)."""
+    origin = headers.get("origin")
+    if origin is None:
+        return True
+    return urlsplit(origin).netloc.lower() == (headers.get("host") or "").lower()
+
+
+class SameOriginOnly:
+    """ASGI middleware: refuse a WebSocket, or a request that changes something, from a page of another site
+    (issue #116). Browsers apply no CORS to WebSockets, and a cross-site form post needs no preflight, so before
+    this any page open in a browser here could play the game or switch the campaign. Pure ASGI (not
+    BaseHTTPMiddleware), so the MCP endpoint's streamed replies pass through untouched."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket" or (scope["type"] == "http" and scope["method"] not in SAFE_METHODS):
+            headers = Headers(scope=scope)
+            if not same_origin(headers):
+                log.warning("refused a %s from another site (Origin %s, Host %s)", scope["type"],
+                            headers.get("origin"), headers.get("host"))
+                if scope["type"] == "websocket":
+                    await WebSocketClose(code=4403)(scope, receive, send)
+                else:
+                    await JSONResponse({"ok": False, "error": "cross-origin",
+                                        "message": "Only the board this server serves may do that."},
+                                       status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def browser_view(path: str, doc: Doc | None) -> dict[str, Any] | None:
@@ -190,9 +242,10 @@ def enabled_sets(store: DocStore) -> list[str]:
 
 
 def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None,
-               saves_dir: Path | None = None) -> FastAPI:
+               saves_dir: Path | None = None, allowed_hosts: Iterable[str] = ()) -> FastAPI:
     """The app. ``save_file``: play that one save (``--save``, tests). Without it the campaign save slots under
-    ``saves_dir`` (default saves/) are used and the slot played last is opened."""
+    ``saves_dir`` (default saves/) are used and the slot played last is opened. ``allowed_hosts``: host names
+    the server answers to besides LOCAL_HOSTS (hqgm.__main__: the bind address, the home-network names)."""
     slots = None if save_file else Slots(saves_dir or SAVES)
     store = DocStore(save_file)
     voice = speaker or tts.Speaker()
@@ -203,10 +256,16 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     # router (a Mount would answer only /mcp/ and send a bare /mcp to the static files).
     mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp")
 
+    # One campaign operation at a time (issue #120): opening a slot is a switch, then several writes (seeding or
+    # migrations), each awaiting the boards. A second open, a new campaign or a delete in one of those gaps moved
+    # the store to another save, and the rest of the first one's writes landed there. Hold it across all of them.
+    slot_lock = asyncio.Lock()
+
     async def open_slot(slug: str, campaign: Campaign | None = None) -> None:
         """Open a campaign slot: switch the store to its save, then seed it (a new slot, with ``campaign``) or
         bring it up to date (migrations), and remember it as the slot played last. A save that cannot be read
-        raises SaveUnreadable with the store still on the campaign it had (DocStore.switch, issue #114)."""
+        raises SaveUnreadable with the store still on the campaign it had (DocStore.switch, issue #114).
+        The caller holds ``slot_lock``."""
         assert slots is not None
         entry = slots.find(slug) or {"name": slug}
         loaded = await store.switch(slots.save_file(slug))
@@ -225,7 +284,8 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         if slots is not None:
             # RoundBackups follows the store from slot to slot (it takes the round of each save it opens).
             store.add_listener(RoundBackups(store))
-            await open_slot(slots.to_open())
+            async with slot_lock:
+                await open_slot(slots.to_open())
         else:
             loaded = store.load()
             # Registered after load (so the round in progress gets no duplicate backup) but before seeding
@@ -247,6 +307,9 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
 
     app = FastAPI(title="HeroQuest Table", lifespan=lifespan)
     app.state.store = store
+    # The last added runs first: a foreign Host is refused before anything looks at the Origin (issue #116).
+    app.add_middleware(SameOriginOnly)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOSTS, *allowed_hosts])
 
     @app.get("/")
     async def index() -> FileResponse:
@@ -325,8 +388,9 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             camp.names_refusal(list(party or roster.default_party(hero_sets)), names)
         if why:
             return JSONResponse({"ok": False, "error": "bad-campaign", "message": why}, status_code=400)
-        entry = slots.create(str(body.get("name") or "Campaign"))
-        await open_slot(entry["slug"], camp.new_campaign(book, hero_sets, party, names))
+        async with slot_lock:
+            entry = slots.create(str(body.get("name") or "Campaign"))
+            await open_slot(entry["slug"], camp.new_campaign(book, hero_sets, party, names))
         return JSONResponse({"ok": True, "slot": slots.find(entry["slug"])})
 
     @app.post("/api/campaigns/{slug}/open")
@@ -338,7 +402,8 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             return JSONResponse({"ok": False, "error": "no-campaign", "message": f"No campaign slot {slug!r}."},
                                 status_code=404)
         try:
-            await open_slot(slug)
+            async with slot_lock:
+                await open_slot(slug)
         except SaveUnreadable as e:
             # Refused before anything changed: the open campaign stays open and the bad file is never written.
             log.error("%s", e)
@@ -355,13 +420,14 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         saves/deleted/, never removed. The campaign that is open cannot be deleted: load another first."""
         if slots is None:
             return no_slots()
-        if slug == store.info.get("slot"):
-            return JSONResponse({"ok": False, "error": "campaign-open",
-                                 "message": "That campaign is open. Load another campaign first, then delete it."},
-                                status_code=409)
-        if slots.delete(slug) is None:
-            return JSONResponse({"ok": False, "error": "no-campaign", "message": f"No campaign slot {slug!r}."},
-                                status_code=404)
+        async with slot_lock:                       # so it cannot be the slot an open in progress is opening
+            if slug == store.info.get("slot"):
+                return JSONResponse({"ok": False, "error": "campaign-open",
+                                     "message": "That campaign is open. Load another campaign first, then delete it."},
+                                    status_code=409)
+            if slots.delete(slug) is None:
+                return JSONResponse({"ok": False, "error": "no-campaign", "message": f"No campaign slot {slug!r}."},
+                                    status_code=404)
         log.info("campaign %r deleted (moved to %s)", slug, slots.root / "deleted")
         return JSONResponse({"ok": True})
 

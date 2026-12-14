@@ -418,6 +418,14 @@ never reveal the map, and a pointer to `docs/ZARGON_PROJECT_INSTRUCTIONS.md`, th
 live (issue #78). `tests/test_mcp.py` checks that file names every tool as `name(` and no tool that is gone;
 when it changes, it has to be pasted into the claude.ai Project again.
 
+Failures (`gm_tools._guard`): `illegal` (the rules said no), `version_conflict` (the board changed at the same
+moment, or another campaign was opened mid-change, `SaveSwitched`, issue #120), `rev_moved`, and `server_error`
+(a bug: logged, nothing stored, issue #119). Every tool that changes the game takes an optional `expect_rev`, the
+`rev` from `get_situation`, and refuses with `rev_moved` if game/state moved on (`changes.change`, issue #118). The
+stdio relay (`hqgm.relay`) says "not reachable, call again" only when the call never reached the server; a call
+that went out and lost its reply MAY have been applied, so Claude checks `get_situation` and retries with
+`expect_rev`.
+
 ### 6.1 M1 tools (shipped and tested)
 
 | Tool | Purpose |
@@ -583,7 +591,15 @@ functions over the store.
 - Bind 127.0.0.1. The MCP SDK's DNS-rebinding protection stays on (host defaults to 127.0.0.1).
 - Browsers cannot write `zargon/*` and never see notes, deck contents or (since M3) the quest map.
 - `/api/tts` speaks only the text it is sent and reads no document (section 3.2).
-- LAN play (later) needs `--host 0.0.0.0` plus a shared token on `/ws` and `/mcp`.
+- Only this computer's names reach the server (issue #116): a request whose Host header is not one of them is
+  refused (`TrustedHostMiddleware`; `server.LOCAL_HOSTS`, plus the bind address, and for `--host 0.0.0.0` the
+  home-network address and computer name, `__main__._allowed_hosts`; `--allow-host NAME` adds one). That stops
+  DNS rebinding. A page of another site cannot play either: a WebSocket, or a POST/DELETE, whose `Origin` is not
+  this server is refused (`server.SameOriginOnly`, close code 4403 / HTTP 403). Requests without an Origin
+  (MCP clients, the relay, scripts) pass.
+- Home-network play: `scripts/run.ps1` starts with `--host 0.0.0.0`. There is no token yet: anyone on the home
+  network who can open the board can play, and `/mcp` shows the quest's secrets. A shared token on `/ws` and
+  `/mcp` is the next step before phones as controllers (#106).
 
 ## 12. Testing
 

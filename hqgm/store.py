@@ -20,6 +20,9 @@ keep working unchanged:
   issue #66). Every listener then hears about every path of both saves, so open boards load the new game.
   It reads the other file first: one that cannot be read (:class:`SaveUnreadable`) is refused before anything
   changes, so the store stays on the save it had and never writes over the bad one (issue #114).
+* Every switch adds one to :attr:`DocStore.generation`. A change that read one save and would write into another
+  (it awaited something while a campaign was opened) passes the generation it began in to
+  :meth:`DocStore.transaction`, which refuses it with :class:`SaveSwitched` (issue #120).
 
 Rules (who may move where, dice, reveals) are NOT in here. They belong in ``hqgm.rules`` from
 milestone M3 on. See docs/DESIGN.md.
@@ -51,6 +54,18 @@ class VersionConflict(Exception):
     def __init__(self, path: str, expected: int, actual: int):
         super().__init__(f"version conflict on {path}: expected {expected}, current is {actual}")
         self.path = path
+        self.expected = expected
+        self.actual = actual
+
+
+class SaveSwitched(VersionConflict):
+    """Raised by :meth:`DocStore.transaction` when another save was opened (:meth:`DocStore.switch`) since the
+    caller began: its writes were meant for the save it read, not this one (issue #120). A VersionConflict, so
+    every caller that already answers "changed at the same moment, try again" handles it."""
+
+    def __init__(self, expected: int, actual: int):
+        Exception.__init__(self, "another campaign was opened while this change was being made")
+        self.path = "game/state"
         self.expected = expected
         self.actual = actual
 
@@ -97,6 +112,10 @@ def deep_merge(dst: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
 
     Matches the artifact database: objects merge key by key, arrays replace, and
     ``{"__delete__": True}`` deletes the key.
+
+    A value copied in whole (its key is missing, is not an object, or the value is a list) has its delete markers
+    taken out: there is nothing under it to delete, and before issue #115 the marker itself was stored, so
+    ``{"allies": {"ragnar": {"__delete__": true}}}`` with no allies made an ally named ragnar that broke the rules.
     """
     for key, value in patch.items():
         if isinstance(value, dict) and value.get(DELETE) is True:
@@ -104,7 +123,7 @@ def deep_merge(dst: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
         elif isinstance(value, dict) and isinstance(dst.get(key), dict):
             deep_merge(dst[key], value)
         else:
-            dst[key] = copy.deepcopy(value)
+            dst[key] = _strip_deletes(copy.deepcopy(value))
     return dst
 
 
@@ -165,6 +184,8 @@ class DocStore:
         self._lock = asyncio.Lock()
         self._listeners: list[Listener] = []
         self._save_path = save_path
+        # Goes up by one each time another save is opened (switch): see SaveSwitched.
+        self.generation = 0
         # What is open, for reports (get_situation): {"slot", "name"} of the campaign save slot; empty for a
         # single save file (--save, tests). Set by whoever opens a slot (hqgm.server).
         self.info: dict[str, Any] = {}
@@ -205,6 +226,7 @@ class DocStore:
             before = sorted(self._docs)
             self._save_path = save_path
             self._docs = docs or {}
+            self.generation += 1
             loaded = docs is not None
             after = sorted(self._docs)
         for p in before:
@@ -272,17 +294,21 @@ class DocStore:
 
     # ----- writes -----
 
-    async def transaction(self, writes: list[Write]) -> dict[str, Doc]:
+    async def transaction(self, writes: list[Write], *, generation: int | None = None) -> dict[str, Doc]:
         """Apply ``writes`` all-or-nothing and return the new document at each path written.
 
         Under the lock: check every ``if_version`` against the store as it was before the transaction, build
         every new document, and only then put them all in place and save once. A conflict anywhere raises
         before anything changes. Listeners hear about each path once, after the lock is released, in the
         order the paths were first written (a board sees zargon/deck before the game/state that drew from it).
-        Two writes to one path apply in order; the version goes up by one per write."""
+        Two writes to one path apply in order; the version goes up by one per write. ``generation``: the
+        :attr:`generation` the caller read its documents in; another save opened since raises :class:`SaveSwitched`
+        with nothing written (issue #120)."""
         if not writes:
             return {}
         async with self._lock:
+            if generation is not None and generation != self.generation:
+                raise SaveSwitched(generation, self.generation)
             for w in writes:
                 if w.if_version is not None:
                     current = self._docs.get(w.path)
