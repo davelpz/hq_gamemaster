@@ -6,7 +6,10 @@ existed has none, which counts as 0). On startup :func:`migrate_store` runs, in 
 document's version, then stamps the new version. Each step takes the document from version N-1 to N.
 
 What it owns: the step lists (:data:`STATE_STEPS` for game/state, :data:`CAMPAIGN_STEPS` for the campaign),
-running them on a store, and the rule that a document from a newer version of the code is left alone.
+running them on a store, and the rule that a save from a newer version of the code is never played: it is
+refused before it is opened (:func:`check_save`, :class:`SaveTooNew`), so nothing writes to it (issue #125).
+Before a migration changes anything, the whole save is backed up as ``...-premigrate.json`` in its history
+folder, which ``--restore`` takes like any round backup.
 What it does not own: the version numbers new documents are born with (``STATE_SCHEMA`` and
 ``CAMPAIGN_SCHEMA`` in hqgm.rules, used by new_game and new_campaign; a test checks they match the number of
 steps here) and the rules the steps call.
@@ -23,9 +26,11 @@ have had some of the early patches applied by the old ad hoc migration.
 from __future__ import annotations
 
 import copy
+import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
 from . import sets
@@ -33,7 +38,7 @@ from .changes import drop_other_quest_maps, ensure_quest, quest_number
 from .rules import CAMPAIGN_SCHEMA, STATE_SCHEMA, events, intents, reveal
 from .rules.allies import add_ally
 from .rules.schema import GameState, Quest
-from .store import DocStore
+from .store import DocStore, read_save
 
 log = logging.getLogger("hqgm")
 
@@ -153,41 +158,90 @@ def upgrade(doc: dict[str, Any], quest: Quest, steps: list[Step], latest: int) -
     return done if have < latest else []
 
 
-async def migrate_store(store: DocStore) -> list[str]:
+class SaveTooNew(Exception):
+    """A save written by a newer version of the code than this one (issue #125): a document's ``schemaVersion``
+    is higher than this code knows. It is never opened: playing it would write it back in a shape neither
+    version expects (an older branch checked out to look at a pull request, run against the live saves/)."""
+
+    def __init__(self, path: Path | None, what: str, have: int, know: int, build: str | None):
+        written = f"by version {build}" if build else "by a newer version of the game"
+        super().__init__(f"the save {path} was written {written}: its {what} has schema {have}, and this version "
+                         f"knows up to {know}. It was not opened, so it is unchanged. Update this copy of the game "
+                         f"(git pull on main) and start it again.")
+        self.path, self.what, self.have, self.know, self.build = path, what, have, know, build
+
+
+def too_new(docs: Mapping[str, Any]) -> tuple[str, int, int] | None:
+    """(document, its schema, the newest this code knows) for the first document of a save (path -> data) that a
+    newer version of the code wrote, or None."""
+    for path, latest in (("game/state", STATE_SCHEMA), ("campaign", CAMPAIGN_SCHEMA)):
+        data = docs.get(path)
+        have = int(data.get("schemaVersion") or 0) if isinstance(data, dict) else 0
+        if have > latest:
+            return path, have, latest
+    return None
+
+
+def check_save(path: Path) -> None:
+    """Refuse a save file this code must not open, before anything opens it: raises SaveUnreadable (hqgm.store)
+    for one that cannot be read, SaveTooNew for one a newer version wrote. A missing file is fine (a new slot)."""
+    docs = read_save(path)
+    if docs is None:
+        return
+    newer = too_new({p: d.data for p, d in docs.items()})
+    if newer:
+        try:
+            build = json.loads(path.read_text(encoding="utf-8")).get("build")
+        except (OSError, ValueError, AttributeError):
+            build = None
+        raise SaveTooNew(path, *newer, build=build if isinstance(build, str) else None)
+
+
+async def migrate_store(store: DocStore, backup: Callable[[str], Any] | None = None) -> list[str]:
     """Bring game/state and the campaign in ``store`` up to date. Returns a line per step run, for the log.
 
     game/state gets ``rev + 1`` and ``by = "server"`` like any server write, so an open board takes it.
     The maps of quests no longer in play are dropped too (issue #79): saves from before kept every quest map
     ever loaded. That is no schema step: nothing in game/state changes shape.
+
+    Every change is worked out on copies first. If there is any, ``backup("premigrate")`` (the server's
+    RoundBackups.write) saves the whole store as it was before anything is written, so a step with a bug costs
+    nothing (issue #125). A document too new for this code raises SaveTooNew with nothing written; the server
+    refuses such a save before opening it (:func:`check_save`), so that is a last guard.
     """
+    newer = too_new({p: d.data for p in ("game/state", "campaign") if (d := store.get(p)) is not None})
+    if newer:
+        raise SaveTooNew(store.save_path, *newer, build=None)
     out: list[str] = []
     current = store.get("game/state")
+    quest: Quest | None = None
+    state = campaign = None
+    state_done: list[str] = []
+    campaign_done: list[str] = []
     if current is not None:
-        quest = await ensure_quest(store, quest_number(current.data))
-        out += [f"{p}: dropped (only the quest in play keeps its map)"
-                for p in await drop_other_quest_maps(store, quest_number(current.data))]
+        quest = await ensure_quest(store, quest_number(current.data))      # only adds the map when missing
         current = store.get("game/state")   # re-read after the await
-        if current is not None:
-            state = copy.deepcopy(current.data)
-            try:
-                done = upgrade(state, quest, STATE_STEPS, STATE_SCHEMA)
-            except ValueError as e:
-                log.warning("game/state not migrated: %s", e)
-                done = []
-            if done:
-                state["rev"] = int(current.data.get("rev") or 0) + 1
-                state["by"] = "server"
-                await store.set("game/state", state, current.version)
-                out += [f"game/state: {d}" for d in done]
+    if current is not None and quest is not None:
+        state = copy.deepcopy(current.data)
+        state_done = upgrade(state, quest, STATE_STEPS, STATE_SCHEMA)
     cdoc = store.get("campaign")
     if cdoc is not None:
         campaign = copy.deepcopy(cdoc.data)
-        try:
-            done = upgrade(campaign, {}, CAMPAIGN_STEPS, CAMPAIGN_SCHEMA)
-        except ValueError as e:
-            log.warning("campaign not migrated: %s", e)
-            done = []
-        if done:
-            await store.set("campaign", campaign, cdoc.version)
-            out += [f"campaign: {d}" for d in done]
+        campaign_done = upgrade(campaign, {}, CAMPAIGN_STEPS, CAMPAIGN_SCHEMA)
+    keep = quest_number(current.data) if current is not None else None
+    stale = [p for p in store.paths() if p.startswith("zargon/quest") and keep is not None and p != f"zargon/quest{keep}"]
+    if (state_done or campaign_done or stale) and backup is not None:
+        written = backup("premigrate")
+        log.info("before migrating, the save was backed up%s", f" as {written.name}" if written else "")
+    if current is not None and keep is not None:
+        out += [f"{p}: dropped (only the quest in play keeps its map)"
+                for p in await drop_other_quest_maps(store, keep)]
+    if current is not None and state is not None and state_done:
+        state["rev"] = int(current.data.get("rev") or 0) + 1
+        state["by"] = "server"
+        await store.set("game/state", state, current.version)
+        out += [f"game/state: {d}" for d in state_done]
+    if cdoc is not None and campaign is not None and campaign_done:
+        await store.set("campaign", campaign, cdoc.version)
+        out += [f"campaign: {d}" for d in campaign_done]
     return out

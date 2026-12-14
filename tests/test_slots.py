@@ -312,3 +312,26 @@ def test_an_unreadable_index_is_set_aside_and_rebuilt_from_the_folders(tmp_path)
     aside = list(tmp_path.glob("campaigns.corrupt-*.json"))
     assert len(aside) == 1 and aside[0].read_text(encoding="utf-8") == "{not json"
     assert slots.to_open() == "friday-night"
+
+
+def test_loading_a_campaign_saved_by_newer_code_is_refused_and_it_is_not_touched(tmp_path):
+    """Issue #125: an older copy of the game (a branch checked out to look at a pull request) must not play a save
+    a newer one wrote, and write it back in a shape neither expects."""
+    from hqgm.rules import STATE_SCHEMA
+    old_save(tmp_path)
+    with TestClient(create_app(saves_dir=tmp_path)) as c:
+        store = c.app.state.store
+        assert c.post("/api/campaigns", json={"name": "Newer"}).json()["ok"]
+        c.post("/api/campaigns/my-campaign/open")
+        newer = tmp_path / "campaigns" / "newer" / "session.json"
+        raw = json.loads(newer.read_text(encoding="utf-8"))
+        raw["docs"]["game/state"]["data"]["schemaVersion"] = STATE_SCHEMA + 1
+        raw["build"] = "9.9.0 (abc1234)"
+        newer.write_text(json.dumps(raw), encoding="utf-8")
+        before = newer.read_bytes()
+
+        res = c.post("/api/campaigns/newer/open")
+        assert res.status_code == 409 and res.json()["error"] == "save-too-new"
+        assert "9.9.0 (abc1234)" in res.json()["message"]
+        assert store.info["slot"] == "my-campaign" and store.get("game/state").data["marker"] == 77
+    assert newer.read_bytes() == before

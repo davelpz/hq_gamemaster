@@ -10,7 +10,8 @@ Also the maintenance entry points for saves (on the campaign played last, or on 
     python -m hqgm --campaign <slug> ...     the same on another campaign slot (it then opens)
 
 A save that cannot be read stops the start with a message that names its newest backup and the command that
-restores it, never a traceback, and the file is not touched (issue #114).
+restores it, never a traceback, and the file is not touched (issue #114). So does a save written by a newer
+version of the game: older code never plays it (issue #125).
 
 This module only parses arguments and starts uvicorn. The app lives in hqgm.server, backups in
 hqgm.backups, the slots in hqgm.slots.
@@ -29,9 +30,10 @@ from pathlib import Path
 import uvicorn
 
 from . import backups
+from .migrations import SaveTooNew, check_save
 from .server import LOCAL_HOSTS, SAVES, create_app
 from .slots import Slots
-from .store import SaveUnreadable, read_save
+from .store import SaveUnreadable
 from .version import build_label
 
 
@@ -115,9 +117,11 @@ def main() -> None:
             print(f"The previous save was kept as {safety.name}")
 
     try:
-        read_save(save)                     # the server would refuse it too, but with a traceback
+        check_save(save)                    # the server would refuse it too, but with a traceback
     except SaveUnreadable as e:
         sys.exit(f"{e}\n{backups.unreadable_advice(save, slug)}")
+    except SaveTooNew as e:                 # issue #125
+        sys.exit(str(e))
 
     # Listening on every interface (--host 0.0.0.0, what scripts/run.ps1 does so another computer at home can
     # open the board): 0.0.0.0 is not an address a browser can open, so show and open this computer's own

@@ -259,7 +259,11 @@ sections 1 to 3. Summary:
 
 Schema versions (issue #11): game/state and the campaign carry `schemaVersion` (a save without one is
 version 0). On startup `hqgm/migrations.py` runs every step above a document's version, in order, and stamps
-the new version; a document from newer code is left alone with a warning. New documents are born at
+the new version. A save from newer code (a document's schema above what this code knows) is never opened
+(issue #125): `migrations.check_save` refuses it before the store switches to it, at start (a message, no
+traceback) and on Load (`409 save-too-new`), naming the build that wrote it (every save file and backup carries
+`build`, `DocStore.writer`). Before a migration writes anything, the whole save is backed up as
+`<stem>-<when>-premigrate.json` in its `history/` (`--restore` takes it). New documents are born at
 `STATE_SCHEMA` / `CAMPAIGN_SCHEMA` (`hqgm/rules/__init__.py`). The shapes are TypedDicts in
 `hqgm/rules/schema.py` (issue #10): type hints only, the documents stay plain JSON dicts.
 
