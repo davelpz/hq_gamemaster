@@ -14,10 +14,9 @@
 // per browser with the 2D / 3D choice and the camera. Both are chosen on the Settings screen (board/settings.js,
 // Menu > Settings); the game screen keeps only the camera buttons (orbit, Focus), which are play, not settings.
 import { armoryOpen, renderArmory } from "./armory.js";
-import { $, HERO_META, S, send, setStatus, shownState, T, TOPT, ui } from "./core.js";
+import { $, HERO_META, requestRender, S, send, setStatus, shownState, T, TOPT, ui } from "./core.js";
 import { held, toast } from "./fx.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
-import { render } from "./main.js";
 
 const MODE_KEY = "hq.boardView", CAMERA_KEY = "hq.camera3d", SETTINGS_KEY = "hq.settings3d";
 const OLD_GFX_KEY = "hq.graphics3d";      // before phase 8 the graphics choice was saved on its own
@@ -81,7 +80,7 @@ function takePortraits() {
   for (const id of [...Object.keys(HERO_META), "zargon", ...Object.keys((S && S.allies) || {})]) {   // allies: Sir Ragnar
     if (asked.has(id)) continue;
     asked.add(id);
-    view.portrait(id).then(url => { if (url) { ui.portraits[id] = url; if (S) render(); if (armoryOpen) renderArmory(); } }).catch(() => {});
+    view.portrait(id).then(url => { if (url) { ui.portraits[id] = url; if (S) requestRender(); if (armoryOpen) renderArmory(); } }).catch(() => {});
   }
 }
 
@@ -93,7 +92,7 @@ function setMode(m, remember = true) {
   $("view3dBox").hidden = !is3d;
   if (is3d) load();
   if (view) { view.setRunning(is3d && !covered); if (is3d && S) view.update(shownState(), context()); }
-  if (S) render();                        // the sidebar or the HUD: the action bar and rail draw a little differently
+  if (S) requestRender();                 // the sidebar or the HUD: the action bar and rail draw a little differently
 }
 
 // What the 3D view may offer now: the same test as the 2D board's highlights (the heroes' phase, a turn in
@@ -130,7 +129,7 @@ const fx3d = {
 
 // A click in the 3D view: run what the 2D board runs for the same click. The server checks every intent.
 function picked(p) {
-  if (p.kind === "monster") { ui.selected = ui.selected === p.id ? null : p.id; render(); return; }
+  if (p.kind === "monster") { ui.selected = ui.selected === p.id ? null : p.id; requestRender(); return; }
   if (ui.busy) return;
   if (p.kind === "move") moveHero(p.key);
   else if (p.kind === "door") openDoor(p.key);

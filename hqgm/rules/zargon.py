@@ -92,97 +92,18 @@ def monster_options(state: GameState, quest: Quest, mid: str) -> dict[str, Any]:
 
 
 def situation(state: GameState, quest: Quest) -> dict[str, Any]:
-    """Everything Claude needs for a ZT or a resolve, without the full state blob."""
+    """Everything Claude needs for a ZT or a resolve, without the full state blob.
+
+    One builder per section (issue #128: this was one function with 55 branches): the heroes, the monsters with
+    whom each can attack, the open requests with the quest note of their room, and the summary lines Claude reads
+    first, which end with the next step."""
+    heroes = [_hero_view(state, hid) for hid in state.get("order", [])]
     blockers = blocked_squares(state, quest)
-    heroes = []
-    for hid in state.get("order", []):
-        h = state["heroes"][hid]
-        e: dict[str, Any] = {"id": hid, "at": [h["x"], h["y"]], "body": h["body"], "maxBody": h["maxBody"], "mind": h["mind"],
-             "attack": h["attack"], "defend": h["defend"], "alive": h.get("alive", True), "gold": h.get("gold", 0)}
-        if h.get("escaped"):
-            e["escaped"] = True                 # left by the stairs (escape quests): off the board, not fallen
-        if hero_name(hid, state):
-            e["name"] = hero_name(hid, state)   # the players' name for them (issue #98); "id" stays the type
-        hd = cast(dict[str, Any], h)
-        for k in ("bonusAttack", "rockSkin", "armor", "effects", "spellRing", "carrying", "mineGold"):
-            if hd.get(k):
-                e[k] = hd[k]
-        if h.get("alive", True) and in_pit(state, h["x"], h["y"]):
-            e["inPit"] = True                   # one fewer combat die to attack and defend
-        used = (state.get("spellsUsed") or {}).get(hid)
-        if used:
-            e["spellsUsed"] = used
-        items = (state.get("items") or {}).get(hid)
-        if items:
-            e["items"] = items
-        heroes.append(e)
-    monsters = []
-    for mid, m in (state.get("monsters") or {}).items():
-        reach = monster_reach(state, quest, mid, blockers)
-        e = {"id": mid, "name": monster_name(m), "t": m["t"], "at": [m["x"], m["y"]], "body": m["body"],
-             "maxBody": m.get("maxBody", m["body"]), "move": m["move"], "attack": m["attack"], "defend": m["defend"],
-             "canAttack": [{"hero": o["hero"], "from": o["from"], "steps": o["steps"]}
-                           for o in attack_options(state, quest, mid, reach)]}
-        if _skips(state, m):
-            e["skipsThisTurn"] = True
-        if m.get("effects"):
-            e["effects"] = m["effects"]
-        if (state.get("dreadUsed") or {}).get(mid):
-            e["dreadUsed"] = state["dreadUsed"][mid]
-        # A quest monster's own spells and powers (Balur, Grak, the Witch Lord): what it can still cast, what
-        # cannot harm it, and its quest note, so Claude plays it as the Quest Book means without having to
-        # remember the quest map (Quest 8 playtest, 10 Dec 2026: Balur never cast a spell, Escape included).
-        left = spells_left(state, mid)
-        if left:
-            e["spellsLeft"] = left
-        if m.get("immune"):
-            e["immune"] = list(m["immune"])
-        note = _monster_note(quest, mid)
-        if note:
-            e["questNote"] = note
-        if in_pit(state, m["x"], m["y"]):
-            e["inPit"] = True
-        monsters.append(e)
-    requests = []
-    for r in state.get("requests") or []:
-        e = dict(r)
-        note = _note_here(state, quest, r["x"], r["y"])
-        if note:
-            e["questNote"] = note
-        requests.append(e)
-    lines = [f"Round {state.get('round')}, phase {state.get('phase')}"
-             + (f", {label(state['active'], state)}'s turn" if state.get("active") else "")
-             + (", Zargon's turn already done" if state.get("phase") == "zargon" and state.get("zargonDone") else "")]
-    for hv in heroes:
-        lines.append(f"{full_label(hv['id'], state)} at {hv['at'][0]},{hv['at'][1]}: Body {hv['body']}/{hv['maxBody']}"
-                     + ("" if hv["alive"] else " (escaped: off the board, not fallen)" if hv.get("escaped") else " (fallen)")
-                     + (" IN A PIT" if hv.get("inPit") else "")
-                     + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in hv['effects'])}]" if hv.get("effects") else ""))
-    for mv in monsters:
-        opts = "; ".join(f"can attack {o['hero'] if o.get('ally') else label(o['hero'], state)} "
-                         f"from {o['from'][0]},{o['from'][1]} ({o['steps']} steps)" for o in mv["canAttack"])
-        lines.append(f"{mv['name']} ({mv['id']}) at {mv['at'][0]},{mv['at'][1]}: Body {mv['body']}, Move {mv['move']}, "
-                     f"Attack {mv['attack']}" + (" SKIPS THIS TURN" if mv.get("skipsThisTurn") else "")
-                     + (f". {opts}" if opts else ". No hero in reach.")
-                     + (f" Dread spells left: {', '.join(mv['spellsLeft'])} (cast_spell before zargon_turn)."
-                        if mv.get("spellsLeft") else "")
-                     + (f" Quest note {mv['questNote']['letter']}: {mv['questNote']['text']}" if mv.get("questNote") else ""))
-    lines += summary_lines(state)
+    monsters = [_monster_view(state, quest, mid, blockers) for mid in (state.get("monsters") or {})]
+    requests = [_request_view(state, quest, r) for r in state.get("requests") or []]
     known_traps = list((state.get("traps") or {}).values())
-    if known_traps:
-        lines.append("Traps the heroes know: " + "; ".join(
-            f"{t['kind']} at {t['x']},{t['y']}" + (" (sprung)" if t.get("sprung") else "") for t in known_traps))
-    if state.get("pending"):
-        lines.append(f"{len(state['pending'])} defense(s) waiting on the board.")
-    for r in requests:
-        qn = r.get("questNote")
-        lines.append(f"Open request: {label(r['hero'], state)} {r['kind']} at {r['x']},{r['y']}"
-                     + (f" (quest note {qn['letter']}{', already taken' if qn['taken'] else ''})" if qn else ""))
-    for d in death_saves(state):
-        lines.append(f"{The(d['hero'], state)} is at the moment of death: the board asks the players whether to save "
-                     f"them ({'; '.join(c['label'] for c in d['choices'])}) or let them fall. Wait for their choice.")
     nxt = next_step(state)
-    lines.append(f"Next: {nxt['do']} ({nxt['why']})")
+    lines = _summary(state, heroes, monsters, requests, known_traps, nxt)
     return {
         "summary": "\n".join(lines),
         "next": nxt,
@@ -195,6 +116,116 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
         "pending": state.get("pending") or [], "requests": requests, "dead": state.get("dead") or [],
         "traps": known_traps, "allies": list((state.get("allies") or {}).values()),
     }
+
+
+# What situation copies from a hero when it is set: rolls and powers Claude rules on.
+_HERO_EXTRAS = ("bonusAttack", "rockSkin", "armor", "effects", "spellRing", "carrying", "mineGold")
+
+
+def _hero_view(state: GameState, hid: str) -> dict[str, Any]:
+    """One hero for situation: where they are, their stats, and what is on them only when it is there."""
+    h = state["heroes"][hid]
+    e: dict[str, Any] = {"id": hid, "at": [h["x"], h["y"]], "body": h["body"], "maxBody": h["maxBody"], "mind": h["mind"],
+                         "attack": h["attack"], "defend": h["defend"], "alive": h.get("alive", True),
+                         "gold": h.get("gold", 0)}
+    if h.get("escaped"):
+        e["escaped"] = True                 # left by the stairs (escape quests): off the board, not fallen
+    if hero_name(hid, state):
+        e["name"] = hero_name(hid, state)   # the players' name for them (issue #98); "id" stays the type
+    hd = cast(dict[str, Any], h)
+    e.update({k: hd[k] for k in _HERO_EXTRAS if hd.get(k)})
+    if h.get("alive", True) and in_pit(state, h["x"], h["y"]):
+        e["inPit"] = True                   # one fewer combat die to attack and defend
+    used = (state.get("spellsUsed") or {}).get(hid)
+    if used:
+        e["spellsUsed"] = used
+    items = (state.get("items") or {}).get(hid)
+    if items:
+        e["items"] = items
+    return e
+
+
+def _monster_view(state: GameState, quest: Quest, mid: str, blockers: Any) -> dict[str, Any]:
+    """One monster for situation: its stats, whom it can attack from where, and what Claude must know to play it."""
+    m = state["monsters"][mid]
+    reach = monster_reach(state, quest, mid, blockers)
+    e: dict[str, Any] = {
+        "id": mid, "name": monster_name(m), "t": m["t"], "at": [m["x"], m["y"]], "body": m["body"],
+        "maxBody": m.get("maxBody", m["body"]), "move": m["move"], "attack": m["attack"], "defend": m["defend"],
+        "canAttack": [{"hero": o["hero"], "from": o["from"], "steps": o["steps"]}
+                      for o in attack_options(state, quest, mid, reach)]}
+    if _skips(state, m):
+        e["skipsThisTurn"] = True
+    if m.get("effects"):
+        e["effects"] = m["effects"]
+    if (state.get("dreadUsed") or {}).get(mid):
+        e["dreadUsed"] = state["dreadUsed"][mid]
+    # A quest monster's own spells and powers (Balur, Grak, the Witch Lord): what it can still cast, what
+    # cannot harm it, and its quest note, so Claude plays it as the Quest Book means without having to
+    # remember the quest map (Quest 8 playtest, 10 Dec 2026: Balur never cast a spell, Escape included).
+    left = spells_left(state, mid)
+    if left:
+        e["spellsLeft"] = left
+    if m.get("immune"):
+        e["immune"] = list(m["immune"])
+    note = _monster_note(quest, mid)
+    if note:
+        e["questNote"] = note
+    if in_pit(state, m["x"], m["y"]):
+        e["inPit"] = True
+    return e
+
+
+def _request_view(state: GameState, quest: Quest, r: Any) -> dict[str, Any]:
+    """One open request for situation, with the quest note of the room it was made in (if any)."""
+    e = dict(r)
+    note = _note_here(state, quest, r["x"], r["y"])
+    if note:
+        e["questNote"] = note
+    return e
+
+
+def _hero_line(state: GameState, hv: dict[str, Any]) -> str:
+    return (f"{full_label(hv['id'], state)} at {hv['at'][0]},{hv['at'][1]}: Body {hv['body']}/{hv['maxBody']}"
+            + ("" if hv["alive"] else " (escaped: off the board, not fallen)" if hv.get("escaped") else " (fallen)")
+            + (" IN A PIT" if hv.get("inPit") else "")
+            + (f" [{', '.join(x['src'] + ' (' + x['kind'] + ')' for x in hv['effects'])}]" if hv.get("effects") else ""))
+
+
+def _monster_line(state: GameState, mv: dict[str, Any]) -> str:
+    opts = "; ".join(f"can attack {o['hero'] if o.get('ally') else label(o['hero'], state)} "
+                     f"from {o['from'][0]},{o['from'][1]} ({o['steps']} steps)" for o in mv["canAttack"])
+    return (f"{mv['name']} ({mv['id']}) at {mv['at'][0]},{mv['at'][1]}: Body {mv['body']}, Move {mv['move']}, "
+            f"Attack {mv['attack']}" + (" SKIPS THIS TURN" if mv.get("skipsThisTurn") else "")
+            + (f". {opts}" if opts else ". No hero in reach.")
+            + (f" Dread spells left: {', '.join(mv['spellsLeft'])} (cast_spell before zargon_turn)."
+               if mv.get("spellsLeft") else "")
+            + (f" Quest note {mv['questNote']['letter']}: {mv['questNote']['text']}" if mv.get("questNote") else ""))
+
+
+def _summary(state: GameState, heroes: list[dict[str, Any]], monsters: list[dict[str, Any]],
+             requests: list[dict[str, Any]], known_traps: list[Any], nxt: dict[str, Any]) -> list[str]:
+    """The lines situation's ``summary`` is made of, in the order Claude reads them; the last is the next step."""
+    lines = [f"Round {state.get('round')}, phase {state.get('phase')}"
+             + (f", {label(state['active'], state)}'s turn" if state.get("active") else "")
+             + (", Zargon's turn already done" if state.get("phase") == "zargon" and state.get("zargonDone") else "")]
+    lines += [_hero_line(state, hv) for hv in heroes]
+    lines += [_monster_line(state, mv) for mv in monsters]
+    lines += summary_lines(state)
+    if known_traps:
+        lines.append("Traps the heroes know: " + "; ".join(
+            f"{t['kind']} at {t['x']},{t['y']}" + (" (sprung)" if t.get("sprung") else "") for t in known_traps))
+    if state.get("pending"):
+        lines.append(f"{len(state['pending'])} defense(s) waiting on the board.")
+    for r in requests:
+        qn = r.get("questNote")
+        lines.append(f"Open request: {label(r['hero'], state)} {r['kind']} at {r['x']},{r['y']}"
+                     + (f" (quest note {qn['letter']}{', already taken' if qn['taken'] else ''})" if qn else ""))
+    for d in death_saves(state):
+        lines.append(f"{The(d['hero'], state)} is at the moment of death: the board asks the players whether to save "
+                     f"them ({'; '.join(c['label'] for c in d['choices'])}) or let them fall. Wait for their choice.")
+    lines.append(f"Next: {nxt['do']} ({nxt['why']})")
+    return lines
 
 
 REQUEST_WORDS = {"treasure": "treasure search", "secret": "secret door search", "traps": "trap search",

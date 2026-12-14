@@ -1,13 +1,12 @@
 // board/view.js: Drawing: the dice tray, the board (squares, furniture, traps, doors, figures, the move highlights
 // from S.options) and the side panel with the action buttons.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, rockSet, S, send, shownHero, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
+import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, requestRender, rockSet, S, send, shownHero, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
 import { KEYS, markKey } from "./keys.js";
 import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
 import { openHero, openHeroId } from "./hero.js";
 import { openSpells } from "./spells.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
-import { render } from "./main.js";
 import { actionIcon, renderZargonCard, statHtml, sweepBanner } from "./hud.js";
 import { throwDice } from "./diceroll.js";
 
@@ -255,7 +254,7 @@ function renderBoard() {
     if (m.name) el("text", { x:cx, y:cy-19, "text-anchor":"middle", "font-size":11, "font-weight":700, fill:"#1f4d2c" }, gg, m.name);
     const asleep = hasFx(m, "sleep"), skips = m.skipRound != null && m.skipRound === S.round;
     if (asleep || skips) el("text", { x:cx+14, y:cy-10, "text-anchor":"middle", "font-size":12, "font-weight":800, fill:"#86a3e0" }, gg, asleep ? "Zz" : "~");
-    if (!ghost) gg.addEventListener("click", () => { ui.selected = ui.selected===m.id ? null : m.id; render(); });
+    if (!ghost) gg.addEventListener("click", () => { ui.selected = ui.selected===m.id ? null : m.id; requestRender(); });
     el("title", {}, gg, `${m.name || MON_META[m.t][0]}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}${asleep ? " · ASLEEP" : ""}${skips ? " · misses its next turn" : ""}`);
   }
   // allies (Sir Ragnar): a knight's token with Body pips; a fallen ally lies with a skull badge

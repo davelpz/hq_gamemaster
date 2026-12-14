@@ -389,7 +389,11 @@ frame never is). A browser that takes no frame for `SEND_TIMEOUT` (10 s) is drop
 On the board, work that holds `ui.busy` (a move square by square, a door, a new game, starting a quest) runs through
 `busyWhile` (board/core.js), which always frees the board and redraws, and redraws inside it go through
 `safeRender`: a drawing error shows in the footer instead of ending the move and leaving every click ignored
-(issue #121).
+(issue #121). Rendering belongs to core.js (issue #127): main.js registers its `render()` with `onRender`, and every
+other module redraws with `requestRender()` (once, in a microtask, however many ask) or `safeRender()` (now, for a
+walk drawn square by square). No module imports main.js, so the board's modules never load in a cycle with the
+entry point; ESLint's `no-restricted-imports` (eslint.config.mjs) refuses such an import. `window.render` is for
+the browser tests only.
 
 Access rules (`server.py: browser_view`, `browser_may_read`; a browser's `set` or `merge` is always refused):
 

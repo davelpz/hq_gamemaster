@@ -20,6 +20,13 @@ export default [
       "no-empty": ["error", { allowEmptyCatch: true }],
       // Unused names are reported but do not fail the check: a leftover import is untidy, not a bug.
       "no-unused-vars": ["warn", { args: "none", caughtErrors: "none" }],
+      // Nothing imports the entry point (issue #127): main.js imports every board module, so an import of it
+      // makes a cycle, and a module that touched one of its names while loading would break the board at start.
+      // Redraw through core.js requestRender / safeRender instead.
+      "no-restricted-imports": ["error", { patterns: [{
+        regex: "(^|/)main\\.js$",
+        message: "main.js is the entry point: redraw with requestRender or safeRender from core.js (issue #127).",
+      }] }],
     },
   },
 ];

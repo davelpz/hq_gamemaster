@@ -368,6 +368,10 @@ def end_quest(campaign: Campaign, state: GameState, quest: Quest, outcome: str,
     (:func:`quest_rewards`), which are paid here by themselves; normally 0.
     ``give``: for each dead hero, the living hero in their room who picks up their things; leave a dead hero
     out (or null) and the monsters claim everything (artifacts go to ``lostArtifacts``).
+
+    In three steps (issue #128: this was one function with 41 branches): every hero's things go home
+    (:func:`_bring_home`), each fallen hero's things pass to an heir or the monsters (:func:`_hand_on`), and the
+    survivors are paid (:func:`_pay`).
     """
     if outcome not in ("won", "abandoned", "failed"):
         raise Illegal('outcome must be "won", "abandoned" or "failed".')
@@ -376,60 +380,78 @@ def end_quest(campaign: Campaign, state: GameState, quest: Quest, outcome: str,
     order = list(state["heroes"])
     dead = [h for h in order if h not in survivors(state)]
     for hid in order:
-        sh = state["heroes"][hid]
-        ch = campaign["heroes"].setdefault(hid, fresh_hero(hid))
-        ch["gold"] = int(sh.get("gold") or 0)
-        own = equipment.kit(state, hid)            # Quest 6: equipment never collected still goes home
-        ch["items"] = list(own["items"])
-        if own["armor"] is not None:
-            ch["armor"] = list(own["armor"])       # armor put on mid-quest (equipment.put_on) goes home
-        if sh.get("carrying") in ch["items"]:
-            ch["items"].remove(sh["carrying"])     # Quest 4: the King's chests are not the heroes' to keep
-        # A quest item that is only carried (no "do": Quest 12's Star of the West) is handed in, not kept.
-        tokens = {n for n, spec in (quest.get("questItems") or {}).items() if "do" not in spec}
-        ch["items"] = [i for i in ch["items"] if i not in tokens]
-        weapons_kept = sh.get("weapons") is not None
-        if weapons_kept:
-            # The quest's list is the whole truth: it started as the campaign's, gained what was found or
-            # handed over (Quest 3's staff, even a second one), and lost what was thrown or rusted. Copies are
-            # kept: a Wizard who finds a staff owns two.
-            ch["weapons"] = list(own["weapons"])
-        lost = (state.get("lostItems") or {}).get(hid, [])
-        for name in lost:                                     # Rust, thrown: gone for good
-            if not weapons_kept and name in ch["weapons"]:    # (an old save without a quest weapons list)
-                ch["weapons"].remove(name)
-            if name in ch["armor"]:
-                ch["armor"].remove(name)
-        ch["weapon"] = own["weapon"] if own["weapon"] in ch["weapons"] else (ch["weapons"][0] if ch["weapons"] else None)
+        _bring_home(campaign, state, quest, hid)
     for hid in dead:
-        ch = campaign["heroes"][hid]
-        heir = give.get(hid)
-        things = ch["weapons"] + ch["armor"] + ch["items"]
-        if heir:
-            if heir not in state["heroes"] or not state["heroes"][heir].get("alive"):
-                raise Illegal(f"{heir!r} cannot pick up {the(hid, state)}'s things (not a living hero).")
-            hh = campaign["heroes"][heir]
-            hh["gold"] += ch["gold"]
-            # Weapons the heir may use join their weapons (any can be used next quest); armor and the rest go
-            # into their items, to put on in the armory or during the next quest (equipment.put_on). A second
-            # copy of a weapon they own, or one they may not use, goes into items too.
-            usable = [w for w in ch["weapons"] if usable_weapon(heir, w) and w not in hh["weapons"]]
-            hh["weapons"] += usable
-            hh["items"] += [w for w in ch["weapons"] if w not in usable] + ch["armor"] + ch["items"]
-            summary["heroes"][hid] = {"died": True, "pickedUpBy": heir, "things": things, "gold": ch["gold"]}
-        else:
-            stolen = [t for t in things if cards.find(t, "artifacts")]
-            campaign["lostArtifacts"] = campaign.get("lostArtifacts", []) + stolen
-            summary["heroes"][hid] = {"died": True, "claimedByMonsters": things, "gold": ch["gold"],
-                                      "artifactsToReturn": stolen}
+        summary["heroes"][hid] = _hand_on(campaign, state, hid, give.get(hid))
         campaign["heroes"][hid] = fresh_hero(hid)       # a new character next quest
+    _pay(campaign, state, quest, outcome, reward_each, [h for h in order if h not in dead], summary)
+    if outcome == "won" and quest["id"] not in campaign["completed"]:
+        campaign["completed"].append(quest["id"])
+    campaign["history"].append({"quest": quest["id"], "outcome": outcome, "round": state.get("round")})
+    return summary
+
+
+def _bring_home(campaign: Campaign, state: GameState, quest: Quest, hid: str) -> None:
+    """Copy what hero ``hid`` ends the quest with into their campaign record: gold, items, armor and weapons,
+    without what was never theirs to keep (a carried chest, a quest token) or what was lost for good."""
+    sh = state["heroes"][hid]
+    ch = campaign["heroes"].setdefault(hid, fresh_hero(hid))
+    ch["gold"] = int(sh.get("gold") or 0)
+    own = equipment.kit(state, hid)            # Quest 6: equipment never collected still goes home
+    ch["items"] = list(own["items"])
+    if own["armor"] is not None:
+        ch["armor"] = list(own["armor"])       # armor put on mid-quest (equipment.put_on) goes home
+    if sh.get("carrying") in ch["items"]:
+        ch["items"].remove(sh["carrying"])     # Quest 4: the King's chests are not the heroes' to keep
+    # A quest item that is only carried (no "do": Quest 12's Star of the West) is handed in, not kept.
+    tokens = {n for n, spec in (quest.get("questItems") or {}).items() if "do" not in spec}
+    ch["items"] = [i for i in ch["items"] if i not in tokens]
+    weapons_kept = sh.get("weapons") is not None
+    if weapons_kept:
+        # The quest's list is the whole truth: it started as the campaign's, gained what was found or
+        # handed over (Quest 3's staff, even a second one), and lost what was thrown or rusted. Copies are
+        # kept: a Wizard who finds a staff owns two.
+        ch["weapons"] = list(own["weapons"])
+    lost = (state.get("lostItems") or {}).get(hid, [])
+    for name in lost:                                     # Rust, thrown: gone for good
+        if not weapons_kept and name in ch["weapons"]:    # (an old save without a quest weapons list)
+            ch["weapons"].remove(name)
+        if name in ch["armor"]:
+            ch["armor"].remove(name)
+    ch["weapon"] = own["weapon"] if own["weapon"] in ch["weapons"] else (ch["weapons"][0] if ch["weapons"] else None)
+
+
+def _hand_on(campaign: Campaign, state: GameState, hid: str, heir: str | None) -> dict[str, Any]:
+    """A fallen hero's things and gold go to ``heir`` (a living hero), or with no heir the monsters claim them and
+    their artifacts are lost (``lostArtifacts``). Returns the fallen hero's line of the summary."""
+    ch = campaign["heroes"][hid]
+    things = ch["weapons"] + ch["armor"] + ch["items"]
+    if not heir:
+        stolen = [t for t in things if cards.find(t, "artifacts")]
+        campaign["lostArtifacts"] = campaign.get("lostArtifacts", []) + stolen
+        return {"died": True, "claimedByMonsters": things, "gold": ch["gold"], "artifactsToReturn": stolen}
+    if heir not in state["heroes"] or not state["heroes"][heir].get("alive"):
+        raise Illegal(f"{heir!r} cannot pick up {the(hid, state)}'s things (not a living hero).")
+    hh = campaign["heroes"][heir]
+    hh["gold"] += ch["gold"]
+    # Weapons the heir may use join their weapons (any can be used next quest); armor and the rest go
+    # into their items, to put on in the armory or during the next quest (equipment.put_on). A second
+    # copy of a weapon they own, or one they may not use, goes into items too.
+    usable = [w for w in ch["weapons"] if usable_weapon(heir, w) and w not in hh["weapons"]]
+    hh["weapons"] += usable
+    hh["items"] += [w for w in ch["weapons"] if w not in usable] + ch["armor"] + ch["items"]
+    return {"died": True, "pickedUpBy": heir, "things": things, "gold": ch["gold"]}
+
+
+def _pay(campaign: Campaign, state: GameState, quest: Quest, outcome: str, reward_each: int,
+         living: list[str], summary: dict[str, Any]) -> None:
+    """Pay the quest's rewards and titles (:func:`quest_rewards`) and Zargon's ``reward_each`` to every hero in
+    ``living``, and write their lines of the summary."""
     paid = quest_rewards(state, quest, outcome)
     summary["rewards"] = list(paid["lines"])
     if reward_each:
         summary["rewards"].append(f"Zargon adds {int(reward_each)} gold to each surviving hero.")
-    for hid in order:
-        if hid in dead:
-            continue
+    for hid in living:
         ch = campaign["heroes"][hid]
         ch["gold"] += int(reward_each) + paid["gold"].get(hid, 0)
         for t in paid["titles"].get(hid, []):
@@ -438,10 +460,6 @@ def end_quest(campaign: Campaign, state: GameState, quest: Quest, outcome: str,
         summary["heroes"][hid] = {"gold": ch["gold"], "items": ch["items"]}
         if ch.get("titles"):
             summary["heroes"][hid]["titles"] = ch["titles"]
-    if outcome == "won" and quest["id"] not in campaign["completed"]:
-        campaign["completed"].append(quest["id"])
-    campaign["history"].append({"quest": quest["id"], "outcome": outcome, "round": state.get("round")})
-    return summary
 
 
 ENDING_EYEBROW = {"won": "Victory!", "abandoned": "The heroes turn back", "failed": "The quest is lost"}

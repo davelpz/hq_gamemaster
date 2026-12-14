@@ -138,58 +138,21 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
     """Cast ``spell`` by hero ``caster`` on ``target`` (a hero id, a monster id, or None for Genie's door).
 
     ``fx`` = {"id", "ts"}; the reveal id is "r" + the number in fx["id"]. Returns what happened.
+
+    The checks come first, each in its own function (issue #128): may this hero cast this spell at all
+    (:func:`_may_know`), has it been cast this quest (:func:`_once_per_quest`), and may it be cast now
+    (:func:`_at_death_check` or :func:`_own_turn_check`). The effect is the spell's ``@hero_spell`` handler.
     """
     h = state["heroes"].get(caster)
     if h is None:
         raise Illegal(f"No hero {caster!r}.")
-    school = school_of(spell)
-    if school is None:
-        raise Illegal(f"{spell!r} is not a hero spell. Hero spells: {', '.join(cards.names('spells'))}.")
-    if school not in spell_schools(caster):
-        raise Illegal(f"{The(caster, state)} does not know {school} spells.")
-    if (why := equipment.spell_block(h, caster)):
-        raise Illegal(why)
-    used = (state.get("spellsUsed") or {}).get(caster, [])
-    ring_second = False
-    if spell in used:
-        items = (state.get("items") or {}).get(caster, [])
-        if "Spell Ring" in items and h.get("spellRing") == spell and used.count(spell) == 1:
-            ring_second = True
-        else:
-            raise Illegal(f"{The(caster, state)} has already cast {spell} this quest.")
-
-    # When may it be cast?
-    turn = state.get("turn") or {}
-    wand_second = False
+    _may_know(state, h, caster, spell)
+    ring_second = _once_per_quest(state, h, caster, spell)
     if at_death:
-        t = state["heroes"].get(target or "")
-        if not t or t.get("alive"):
-            raise Illegal("at_death is for a hero who has just fallen: give that hero as the target.")
-        if not cards.flag(spell, "atDeath", "spells"):
-            raise Illegal("Only a healing spell can be cast at the moment of death.")
-        if caster != target:
-            if spell != "Water of Healing":
-                raise Illegal("Only Water of Healing can save another hero at the moment of death.")
-            if not h.get("alive") or h["mind"] < 1:
-                raise Illegal(f"{The(caster, state)} needs to be standing with at least 1 Mind to do that.")
+        _at_death_check(state, h, caster, spell, target)
+        wand_second = False
     else:
-        if not h.get("alive"):
-            raise Illegal(f"{The(caster, state)} has fallen.")
-        if state.get("phase") != "heroes" or state.get("active") != caster:
-            raise Illegal(f"Spells are cast on the caster's own turn (it is not {the(caster, state)}'s turn).")
-        if state.get("pending"):
-            raise Illegal("Roll defense for the attack first.")
-        if turn.get("actionDone"):
-            raise Illegal("You have already taken your action this turn.")
-        if turn.get("attackRoll"):
-            raise Illegal("Finish the attack first: keep the roll or drink the Potion of Battle.")
-        if fx_.disabled(h):
-            raise Illegal(f"{The(caster, state)} {fx_.disabled(h)}.")
-        cast_now = turn.get("spellsCast") or []
-        if cast_now:
-            if "Wand of Magic" not in (state.get("items") or {}).get(caster, []) or len(cast_now) >= 2 or spell in cast_now:
-                raise Illegal("One spell per turn (the Wand of Magic allows two different ones).")
-            wand_second = True
+        wand_second = _own_turn_check(state, h, caster, spell)
 
     handler = HERO_SPELLS.get(cards.norm(spell))
     if handler is None:   # a card in the spells deck this code does not know
@@ -213,6 +176,68 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
     if ring_second:
         c.result["spellRing"] = True
     return c.result
+
+
+def _may_know(state: GameState, h: Hero, caster: str, spell: str) -> None:
+    """Refuse a spell that is no hero spell, of a school the caster does not know, or that their armor blocks."""
+    school = school_of(spell)
+    if school is None:
+        raise Illegal(f"{spell!r} is not a hero spell. Hero spells: {', '.join(cards.names('spells'))}.")
+    if school not in spell_schools(caster):
+        raise Illegal(f"{The(caster, state)} does not know {school} spells.")
+    if (why := equipment.spell_block(h, caster)):
+        raise Illegal(why)
+
+
+def _once_per_quest(state: GameState, h: Hero, caster: str, spell: str) -> bool:
+    """Refuse a spell already cast this quest, unless the Spell Ring holds it and this is its one recast.
+    True when this cast is the ring's recast."""
+    used = (state.get("spellsUsed") or {}).get(caster, [])
+    if spell not in used:
+        return False
+    items = (state.get("items") or {}).get(caster, [])
+    if "Spell Ring" in items and h.get("spellRing") == spell and used.count(spell) == 1:
+        return True
+    raise Illegal(f"{The(caster, state)} has already cast {spell} this quest.")
+
+
+def _at_death_check(state: GameState, h: Hero, caster: str, spell: str, target: str | None) -> None:
+    """At the moment of death: only a healing spell, on a hero who has just fallen; on another hero only Water of
+    Healing, cast by a hero standing with at least 1 Mind."""
+    t = state["heroes"].get(target or "")
+    if not t or t.get("alive"):
+        raise Illegal("at_death is for a hero who has just fallen: give that hero as the target.")
+    if not cards.flag(spell, "atDeath", "spells"):
+        raise Illegal("Only a healing spell can be cast at the moment of death.")
+    if caster != target:
+        if spell != "Water of Healing":
+            raise Illegal("Only Water of Healing can save another hero at the moment of death.")
+        if not h.get("alive") or h["mind"] < 1:
+            raise Illegal(f"{The(caster, state)} needs to be standing with at least 1 Mind to do that.")
+
+
+def _own_turn_check(state: GameState, h: Hero, caster: str, spell: str) -> bool:
+    """Any other time: on the caster's own turn, as their action, with nothing else waiting; one spell a turn,
+    or two different ones with the Wand of Magic. True when this is the wand's second spell."""
+    turn = state.get("turn") or {}
+    if not h.get("alive"):
+        raise Illegal(f"{The(caster, state)} has fallen.")
+    if state.get("phase") != "heroes" or state.get("active") != caster:
+        raise Illegal(f"Spells are cast on the caster's own turn (it is not {the(caster, state)}'s turn).")
+    if state.get("pending"):
+        raise Illegal("Roll defense for the attack first.")
+    if turn.get("actionDone"):
+        raise Illegal("You have already taken your action this turn.")
+    if turn.get("attackRoll"):
+        raise Illegal("Finish the attack first: keep the roll or drink the Potion of Battle.")
+    if fx_.disabled(h):
+        raise Illegal(f"{The(caster, state)} {fx_.disabled(h)}.")
+    cast_now = turn.get("spellsCast") or []
+    if not cast_now:
+        return False
+    if "Wand of Magic" not in (state.get("items") or {}).get(caster, []) or len(cast_now) >= 2 or spell in cast_now:
+        raise Illegal("One spell per turn (the Wand of Magic allows two different ones).")
+    return True
 
 
 @hero_spell("Genie")

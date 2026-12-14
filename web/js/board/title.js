@@ -12,7 +12,7 @@
 // to the game (sessionStorage "hq.inGame"), so Ctrl+F5 after an update does not stop at the title. The owner's
 // #zargon view never shows it. While it is up the board still draws behind it, but nothing pops up or speaks
 // (main.js render() checks ui.title).
-import { $, act, busyWhile, esc, HERO_META, peek, S, ui } from "./core.js";
+import { $, act, busyWhile, esc, HERO_META, peek, requestRender, S, ui } from "./core.js";
 import { closeArmory, openArmory } from "./armory.js";
 import { newCampaignBack, openNewCampaign } from "./newcampaign.js";
 import { openQuestBook, setTitleBook } from "./questbook.js";
@@ -47,7 +47,7 @@ function closeTitle(force = false) {
   $("title").hidden = true;
   document.body.classList.remove("titled");
   titleHidden();
-  if (window.render) window.render();                 // the parchment, cards and voice the title held back
+  requestRender();                                    // the parchment, cards and voice the title held back
 }
 function panel(name) {
   for (const p of document.querySelectorAll("#title .ts-panel")) p.hidden = p.dataset.panel !== name;
