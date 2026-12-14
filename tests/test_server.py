@@ -274,3 +274,43 @@ def test_an_unexpected_server_error_is_answered_and_the_socket_stays_open(tmp_pa
         assert "action 'roll_move' failed" in caplog.text
         ws.send_json({"op": "get", "id": 3, "path": "game/state"})
         assert ws.receive_json()["version"] == before
+
+
+# ----- only this server's own pages and names (issue #116) -----
+
+def test_a_page_of_another_site_cannot_play_or_switch_campaigns(tmp_path):
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    with TestClient(create_app(tmp_path / "session.json")) as c:
+        # The board itself (same origin) plays as before.
+        with c.websocket_connect("/ws", headers={"Origin": "http://testserver"}) as ws:
+            ws.send_json({"op": "get", "id": 1, "path": "game/state"})
+            assert ws.receive_json()["id"] == 1                                # answered
+        # Another site's page is turned away before the socket opens.
+        with pytest.raises(WebSocketDisconnect) as refused:
+            with c.websocket_connect("/ws", headers={"Origin": "https://evil.example"}) as ws:
+                ws.receive_json()
+        assert refused.value.code == 4403
+        # A cross-site POST is refused; reading is not a change and is left alone.
+        res = c.post("/api/campaigns/x/open", headers={"Origin": "https://evil.example"})
+        assert res.status_code == 403 and res.json()["error"] == "cross-origin"
+        assert c.post("/api/campaigns/x/open").status_code == 409              # no Origin: not a browser page
+        assert c.get("/api/health", headers={"Origin": "https://evil.example"}).status_code == 200
+
+
+def test_a_request_for_another_host_name_is_refused(tmp_path):
+    with TestClient(create_app(tmp_path / "session.json")) as c:
+        assert c.get("/api/health", headers={"Host": "evil.example:8765"}).status_code == 400   # DNS rebinding
+        assert c.get("/api/health", headers={"Host": "127.0.0.1:8765"}).status_code == 200
+        assert c.get("/api/health", headers={"Host": "localhost:8765"}).status_code == 200
+    with TestClient(create_app(tmp_path / "other.json", allowed_hosts=["192.168.1.20"])) as c:
+        assert c.get("/api/health", headers={"Host": "192.168.1.20:8765"}).status_code == 200
+
+
+def test_the_command_line_lets_in_this_computers_home_network_names():
+    from hqgm.__main__ import _allowed_hosts
+    local = _allowed_hosts("127.0.0.1", [])
+    assert "localhost" in local and "127.0.0.1" in local
+    everywhere = _allowed_hosts("0.0.0.0", ["table.lan"])
+    assert "table.lan" in everywhere and len(everywhere) > len(local)

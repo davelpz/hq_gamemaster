@@ -188,6 +188,8 @@ def situation(state: GameState, quest: Quest) -> dict[str, Any]:
         "next": nxt,
         "quest": {"id": quest.get("id"), "name": quest.get("name"), "goal": quest.get("goal"),
                   "wandering": quest.get("wandering")},
+        # rev: what a tool's expect_rev compares with, to retry safely after a call whose reply was lost (#118).
+        "rev": state.get("rev"),
         "round": state.get("round"), "phase": state.get("phase"), "active": state.get("active"),
         "zargonDone": state.get("zargonDone"), "heroes": heroes, "monsters": monsters,
         "pending": state.get("pending") or [], "requests": requests, "dead": state.get("dead") or [],
@@ -450,6 +452,13 @@ MONSTER_FIELDS = {"x": int, "y": int, "body": int, "maxBody": int, "attack": int
 TOP_FIELDS = {"won", "items", "itemsUsed", "spellsUsed", "notesTaken", "requests", "doors", "trapsDisarmed",
               "traps", "trapsGone"}
 ALLY_FIELDS = {"x": int, "y": int, "body": int, "alive": bool, "escort": str, "safe": bool}
+# Fields every record of that kind needs: the rules read them without a default, so null may not clear them
+# (issue #119: heroes.elf.body = null removed the Body and the next line failed with a KeyError).
+REQUIRED_FIELDS = {"x", "y", "body", "maxBody", "mind", "maxMind", "attack", "defend", "move", "alive"}
+# The least a number field may be. Body itself may go below 0 (it is kept between 0 and maxBody, and a monster at
+# 0 or less is removed); a maximum of 0 Body is no figure at all.
+LEAST = {"maxBody": 1, "mind": 0, "maxMind": 0, "attack": 0, "defend": 0, "gold": 0, "move": 0, "bonusAttack": 0,
+         "rockSkin": 0, "poisonDamage": 0, "skipRound": 0}
 
 
 def _check_square(state: GameState, quest: Quest, x: Any, y: Any, what: str) -> None:
@@ -478,6 +487,11 @@ def gm_adjust(state: GameState, quest: Quest, patch: dict[str, Any], reason: str
     if unknown:
         raise Illegal(f"Cannot adjust {', '.join(sorted(unknown))}. "
                       f"Allowed: heroes, monsters, allies, {', '.join(sorted(TOP_FIELDS))}.")
+    for section in ("heroes", "monsters", "allies"):
+        if patch.get(section) is not None and not isinstance(patch[section], dict):
+            raise Illegal(f'{section} must be an object of ids, e.g. {{"{section}": {{"<id>": {{"body": 3}}}}}}.')
+    if patch.get("doors") is not None and not isinstance(patch["doors"], dict):
+        raise Illegal('doors must be an object of door keys, e.g. {"doors": {"H:3:18": "open"}}.')
     changed: list[str] = []
     changed += _adjust_allies(state, quest, patch.get("allies") or {})
     changed += _adjust_heroes(state, quest, patch.get("heroes") or {})
@@ -488,14 +502,27 @@ def gm_adjust(state: GameState, quest: Quest, patch: dict[str, Any], reason: str
     return changed
 
 
-def _check_fields(fields: dict[str, Any], allowed: dict[str, type], what: str, fid: str) -> None:
+def _check_fields(fields: Any, allowed: dict[str, type], what: str, fid: str) -> None:
     """Every field of a gm_adjust patch must be one ``allowed`` names, with a value of its type (or None,
-    which removes the field). ``what`` is "Hero", "Monster" or "Ally" for the message."""
+    which removes the field, except a field in REQUIRED_FIELDS), and a number no less than LEAST allows.
+    ``what`` is "Hero", "Monster" or "Ally" for the message.
+
+    True and False are not numbers here, although Python counts them as int: Body True was stored as is
+    (issue #119)."""
+    if not isinstance(fields, dict):
+        raise Illegal(f'{what} {fid} must be an object of fields, e.g. {{"body": 3}}.')
     for k, v in fields.items():
         if k not in allowed:
             raise Illegal(f"{what} field {k!r} cannot be adjusted. Allowed: {', '.join(allowed)}.")
-        if v is not None and not isinstance(v, allowed[k]):
-            raise Illegal(f"{what} {fid}.{k} must be {allowed[k].__name__}.")
+        want = allowed[k]
+        if v is None:
+            if k in REQUIRED_FIELDS:
+                raise Illegal(f"{what} {fid}.{k} cannot be cleared: give a value.")
+            continue
+        if not isinstance(v, want) or (want is int and isinstance(v, bool)):
+            raise Illegal(f"{what} {fid}.{k} must be {'a whole number' if want is int else want.__name__}, not {v!r}.")
+        if k in LEAST and isinstance(v, int) and v < LEAST[k]:
+            raise Illegal(f"{what} {fid}.{k} must be at least {LEAST[k]}, not {v}.")
 
 
 def _apply_fields(record: Any, fields: dict[str, Any]) -> None:
@@ -519,7 +546,7 @@ def _adjust_allies(state: GameState, quest: Quest, patch: dict[str, Any]) -> lis
             raise Illegal(f"escort must be a hero: {', '.join(state['heroes'])}.")
         if "x" in fields or "y" in fields:
             _check_square(state, quest, fields.get("x", a["x"]), fields.get("y", a["y"]), f"ally {aid}")
-        a.update(fields)
+        _apply_fields(a, fields)                # null removes a field, as for heroes (was stored as None)
         if "body" in fields:
             a["body"] = max(0, min(a["maxBody"], a["body"]))
             if "alive" not in fields:

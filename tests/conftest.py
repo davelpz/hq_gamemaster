@@ -14,8 +14,14 @@ import pytest
 import uvicorn
 from rigs import Dice
 
-from hqgm import dice, tts
+from hqgm import dice, server, tts
 from hqgm.server import create_app
+
+
+@pytest.fixture(autouse=True)
+def _testclient_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Starlette's TestClient sends Host: testserver, which the real server refuses (issue #116). Tests only."""
+    monkeypatch.setattr(server, "LOCAL_HOSTS", (*server.LOCAL_HOSTS, "testserver"))
 
 
 @dataclass
