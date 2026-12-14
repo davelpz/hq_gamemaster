@@ -12,7 +12,7 @@
 // to the game (sessionStorage "hq.inGame"), so Ctrl+F5 after an update does not stop at the title. The owner's
 // #zargon view never shows it. While it is up the board still draws behind it, but nothing pops up or speaks
 // (main.js render() checks ui.title).
-import { $, act, esc, HERO_META, peek, S, ui } from "./core.js";
+import { $, act, busyWhile, esc, HERO_META, peek, S, ui } from "./core.js";
 import { closeArmory, openArmory } from "./armory.js";
 import { newCampaignBack, openNewCampaign } from "./newcampaign.js";
 import { openQuestBook, setTitleBook } from "./questbook.js";
@@ -190,9 +190,7 @@ $("tsRestart").addEventListener("click", async () => {
     return;
   }
   restartArmed = false; clearTimeout(restartTimer); $("tsRestartSub").textContent = RESTART_SUB;
-  ui.busy = true;
-  const ok = await act("new_game", {});
-  ui.busy = false;
+  const ok = await busyWhile(() => act("new_game", {}));      // false too while a move is on its way
   if (ok) { ui.selected = null; closeTitle(true); }
   else $("tsMsg").textContent = "The quest could not be restarted.";
 });

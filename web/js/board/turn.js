@@ -1,9 +1,8 @@
 // board/turn.js: Turn flow: moving the hero and the escorted ally along the server's paths, doors, attacks,
 // requests and defense rolls.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { act, K, S, send, T, TOPT, ui } from "./core.js";
+import { act, busyWhile, K, S, safeRender, send, T, TOPT, ui } from "./core.js";
 import { pendingReady } from "./fx.js";
-import { render } from "./main.js";
 
 // ---------- Movement ----------
 // The pause between one square and the next as a hero or ally walks (Dave, 2 Dec 2026: 25% slower than the
@@ -17,16 +16,17 @@ async function moveAlly(a, target) {
   if (!r || !r.ends.includes(target)) return;
   const prev = r.prev;
   const steps = pathTo(prev, K(a.x,a.y), target);
-  ui.busy = true;
-  for (let i = 0; i < steps.length; i++) {
-    const [x,y] = steps[i].split(",").map(Number);
-    if (!(await act("ally_step", { hero: S.active, ally: a.id, to: [x, y], last: i === steps.length - 1 }))) break;
-    render();
-    if (!(S.turn && S.turn.allyLeft > 0) || S.turn.allyLeaveBlock) break;    // a trap sprang under him
-    await new Promise(r => setTimeout(r, T(STEP_PAUSE)));
-  }
-  ui.busy = false;
-  render();
+  // busyWhile frees the board and redraws however this ends; safeRender keeps a drawing error from ending the walk
+  // (issue #121).
+  await busyWhile(async () => {
+    for (let i = 0; i < steps.length; i++) {
+      const [x,y] = steps[i].split(",").map(Number);
+      if (!(await act("ally_step", { hero: S.active, ally: a.id, to: [x, y], last: i === steps.length - 1 }))) break;
+      safeRender();
+      if (!(S.turn && S.turn.allyLeft > 0) || S.turn.allyLeaveBlock) break;    // a trap sprang under him
+      await new Promise(r => setTimeout(r, T(STEP_PAUSE)));
+    }
+  });
 }
 function pathTo(prev, from, to) {
   const out = []; let k = to;
@@ -46,29 +46,26 @@ async function moveHero(target) {
   if (!r || !r.ends.includes(target)) return;
   const prev = r.prev;
   const steps = pathTo(prev, K(h.x,h.y), target);
-  ui.busy = true;
   // One server step per square: the server moves the hero and reveals what they now see, so rooms and
   // corridors open up square by square. A step into something hidden is refused and the move stops.
   // "last" lets the server apply the end-of-move rules (not on another hero; no more moving after acting).
-  for (let i = 0; i < steps.length; i++) {
-    const [x,y] = steps[i].split(",").map(Number);
-    if (!(await act("step", { hero: hid, to: [x, y], last: i === steps.length - 1 }))) break;
-    render();
-    // A trap sprang: the turn ended, the move ended (a pit), or the hero must now pick a square off the rubble.
-    if (S.active !== hid || !S.turn || !(S.turn.moveLeft > 0) || S.turn.leaveBlock) break;
-    await new Promise(r => setTimeout(r, T(STEP_PAUSE)));
-  }
-  ui.busy = false;
-  render();
+  // busyWhile frees the board and redraws however this ends; safeRender keeps a drawing error from ending the
+  // move halfway (issue #121).
+  await busyWhile(async () => {
+    for (let i = 0; i < steps.length; i++) {
+      const [x,y] = steps[i].split(",").map(Number);
+      if (!(await act("step", { hero: hid, to: [x, y], last: i === steps.length - 1 }))) break;
+      safeRender();
+      // A trap sprang: the turn ended, the move ended (a pit), or the hero must now pick a square off the rubble.
+      if (S.active !== hid || !S.turn || !(S.turn.moveLeft > 0) || S.turn.leaveBlock) break;
+      await new Promise(r => setTimeout(r, T(STEP_PAUSE)));
+    }
+  });
 }
 function undoMove() { return send("undo_move", { hero: S.active }); }
 async function openDoor(key) {
   // The server opens it and reveals both sides (it knows what is behind the door; the board does not).
-  if (ui.busy) return;
-  ui.busy = true;
-  await act("open_door", { hero: S.active, key });
-  ui.busy = false;
-  render();
+  await busyWhile(() => act("open_door", { hero: S.active, key }));
 }
 function attack(mid) { return send("attack", { hero: S.active, monster: mid }); }
 function request(kind) { return send("request", { hero: S.active, kind }); }

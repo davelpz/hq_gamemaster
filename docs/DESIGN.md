@@ -378,6 +378,10 @@ server -> client   {"op":"doc", "path":"game/state", "exists":true, "version":13
 
 "server-error" means an action raised something the rules did not expect: the server logs it and keeps the socket
 open (issue #72).
+On the board, work that holds `ui.busy` (a move square by square, a door, a new game, starting a quest) runs through
+`busyWhile` (board/core.js), which always frees the board and redraws, and redraws inside it go through
+`safeRender`: a drawing error shows in the footer instead of ending the move and leaving every click ignored
+(issue #121).
 
 Access rules (`server.py: browser_view`, `browser_may_read`; a browser's `set` or `merge` is always refused):
 

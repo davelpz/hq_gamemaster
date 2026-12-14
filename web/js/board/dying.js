@@ -4,7 +4,7 @@
 // Healing on an ally) with the action each one sends; the board decides nothing. Dave, 3 Dec 2026: the Wizard
 // fell on Zargon's turn and nobody was offered his own Water of Healing.
 // The popup waits for the fall to finish playing (the battle panel, the toast), and stays until someone picks.
-import { $, esc, HERO_META, S, send, T } from "./core.js";
+import { $, esc, S, send, T, theHero } from "./core.js";
 import { fxBusy, fxQ } from "./fx.js";
 
 let shownFor = null, waitTimer = null, sending = false;
@@ -24,13 +24,13 @@ function checkDying() {
   const key = d.hero + "|" + d.choices.map(c => c.label).join("|");
   if (shownFor === key && !$("dyingModal").hidden) return;
   shownFor = key;
-  const lbl = (HERO_META[d.hero] || { label: d.hero }).label;
+  // "Borin" or "the Dwarf" (issue #126: a named hero was "The Borin").
   $("dyingModalBody").innerHTML = `
-    <div class="mhead"><div><h2 id="dyingTitle">The ${esc(lbl)} has fallen!</h2>
+    <div class="mhead"><div><h2 id="dyingTitle">${esc(theHero(d.hero, true))} has fallen!</h2>
       <div class="sub">This is the moment of death. Save them now, or they stay fallen for the rest of the quest.</div></div></div>
     <div class="mbody"><div class="choices">
       ${d.choices.map((c, i) => `<button type="button" class="brass wide" data-save="${i}">${esc(c.label)}</button>`).join("")}
-      <button type="button" class="wide letfall" data-letfall="1">Let the ${esc(lbl)} fall</button>
+      <button type="button" class="wide letfall" data-letfall="1">Let ${esc(theHero(d.hero))} fall</button>
     </div></div>`;
   $("dyingModal").hidden = false;
 }
