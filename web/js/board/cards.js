@@ -1,7 +1,7 @@
 // board/cards.js: Cards (full-size view, thumbnails, the reveal flip), the quest note scroll and the deck.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
 import { $, CARD_FILES, esc, HERO_META, S, T } from "./core.js";
-import { cap, say, startReading, stopReading, voiceOn } from "./voice.js";
+import { say, startReading, stopReading, voiceOn } from "./voice.js";
 import { sfx } from "./sfx.js";
 
 // ---------- Cards ----------

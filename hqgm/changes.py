@@ -218,7 +218,7 @@ async def start_quest(store: DocStore, n: int, by: By, *, force: bool = True, cr
         minus = camp.carried_treasure(campaign)
     # A new attempt shuffles the whole Treasure deck again, less the potions the heroes bring in. Cards drawn
     # in an abandoned attempt are not kept.
-    also = [Write("zargon/deck", deckmod.new_deck(quest["id"], minus))]
+    also = [Write("zargon/deck", deckmod.new_deck(quest["id"], minus, sets.enabled(campaign)))]
     if created is not None:
         also.append(Write("campaign", created, "set", 0))
     doc = await commit(store, current, state, by, also, generation)

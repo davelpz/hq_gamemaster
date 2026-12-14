@@ -12,7 +12,15 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-const HEROES = ["barbarian", "dwarf", "elf", "wizard"];
+// The heroes in the hall: the open campaign's party, from the server (/api/roster "party", issue #122). The base
+// game's four while it is not known yet (the server not reached).
+const BASE_PARTY = ["barbarian", "dwarf", "elf", "wizard"];
+async function party() {
+  try {
+    const r = await (await fetch("/api/roster", { cache: "no-cache" })).json();
+    return Array.isArray(r.party) && r.party.length ? r.party.slice(0, 4) : BASE_PARTY;
+  } catch (e) { return BASE_PARTY; }
+}
 const reduced = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let renderer = null, scene = null, camera = null, raf = 0, t0 = 0, running = null;
@@ -178,13 +186,14 @@ async function buildHall(scene) {
     scene.add(red);
     torches.push({ userData: { step: t => { red.intensity = 22 + 6 * Math.sin(t * 1.3); } } });
   }
-  // The heroes in a shallow arc, each turned a little toward the middle.
-  const xs = [.6, 1.5, 2.4, 3.3];
-  const figs = await Promise.all(HEROES.map(id => figure(id, 1, true)));
+  // The heroes in a shallow arc round x 1.95, each turned a little toward the middle (four of them: x .6 to 3.3).
+  const heroes = await party();
+  const mid = (heroes.length - 1) / 2;
+  const figs = await Promise.all(heroes.map(id => figure(id, 1, true)));
   figs.forEach((f, i) => {
     if (!f) return;
-    f.position.set(xs[i], 0, .2 - Math.abs(i - 1.5) * .25);
-    f.rotation.y = (0.75 - i * .5) * .35;
+    f.position.set(1.95 + (i - mid) * .9, 0, .2 - Math.abs(i - mid) * .25);
+    f.rotation.y = -(i - mid) * .5 * .35;
     scene.add(f);
   });
   const sparks = embers(220, { w: 9, h: 4, z: -1.2, d: 4 }, 0xffa040);

@@ -15,9 +15,9 @@
      "text": "Amidst a collection of old bottles, you find a small vial containing a clear liquid. You can drink this potion at any time, giving you 2 extra combat dice the next time you defend. This may only be used once. Do not return this card to the deck."},
     {"name": "Heroic Brew", "count": 1, "type": "potion", "returnsToDeck": false, "year": 2021,
      "text": "You are surprised to find a leather bag hanging on the wall. If you drink its contents before you attack, you can make two attacks instead of one. This may only be used once. Do not return this card to the deck."},
-    {"name": "Hazard!", "count": 2, "type": "hazard", "returnsToDeck": true, "year": 2021,
+    {"name": "Hazard!", "variant": "pit", "count": 2, "type": "hazard", "returnsToDeck": true, "year": 2021,
      "text": "Suddenly, the stone beneath your feet gives way. You fall into a shallow hole, losing 1 Body Point and ending your turn. You may climb out and move normally on your next turn. Return this card to the bottom of the deck."},
-    {"name": "Hazard!", "count": 2, "type": "hazard", "returnsToDeck": true, "year": 2021,
+    {"name": "Hazard!", "variant": "arrow", "count": 2, "type": "hazard", "returnsToDeck": true, "year": 2021,
      "text": "While you are searching, a hidden arrow shoots from the wall and strikes you. You lose 1 Body Point and your turn is over. Return this card to the bottom of the deck."},
     {"name": "Wandering Monster", "count": 6, "type": "wandering_monster", "returnsToDeck": true, "year": 2021,
      "text": "As you are searching, a monster stalks you and attacks! Zargon places the wandering monster (listed in the Quest Book) on any square next to you. The monster attacks immediately! Return this card to the bottom of the deck."}

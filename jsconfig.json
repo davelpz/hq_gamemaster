@@ -1,0 +1,15 @@
+{
+  "//": "The TypeScript checker over the board's JavaScript (issue #123). No build step: nothing is emitted. scripts/check_js.py runs it and fails only on the error codes that always mean a mistake (it lists them).",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "skipLibCheck": true
+  },
+  "include": ["web/js/**/*.js", "scripts/jscheck/*.d.ts"]
+}

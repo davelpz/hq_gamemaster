@@ -1,9 +1,11 @@
 """Browser access rules and the ``act`` intents over the WebSocket (M3: no quest map; M4: no writes)."""
 
+import asyncio
 import json
 import re
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from hqgm import actions, board
@@ -314,3 +316,79 @@ def test_the_command_line_lets_in_this_computers_home_network_names():
     assert "localhost" in local and "127.0.0.1" in local
     everywhere = _allowed_hosts("0.0.0.0", ["table.lan"])
     assert "table.lan" in everywhere and len(everywhere) > len(local)
+
+
+# ----- a slow browser never holds up a write (issue #117) -----
+
+class _Socket:
+    """A stand-in for a browser's WebSocket: records frames, or (stuck) never takes one."""
+
+    def __init__(self, stuck: bool = False):
+        self.stuck, self.sent = stuck, []
+
+    async def send_text(self, frame):
+        if self.stuck:
+            await asyncio.Event().wait()          # a phone gone to sleep: the send never completes
+        self.sent.append(json.loads(frame))
+
+
+def test_a_browser_that_stops_reading_does_not_hold_up_writes(tmp_path, monkeypatch):
+    from hqgm import server
+    from hqgm.store import DocStore
+    monkeypatch.setattr(server, "SEND_TIMEOUT", 0.2)
+
+    async def go():
+        hub, store = server.Hub(), DocStore(tmp_path / "s.json")
+        store.add_listener(hub.broadcast)
+        asleep, awake = server.Client(_Socket(stuck=True)), server.Client(_Socket())
+        for c in (asleep, awake):
+            c.paths.add("game/state")
+            hub.clients[c.ws] = c
+        runs = [asyncio.create_task(c.run()) for c in (asleep, awake)]
+        await asyncio.wait_for(store.set("game/state", {"rev": 1}), timeout=1)   # before: waited on the stuck one
+        await asyncio.wait_for(store.set("game/state", {"rev": 2}), timeout=1)
+        await asyncio.sleep(0.05)
+        assert [f["data"]["rev"] for f in awake.ws.sent] in ([1, 2], [2])
+        with pytest.raises(asyncio.TimeoutError):        # the stuck one is given up after SEND_TIMEOUT
+            await asyncio.wait_for(runs[0], timeout=2)
+        runs[1].cancel()
+    asyncio.run(go())
+
+
+def test_a_waiting_document_is_replaced_by_a_newer_one_but_a_gone_frame_is_kept():
+    from hqgm import server
+    from hqgm.store import Doc
+
+    async def go():
+        c = server.Client(_Socket())
+        c.push("game/state", Doc({"rev": 1}, 1))
+        c.reply({"op": "ok", "id": 7})
+        c.push("game/state", None)                         # a campaign switch: the old save is gone
+        c.push("game/state", Doc({"rev": 1}, 1))           # the new save's state (a lower version is fine)
+        c.push("game/state", Doc({"rev": 2}, 2))
+        run = asyncio.create_task(c.run())
+        await asyncio.sleep(0.05)
+        run.cancel()
+        return c.ws.sent
+    sent = asyncio.run(go())
+    assert [(f.get("op"), f.get("exists"), (f.get("data") or {}).get("rev")) for f in sent] == [
+        ("ok", None, None), ("doc", False, None), ("doc", True, 2)]
+
+
+def test_a_frame_that_is_not_an_object_is_answered_and_the_socket_stays(tmp_path):
+    with TestClient(create_app(tmp_path / "session.json")) as c, c.websocket_connect("/ws") as ws:
+        ws.send_text("[1]")
+        assert ws.receive_json()["code"] == "bad-frame"
+        ws.send_text("not json")
+        assert ws.receive_json()["code"] == "bad-frame"
+        ws.send_json({"op": "get", "id": 3, "path": "game/state"})
+        assert ws.receive_json()["id"] == 3
+
+
+def test_the_roster_names_the_open_campaigns_party_for_the_title_screen(tmp_path):
+    """Issue #122: the title screen's hall drew its own list of the four base heroes."""
+    with TestClient(create_app(tmp_path / "session.json")) as c:
+        assert c.get("/api/roster").json()["party"] == ["barbarian", "dwarf", "elf", "wizard"]
+        store = c.app.state.store
+        c.portal.call(store.merge, "campaign", {"party": ["elf", "wizard"]})
+        assert c.get("/api/roster").json()["party"] == ["elf", "wizard"]

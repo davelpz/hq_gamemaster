@@ -133,6 +133,7 @@ def end_turn_and_expect(page, banner_text: str) -> None:
     sync_api.expect(page.locator("#banner")).to_contain_text(banner_text)
 
 
+@pytest.mark.smoke
 def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
@@ -872,6 +873,7 @@ def test_selecting_and_attacking_a_monster_from_the_3d_view(page, live_server):
     assert page.evaluate("S.monsters.wm1") is None                    # three skulls, no shields: the orc falls
 
 
+@pytest.mark.smoke
 def test_a_drawing_error_mid_move_does_not_freeze_the_board(page, live_server):
     """Issue #121: render() threw during a move, ui.busy stayed set and every click was ignored from then on. Now
     the move goes on, the footer says what went wrong, and the board takes the next click."""
@@ -891,6 +893,7 @@ def test_a_drawing_error_mid_move_does_not_freeze_the_board(page, live_server):
     assert page.evaluate("S.doors['H:3:18']") == "open"
 
 
+@pytest.mark.smoke
 def test_a_named_hero_who_falls_is_called_by_name(page, live_server):
     """Issue #126: since hero names (#98) the fall toast and the dying dialog said "The Borin has fallen!"."""
     expect = sync_api.expect

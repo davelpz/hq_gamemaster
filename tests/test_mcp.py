@@ -223,3 +223,11 @@ async def test_the_relay_says_a_call_may_have_been_applied_when_the_reply_is_los
     # A refused connection on the call itself (the server stopped after initialize) never reached it either.
     gone = await relay_call("http://x/mcp", "use_item", {}, _fake_upstream(httpx.ConnectError("refused")))
     assert "not reachable" in gone.content[0].text
+
+
+async def test_place_monster_lists_every_monster_type_from_the_roster():
+    """Issue #122: the type list was typed by hand and had missed dread_sorcerer."""
+    from hqgm import roster
+    tools = {t.name: t for t in await build_mcp(DocStore(None), ROOT / "data" / "cards.json").list_tools()}
+    desc = tools["place_monster"].description
+    assert all(t in desc for t in roster.monster_types()) and "dread_sorcerer" in desc

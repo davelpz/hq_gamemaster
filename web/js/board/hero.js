@@ -1,8 +1,7 @@
 // board/hero.js: The hero popup: stats, equipment, items (use and give) and spell cards.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, act, esc, fxChips, HERO_META, heroOpt, lastActError, MON_META, S, send, spellSchoolsOf, theHero } from "./core.js";
+import { $, esc, fxChips, HERO_META, heroOpt, lastActError, MON_META, S, send, spellSchoolsOf, theHero } from "./core.js";
 import { cardFace, cardThumb, showCard } from "./cards.js";
-import { pick } from "./voice.js";
 
 let openHeroId = null;
 // A hero's spell cards (name, school, target, text, used) come with the options: heroOpt(id).spells.
