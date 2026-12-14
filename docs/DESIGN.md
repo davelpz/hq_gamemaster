@@ -559,6 +559,12 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
   usual), `--list-backups` to see them. The replaced save is kept as `...-prerestore.json`. The restored
   `game/state` gets `rev` past both saves and `by = "restore"` so a board tab left open accepts it.
   A live MCP `undo_to(round)` is deferred: restoring under a running board needs the M4 intent model.
+  `--campaign <slug>` works on another campaign slot than the one played last (and opens it).
+- A save that cannot be read (issue #114) is never opened and never written: `DocStore.switch` reads the new file
+  before it changes anything (`hqgm.store.read_save`, `SaveUnreadable`), so Load answers `409 save-unreadable`
+  with the open campaign still open, and the start stops with a message instead of a traceback. Both name the
+  newest round backup and the `--restore` command for it. A `campaigns.json` that cannot be read is set aside as
+  `campaigns.corrupt-<when>.json` and rebuilt from the slot folders (named after the folders).
 - `python -m hqgm --save saves/other.json` runs a separate campaign.
 
 ## 10. Later: paid API trigger (not now)

@@ -9,7 +9,8 @@
 What it owns: the index, making a slot (a unique folder name from the campaign's name), remembering the slot
 played last, deleting a slot (its folder is moved aside, never removed), the public summary of a slot that the
 Load screen shows (:func:`summary`), and the first start after slots arrived, which moves the old
-``saves/session.json`` and ``saves/history/`` into the first slot so nothing is lost.
+``saves/session.json`` and ``saves/history/`` into the first slot so nothing is lost. An index that cannot be
+read is set aside and rebuilt from the slot folders (issue #114).
 
 What it does not own: opening a slot in the running server (hqgm.server switches the store to the slot's save
 file and seeds or migrates it), the save format (hqgm.store) and the backups (hqgm.backups). Claude never
@@ -21,6 +22,8 @@ Plain file operations, no store and no event loop, so it is easy to test on a te
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
 import shutil
 import time
@@ -29,6 +32,8 @@ from pathlib import Path
 from typing import Any
 
 from .store import write_json_atomic
+
+log = logging.getLogger("hqgm.slots")
 
 SAVE_NAME = "session.json"
 FIRST_NAME = "My campaign"     # the slot an old save moves into on the first start
@@ -80,11 +85,42 @@ class Slots:
         return self.root / "campaigns.json"
 
     def index(self) -> dict[str, Any]:
-        """{"slots": [{"slug", "name", "created", "lastPlayed"}], "last": slug or None}. Missing: no slots yet."""
+        """{"slots": [{"slug", "name", "created", "lastPlayed"}], "last": slug or None}. Missing: no slots yet.
+        One that cannot be read is rebuilt from the slot folders (:meth:`_rebuild`)."""
         if not self.index_path.exists():
             return {"slots": [], "last": None}
-        raw = json.loads(self.index_path.read_text(encoding="utf-8"))
-        return {"slots": list(raw.get("slots") or []), "last": raw.get("last")}
+        try:
+            raw = json.loads(self.index_path.read_text(encoding="utf-8"))
+            slots = [s for s in (raw.get("slots") or []) if isinstance(s, dict) and isinstance(s.get("slug"), str)]
+            return {"slots": slots, "last": raw.get("last")}
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            return self._rebuild(e)
+
+    def _rebuild(self, reason: Exception) -> dict[str, Any]:
+        """A campaigns.json that cannot be read (issue #114): set it aside as campaigns.corrupt-<when>.json (never
+        removed) and make a new index from the folders in saves/campaigns/, one slot per folder with a save. The
+        names were only in the index, so each slot is named after its folder; "last" is the save changed most
+        recently. Nothing in a slot is touched."""
+        aside = self.root / f"campaigns.corrupt-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        n = 2
+        while aside.exists():
+            aside = aside.with_name(f"campaigns.corrupt-{time.strftime('%Y%m%d-%H%M%S')}-{n}.json")
+            n += 1
+        os.replace(self.index_path, aside)
+        log.error("%s cannot be read (%s): set aside as %s and rebuilt from the campaign folders",
+                  self.index_path, reason, aside.name)
+        slots: list[dict[str, Any]] = []
+        for folder in sorted((self.root / "campaigns").glob("*/")):
+            save = folder / SAVE_NAME
+            if not save.is_file():
+                continue
+            when = save.stat().st_mtime
+            slots.append({"slug": folder.name, "name": folder.name.replace("-", " ").capitalize(),
+                          "created": when, "lastPlayed": when})
+        last = max(slots, key=lambda s: s["lastPlayed"])["slug"] if slots else None
+        index: dict[str, Any] = {"slots": slots, "last": last}
+        self._write(index)
+        return index
 
     def _write(self, index: dict[str, Any]) -> None:
         write_json_atomic(self.index_path, index)

@@ -15,7 +15,7 @@ from hqgm import gm_tools as zg
 from hqgm.rules.intents import new_game
 from hqgm.server import create_app
 from hqgm.slots import Slots, slugify
-from hqgm.store import DocStore
+from hqgm.store import DocStore, SaveUnreadable, read_save
 
 Q1 = json.loads((Path(__file__).resolve().parents[1] / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
 
@@ -222,3 +222,93 @@ def test_a_new_campaign_is_set_up_from_the_screens_choices(tmp_path):
     with TestClient(create_app(tmp_path / "one.json")) as c:
         assert c.get("/api/campaigns/new").status_code == 409
 
+
+
+# ----- a save that cannot be read (issue #114) -----
+
+BAD = b'{"format": 1, "docs": {"game/state": {"data": {"rou'          # a truncated save
+
+
+def test_switching_to_an_unreadable_save_changes_nothing_and_never_writes_it(tmp_path):
+    heard: list[str] = []
+    bad = tmp_path / "b.json"
+    bad.write_bytes(BAD)
+
+    async def run():
+        a = DocStore(tmp_path / "a.json")
+        await a.set("game/state", {"quest": 1})
+
+        async def listen(path, doc):
+            heard.append(path)
+        a.add_listener(listen)
+        try:
+            await a.switch(bad)
+        except SaveUnreadable as e:
+            assert e.path == bad
+        else:
+            raise AssertionError("an unreadable save was opened")
+        assert a.save_path == tmp_path / "a.json" and a.get("game/state").data == {"quest": 1}
+        await a.merge("game/state", {"round": 2})                 # the next write goes to the save that is open
+    asyncio.run(run())
+    assert heard == ["game/state"]                                 # the write only: the switch told no one
+    assert bad.read_bytes() == BAD
+    assert json.loads((tmp_path / "a.json").read_text(encoding="utf-8"))["docs"]["game/state"]["data"]["round"] == 2
+
+
+def test_a_save_that_is_json_but_not_a_save_is_unreadable_too(tmp_path):
+    for text in ('[]', '{"docs": {"game/state": {"version": 1}}}', '{"docs": {"game/state": {"data": {}, "version": "x"}}}'):
+        (tmp_path / "s.json").write_text(text, encoding="utf-8")
+        try:
+            read_save(tmp_path / "s.json")
+        except SaveUnreadable:
+            continue
+        raise AssertionError(f"{text} was read as a save")
+    assert read_save(tmp_path / "none.json") is None
+
+
+def test_the_server_refuses_an_unreadable_campaign_and_keeps_the_open_one(tmp_path):
+    old_save(tmp_path)
+    with TestClient(create_app(saves_dir=tmp_path)) as c:
+        store = c.app.state.store
+        made = c.post("/api/campaigns", json={"name": "Broken"}).json()
+        assert made["ok"]
+        c.post("/api/campaigns/my-campaign/open")
+        broken = tmp_path / "campaigns" / "broken" / "session.json"
+        history = broken.parent / "history"
+        newest = sorted(history.glob("session-*.json"))[-1].name
+        broken.write_bytes(BAD)
+
+        res = c.post("/api/campaigns/broken/open")
+        body = res.json()
+        assert res.status_code == 409 and body["error"] == "save-unreadable"
+        assert f"--campaign broken --restore {newest}" in body["message"]
+        assert store.info["slot"] == "my-campaign" and store.get("game/state").data["marker"] == 77
+        assert c.get("/api/campaigns").json()["current"] == "my-campaign"
+        c.post("/api/campaigns/my-campaign/open")                   # writes go on to the open campaign
+    assert broken.read_bytes() == BAD
+
+
+def test_a_backup_restores_over_an_unreadable_save(tmp_path):
+    save = tmp_path / "session.json"
+    store = DocStore(save)
+    asyncio.run(store.set("game/state", {"round": 1, "rev": 3}))
+    backup = backups.RoundBackups(store).write("r1")
+    save.write_bytes(BAD)
+    safety = backups.restore(backup, save)
+    assert safety is not None and safety.read_bytes() == BAD        # the bad file kept, byte for byte
+    assert read_save(save)["game/state"].data["round"] == 1
+    assert "--restore " + backup.name in backups.unreadable_advice(save)
+
+
+def test_an_unreadable_index_is_set_aside_and_rebuilt_from_the_folders(tmp_path):
+    slots = Slots(tmp_path)
+    a = slots.create("Friday Night")
+    slots.save_file(a["slug"]).write_text('{"format": 1, "docs": {}}', encoding="utf-8")
+    slots.create("Empty")                                          # a folder with no save yet: no slot
+    slots.index_path.write_text("{not json", encoding="utf-8")
+
+    index = slots.index()
+    assert [s["slug"] for s in index["slots"]] == ["friday-night"] and index["last"] == "friday-night"
+    aside = list(tmp_path.glob("campaigns.corrupt-*.json"))
+    assert len(aside) == 1 and aside[0].read_text(encoding="utf-8") == "{not json"
+    assert slots.to_open() == "friday-night"
