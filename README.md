@@ -121,6 +121,10 @@ are kept. To go back, stop the server and run:
 ```
 
 The save you replaced is kept in the campaign's `history/` as `...-prerestore.json`, so a restore can be undone.
+`--list-backups` and `--restore` work on the campaign played last; add `--campaign <folder name>` for another one.
+
+A save that cannot be read (a cut-off file, say) is never opened or written over. Loading it shows a message with
+the newest backup and the exact `--restore` command to run.
 
 ## Adding content
 

@@ -50,14 +50,14 @@ from fastapi.staticfiles import StaticFiles
 from . import actions, migrations, roster, sets, tts
 from . import cards as cardmod
 from . import deck as deckmod
-from .backups import RoundBackups
+from .backups import RoundBackups, unreadable_advice
 from .mcp_tools import build_mcp
 from .rules import Illegal
 from .rules import campaign as camp
 from .rules.options import hero_options
 from .rules.schema import Campaign, GameState
 from .slots import Slots, read_docs, summary
-from .store import Doc, DocStore, VersionConflict
+from .store import Doc, DocStore, SaveUnreadable, VersionConflict
 from .version import build_info, build_label
 
 
@@ -205,7 +205,8 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
 
     async def open_slot(slug: str, campaign: Campaign | None = None) -> None:
         """Open a campaign slot: switch the store to its save, then seed it (a new slot, with ``campaign``) or
-        bring it up to date (migrations), and remember it as the slot played last."""
+        bring it up to date (migrations), and remember it as the slot played last. A save that cannot be read
+        raises SaveUnreadable with the store still on the campaign it had (DocStore.switch, issue #114)."""
         assert slots is not None
         entry = slots.find(slug) or {"name": slug}
         loaded = await store.switch(slots.save_file(slug))
@@ -336,7 +337,16 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         if not slots.find(slug):
             return JSONResponse({"ok": False, "error": "no-campaign", "message": f"No campaign slot {slug!r}."},
                                 status_code=404)
-        await open_slot(slug)
+        try:
+            await open_slot(slug)
+        except SaveUnreadable as e:
+            # Refused before anything changed: the open campaign stays open and the bad file is never written.
+            log.error("%s", e)
+            name = (slots.find(slug) or {}).get("name", slug)
+            return JSONResponse({"ok": False, "error": "save-unreadable",
+                                 "message": f"The save of {name!r} cannot be read ({e.reason}). "
+                                            + unreadable_advice(e.path, slug)},
+                                status_code=409)
         return JSONResponse({"ok": True, "slot": slots.find(slug)})
 
     @app.delete("/api/campaigns/{slug}")

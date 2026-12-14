@@ -18,6 +18,8 @@ keep working unchanged:
 * The whole store is saved to one JSON file after each write (atomic replace), and reloaded on start.
 * :meth:`DocStore.switch` saves and closes that file and opens another: the campaign save slots (hqgm.slots,
   issue #66). Every listener then hears about every path of both saves, so open boards load the new game.
+  It reads the other file first: one that cannot be read (:class:`SaveUnreadable`) is refused before anything
+  changes, so the store stays on the save it had and never writes over the bad one (issue #114).
 
 Rules (who may move where, dice, reveals) are NOT in here. They belong in ``hqgm.rules`` from
 milestone M3 on. See docs/DESIGN.md.
@@ -51,6 +53,18 @@ class VersionConflict(Exception):
         self.path = path
         self.expected = expected
         self.actual = actual
+
+
+class SaveUnreadable(Exception):
+    """Raised when a save file exists but cannot be read as a save (truncated, hand-edited, a conflict copy).
+
+    Nothing is ever written over such a file: it may still be repaired by hand, and its round backups are next
+    to it (issue #114)."""
+
+    def __init__(self, path: Path, reason: Exception | str):
+        super().__init__(f"the save {path} cannot be read: {reason}")
+        self.path = path
+        self.reason = str(reason)
 
 
 @dataclass
@@ -118,6 +132,22 @@ def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
             time.sleep(REPLACE_WAIT)
 
 
+def read_save(path: Path) -> dict[str, Doc] | None:
+    """The documents of a save file, or None when there is no file (a new slot).
+
+    Raises :class:`SaveUnreadable` when the file is there but is not a save: bad JSON, no "docs" object, a
+    document without data or version. Reading is done in full before anyone uses the result, which is what
+    lets :meth:`DocStore.switch` refuse a bad file before it changes anything."""
+    if not path.exists():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return {p: Doc(d["data"], int(d["version"]), d.get("updatedAt", time.time()))
+                for p, d in raw["docs"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise SaveUnreadable(path, e) from e
+
+
 def _strip_deletes(value: Any) -> Any:
     """Remove ``__delete__`` markers from data that is written with ``set`` (nothing to delete there)."""
     if isinstance(value, dict):
@@ -142,11 +172,14 @@ class DocStore:
     # ----- persistence -----
 
     def load(self) -> bool:
-        """Load the save file if it exists. Returns True when something was loaded."""
-        if not self._save_path or not self._save_path.exists():
+        """Load the save file if it exists. Returns True when something was loaded. Raises
+        :class:`SaveUnreadable` (and keeps what it had) when the file cannot be read."""
+        if not self._save_path:
             return False
-        raw = json.loads(self._save_path.read_text(encoding="utf-8"))
-        self._docs = {p: Doc(d["data"], d["version"], d.get("updatedAt", time.time())) for p, d in raw["docs"].items()}
+        docs = read_save(self._save_path)
+        if docs is None:
+            return False
+        self._docs = docs
         return True
 
     @property
@@ -160,13 +193,19 @@ class DocStore:
         Under the lock, so no write lands half in one save and half in the other. Listeners are then told that
         every document of the old save is gone (None), and then about every document of the new one. A board
         keeps the newest version it has seen and ignores older ones; the "gone" lets it start over, because the
-        other save's game/state may well have a lower version."""
+        other save's game/state may well have a lower version.
+
+        All or nothing (issue #114): the new file is read before anything changes. One that cannot be read raises
+        :class:`SaveUnreadable` with the store still on the save it had, no listener told anything, and the bad
+        file untouched. (Before, the store pointed at the bad file with no documents, and the next write saved
+        that emptiness over it.)"""
+        docs = read_save(save_path)
         async with self._lock:
             self._save()
             before = sorted(self._docs)
             self._save_path = save_path
-            self._docs = {}
-            loaded = self.load()
+            self._docs = docs or {}
+            loaded = docs is not None
             after = sorted(self._docs)
         for p in before:
             await self._notify(p, gone=True)

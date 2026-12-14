@@ -7,6 +7,8 @@ What this module owns:
   files for that save. A backup has the same format as the save file, so restoring is a file copy.
 * :func:`restore`, used by ``python -m hqgm --restore <file>`` before the server starts.
 * :func:`list_backups`, used by ``python -m hqgm --list-backups``.
+* :func:`unreadable_advice`, what to tell Dave when a save cannot be read (issue #114): the newest backup and the
+  command that restores it.
 
 What it does not own: the live save file itself (``hqgm.store``) and any rules about what a round is.
 It only watches the ``round`` field the board (and later the rules code) writes.
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -46,6 +49,19 @@ def list_backups(save_path: Path) -> list[Path]:
     if not d.exists():
         return []
     return sorted(d.glob(f"{save_path.stem}-*.json"))
+
+
+def unreadable_advice(save_path: Path, slug: str | None = None) -> str:
+    """How to get a save back that cannot be read (hqgm.store.SaveUnreadable, issue #114): the command that
+    restores its newest round backup, or, with none, where the file is. ``slug``: the campaign slot it is in
+    (None: a ``--save`` file)."""
+    # Round backups only: a -prerestore copy is whatever the save was before a restore, maybe this very file.
+    files = [f for f in list_backups(save_path) if not f.stem.endswith("-prerestore")]
+    where = f"--campaign {slug}" if slug else f"--save {save_path}"
+    if not files:
+        return (f"It has no round backups. The file was left as it is, so it can be repaired by hand: {save_path}")
+    return (f"The file was left as it is. To go back to its newest round backup, stop the server and run: "
+            f"python -m hqgm {where} --restore {files[-1].name}")
 
 
 class RoundBackups:
@@ -124,10 +140,16 @@ def restore(backup: Path, save_path: Path) -> Path | None:
     old_rev = 0
     safety: Path | None = None
     if save_path.exists():
-        current = json.loads(save_path.read_text(encoding="utf-8"))
-        old_rev = int(((current.get("docs", {}).get("game/state") or {}).get("data") or {}).get("rev") or 0)
+        # The safety copy is the file byte for byte: restoring is how an unreadable save is fixed (issue #114), so
+        # the old save must not need to parse. Its rev is read when it can be.
         safety = history_dir(save_path) / f"{save_path.stem}-{_stamp()}-prerestore.json"
-        write_json_atomic(safety, current)
+        safety.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(save_path, safety)
+        try:
+            current = json.loads(save_path.read_text(encoding="utf-8"))
+            old_rev = int(((current.get("docs", {}).get("game/state") or {}).get("data") or {}).get("rev") or 0)
+        except (ValueError, TypeError, AttributeError):
+            pass
 
     state = payload["docs"].get("game/state")
     if state and isinstance(state.get("data"), dict):

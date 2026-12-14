@@ -7,6 +7,10 @@ one played last opens. The first start moves an old saves/session.json and saves
 Also the maintenance entry points for saves (on the campaign played last, or on ``--save FILE``):
     python -m hqgm --list-backups            show its round backups
     python -m hqgm --restore <file> [--open] make a backup the current save, then start as usual
+    python -m hqgm --campaign <slug> ...     the same on another campaign slot (it then opens)
+
+A save that cannot be read stops the start with a message that names its newest backup and the command that
+restores it, never a traceback, and the file is not touched (issue #114).
 
 This module only parses arguments and starts uvicorn. The app lives in hqgm.server, backups in
 hqgm.backups, the slots in hqgm.slots.
@@ -27,6 +31,7 @@ import uvicorn
 from . import backups
 from .server import SAVES, create_app
 from .slots import Slots
+from .store import SaveUnreadable, read_save
 from .version import build_label
 
 
@@ -54,12 +59,19 @@ def main() -> None:
     ap.add_argument("--restore", metavar="FILE", default=None,
                     help="restore a round backup (path, or a file name from the save's history/ folder) before starting")
     ap.add_argument("--list-backups", action="store_true", help="list round backups for this save and exit")
+    ap.add_argument("--campaign", metavar="SLUG", default=None,
+                    help="open this campaign slot (a folder name in saves/campaigns/) instead of the one played last")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # The save to list or restore: --save, or the campaign that will open (the first start moves the old
     # saves/session.json into a slot here, before anything reads it).
     slots = None if args.save else Slots(SAVES)
+    if slots and args.campaign:
+        if not slots.find(args.campaign):
+            sys.exit(f"No campaign slot {args.campaign!r}. The slots are: "
+                     + ", ".join(s["slug"] for s in slots.slots()))
+        slots.played(args.campaign)         # so it is the one that opens
     slug = slots.to_open() if slots else None
     save = args.save or (slots.save_file(slug) if slots and slug else SAVES / "session.json")
 
@@ -80,6 +92,11 @@ def main() -> None:
         print(f"Restored {src.name} into {save}")
         if safety:
             print(f"The previous save was kept as {safety.name}")
+
+    try:
+        read_save(save)                     # the server would refuse it too, but with a traceback
+    except SaveUnreadable as e:
+        sys.exit(f"{e}\n{backups.unreadable_advice(save, slug)}")
 
     # Listening on every interface (--host 0.0.0.0, what scripts/run.ps1 does so another computer at home can
     # open the board): 0.0.0.0 is not an address a browser can open, so show and open this computer's own
