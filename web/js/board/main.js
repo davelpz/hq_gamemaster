@@ -1,6 +1,6 @@
 // board/main.js: Entry point: render(), restart, the Escape key, boot. Loaded by index.html as a module.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, act, adopt, exploredSet, HERO_META, loadRoster, S, setStatus, showMsg, ui } from "./core.js";
+import { $, act, adopt, busyWhile, exploredSet, HERO_META, loadRoster, S, setStatus, showMsg, theHero, ui } from "./core.js";
 import { renderBoard, renderDice, renderSide } from "./view.js";
 import { checkNote, checkReveal, closeCard, closeNote, onDeck } from "./cards.js";
 import { checkSpeech, combatLine, say } from "./voice.js";
@@ -46,15 +46,15 @@ function render() {
   if (!fxBusy && !fxQ.length) checkNote();
   checkSpeech(); checkDying(); checkSfx(); checkQuestBook();
   for (const [type, id] of fx) {
-    const lbl = HERO_META[id].label;
+    const who = theHero(id, true);   // "Borin" or "The Dwarf" (issue #126: was "The Borin")
     if (type === "fall") {
       sfx("fall");
-      toast(`The ${lbl} has fallen!`, "Only healing magic or a potion can save them now", "fall");
-      if (!fxBusy && !fxQ.length) say(`The ${lbl} has fallen!`);    // otherwise the battle panel's voice says it
+      toast(`${who} has fallen!`, "Only healing magic or a potion can save them now", "fall");
+      if (!fxBusy && !fxQ.length) say(`${who} has fallen!`);    // otherwise the battle panel's voice says it
     } else if (type === "escape") {
-      toast(`The ${lbl} escapes!`, "Up the stairway and out of the dungeon", "rise");
-      say(`The ${lbl} escapes!`);
-    } else toast(`The ${lbl} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
+      toast(`${who} escapes!`, "Up the stairway and out of the dungeon", "rise");
+      say(`${who} escapes!`);
+    } else toast(`${who} rises!`, `Back on their feet with ${S.heroes[id].body} Body`, "rise");
   }
   // The round and turn banners wait for the battle too: the Defend roll that ends Zargon's turn plays first, and
   // a hero who falls to it gets their banner before "Zargon's turn is over" (Dave, 12 Dec 2026).
@@ -72,10 +72,7 @@ function render() {
 // and reveals the stairway room. Used when there is no game at all; Restart quest is on the title screen's menu
 // (board/title.js).
 async function newGame() {
-  ui.busy = true;
-  const ok = await act("new_game", {});
-  ui.busy = false;
-  if (ok) { ui.selected = null; render(); }
+  await busyWhile(async () => { if (await act("new_game", {})) ui.selected = null; });
 }
 window.addEventListener("hashchange", render);
 

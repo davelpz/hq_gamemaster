@@ -872,6 +872,41 @@ def test_selecting_and_attacking_a_monster_from_the_3d_view(page, live_server):
     assert page.evaluate("S.monsters.wm1") is None                    # three skulls, no shields: the orc falls
 
 
+def test_a_drawing_error_mid_move_does_not_freeze_the_board(page, live_server):
+    """Issue #121: render() threw during a move, ui.busy stayed set and every click was ignored from then on. Now
+    the move goes on, the footer says what went wrong, and the board takes the next click."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    mcp_merge(live_server.mcp_url, {"turn": {"moveRoll": 8, "moveLeft": 8}})
+    page.wait_for_function("S.turn.moveLeft === 8")
+    # render() reads ui.lastRound near its end: make it throw while the move holds the board, as a state the board
+    # does not expect would. (Before the fix the first throw ended the move and left ui.busy set.)
+    page.evaluate("""() => { let v = ui.lastRound; window.drawErrors = 0;
+      Object.defineProperty(ui, 'lastRound', { configurable: true, set(x) { v = x; },
+        get() { if (ui.busy) { drawErrors++; throw new Error('drawing went wrong'); } return v; } }); }""")
+    page.evaluate("async () => { await moveHero('3,17'); }")
+    assert page.evaluate("[S.heroes.barbarian.x, S.heroes.barbarian.y, ui.busy]") == [3, 17, False]
+    assert page.evaluate("drawErrors") > 0
+    page.evaluate("async () => { await openDoor('H:3:18'); }")         # the next click still works
+    assert page.evaluate("S.doors['H:3:18']") == "open"
+
+
+def test_a_named_hero_who_falls_is_called_by_name(page, live_server):
+    """Issue #126: since hero names (#98) the fall toast and the dying dialog said "The Borin has fallen!"."""
+    expect = sync_api.expect
+    page.evaluate("""() => { window.toasts = [];
+      new MutationObserver(() => toasts.push(document.querySelector('#toast .big').textContent))
+        .observe(document.querySelector('#toast .big'), {childList: true, characterData: true, subtree: true}); }""")
+    mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"name": "Lirien"}}})
+    page.wait_for_function("S.heroes.elf.name === 'Lirien'")
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"elf": {"body": 0}}},
+                                                       "reason": "An arrow."})["ok"]
+    expect(page.locator("#dyingTitle")).to_have_text("Lirien has fallen!")
+    page.locator("#dyingModal button", has_text="Let Lirien fall").click()
+    page.wait_for_function("toasts.includes('Lirien has fallen!')")
+    assert not [t for t in page.evaluate("toasts") if "The Lirien" in t]
+
+
 def test_a_hero_who_falls_to_a_monster_gets_no_rises_banner(page, live_server):
     """Playtest (Dave, 2 Dec 2026): the Elf fell, the board said "has fallen!" and then "rises!". The fall comes
     while the attack is still playing, and the rise banner was the else of the wrong if."""

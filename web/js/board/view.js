@@ -318,7 +318,7 @@ function renderSide() {
       S.turn.moveLeft > 0 ? `${S.turn.moveLeft} square${S.turn.moveLeft===1?"":"s"} of movement left. Click a gold square.` :
       S.turn.actionDone ? "Action taken. End the turn when ready." : "Movement done. Take an action or end the turn.";
     const fresh = (S.round||1) > 1 && S.active === aliveOrder()[0] && !S.turn.moveRoll && !S.turn.actionDone && !S.turn.moved;
-    b.innerHTML = `${fresh ? `<div class="eyebrow">Zargon's turn is over · Round ${S.round}</div>` : ""}<div class="who" style="color:${hm.color}">${hm.label}'s turn</div><div class="what">${esc(what)}</div>`;
+    b.innerHTML = `${fresh ? `<div class="eyebrow">Zargon's turn is over · Round ${S.round}</div>` : ""}<div class="who" style="color:${hm.color}">${esc(hm.label)}'s turn</div><div class="what">${esc(what)}</div>`;
   } else if (S.phase === "zargon") {
     b.className = "banner zargon";
     const n = (S.pending||[]).length;
