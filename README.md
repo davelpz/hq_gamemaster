@@ -26,7 +26,8 @@ monsters, answer questions and narrate the quest.
 ```powershell
 cd C:\Users\davel\Dev\hq_gamemaster
 py -3.12 -m venv .venv            # any Python 3.11+ works: py -3.11 if 3.12 is not installed
-.\.venv\Scripts\pip install -e ".[dev]"
+.\.venv\Scripts\pip install -r requirements-dev.lock     # the exact versions CI tests
+.\.venv\Scripts\pip install -e . --no-deps
 .\scripts\run.ps1                 # or double-click scripts\run.cmd (a .ps1 opens in Notepad)
 ```
 
