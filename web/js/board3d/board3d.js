@@ -68,17 +68,18 @@
 
 import * as THREE from "three";
 import { H, W } from "../layout.js";
-import { activeUntil, BOARD_PIECES, camera, canvas, controls, DECOR_MODELS, dungeon, facing, FIGURE_MODELS, figures, fill, FURNITURE_MODELS, opt, pace, ready, renderer, report, resize, S, scene, setPace, setReady, setReport, setRoster, setState, sun, wake } from "./core.js";
+import { activeUntil, BOARD_PIECES, camera, canvas, controls, DECOR_MODELS, dungeon, facing, FIGURE_MODELS, figures, fill, FURNITURE_MODELS, opt, pace, ready, renderer, report, resize, S, setPace, setReady, setReport, setRoster, setState, sun, wake } from "./core.js";
 import { clear } from "./materials.js";
 import { decorModels, furnModels, loadModels, models, pieces } from "./models.js";
-import { assignedAt, assignLights, dropLights, lightPool, lightsUsed, torches } from "./lights.js";
-import { buildDungeon, loadPainted, painted, updateCutaway } from "./dungeon.js";
+import { assignedAt, assignLights, dropLights, LIGHTING, lightPool, lightsUsed, torches } from "./lights.js";
+import { buildDungeon, flames, flickerFlames, loadPainted, painted, updateCutaway } from "./dungeon.js";
 import { addFigures, modelFigs, standees, turnActive, updateModels, updateStandees } from "./figures.js";
 import { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
 import { fogEdgeCount } from "./reveal.js";
 import { aim, anims, applyAnims, burst, checkFalls, effects, figGroups, flash, float, lunge, move, shot, startGlides } from "./anim.js";
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
 import { portrait } from "./portraits.js";
+import { isGlowing, present } from "./post.js";
 
 // Rebuild what changed: the dungeon when its key changed (or force), the figures always.
 let dungeonSig = null, buildMs = 0;       // buildMs: how long the last dungeon rebuild took (debug.stats)
@@ -106,7 +107,8 @@ function setGraphics(mode) {
   dropLights();
   const size = opt.gfx === "light" ? 1024 : 4096;
   sun.shadow.mapSize.set(size, size);       // WebGPURenderer resizes the shadow map to this at its next render
-  fill.intensity = opt.gfx === "light" ? 1.35 : 0.9;       // the far rooms have no torch of their own then
+  fill.intensity = LIGHTING[opt.gfx].fill;                // light: the far rooms have no torch of their own
+  sun.intensity = LIGHTING[opt.gfx].sun;
   // Light graphics: the detailed models (about 75,000 triangles each) cast no shadows, which halves the work
   // of drawing them; the walls still do. Copies take this from their source model at the next build.
   for (const src of [...Object.values(models), ...Object.values(furnModels).map(f => f.root), ...Object.values(pieces).map(f => f.root)])
@@ -151,6 +153,7 @@ function drawFrame(now) {
     t.light.intensity = warm * t.base * (0.85 + 0.1 * Math.sin(now / 90 + t.phase) + 0.06 * Math.sin(now / 37 + t.phase * 3));
     if (warm < 1) wake(60);
   }
+  flickerFlames(now, false);                // the flames breathe like the torchlight (it flickers with reduced motion too)
   updateStandees();
   updateModels();
   if (applyAnims(now)) wake(60);
@@ -158,7 +161,7 @@ function drawFrame(now) {
   hover();
   const jolt = shakeOffset(now);
   if (jolt) { camera.position.add(jolt); wake(60); }
-  renderer.render(scene, camera);
+  present();                               // bloom and vignette in full graphics (post.js)
   if (jolt) camera.position.sub(jolt);
 }
 
@@ -167,7 +170,7 @@ function drawFrame(now) {
 function init({ container, onStatus, onPick: pick = null, cameraKey: key = null, pace: p = null, graphics = null } = {}) {
   if (ready) return ready;
   if (p) setPace(p);
-  if (graphics) setGraphics(graphics);
+  setGraphics(graphics || opt.gfx);         // also sets the lighting for the mode (lights.js LIGHTING)
   if (onStatus) setReport(onStatus);
   setOnPick(pick);
   restoreCamera(key);
@@ -215,7 +218,7 @@ const debug = {
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
     reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
-    lights: lightPool.length, lightsUsed, buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
+    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
   target: () => ({ x: +controls.target.x.toFixed(2), z: +controls.target.z.toFixed(2) }),
   screenOf, pickAt, portrait,
   // Slide the camera (no turn, no zoom) so it looks at board point (x, z): the tests click a square there, clear

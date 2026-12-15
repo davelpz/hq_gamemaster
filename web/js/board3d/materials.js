@@ -113,6 +113,26 @@ const M = {
   base: new THREE.MeshStandardMaterial({ color: "#1d1a18", roughness: .6 }),
 };
 
+// A torch's flame glow (issue #58): a soft round spot, white-hot in the middle and orange at the rim, drawn
+// additively. Its colour is brighter than white, so in full graphics the bloom (post.js) spreads it into a halo;
+// in light graphics it is just the glow. One material for every flame: each flickers by its size (dungeon.js).
+function glowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, "rgba(255,244,214,1)");
+  gr.addColorStop(.25, "rgba(255,180,90,.85)");
+  gr.addColorStop(.6, "rgba(255,110,30,.25)");
+  gr.addColorStop(1, "rgba(255,80,10,0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const FLAME = new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(2.4, 1.6, 1.0), transparent: true,
+                                         blending: THREE.AdditiveBlending, depthWrite: false });
+
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 // A box mesh: size (sx, sy, sz), standing on y0, centered on (x, z).
 function box(mat, sx, sy, sz, x, y0, z, parent, shadow = true) {
@@ -138,4 +158,4 @@ function clear(group) {
   }
 }
 
-export { box, brick, canvasTex, clear, cyl, M, rng, unitBox };
+export { box, brick, canvasTex, clear, cyl, FLAME, M, rng, unitBox };
