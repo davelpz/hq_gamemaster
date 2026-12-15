@@ -287,6 +287,76 @@ def test_spells_and_items_from_the_board(page, live_server):
     assert page.evaluate("S.heroes.wizard.weapon") != held
 
 
+def test_a_spell_plays_after_its_card_is_closed(page, live_server, rig):
+    """Dave, 14 Dec 2026: the spell card hid the monster falling. A fire spell's outcome waits for the card: while
+    it is up the slain orc still stands (held) and the resist roll is not thrown; once it is closed the fire plays,
+    the dice are thrown and then the orc falls. (The server runs in this process, so rig fixes its dice.)"""
+    expect = sync_api.expect
+    rig(reds=(2,))                                     # the orc fails to resist (5 or 6 saves)
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]      # wm1
+    end_turn_and_expect(page, "Dwarf's turn")
+    end_turn_and_expect(page, "Elf's turn")
+    end_turn_and_expect(page, "Wizard's turn")
+    # In 3D, noting what the view is asked to play (15 Dec 2026: the event's id overwrote the animation's name on
+    # the way, so the 3D view was asked for an unknown spell and no fire was ever drawn).
+    choose_view(page, "3d")
+    page.wait_for_function("window.b3d && b3d.stats().figures > 0", timeout=LOAD_3D)
+    page.evaluate("""import('/js/board3d/board3d.js').then(m => { const play = m.fx.spell; window.played = [];
+        m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms }); return ms; }; })""")
+    page.locator("#actions button", has_text="Cast spell").click()
+    page.locator('#spellModal [data-spell="Fire of Wrath"]').click()
+    page.locator("#spellModal button.tgt", has_text="wm1").click()
+    expect(page.locator("#cardView")).to_be_visible()
+    page.wait_for_function("S.fx && S.fx.ev && S.fx.ev[0].type === 'spell'")
+    ev = page.evaluate("S.fx.ev[0]")
+    assert ev["fx"] == "fireWrath" and ev["d"]["id"] == "wm1" and ev["kill"] and ev["resist"] == [2]
+    ghosts = "import('/js/board/fx.js').then(m => Object.keys(m.held.ghosts))"
+    thrown = "!!document.querySelector('#diceThrow.on')"
+    page.wait_for_timeout(600)
+    assert page.evaluate(thrown) is False              # the resist roll waits for the card
+    assert page.evaluate(ghosts) == ["wm1"]            # gone from the state, still drawn while the card is up
+    assert page.evaluate("window.played") == []        # and so does the fire
+    # The result is not given away either (Dave, 15 Dec 2026): the log stops at the cast, the tray at the last roll.
+    expect(page.locator("#log")).to_contain_text("casts Fire of Wrath")
+    expect(page.locator("#log")).not_to_contain_text("destroyed")
+    expect(page.locator("#dice")).not_to_contain_text("resists")
+    shown = "import('/js/board/core.js').then(m => 'wm1' in m.shownState().monsters)"
+    assert page.evaluate(shown)                        # with its name and Body marks, in 3D and on the 2D board
+    dismiss_card(page, "Fire of Wrath")
+    page.wait_for_function("window.played.length === 1")
+    cast = page.evaluate("window.played[0]")
+    assert cast["fx"] == "fireWrath" and cast["at"] == [4, 17] and cast["ms"] > 0, cast
+    page.wait_for_function(thrown)
+    page.wait_for_function(f"{ghosts}.then(k => k.length === 0)")
+    page.wait_for_function(f"{shown}.then(there => !there)")
+    expect(page.locator("#log")).to_contain_text("destroyed")
+    expect(page.locator("#dice")).to_contain_text("resists")
+
+
+def test_a_wounded_monster_keeps_its_body_until_the_spell_lands(page, live_server, rig):
+    """Dave, 15 Dec 2026: a mummy's Body marks dropped while the fire was still flying. The board draws the Body it
+    had until then; once the spell has played nothing is held back any more."""
+    expect = sync_api.expect
+    rig(reds=(2,))
+    r = mcp_call(live_server.mcp_url, "place_monster", {"type": "mummy", "at": [4, 17]})
+    full = r["monster"]["maxBody"]
+    for who in ("Dwarf", "Elf", "Wizard"):
+        end_turn_and_expect(page, f"{who}'s turn")
+    page.locator("#actions button", has_text="Cast spell").click()
+    page.locator('#spellModal [data-spell="Fire of Wrath"]').click()
+    page.locator("#spellModal button.tgt", has_text="wm1").click()
+    expect(page.locator("#cardView")).to_be_visible()
+    page.wait_for_function(f"S.monsters.wm1.body === {full - 1}")          # the server has the wound
+    shown = "import('/js/board/core.js').then(m => m.shownState().monsters.wm1.body)"
+    assert page.evaluate(shown) == full
+    expect(page.locator("#board title", has_text=f"Body {full}").first).to_be_attached()
+    dismiss_card(page, "Fire of Wrath")
+    page.wait_for_function(f"{shown}.then(b => b === {full - 1})")
+    page.wait_for_function("!ui.heldLog.length && !ui.heldDice && !Object.keys(ui.heldMonsters).length")
+    expect(page.locator("#log")).to_contain_text("takes 1 damage")
+
+
 def test_the_version_shows_in_the_2d_footer_and_on_the_title_screen(page, live_server):
     """Dave, 10 Dec 2026: a way to see the version on the board (hqgm/version.py, /api/version). In 3D the
     footer is hidden; the title screen (Menu) shows it in either view."""
@@ -778,6 +848,17 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     assert page.evaluate("b3d.stats().fill") > full_fill
     page.evaluate("import('/js/board3d/board3d.js').then(m => m.setGraphics('full'))")
     page.wait_for_function("b3d.stats().glow === true")
+
+    # Particles (issue #135 step 4): sparks on a hit, a dust puff for a kill, a spell's fire. The tests run with
+    # reduced motion, so there are no ambient embers and every particle here came from these calls.
+    fx = "import('/js/board3d/board3d.js').then(m => m.fx.%s)"
+    page.evaluate(fx % "flash(3, 16, '#e0483f')")
+    page.wait_for_function("b3d.stats().particles.glow > 0")
+    page.evaluate(fx % "burst({x: 3, y: 16})")
+    page.wait_for_function("b3d.stats().particles.smoke > 0")
+    page.wait_for_function("b3d.stats().particles.glow === 0 && b3d.stats().particles.smoke === 0", timeout=LOAD_3D)
+    page.evaluate(fx % "spell({fx: 'fireball', from: [3, 16], at: [6, 16]})")
+    page.wait_for_function("b3d.stats().particles.glow > 0")
 
     choose_view(page, "2d")
     expect(page.locator("#board")).to_be_visible()

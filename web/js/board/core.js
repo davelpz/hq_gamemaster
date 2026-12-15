@@ -196,7 +196,13 @@ export const ui = {
   // Heroes drawn as they were until the battle panel shows what happened to them (Dave, 12 Dec 2026: the portrait
   // lost its Body while the Defend dice still rolled). id -> {body, alive}. fx.js holds and releases them; the
   // board reads heroes through shownHero / shownState, never S.heroes, wherever it draws them.
-  heldHeroes: {}
+  heldHeroes: {},
+  // The same for a spell whose fire or light has not landed yet (Dave, 15 Dec 2026: the result showed while the fire
+  // was still flying). heldMonsters: id -> the target as it last stood (a slain one is gone from S). heldLog: the "casts" lines whose
+  // result is not shown yet. heldDice: the dice tray keeps the last roll until the resist dice have been thrown.
+  heldMonsters: {},
+  heldLog: [],
+  heldDice: false
 };
 
 // A hero as the board should draw them now: the server's state, with what a battle animation still holds back.
@@ -204,12 +210,24 @@ function shownHero(id) {
   const h = S && S.heroes[id], o = ui.heldHeroes[id];
   return h && o ? { ...h, ...o } : h;
 }
-// The state the 3D view draws: S, with the held heroes put back as they were (the same object when nothing is held).
+// The monsters as the board should draw them now, by id (the same idea, for a spell's target).
+function shownMonsters() { return { ...(S && S.monsters), ...ui.heldMonsters }; }
+// The log as the board should show it now: up to the first cast whose result is still to come.
+function shownLog() {
+  const log = (S && S.log) || [];
+  let end = log.length;
+  for (const line of ui.heldLog) {
+    const at = log.map(e => e.m).lastIndexOf(line);
+    if (at >= 0) end = Math.min(end, at + 1);
+  }
+  return log.slice(0, end);
+}
+// The state the 3D view draws: S, with the held figures put back as they were (the same object when nothing is held).
 function shownState() {
-  if (!S || !Object.keys(ui.heldHeroes).length) return S;
+  if (!S || !(Object.keys(ui.heldHeroes).length || Object.keys(ui.heldMonsters).length)) return S;
   const heroes = { ...S.heroes };
   for (const id of Object.keys(ui.heldHeroes)) if (heroes[id]) heroes[id] = shownHero(id);
-  return { ...S, heroes };
+  return { ...S, heroes, monsters: shownMonsters() };
 }
 
-export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, onRender, OPT, PAD, parseDoor, peek, reg, REGION, requestRender, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };
+export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, onRender, OPT, PAD, parseDoor, peek, reg, REGION, requestRender, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownLog, shownMonsters, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };

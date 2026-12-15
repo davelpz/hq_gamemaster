@@ -1,7 +1,7 @@
 // board/view.js: Drawing: the dice tray, the board (squares, furniture, traps, doors, figures, the move highlights
 // from S.options) and the side panel with the action buttons.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, requestRender, rockSet, S, send, shownHero, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
+import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, requestRender, rockSet, S, send, shownHero, shownLog, shownMonsters, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
 import { KEYS, markKey } from "./keys.js";
 import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
 import { openHero, openHeroId } from "./hero.js";
@@ -30,6 +30,7 @@ function faceHtml(f, hl) {
 }
 function renderDice() {
   const d = S && S.dice, box = $("dice");
+  if (d && d.fx && ui.heldDice) return;        // a spell's resist roll: not before its dice are thrown (fx.js playSpell)
   box.classList.toggle("empty", !d);           // the 3D HUD hides the tray until the first roll
   // In the 3D HUD the battle panel (fx.js) rolls and shows combat dice, so the tray keeps to movement rolls: a
   // combat roll there would give the result away before the panel's dice land. The exception is a Potion of
@@ -48,9 +49,10 @@ function renderDice() {
   requestAnimationFrame(() => placeTray(box, d.hero));
   const sig = JSON.stringify(d);
   // A new red roll (movement, an ally's move, a resist roll) is thrown across the middle of the screen with its
-  // own sounds (diceroll.js); combat dice tumble in the battle panel (fx.js).
-  if (lastDiceSig !== undefined && sig !== lastDiceSig && d.red) throwDice(d.red);
-  if (lastDiceSig !== undefined && sig !== lastDiceSig && !reduceMotion()) {
+  // own sounds (diceroll.js); combat dice tumble in the battle panel (fx.js). A spell's resist roll (d.fx) is
+  // thrown by the spell's animation instead, after its card is closed (fx.js playSpell).
+  if (lastDiceSig !== undefined && sig !== lastDiceSig && d.red && !d.fx) throwDice(d.red);
+  if (lastDiceSig !== undefined && sig !== lastDiceSig && !d.fx && !reduceMotion()) {
     box.querySelectorAll(".die").forEach((die, i) => {
       const fin = die.innerHTML, red = die.classList.contains("red");
       die.classList.add("tumble");
@@ -237,7 +239,7 @@ function renderBoard() {
     el("title", {}, gg, `${HERO_META[id].label} has fallen here`);
   }
   // monsters
-  const mons = Object.values(S.monsters||{});
+  const mons = Object.values(shownMonsters());
   const hidM = [];
   const near = new Set((to && to.near) || []);
   const canStrike = S.turn && (!S.turn.actionDone || (to && to.again));   // a second attack (Orc's Bane) rings too
@@ -479,7 +481,7 @@ function renderHeroCards() {
   document.body.classList.toggle("has-ally", Object.values(S.allies || {}).some(x => x.escort));   // the dice step aside
   if (openHeroId) openHero(openHeroId);
   // log
-  const L = (S.log||[]).slice(-40);
+  const L = shownLog().slice(-40);             // without a spell's result until it lands
   const box = $("log");
   box.innerHTML = L.map(e => e.h ? `<div class="h">${esc(e.m)}</div>` : `<div class="${e.z?"z":""}"><span class="r">R${e.r}</span> ${esc(e.m)}</div>`).join("");
   box.scrollTop = box.scrollHeight;

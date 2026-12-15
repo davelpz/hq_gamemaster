@@ -6,6 +6,7 @@ import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./v
 import { combatLine, narrationDone, prefetch, say } from "./voice.js";
 import { fx3d } from "./view3d.js";
 import { sfx, steps } from "./sfx.js";
+import { throwDice } from "./diceroll.js";
 
 // ---------- Combat FX ----------
 // state.fx = { id, ts, ev: [event...] }. Every open board plays a new id once. Events:
@@ -33,8 +34,12 @@ function fxWho(w) {
 }
 // Each hero's Body and life as of the last update, for holding them as they were (below).
 let seenHeroes = null;
+// The monsters of the last update and of the one before it (a spell's target as it last stood: holdSpell).
+let seenMonsters = {}, beforeMonsters = {};
 function lastSeen() {
   const before = seenHeroes;
+  beforeMonsters = seenMonsters;
+  seenMonsters = (S && S.monsters) || {};
   seenHeroes = {};
   for (const [id, h] of Object.entries((S && S.heroes) || {})) seenHeroes[id] = { body: h.body, alive: !!h.alive };
   return before;
@@ -48,6 +53,21 @@ function releaseHero(id) {
   delete ui.heldHeroes[id];
   requestRender();
 }
+// A spell's result waits for its fire or light: the target monster's Body, the log lines after the cast, and the
+// tray's resist roll (core.js ui). playSpell shows each when its moment comes; letGo drops whatever is left.
+function holdSpell(e) {
+  const m = e.d && e.d.k === "m" && beforeMonsters[e.d.id];
+  if (m && !(e.d.id in ui.heldMonsters)) ui.heldMonsters[e.d.id] = m;
+  if (e.line) ui.heldLog.push(e.line);
+  if (e.resist) ui.heldDice = true;
+}
+function releaseSpell(e) {
+  if (e.d.k === "h") delete ui.heldHeroes[e.d.id]; else delete ui.heldMonsters[e.d.id];
+  const i = ui.heldLog.indexOf(e.line);
+  if (i >= 0) ui.heldLog.splice(i, 1);
+  requestRender();
+}
+function letGo() { ui.heldHeroes = {}; ui.heldMonsters = {}; ui.heldLog = []; ui.heldDice = false; }
 function checkFx() {
   const before = lastSeen();
   const f = S && S.fx; if (!f || !f.id) return;
@@ -55,10 +75,15 @@ function checkFx() {
   if (f.id === lastFxId) return;
   lastFxId = f.id;
   if (Date.now() - (f.ts || 0) > (first ? 15000 : 60000)) return;
-  const evs = (f.ev || []).map(e => ({ ...e, fx: f.id }));
+  // fxId: which update the event came in. Not "fx": a spell event's own fx names its animation (playSpell).
+  const evs = (f.ev || []).map(e => ({ ...e, fxId: f.id }));
   for (const e of evs) {
     if (e.type === "move" && e.a) held.moves[e.a.id] = [e.a.x, e.a.y];
-    if (e.type === "attack" && e.kill && e.d) held.ghosts[e.d.id] = e.d;
+    if ((e.type === "attack" || e.type === "spell") && e.kill && e.d) held.ghosts[e.d.id] = e.d;
+    // A spell's target hero (wounded, felled or healed): drawn as they were until the spell lands (playSpell).
+    if (e.type === "spell" && e.d && e.d.k === "h" && before && before[e.d.id] && !(e.d.id in ui.heldHeroes))
+      ui.heldHeroes[e.d.id] = before[e.d.id];
+    if (e.type === "spell") holdSpell(e);
     // A hero's Defend roll: hold them as they were before this update until its result shows (releaseHero).
     if (e.type === "defend" && e.d && e.d.k === "h" && before && before[e.d.id] && !(e.d.id in ui.heldHeroes))
       ui.heldHeroes[e.d.id] = before[e.d.id];
@@ -100,7 +125,7 @@ function showAttack(pid) {
   const box = $("cbx");
   if (!box.hidden && box.classList.contains("show")) return;
   fxQ.length = 0; defWaiter = null; fxBusy = false;
-  held.moves = {}; held.ghosts = {}; ui.heldHeroes = {};
+  held.moves = {}; held.ghosts = {}; letGo();
   resumedPids.delete(pid); fxUnplayed.delete(pid);
   maybeResume();
 }
@@ -133,7 +158,7 @@ function nextFx() {
     if (S) { maybeResume(); if (fxBusy) return; }     // another defense still open: reopen the panel for it
     box.classList.remove("show"); setTimeout(() => { if (!fxBusy) box.hidden = true; }, 200);
     // The battle is over: let go of anything still held, and draw what waited for it (a quest note: main.js).
-    ui.heldHeroes = {};
+    letGo();
     if (S) requestRender();
     return;
   }
@@ -211,7 +236,35 @@ function fxLunge(a, d) {
   lunges[(a.k === "h" ? "h:" : "m:") + a.id] = { dx, dy, t: performance.now() };
   renderBoard(); setTimeout(() => { if (S) renderBoard(); }, T(560));
 }
+// A spell with an animation (the server's "spell" event, hqgm/rules/spells.py), played once its card is closed
+// (Dave, 14 Dec 2026: the card used to hide the monster falling). The fire flies or rises in 3D, the resist dice
+// are thrown, then the target shows what happened: the wound, the fall, the healing. No battle panel: the card
+// already said which spell it was.
+async function playSpell(e) {
+  const d = e.d;
+  await fx3d.look(d.x, d.y);
+  if (e.fx !== "heal") sfx("hit", { gap: 120 });
+  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [d.x, d.y] });
+  if (e.resist && e.resist.length) {
+    throwDice(e.resist);
+    await fxWait(T(1600));
+    // The tray shows the last roll only: another cast still to play keeps its own roll hidden.
+    if (!fxQ.some(q => q.type === "spell" && q.resist)) ui.heldDice = false;
+  }
+  if (e.fx === "heal") {
+    if (e.healed) fxFloat(d.x, d.y, `+${e.healed}`, "#8fe0a0");
+  } else if (e.kill) {
+    fxFlash(d.x, d.y, "#ffcf5a"); fxBurst(d);
+  } else if (e.dmg) {
+    fxFlash(d.x, d.y, "#e0483f"); fxFloat(d.x, d.y, `-${e.dmg}`, "#ff8a80");
+  } else {
+    fxFlash(d.x, d.y, "#5fbf73"); fxFloat(d.x, d.y, e.resist ? "RESISTED" : "NO EFFECT", "#8fe0a0");
+  }
+  releaseSpell(e);                         // the Body marks, the log, and a hero's portrait or fall, now
+  await fxWait(T(700));
+}
 async function playFx(e) {
+  if (e.type === "spell") return playSpell(e);
   // Zargon's turn in 3D: the camera first glides to where it happens (a monster's walk: the middle of its route;
   // an attack or a Defend roll: the hero), when that is off to one side. The heroes' own attacks happen where the
   // camera already follows them.
@@ -244,7 +297,7 @@ async function playFx(e) {
   // The call-out is known before the dice land (the result came with the event): have the server make it
   // while they tumble, so it plays the moment they stop.
   if (!e.resume) prefetch(combatLine(e.type, e, e.type === "mattack" ? (e.hits ?? (e.atk || []).filter(f => f === "skull").length) : e,
-                                     `${e.fx}:${e.pid || ""}:${e.type}`));
+                                     `${e.fxId}:${e.pid || ""}:${e.type}`));
   if (e.type === "attack") {
     $("cbAn").textContent = "Attack"; $("cbDn").textContent = (e.def && e.def.length) ? "Defend (black shields block)" : "";
     await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);
@@ -275,7 +328,7 @@ async function playFx(e) {
   try { boardFx(); } catch (err) {}
   if (e.type === "defend" && e.d) releaseHero(e.d.id);
   if (e.kill || e.fell || (e.type !== "mattack" && e.dmg >= 2)) setTimeout(() => fx3d.shake(e.kill || e.fell ? 1.5 : 1), T(220));
-  if (!e.resume) say(combatLine(e.type, e, e.type === "mattack" ? mHits : e, `${e.fx}:${e.pid || ""}:${e.type}`));
+  if (!e.resume) say(combatLine(e.type, e, e.type === "mattack" ? mHits : e, `${e.fxId}:${e.pid || ""}:${e.type}`));
   if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {
     // Hold the panel open until this hero rolls Defend, here or in the sidebar.
     const hh = S.heroes[e.d.id] || (S.allies || {})[e.d.id];
@@ -300,7 +353,7 @@ async function playFx(e) {
       try { bfx(); } catch (err) {}
       releaseHero(e.d.id);
       if (dEv.fell || dEv.dmg >= 2) fx3d.shake(dEv.fell ? 1.5 : 1);
-      say(combatLine("defend", e, dEv, `${dEv.fx || e.fx}:${e.pid}:defend`));
+      say(combatLine("defend", e, dEv, `${dEv.fxId || e.fxId}:${e.pid}:defend`));
       await fxWait(skipped ? 350 : T(1500));
     }
     box.classList.remove("show"); await fxWait(180);

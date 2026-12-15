@@ -359,6 +359,9 @@ class _Turn:
             raise Illegal(f"{where}: {out['needs_ruling']}")
         if out.get("questMonsters") is not None:
             raise Illegal(f"{where}: cast Escape with cast_spell, not inside zargon_turn.")
+        ev = out.pop("fxEvent", None)
+        if ev:
+            self.events.append(ev)            # the spell's animation, after this monster's move (spells._spell_event)
         return out
 
     def attack(self, mid: str, m: Monster, target: str, where: str) -> dict[str, Any]:

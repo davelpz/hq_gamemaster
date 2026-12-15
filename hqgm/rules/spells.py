@@ -63,6 +63,51 @@ def _reveal(state: GameState, rev: int, now: int, card: str, deck: str, hero: st
     state["reveal"] = {"id": f"r{rev}", "card": card, "deck": deck, "hero": hero, "caption": caption, "ts": now}
 
 
+# ---------- The board's animation of a spell (issue #135 step 4) ----------
+# A spell whose card has an ``fx`` (cards.json: "fireball", "fireWrath", "heal") also sends the board an fx event,
+# like an attack: {"type": "spell", "spell", "fx", "a": caster, "d": target as it stood, "dmg" or "healed", "kill"
+# (a monster) or "fell" (a hero), "left", "resist", "line": the "casts" line in the log, after which the board hides
+# the result until the spell lands}. The board plays it after the card is closed: the fire flies,
+# the resist dice are thrown, and only then does the target show its wound, fall or healing (Dave, 14 Dec 2026:
+# the card used to hide the monster falling). The resist roll in ``state.dice`` is marked ``fx`` so the board
+# leaves throwing it to the animation.
+
+def _figure_ref(state: GameState, fig_id: str | None) -> dict[str, Any] | None:
+    """A hero or monster as the board's fx events name it, with its Body and life now; None if not on the
+    board."""
+    h = (state.get("heroes") or {}).get(fig_id or "")
+    if h is not None and h.get("x") is not None:
+        return {"k": "h", "id": fig_id, "x": h["x"], "y": h["y"], "body": h.get("body"), "alive": bool(h.get("alive"))}
+    m = (state.get("monsters") or {}).get(fig_id or "")
+    if m is not None:
+        return {"k": "m", "id": fig_id, "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"],
+                "body": m.get("body"), "alive": True}
+    return None
+
+
+def _spell_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any], tgt: dict[str, Any],
+                 result: dict[str, Any], line: str) -> dict[str, Any]:
+    """The fx event for a cast spell, from the caster and target as they stood before it (``src``, ``tgt``),
+    the handler's ``result`` and the "casts" log line."""
+    keep = ("k", "id", "t", "name", "x", "y")
+    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line,
+                          "a": {k: src[k] for k in keep if k in src}, "d": {k: tgt[k] for k in keep if k in tgt}}
+    for k in ("damage", "healed", "resist"):
+        if k in result:
+            ev["dmg" if k == "damage" else k] = result[k]
+    now = _figure_ref(state, tgt["id"])
+    if tgt["k"] == "m":
+        ev["kill"] = now is None
+        ev["left"] = now["body"] if now else 0
+    else:
+        ev["fell"] = tgt["alive"] and not (now or {}).get("alive")
+        ev["left"] = (now or {}).get("body")
+    shown = state.get("dice")
+    if "resist" in ev and shown is not None:
+        shown["fx"] = True
+    return ev
+
+
 def _reds_5_6(n: int) -> tuple[list[int], int]:
     roll = dice.roll_red(n)
     return roll, sum(1 for v in roll if v >= 5)
@@ -159,6 +204,8 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
         return {"needs_ruling": f"{spell} is not handled by the server yet. Apply it with gm_adjust."}
     c = HeroCast(state, quest, caster, spell, target, fx, door, at_death,
                  caption=f"{The(caster, state)} casts {spell}", result={"spell": spell, "caster": caster})
+    fx_name = cards.fx_of(spell, "spells")
+    src, tgt = _figure_ref(state, caster), _figure_ref(state, target)   # before the spell harms or heals anyone
     mark = _log_mark(state)
     early = handler(c)
     if early is not None:
@@ -166,6 +213,9 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
 
     state.setdefault("spellsUsed", {}).setdefault(caster, []).append(spell)
     _reveal(state, fx_rev(fx), fx["ts"], spell, "spells", caster, c.caption)
+    if fx_name and src and tgt:
+        state["fx"] = {"id": fx["id"], "ts": fx["ts"],
+                       "ev": [_spell_event(state, spell, fx_name, src, tgt, c.result, f"{c.caption}.")]}
     log_before(state, mark, f"{c.caption}.")
     if not at_death:
         turn = state["turn"]
@@ -431,6 +481,8 @@ def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, ta
         return {"needs_ruling": f"{spell} is not handled by the server yet. Apply it with gm_adjust."}
     c = DreadCast(state, quest, caster, m, spell, card, target, direction, adjacent_casters, item,
                   caption=f"{monster_name(m)} casts {spell}", result={"spell": spell, "caster": caster})
+    fx_name = cards.fx_of(spell, "dreadSpells")
+    src, tgt = _figure_ref(state, caster), _figure_ref(state, target)
     mark = _log_mark(state)
     early = handler(c)
     if early is not None:
@@ -440,6 +492,12 @@ def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, ta
     if caster in (state.get("monsters") or {}):
         state["monsters"][caster]["castRound"] = state.get("round")
     _reveal(state, fx_rev(fx), fx["ts"], spell, "dreadSpells", None, c.caption)
+    if fx_name and src and tgt:
+        ev = _spell_event(state, spell, fx_name, src, tgt, c.result, f"{c.caption}.")
+        if in_turn:
+            c.result["fxEvent"] = ev         # zargon_turn puts it among the turn's events, in order
+        else:
+            state["fx"] = {"id": fx["id"], "ts": fx["ts"], "ev": [ev]}
     log_before(state, mark, f"{c.caption}.", True)
     # A hero who fell during the hero phase (not possible for Dread spells today, kept for safety).
     if state.get("phase") == "heroes" and state.get("active") and not state["heroes"][state["active"] or ""].get("alive"):
