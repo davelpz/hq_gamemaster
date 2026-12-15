@@ -80,6 +80,7 @@ import { aim, anims, applyAnims, burst, checkFalls, effects, figGroups, flash, f
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
 import { portrait } from "./portraits.js";
 import { isGlowing, present } from "./post.js";
+import { liveCounts, onFlash, puff, spell, step as stepParticles } from "./particles.js";
 
 // Rebuild what changed: the dungeon when its key changed (or force), the figures always.
 let dungeonSig = null, buildMs = 0;       // buildMs: how long the last dungeon rebuild took (debug.stats)
@@ -154,6 +155,7 @@ function drawFrame(now) {
     if (warm < 1) wake(60);
   }
   flickerFlames(now, false);                // the flames breathe like the torchlight (it flickers with reduced motion too)
+  if (stepParticles(now)) wake(60);         // sparks, embers and spell fire (particles.js) keep the loop going
   updateStandees();
   updateModels();
   if (applyAnims(now)) wake(60);
@@ -218,7 +220,7 @@ const debug = {
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
     reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
-    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
+    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
   target: () => ({ x: +controls.target.x.toFixed(2), z: +controls.target.z.toFixed(2) }),
   screenOf, pickAt, portrait,
   // Slide the camera (no turn, no zoom) so it looks at board point (x, z): the tests click a square there, clear
@@ -264,6 +266,10 @@ const debug = {
 };
 
 // The combat and movement effects, for the page's fx (js/board/fx.js through view3d.js).
-const fx = { aim, burst, flash, float, lunge, move, shake, shot, watch };
+// flash and burst also throw particles (particles.js): sparks on a hit or block, a dust puff for a kill. spell plays
+// a spell's fire or light ({fx, from, at}) and returns the ms until it reaches the target.
+const fx = { aim, float, lunge, move, shake, shot, watch, spell,
+  flash: (x, y, color) => { flash(x, y, color); onFlash(x, y, color); },
+  burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 
 export { build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };

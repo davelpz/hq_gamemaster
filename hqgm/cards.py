@@ -3,9 +3,10 @@
 What it owns: reading the file and simple lookups (by name, by deck, a spell's school, a treasure card's
 type), card properties the rules ask for (:func:`flag`: ``passive`` artifacts that work while carried,
 ``rusts`` for the metal swords the Rust spell destroys, ``atDeath`` for the healing spells a fallen hero may
-cast), and one name normalisation (:func:`norm`). What it does not own: what a card does (the handler
-registries in hqgm.rules.spells and items, and hqgm.rules.search), and which set a card belongs to
-(hqgm.sets: :func:`in_play` asks it).
+cast), the board's animation for a spell (``fx``: "fireball", "fireWrath", "heal"; :func:`fx_of`, sent as a
+"spell" fx event by hqgm.rules.spells), and one name normalisation (:func:`norm`). What it does not own: what a
+card does (the handler registries in hqgm.rules.spells and items, and hqgm.rules.search), and which set a card
+belongs to (hqgm.sets: :func:`in_play` asks it).
 
 Card names in game/state are the display names exactly as in cards.json, curly apostrophes included
 ("Wizard’s Cloak"). Lookups accept either apostrophe, so a name typed by Claude or a player still matches.
@@ -36,6 +37,13 @@ def in_play(card: dict[str, Any], set_ids: Iterable[str] | None = None) -> bool:
 @lru_cache(maxsize=1)
 def all_cards() -> dict[str, Any]:
     return json.loads(CARDS_FILE.read_text(encoding="utf-8"))
+
+
+def fx_of(name: str, deck: str | None = None) -> str | None:
+    """The board's animation for this card (its ``fx`` in cards.json), or None."""
+    c = find(name, deck)
+    fx = c.get("fx") if c else None
+    return fx if isinstance(fx, str) else None
 
 
 def norm(name: str) -> str:

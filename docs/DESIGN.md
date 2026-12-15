@@ -235,6 +235,21 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     Unexplored squares are never drawn, so unseen rooms are already black until revealed. `b3d.stats()` has
     `flames`, `glow` and `fill` for the tests. With the glow on, `b3d.baseline()` counts the post-processing passes
     in its draw calls too.
+  - Particles (issue #135 step 4, `particles.js`): two instanced sprites, "glow" (additive, brighter than white so
+    the bloom catches it) and "smoke" (painted over), simulated on the CPU with fixed arrays (budget 4,000 + 1,000
+    in full graphics, 400 + 100 in light). Combat: sparks when `fx.flash` shows a hit (red) or a block (green, a
+    few white ones), a dust puff and sparks with `fx.burst` (a kill). Spells: a spell whose card has an `fx` (cards.json:
+    `fireball`, `fireWrath`, `heal`) sends a "spell" fx event (`spells._spell_event`: caster, target as it stood,
+    damage or healing, kill or fall, resist roll; inside `zargon_turn` it joins the turn's events). The board plays
+    it like an attack, after the card is closed (Dave, 14 Dec 2026: the card hid the monster falling): `fx.js`
+    `playSpell` holds the slain monster and the target hero as they were, plays the fire or light (`fx.spell`
+    resolves when it lands), throws the resist dice (`state.dice.fx` keeps the tray from throwing them early),
+    then shows the wound, fall or healing. Until then nothing on screen gives the result away (Dave, 15 Dec 2026):
+    the target's Body marks, the log after the event's `line` (the "casts" line) and the tray's resist roll wait too
+    (`ui.heldMonsters`, `heldLog`, `heldDice` in core.js). Spell fire is orange red (`FIRE` in particles.js): dim, nearly
+    pure red particles, since they are added together where they overlap and brighter ones pile up to white. Ambient, full graphics without reduced motion only:
+    embers rising from the torch flames and dust drifting in the room lights; they keep the frame loop drawing
+    every frame, which light graphics (the laptop) do not pay for. `b3d.stats().particles` counts the live ones.
 - The phase 1 prototype page (`board3d.html`, with demo monsters) is gone (phase 8). Options it had that the
   board does not offer are console calls: `b3d.setOption("all", true)` (whole map), `b3d.setOption("fig",
   "views4")` (picture standees; only the Barbarian has pictures). `b3d.benchmark()` measures frames a second.
@@ -267,6 +282,9 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 159 | Light | 1920x780 | 60 | 0.92 / 1.9 | 88 | 1,892,942 | 10 |
     | 2026-12-14 | 0.7.23 (WebGPURenderer, WebGL 2) | Chrome 159 | Full | 1920x780 | 60 | 1.54 / 2.5 | 109 | 3,669,995 | 20 shaders |
     | 2026-12-14 | 0.7.24 (glow on; another spot, 8 torches) | Chrome 159 | Full | 1920x780 | 60 | 0.75 / 1.1 | 91 | 3,904,377 | 38 shaders |
+    | 2026-12-15 | 0.7.25 (ambient particles off: reduced motion; 12 torches, headless) | Chrome 159 | Full | 1920x1080 | 60 | 2.56 / 5 | 111 | 4,459,155 | 50 shaders |
+    | 2026-12-15 | 0.7.25 (ambient particles on, about 50 live; same spot, headless) | Chrome 159 | Full | 1920x1080 | 60 | 2.50 / 5 | 112 | 4,459,251 | 52 shaders |
+    | 2026-12-15 | 0.7.25 (no ambient particles in light; same spot, headless) | Chrome 159 | Light | 1920x1080 | 60 | 2.34 / 4.4 | 66 | 1,583,307 | 42 shaders |
 
 ### 3.2 The voice
 

@@ -150,3 +150,31 @@ def test_wand_of_magic_allows_two_different_spells(rig):
         cast_hero_spell(s, QUEST, "wizard", "Courage", "dwarf", FX)
     cast_hero_spell(s, QUEST, "wizard", "Fire of Wrath", "or9", FX)
     assert s["turn"]["actionDone"]
+
+
+def test_a_spell_with_an_animation_sends_an_fx_event(rig):
+    """Issue #135 step 4 (Dave, 14 Dec 2026: the card hid the monster falling): a fire or healing spell sends
+    the board a "spell" fx event, played after the card closes. It names the caster and the target as they stood
+    (a slain target is gone from the state), the result, and the resist roll, which the board throws itself."""
+    rig(reds=(3,))
+    s = turn_of("wizard", orc("or9", 4, 17))
+    w = s["heroes"]["wizard"]
+    cast_hero_spell(s, QUEST, "wizard", "Fire of Wrath", "or9", FX)
+    assert "or9" not in s["monsters"]
+    (ev,) = s["fx"]["ev"]
+    assert ev["type"] == "spell" and ev["fx"] == "fireWrath" and ev["spell"] == "Fire of Wrath"
+    assert (ev["a"]["k"], ev["a"]["id"], ev["a"]["x"], ev["a"]["y"]) == ("h", "wizard", w["x"], w["y"])
+    assert (ev["d"]["k"], ev["d"]["id"], ev["d"]["t"], ev["d"]["x"], ev["d"]["y"]) == ("m", "or9", "orc", 4, 17)
+    assert ev["dmg"] == 1 and ev["kill"] and ev["left"] == 0 and ev["resist"] == [3]
+    assert ev["line"] in [e["m"] for e in s["log"]]        # the board hides the log after it until the fire lands
+    assert s["dice"]["fx"] is True                       # the animation throws the resist dice, not the tray
+    assert "body" not in ev["d"] and "alive" not in ev["d"]
+    rig(reds=(6, 5))
+    s = turn_of("wizard", orc("or9", 4, 17, body=3, maxBody=3))
+    cast_hero_spell(s, QUEST, "wizard", "Ball of Flame", "or9", FX)
+    (ev,) = s["fx"]["ev"]
+    assert ev["fx"] == "fireball" and ev["dmg"] == 0 and not ev["kill"] and ev["left"] == 3
+    s = turn_of("wizard", orc("or9", 4, 17))
+    before = s.get("fx")
+    cast_hero_spell(s, QUEST, "wizard", "Courage", "barbarian", FX)      # no animation: no event
+    assert s.get("fx") == before

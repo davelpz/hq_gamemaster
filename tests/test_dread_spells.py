@@ -169,3 +169,23 @@ def test_zargon_turn_move_then_cast():
     with pytest.raises(Illegal, match="not both"):
         rz.zargon_turn(zturn(orc("or9", 4, 17)), QUEST,
                        [{"monster": "or9", "attack": "wizard", "cast": {"spell": "Fear", "target": "wizard"}}], "", FX)
+
+
+def test_a_dread_ball_of_flame_sends_an_fx_event(rig):
+    """Issue #135 step 4: a monster's Ball of Flame sends the board the same "spell" event as a hero's, with
+    the hero's fall; inside zargon_turn the event joins the turn's events, after the caster's move."""
+    rig(reds=(1, 1))
+    s = zturn(orc("or9", 4, 17))
+    w = s["heroes"]["wizard"]
+    w["body"] = 2
+    cast_dread_spell(s, QUEST, "or9", "Ball of Flame", "wizard", FX)
+    (ev,) = s["fx"]["ev"]
+    assert ev["type"] == "spell" and ev["fx"] == "fireball" and ev["a"]["k"] == "m" and ev["d"]["k"] == "h"
+    assert ev["dmg"] == 2 and ev["fell"] and ev["left"] == 0
+    rig(reds=(1, 1))
+    s = zturn(orc("or9", 4, 17))
+    rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [3, 15], "cast": {"spell": "Ball of Flame", "target": "wizard"}}], "", FX)
+    kinds = [e["type"] for e in s["fx"]["ev"]]
+    assert kinds == ["move", "spell"], kinds
+    assert s["fx"]["ev"][1]["line"] in [e["m"] for e in s["log"]]
+    assert "fxEvent" not in str(s.get("log"))
