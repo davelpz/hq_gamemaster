@@ -127,7 +127,17 @@ function frame(now) {
   rafId = requestAnimationFrame(frame);
 }
 let drawn = 0;                            // frames drawn so far (debug.benchmark counts them)
+// While debug.baseline measures: how long each draw() took on the CPU (ms), and the renderer's counts for the last
+// frame. Null the rest of the time, so a normal frame does no extra work.
+let drawTimes = null;
 function draw(now) {
+  if (drawTimes) {
+    const t0 = performance.now();
+    drawFrame(now);
+    drawTimes.push(performance.now() - t0);
+  } else drawFrame(now);
+}
+function drawFrame(now) {
   drawn++;
   stepOrbit(now);
   stepPan(now);
@@ -219,6 +229,33 @@ const debug = {
     const n0 = drawn, t0 = performance.now();
     wake(ms + 100);
     setTimeout(() => res(Math.round((drawn - n0) * 1000 / (performance.now() - t0))), ms);
+  }),
+  // The numbers the visual effects plan (issue #135) compares every step against. Frames a second stop at the
+  // screen's refresh rate on a fast card, so this also times each frame on the CPU (draw(): our per-frame work plus
+  // three.js preparing and sending the draw calls) and reads renderer.info (per frame: draw calls and triangles,
+  // shadow passes included; in all: shader programs, geometries, textures). GPU time is not measured: a frame
+  // that keeps up with the screen and a low CPU time mean the card has room. Run it in the console:
+  // `await b3d.baseline()`; see DESIGN.md section 3.1.
+  baseline: (ms = 5000) => new Promise(res => {
+    drawTimes = [];
+    const n0 = drawn, t0 = performance.now();
+    wake(ms + 100);
+    setTimeout(() => {
+      const secs = (performance.now() - t0) / 1000, times = drawTimes.slice().sort((a, b) => a - b);
+      drawTimes = null;
+      const at = q => +(times[Math.min(times.length - 1, Math.floor(q * times.length))] || 0).toFixed(2);
+      const avg = times.length ? +(times.reduce((a, b) => a + b, 0) / times.length).toFixed(2) : 0;
+      const info = renderer.info;
+      res({
+        gfx: opt.gfx, torchesOn: opt.torches, pixelRatio: renderer.getPixelRatio(),
+        canvas: `${canvas.width}x${canvas.height}`,
+        fps: Math.round((drawn - n0) / secs), cpuMsAvg: avg, cpuMsP95: at(0.95), cpuMsMax: at(1),
+        drawCalls: info.render.calls, triangles: info.render.triangles,
+        programs: info.programs ? info.programs.length : null,
+        geometries: info.memory.geometries, textures: info.memory.textures,
+        torches: torches.length, lightsUsed,
+      });
+    }, ms);
   }),
   figPos: key => { const g = figGroups.get(key); return g ? { x: g.position.x, y: g.position.y, z: g.position.z } : null; },
 };

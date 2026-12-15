@@ -762,6 +762,12 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 16}}})
     page.wait_for_function("b3d.state().heroes.barbarian.y === 16")
 
+    # The performance baseline (issue #135, DESIGN.md 3.1) measures frames and reads the renderer's counts.
+    base = page.evaluate("b3d.baseline(600)")
+    assert base["fps"] > 0 and base["cpuMsAvg"] > 0 and base["cpuMsMax"] >= base["cpuMsP95"]
+    assert base["drawCalls"] > 0 and base["triangles"] > 0 and base["programs"] > 0
+    assert base["gfx"] in ("full", "light")
+
     choose_view(page, "2d")
     expect(page.locator("#board")).to_be_visible()
     expect(page.locator("#view3dBox")).to_be_hidden()
