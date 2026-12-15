@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { H, inB, isWallEdge, K, reg, ROOMS, W } from "../layout.js";
 import { camera, controls, cutaway, dungeon, MAX_ANISOTROPY, opt, PIT_DEPTH, report, S, SCONCE_TURN, SCONCE_Y, STAIRS_DEPTH, TORCH_GAP, WALL_FULL, WALL_LOW, WALL_T } from "./core.js";
-import { box, brick, canvasTex, clear, M, rng, unitBox } from "./materials.js";
+import { box, brick, canvasTex, clear, FLAME, M, rng, unitBox } from "./materials.js";
 import { piece, pieces } from "./models.js";
 import { assignLights, resetLights, spots } from "./lights.js";
 import { addFurniture } from "./furniture.js";
@@ -79,6 +79,7 @@ function explored() {
 
 function buildDungeon() {
   clear(dungeon);
+  flames.length = 0;
   resetLights();
   cutaway.length = 0;
   if (!S) return;
@@ -311,7 +312,45 @@ function sconce(x, z, rot) {
   turn.position.z = hx * Math.abs(Math.sin(SCONCE_TURN)) + hz * Math.abs(Math.cos(SCONCE_TURN));
   g.add(turn);
   dungeon.add(g);
+  // The flame's glow (issue #58), where the model's flame is: it hides with the torch.
+  const f = new THREE.Sprite(FLAME);
+  f.position.copy(flameSpot(g));
+  f.userData = { shared: true, size: FLAME_SIZE, phase: flames.length * 2.3 };
+  f.scale.setScalar(FLAME_SIZE);
+  f.renderOrder = 1;                        // after the walls, so it adds onto them
+  g.add(f);
+  flames.push(f);
   cutaway.push({ hide: g, x, z, full: 1, low: 0, h: 1 });
+}
+// The torch flames' glows, rebuilt with the dungeon; draw (board3d.js) flickers them.
+const flames = [];
+const FLAME_SIZE = .3;
+// Where the flame burns, in a sconce's own coordinates: the middle of the torch model's highest points, a little
+// down into the fire. Worked out once from the first sconce (every sconce is the same model, turned and moved).
+let flameAt = null;
+function flameSpot(g) {
+  if (flameAt) return flameAt;
+  g.updateMatrixWorld(true);
+  const toSconce = g.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), pts = [];
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    m.multiplyMatrices(toSconce, o.matrixWorld);
+    const p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i += 5) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(m).clone());
+  });
+  if (!pts.length) return new THREE.Vector3(0, .2, .1);
+  pts.sort((a, b) => b.y - a.y);
+  const top = pts.slice(0, Math.max(1, Math.floor(pts.length / 40)));
+  flameAt = top.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(top.length);
+  flameAt.y -= .05;
+  return flameAt;
+}
+// Each frame: the flames breathe, each at its own pace (not with reduced motion).
+function flickerFlames(now, still) {
+  for (const f of flames) {
+    const k = still ? 1 : .88 + .1 * Math.sin(now / 83 + f.userData.phase) + .05 * Math.sin(now / 29 + f.userData.phase * 2);
+    f.scale.set(f.userData.size * k, f.userData.size * k * 1.25, 1);
+  }
 }
 
 // The plank door drawn here, until the door model loads; a plain stone slab for a secret door.
@@ -440,4 +479,4 @@ function updateCutaway() {
   return moved;
 }
 
-export { buildDungeon, loadPainted, painted, updateCutaway };
+export { buildDungeon, flames, flickerFlames, loadPainted, painted, updateCutaway };

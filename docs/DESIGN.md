@@ -227,6 +227,14 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     and lights only the 10 torches nearest the camera's target, with more fill light. Point lights come from a
     pool that only grows, so a reveal never changes the number of lights (which made three.js recompile every
     shader and froze the picture).
+  - Atmosphere (issue #58, #135 step 3), full graphics only: the dungeon is dark and lit by its torches (`LIGHTING`
+    in `lights.js`: less fill and overhead light, stronger torches; light graphics keep the old even light), every
+    wall torch has a flame glow (an additive sprite brighter than white, flickering, in `dungeon.js`), and each
+    frame goes through three's node post-processing (`post.js`): a bloom on whatever is brighter than white (the
+    flames, the fireplace, glowing gems), then a vignette. Light graphics draw straight to the canvas.
+    Unexplored squares are never drawn, so unseen rooms are already black until revealed. `b3d.stats()` has
+    `flames`, `glow` and `fill` for the tests. With the glow on, `b3d.baseline()` counts the post-processing passes
+    in its draw calls too.
 - The phase 1 prototype page (`board3d.html`, with demo monsters) is gone (phase 8). Options it had that the
   board does not offer are console calls: `b3d.setOption("all", true)` (whole map), `b3d.setOption("fig",
   "views4")` (picture standees; only the Barbarian has pictures). `b3d.benchmark()` measures frames a second.
@@ -258,6 +266,7 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 159 | Full | 1920x780 | 60 | 0.71 / 1.6 | 108 | 3,669,994 | 10 |
     | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 159 | Light | 1920x780 | 60 | 0.92 / 1.9 | 88 | 1,892,942 | 10 |
     | 2026-12-14 | 0.7.23 (WebGPURenderer, WebGL 2) | Chrome 159 | Full | 1920x780 | 60 | 1.54 / 2.5 | 109 | 3,669,995 | 20 shaders |
+    | 2026-12-14 | 0.7.24 (glow on; another spot, 8 torches) | Chrome 159 | Full | 1920x780 | 60 | 0.75 / 1.1 | 91 | 3,904,377 | 38 shaders |
 
 ### 3.2 The voice
 

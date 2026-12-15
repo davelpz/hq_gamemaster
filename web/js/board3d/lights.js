@@ -20,13 +20,22 @@ function assignLights() {
     list = [...spots].sort((a, b) => d(a) - d(b)).slice(0, LIGHT_NEAR);
     assignedAt = t.clone();
   }
+  const gain = opt.gfx === "light" ? 1 : LIGHTING.full.torch;
   for (const sp of list) {
-    const l = poolLight(sp.color, sp.base, sp.dist);
+    const l = poolLight(sp.color, sp.base * gain, sp.dist);
     if (!l) break;
     l.position.set(sp.x, sp.y, sp.z);
-    torches.push({ light: l, base: sp.base, phase: sp.phase, t0: sp.t0 || 0 });
+    torches.push({ light: l, base: sp.base * gain, phase: sp.phase, t0: sp.t0 || 0 });
   }
 }
+// How the dungeon is lit in each graphics mode (setGraphics, assignLights): `fill` the cool light from everywhere,
+// `sun` the warm overhead light that casts the shadows, `torch` how much stronger the torches burn than their
+// base. Full graphics (issue #58): dark, lit by the torches, with the glow (post.js) on the flames. Light graphics
+// keep the even light they always had (no glow, and only the nearest torches are lit).
+const LIGHTING = {
+  full: { fill: 0.4, sun: 0.55, torch: 1.2 },    // Dave, 14 Dec: torches at 1.6 washed colours out to white
+  light: { fill: 1.35, sun: 1.6, torch: 1 },
+};
 
 // Point lights come from a pool that only grows. three.js rebuilds every material's shader when the number of
 // lights in the scene changes, which froze the picture for a moment on every reveal (a walking hero seemed to
@@ -61,4 +70,4 @@ function dropLights() {
   lightPool.length = 0; lightsUsed = 0; torches = [];
 }
 
-export { assignedAt, assignLights, dropLights, lightPool, lightsUsed, resetLights, spots, torches };
+export { assignedAt, assignLights, dropLights, LIGHTING, lightPool, lightsUsed, resetLights, spots, torches };
