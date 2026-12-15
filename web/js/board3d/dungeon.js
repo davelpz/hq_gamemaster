@@ -6,7 +6,7 @@
 
 import * as THREE from "three";
 import { H, inB, isWallEdge, K, reg, ROOMS, W } from "../layout.js";
-import { camera, controls, cutaway, dungeon, opt, PIT_DEPTH, renderer, report, S, SCONCE_TURN, SCONCE_Y, STAIRS_DEPTH, TORCH_GAP, WALL_FULL, WALL_LOW, WALL_T } from "./core.js";
+import { camera, controls, cutaway, dungeon, MAX_ANISOTROPY, opt, PIT_DEPTH, report, S, SCONCE_TURN, SCONCE_Y, STAIRS_DEPTH, TORCH_GAP, WALL_FULL, WALL_LOW, WALL_T } from "./core.js";
 import { box, brick, canvasTex, clear, M, rng, unitBox } from "./materials.js";
 import { piece, pieces } from "./models.js";
 import { assignLights, resetLights, spots } from "./lights.js";
@@ -38,7 +38,7 @@ function loadPainted() {
       if (kind === "wall") {
         const t = new THREE.Texture(img);
         t.colorSpace = THREE.SRGBColorSpace;
-        t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        t.anisotropy = MAX_ANISOTROPY;
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
         t.needsUpdate = true;
         painted.wall = t;

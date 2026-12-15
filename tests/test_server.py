@@ -40,8 +40,9 @@ def test_the_3d_view_three_js_and_every_listed_model_are_served(tmp_path):
     listed = c.get("/models/models.json").json()
     modules = sorted(f"/js/board3d/{f.name}" for f in (Path(__file__).parent.parent / "web/js/board3d").glob("*.js"))
     assert len(modules) > 10                                # split into modules (issue #77)
-    paths = [*modules, "/js/layout.js", "/js/board/view3d.js", "/vendor/three/three.module.js",
-             "/vendor/three/three.core.js", "/vendor/three/OrbitControls.js", "/vendor/three/loaders/GLTFLoader.js",
+    paths = [*modules, "/js/layout.js", "/js/board/view3d.js", "/vendor/three/three.webgpu.js",
+             "/vendor/three/three.tsl.js", "/vendor/three/three.core.js", "/vendor/three/OrbitControls.js",
+             "/vendor/three/loaders/GLTFLoader.js",
              "/vendor/three/utils/BufferGeometryUtils.js", "/vendor/three/utils/SkeletonUtils.js",
              *(f"/figures/barbarian-{v}.png" for v in ("front", "back", "left", "right")),
              *(f"/models/{k}.glb" for k in listed["figures"]),

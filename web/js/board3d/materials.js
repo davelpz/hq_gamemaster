@@ -3,7 +3,7 @@
 // shared). Split out of board3d.js (issue #77). The painted floor and wall pictures are in dungeon.js.
 
 import * as THREE from "three";
-import { dungeon, renderer } from "./core.js";
+import { dungeon, MAX_ANISOTROPY } from "./core.js";
 
 // ---------- Procedural textures (canvas) ----------
 function rng(seed) {                      // mulberry32: the same stones every time
@@ -17,7 +17,7 @@ function canvasTex(w, h, draw, repeat) {
   draw(c.getContext("2d"), w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  t.anisotropy = MAX_ANISOTROPY;
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
   return t;
 }

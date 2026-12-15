@@ -765,7 +765,7 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     # The performance baseline (issue #135, DESIGN.md 3.1) measures frames and reads the renderer's counts.
     base = page.evaluate("b3d.baseline(600)")
     assert base["fps"] > 0 and base["cpuMsAvg"] > 0 and base["cpuMsMax"] >= base["cpuMsP95"]
-    assert base["drawCalls"] > 0 and base["triangles"] > 0 and base["programs"] > 0
+    assert base["drawCalls"] > 0 and base["triangles"] > 0 and base["shaders"] > 0
     assert base["gfx"] in ("full", "light")
 
     choose_view(page, "2d")

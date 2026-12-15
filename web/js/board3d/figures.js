@@ -4,8 +4,9 @@
 // board3d.js (issue #77).
 
 import * as THREE from "three";
+import { dot, materialColor, vec3, vec4 } from "three/tsl";
 import { K, reg } from "../layout.js";
-import { camera, ctx, FACE_DEFAULT, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, HERO, MON, opt, renderer, S } from "./core.js";
+import { camera, ctx, FACE_DEFAULT, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, HERO, MAX_ANISOTROPY, MON, opt, renderer, S } from "./core.js";
 import { canvasTex, cyl, M, rng } from "./materials.js";
 import { models, piece, pieces } from "./models.js";
 import { toppling, track } from "./anim.js";
@@ -18,7 +19,7 @@ function pictureTex(url) {
   if (!texCache[url]) {
     const t = loader.load(url, () => {});
     t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.anisotropy = MAX_ANISOTROPY;
     texCache[url] = t;
   }
   return texCache[url];
@@ -165,16 +166,19 @@ function addFigures() {
   }
 }
 // A hero turned to stone (Quest 7's purple flask): every surface of the figure in grey, its painted detail kept
-// as shades of grey. Each material is cloned (models share theirs) with a grey step after the texture is read.
+// as shades of grey. Each material is cloned (models share theirs) and turned into its node version (the renderer's
+// own conversion, so any material type the models use works), whose colour is the painted colour (colour times
+// texture) made grey and a little warm.
+const STONE = (() => {
+  const c = materialColor;
+  return vec4(vec3(dot(c.rgb, vec3(.299, .587, .114))).mul(vec3(.95, .94, .9)), c.a);
+})();
 function petrify(g) {
   g.traverse(o => {
     if (!o.isMesh || !o.material || o.name === "facing") return;
-    const m = o.material.clone();
-    m.onBeforeCompile = sh => {
-      sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>",
-        "#include <map_fragment>\n  diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(.299, .587, .114))) * vec3(.95, .94, .9);");
-    };
-    m.customProgramCacheKey = () => "stone";
+    const m = renderer.library.fromMaterial(o.material.clone());
+    if (!m) return;                       // a material with no node version: left in colour
+    m.colorNode = STONE;
     o.material = m;
   });
 }

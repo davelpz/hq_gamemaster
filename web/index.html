@@ -10,9 +10,11 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/board.css">
 <link rel="stylesheet" href="css/title.css">
-<!-- three.js for the 3D view (web/vendor/three, stored in the repo); only loaded when 3D is chosen. -->
+<!-- three.js for the 3D view (web/vendor/three, stored in the repo); only loaded when 3D is chosen. "three" is the
+     WebGPU build (issue #135): the same classes plus WebGPURenderer and node materials, which the addons share. -->
 <script type="importmap">
-  { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/" } }
+  { "imports": { "three": "./vendor/three/three.webgpu.js", "three/tsl": "./vendor/three/three.tsl.js",
+                 "three/addons/": "./vendor/three/" } }
 </script>
 </head>
 <body>
