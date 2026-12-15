@@ -83,7 +83,15 @@ const facing = {};
 // ---------- Renderer, scene, camera ----------
 const canvas = document.createElement("canvas");   // the page puts it where it wants it (mount)
 canvas.className = "view3d";
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+// WebGPURenderer (issue #135, step 2) on its WebGL 2 backend: it draws the same picture as the old WebGLRenderer,
+// and later steps can switch it to real WebGPU and use node materials, bloom and compute particles. It sets up its
+// backend asynchronously, so this module waits for it at load: nothing that imports core.js runs before the
+// renderer can draw and answer questions such as the anisotropy (a failure rejects board3d.js's import, which
+// view3d.js reports as "3D could not start").
+const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: true });
+await renderer.init();
+// The sharpest texture filtering this graphics chip offers, for every texture the view makes or loads.
+const MAX_ANISOTROPY = renderer.getMaxAnisotropy();
 renderer.setPixelRatio(pixelRatio());
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -150,4 +158,4 @@ new ResizeObserver(resize).observe(canvas);
 let activeUntil = 0;
 function wake(ms = 400) { activeUntil = Math.max(activeUntil, performance.now() + ms); }
 
-export { activeUntil, BASE_MAX_R, BASE_SLICE, BOARD_PIECES, camera, canvas, controls, ctx, cutaway, DECOR_MODELS, dungeon, FACE_DEFAULT, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, fill, FURN_PAD, FURNITURE_MODELS, HERO, MON, opt, pace, PIT_DEPTH, ready, reducedMotion, renderer, report, resize, S, scene, SCONCE_TURN, SCONCE_Y, setPace, setReady, setReport, setRoster, setState, STAIRS_DEPTH, sun, TORCH_GAP, wake, WALL_FULL, WALL_LOW, WALL_T };
+export { activeUntil, BASE_MAX_R, BASE_SLICE, BOARD_PIECES, camera, canvas, controls, ctx, cutaway, DECOR_MODELS, dungeon, FACE_DEFAULT, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, fill, FURN_PAD, FURNITURE_MODELS, HERO, MAX_ANISOTROPY, MON, opt, pace, PIT_DEPTH, ready, reducedMotion, renderer, report, resize, S, scene, SCONCE_TURN, SCONCE_Y, setPace, setReady, setReport, setRoster, setState, STAIRS_DEPTH, sun, TORCH_GAP, wake, WALL_FULL, WALL_LOW, WALL_T };

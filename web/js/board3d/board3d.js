@@ -105,8 +105,7 @@ function setGraphics(mode) {
   opt.gfx = mode === "light" ? "light" : "full";
   dropLights();
   const size = opt.gfx === "light" ? 1024 : 4096;
-  sun.shadow.mapSize.set(size, size);
-  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  sun.shadow.mapSize.set(size, size);       // WebGPURenderer resizes the shadow map to this at its next render
   fill.intensity = opt.gfx === "light" ? 1.35 : 0.9;       // the far rooms have no torch of their own then
   // Light graphics: the detailed models (about 75,000 triangles each) cast no shadows, which halves the work
   // of drawing them; the walls still do. Copies take this from their source model at the next build.
@@ -233,9 +232,11 @@ const debug = {
   // The numbers the visual effects plan (issue #135) compares every step against. Frames a second stop at the
   // screen's refresh rate on a fast card, so this also times each frame on the CPU (draw(): our per-frame work plus
   // three.js preparing and sending the draw calls) and reads renderer.info (per frame: draw calls and triangles,
-  // shadow passes included; in all: shader programs, geometries, textures). GPU time is not measured: a frame
-  // that keeps up with the screen and a low CPU time mean the card has room. Run it in the console:
-  // `await b3d.baseline()`; see DESIGN.md section 3.1.
+  // shadow passes included; in all: shaders, geometries, textures). WebGPURenderer (since issue #135 step 2) counts
+  // vertex and fragment shaders apart, so `shaders` is not the old WebGLRenderer's `programs` (linked pairs) of
+  // the first baseline. Its per-frame counts are reset by the renderer's own frame loop, which its render() starts,
+  // so they cover the last frame drawn. GPU time is not measured: a frame that keeps up with the screen and a low
+  // CPU time mean the card has room. Run it in the console: `await b3d.baseline()`; see DESIGN.md section 3.1.
   baseline: (ms = 5000) => new Promise(res => {
     drawTimes = [];
     const n0 = drawn, t0 = performance.now();
@@ -250,8 +251,7 @@ const debug = {
         gfx: opt.gfx, torchesOn: opt.torches, pixelRatio: renderer.getPixelRatio(),
         canvas: `${canvas.width}x${canvas.height}`,
         fps: Math.round((drawn - n0) / secs), cpuMsAvg: avg, cpuMsP95: at(0.95), cpuMsMax: at(1),
-        drawCalls: info.render.calls, triangles: info.render.triangles,
-        programs: info.programs ? info.programs.length : null,
+        drawCalls: info.render.drawCalls, triangles: info.render.triangles, shaders: info.memory.programs,
         geometries: info.memory.geometries, textures: info.memory.textures,
         torches: torches.length, lightsUsed,
       });

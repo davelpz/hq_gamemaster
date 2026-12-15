@@ -120,7 +120,7 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
 | Web server | FastAPI + uvicorn[standard] | WebSocket and static files in one asyncio loop |
 | MCP | `mcp` SDK 2.x, `MCPServer` | Tools from type hints. Note: v2 renamed FastMCP to `mcp.server.mcpserver.MCPServer` |
 | UI | Plain HTML/CSS/JS, SVG board | Ported from the artifact as is, no build step |
-| 3D view | three.js r187, stored in the repo, loaded with an import map | Real 3D (orbit, walls, models) with no bundler; works offline |
+| 3D view | three.js r187 (its WebGPU build: `WebGPURenderer` on the WebGL 2 backend), stored in the repo, loaded with an import map | Real 3D (orbit, walls, models) with no bundler; works offline; ready for WebGPU, bloom and GPU particles (issue #135) |
 | Persistence | One JSON file, atomic replace | Tiny state, human-readable, easy to hand-edit or diff |
 | Dice | `random.SystemRandom` | Not seedable or predictable |
 | Tests | pytest, FastAPI TestClient, Playwright for UI smoke | All run headless |
@@ -137,6 +137,16 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
   is chosen on the Settings screen (Menu > Settings); `js/board/view3d.js` swaps the SVG for the canvas. The game
   screen has no switch or settings panel (Dave, 10 Dec 2026): only Menu and, in 3D, the camera buttons. `render()` hands each new state to it
   (`update(state)`) while 3D is on screen.
+  - Renderer (issue #135, step 2): three.js's `WebGPURenderer` with `forceWebGL: true`, so it draws through WebGL 2
+    as before and looks the same; a later step offers real WebGPU behind a setting. The import map's `"three"` is
+    `three.webgpu.js` (and `"three/tsl"` the node functions), so the add-ons and every module share one copy. It
+    starts asynchronously: `core.js` waits for `renderer.init()` at load. The board, the portrait camera
+    (`portraits.js`) and the title screen (`title/stage.js`) all use it. Materials stay the usual
+    `MeshStandardMaterial` and the like (the renderer turns each into its node version); the one custom shader,
+    the stone statue (`figures.js petrify`), is a node material whose `colorNode` greys the painted colour. It
+    draws `THREE.Points` one pixel wide, so points of any size are an instanced sprite with `PointsNodeMaterial`
+    (the title's embers). Portraits are read from the canvas in the same task as the drawing (no
+    `preserveDrawingBuffer`), and the portrait renderer gives its WebGL context back when it is freed.
   - Game HUD (issue #57): in 3D the canvas fills the window and the sidebar's parts float over it (board.css,
     "Game HUD"; `js/board/hud.js`): the heroes as a portrait rail on the left with Zargon's card under them
     (lit on his turn), the dice beside the rail, the turn banner at the top centre (it sweeps in when the
@@ -231,20 +241,23 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
   - What it reports: `fps` (frames drawn a second, capped by the screen's refresh rate, so on a fast card it shows
     only that the view keeps up), `cpuMsAvg` / `cpuMsP95` / `cpuMsMax` (CPU time of one frame: our work each
     frame plus three.js preparing and sending the draw calls; the GPU's own time is not measured), `drawCalls` and
-    `triangles` (one frame, shadow passes included), `programs` (compiled shaders), `geometries` and `textures`
+    `triangles` (one frame, shadow passes included), `shaders` (compiled vertex and fragment shaders, counted apart;
+    the first readings below, taken with the old WebGLRenderer, give `programs`, linked pairs, which do not compare),
+    `geometries` and `textures`
     (held by the GPU), `torches` and `lightsUsed` (torch lights in the scene and in use), and `gfx`,
     `pixelRatio` and `canvas` (the size drawn at), so two runs can be checked to be alike. Firefox rounds
     `performance.now()` to whole milliseconds, so there the p95 and max are whole numbers and the average is only
     rough; compare CPU times between runs in the same browser.
   - Readings (fill in; one row per run kept):
 
-    | Date | Version | Browser | Graphics | Canvas | fps | CPU ms avg / p95 | Draw calls | Triangles | Programs |
+    | Date | Version | Browser | Graphics | Canvas | fps | CPU ms avg / p95 | Draw calls | Triangles | Programs / shaders |
     |------|---------|---------|----------|--------|-----|------------------|------------|-----------|----------|
     | 2026-12-14 | 0.7.22 (perf/baseline) | Firefox 162 | Full | 1920x780 | 60 | 1.27 / 3 | 103 | 3,394,624 | 10 |
     | 2026-12-14 | 0.7.22 (perf/baseline) | Firefox 162 | Light | 1920x780 | 60 | 1.32 / 3 | 83 | 1,617,572 | 10 |
     | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 158 | Full | 1920x780 | 59 | 1.10 / 2.2 | 108 | 3,669,994 | 10 |
     | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 159 | Full | 1920x780 | 60 | 0.71 / 1.6 | 108 | 3,669,994 | 10 |
     | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 159 | Light | 1920x780 | 60 | 0.92 / 1.9 | 88 | 1,892,942 | 10 |
+    | 2026-12-14 | 0.7.23 (WebGPURenderer, WebGL 2) | Chrome 159 | Full | 1920x780 | 60 | 1.54 / 2.5 | 109 | 3,669,995 | 20 shaders |
 
 ### 3.2 The voice
 

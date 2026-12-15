@@ -10,6 +10,7 @@
 // prefers-reduced-motion: one still frame, no drift, no flicker, no flashes.
 
 import * as THREE from "three";
+import { instancedBufferAttribute } from "three/tsl";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 // The heroes in the hall: the open campaign's party, from the server (/api/roster "party", issue #122). The base
@@ -90,7 +91,10 @@ function tiled(url, rx, ry) {
   return t;
 }
 
-// Rising embers: points that drift up and sideways, fade near the top, and start again at the bottom.
+// Rising embers: points that drift up and sideways and start again at the bottom. WebGPURenderer draws THREE.Points
+// one pixel wide, so they are one instanced sprite (a glowing quad per ember, its centre read from an instanced
+// position attribute), the way three.js draws points of any size; size works as PointsMaterial's did (world units,
+// smaller with distance).
 function embers(n, area, color) {
   const pos = new Float32Array(n * 3), speed = new Float32Array(n);
   const reset = (i, anyY) => {
@@ -100,18 +104,20 @@ function embers(n, area, color) {
     speed[i] = .15 + Math.random() * .35;
   };
   for (let i = 0; i < n; i++) reset(i, true);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.PointsMaterial({ size: .06, map: glowTexture(), color, transparent: true, opacity: .9,
-                                         blending: THREE.AdditiveBlending, depthWrite: false });
-  const pts = new THREE.Points(geo, mat);
+  const at = new THREE.InstancedBufferAttribute(pos, 3);
+  const mat = new THREE.PointsNodeMaterial({ size: .06, map: glowTexture(), color, transparent: true, opacity: .9,
+                                             blending: THREE.AdditiveBlending, depthWrite: false });
+  mat.positionNode = instancedBufferAttribute(at);
+  const pts = new THREE.Sprite(mat);
+  pts.count = n;
+  pts.frustumCulled = false;              // the sprite's own bounds are one point, not the embers' spread
   pts.userData.step = (dt, t) => {
     for (let i = 0; i < n; i++) {
       pos[i * 3 + 1] += speed[i] * dt;
       pos[i * 3] += Math.sin(t * .8 + i) * .08 * dt;
       if (pos[i * 3 + 1] > area.h) reset(i, false);
     }
-    geo.attributes.position.needsUpdate = true;
+    at.needsUpdate = true;
   };
   return pts;
 }
@@ -270,19 +276,24 @@ function frame(now) {
 }
 
 // Start scene `which` ("hall" or "gaze") on `canvas`. Starting the one already running does nothing. Resolves to
-// false when this browser has no WebGL (title/backdrop.js then shows the plain look).
+// false when this browser has no WebGL (title/backdrop.js then shows the plain look). The renderer is three.js's
+// WebGPURenderer on its WebGL 2 backend, as on the board (issue #135), and starts asynchronously.
 async function start(which, canvas) {
   if (running === which) return true;
   stop();
   running = which;
-  try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  } catch (e) { running = null; return false; }    // no WebGL
+  const made = new THREE.WebGPURenderer({ canvas, antialias: true, powerPreference: "high-performance", forceWebGL: true });
+  renderer = made;
+  try { await made.init(); } catch (e) {               // no WebGL 2
+    if (renderer === made) { renderer = null; running = null; }
+    return false;
+  }
+  if (renderer !== made) return true;                  // stopped (or another look started) while it set up
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;      // three.js dropped PCFSoftShadowMap and used this anyway
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(34, 1, .1, 60);
   tick = () => {};
