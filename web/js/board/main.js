@@ -1,6 +1,6 @@
 // board/main.js: Entry point: render(), restart, the Escape key, boot. Loaded by index.html as a module.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, act, adopt, busyWhile, exploredSet, HERO_META, loadRoster, S, setStatus, showMsg, theHero, ui } from "./core.js";
+import { $, act, adopt, busyWhile, exploredSet, HERO_META, loadRoster, onRender, S, setStatus, showMsg, theHero, ui } from "./core.js";
 import { renderBoard, renderDice, renderSide } from "./view.js";
 import { checkNote, checkReveal, closeCard, closeNote, onDeck } from "./cards.js";
 import { checkSpeech, combatLine, say } from "./voice.js";
@@ -127,7 +127,7 @@ async function showVersion() {
 
 // For the console and the Playwright tests (tests/test_ui_smoke.py): modules keep their names to themselves,
 // so the few the tests drive are put on window. S and db are read live (they change with every update).
-ui.rerender = render;
+onRender(render);         // every other module redraws through core.js requestRender / safeRender (issue #127)
 Object.assign(window, { closeSpells, combatLine, exploredSet, moveHero, openDoor, openSpells, render, say, ui });
 Object.defineProperty(window, "S", { get: () => S });
 Object.defineProperty(window, "db", { get: () => ui.db });

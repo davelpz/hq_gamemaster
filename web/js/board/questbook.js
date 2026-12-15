@@ -11,7 +11,7 @@
 // which quests may be started (the server: GET /api/questbook from hqgm.rules.campaign.quest_book_status, and the
 // start_quest action checks again), starting one (the start_quest action; the new quest arrives as game/state like
 // any other), the title screen itself (board/title.js), or the armory (board/armory.js).
-import { $, act, busyWhile, esc, HERO_META, peek, S, ui } from "./core.js";
+import { $, act, busyWhile, esc, HERO_META, peek, requestRender, S, ui } from "./core.js";
 import { cardThumb } from "./cards.js";
 
 let book = null;              // the last /api/questbook answer
@@ -73,7 +73,7 @@ $("tsQbBody").addEventListener("click", async e => {
   for (const x of $("tsQbBody").querySelectorAll("[data-start]")) x.disabled = true;
   $("tsQbMsg").textContent = "Setting up the quest…";
   const ok = await busyWhile(() => act("start_quest", { quest: +b.dataset.start }));
-  if (ok) { starting = true; hooks.done(); if (window.render) window.render(); }   // its parchment opens with the new game/state
+  if (ok) { starting = true; hooks.done(); requestRender(); }   // its parchment opens with the new game/state
   else { $("tsQbMsg").textContent = "The quest could not be started."; draw(); }
 });
 

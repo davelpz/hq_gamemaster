@@ -1,6 +1,6 @@
 // board/fx.js: Combat animation (state.fx), the battle panel, toasts and hero fall / rise effects.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, CS, esc, figMeta, H, HERO_META, MON_META, S, shownHero, T, ui } from "./core.js";
+import { $, CS, esc, figMeta, H, HERO_META, MON_META, requestRender, S, shownHero, T, ui } from "./core.js";
 import { defend } from "./turn.js";
 import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
 import { combatLine, narrationDone, prefetch, say } from "./voice.js";
@@ -46,7 +46,7 @@ function lastSeen() {
 function releaseHero(id) {
   if (!(id in ui.heldHeroes)) return;
   delete ui.heldHeroes[id];
-  if (ui.rerender) ui.rerender();
+  requestRender();
 }
 function checkFx() {
   const before = lastSeen();
@@ -134,7 +134,7 @@ function nextFx() {
     box.classList.remove("show"); setTimeout(() => { if (!fxBusy) box.hidden = true; }, 200);
     // The battle is over: let go of anything still held, and draw what waited for it (a quest note: main.js).
     ui.heldHeroes = {};
-    if (S && ui.rerender) ui.rerender();
+    if (S) requestRender();
     return;
   }
   fxBusy = true;

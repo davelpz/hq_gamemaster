@@ -75,6 +75,8 @@ code. `hqgm/version.py` builds that label.
 - Store semantics are fixed: deep merge, arrays replace, `{"__delete__": true}` deletes, integer versions.
 - All randomness goes through `hqgm/dice.py`. Never roll in the browser for anything new.
 - Rules code is pure functions over plain dicts or pydantic models, no I/O, unit tested.
+- A function over 20 branches fails `ruff check` (C901, issue #128): split it along its seams (the checks, the
+  profile, the effect; one builder per section) rather than adding to an ignore.
 - Rules layering: `hqgm/rules/figures.py` (who stands where, what blocks a square, one-square step checks,
   line of sight, `label()`) sits at the bottom with `geometry` and `reveal`, below every other rules module.
   Import at the top of the module; a function-level import means a cycle, so fix the layering instead.
@@ -93,7 +95,8 @@ code. `hqgm/version.py` builds that label.
   offers gets its option there, with a test in `tests/test_options.py`.
 - UI: plain HTML/CSS/JS, no bundler, no framework. The board is ES modules in `web/js/board/` (`main.js` is
   the entry; `core.js` holds the shared state). State more than one module changes lives on `ui` in core.js
-  (a module cannot assign another module's exported `let`). Keep the artifact look. `SLOW` in
+  (a module cannot assign another module's exported `let`). Never import main.js: redraw with `requestRender()`
+  or `safeRender()` from core.js (issue #127; `scripts/check_js.py` refuses the import). Keep the artifact look. `SLOW` in
   `web/js/board/core.js` and `--slow` in board.css change together.
 - MCP SDK is v2: `from mcp.server.mcpserver import MCPServer` (FastMCP was renamed). Check the installed
   SDK before using an API from memory.

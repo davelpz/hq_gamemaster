@@ -16,6 +16,7 @@ What it does not own: loading quests into the store (hqgm.changes.ensure_quest) 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from . import cards
@@ -34,135 +35,194 @@ FURNITURE = {"tomb", "chest", "table", "sorcerers_table", "fireplace", "throne",
 
 
 def validate(q: dict[str, Any]) -> list[str]:
-    """Every problem found in a quest file, as readable sentences. An empty list means it looks right."""
-    out: list[str] = []
-    for k in REQUIRED:
-        if k not in q:
-            out.append(f"missing field {k!r}")
-    if out:
-        return out
-    rock = set(q["rock"])
-    for k in rock:
-        x, y = map(int, k.split(","))
-        if not in_bounds(x, y):
-            out.append(f"rock square {k} is off the board")
+    """Every problem found in a quest file, as readable sentences. An empty list means it looks right.
 
-    def square(where: str, x: Any, y: Any, may_be_rock: bool = False) -> bool:
+    One checker per part of the file (issue #128: this was one function with 60 branches), run in order on a
+    shared :class:`_Check`, which keeps the problems found and what squares are taken so far."""
+    missing = [f"missing field {k!r}" for k in REQUIRED if k not in q]
+    if missing:
+        return missing
+    c = _Check(q)
+    for check in _CHECKS:
+        check(c)
+    return c.out
+
+
+class _Check:
+    """What :func:`validate`'s checkers share: the quest, the problems found, the rock, the ids used so far and
+    which square each piece already takes (two pieces on one square is a mistake)."""
+
+    def __init__(self, q: dict[str, Any]):
+        self.q = q
+        self.out: list[str] = []
+        self.rock = set(q["rock"])
+        self.ids: set[str] = set()
+        self.occupied: dict[str, str] = {}
+
+    def square(self, where: str, x: Any, y: Any, may_be_rock: bool = False) -> bool:
+        """Note a square off the board or (unless ``may_be_rock``) on rock. False when it is not on the board."""
         if not (isinstance(x, int) and isinstance(y, int) and in_bounds(x, y)):
-            out.append(f"{where}: {x},{y} is off the board")
+            self.out.append(f"{where}: {x},{y} is off the board")
             return False
-        if not may_be_rock and cell_key(x, y) in rock:
-            out.append(f"{where}: {x},{y} is solid rock")
+        if not may_be_rock and cell_key(x, y) in self.rock:
+            self.out.append(f"{where}: {x},{y} is solid rock")
         return True
 
-    st = q["stairs"]
+    def unique(self, where: str, i: str) -> None:
+        if i in self.ids:
+            self.out.append(f"{where}: id {i!r} is used twice")
+        self.ids.add(i)
+
+    def occupy(self, where: str, x: int, y: int) -> None:
+        k = cell_key(x, y)
+        if k in self.occupied:
+            self.out.append(f"{where} at {k} overlaps {self.occupied[k]}")
+        self.occupied[k] = where
+
+
+def _check_rock_and_stairs(c: _Check) -> None:
+    for k in c.rock:
+        x, y = map(int, k.split(","))
+        if not in_bounds(x, y):
+            c.out.append(f"rock square {k} is off the board")
+    st = c.q["stairs"]
     for dx in (0, 1):
         for dy in (0, 1):
-            square("stairs", st["x"] + dx, st["y"] + dy)
+            c.square("stairs", st["x"] + dx, st["y"] + dy)
 
-    ids: set[str] = set()
 
-    def unique(where: str, i: str) -> None:
-        if i in ids:
-            out.append(f"{where}: id {i!r} is used twice")
-        ids.add(i)
+def _door_problem(d: dict[str, Any], rock: set[str]) -> str | None:
+    """What is wrong with one door or secret door, or None: its key must match d/x/y, and it must sit on a wall
+    inside the board with something other than rock on at least one side."""
+    if d.get("key") != f"{d.get('d')}:{d.get('x')}:{d.get('y')}":
+        return f"key does not match d/x/y ({d.get('d')}:{d.get('x')}:{d.get('y')})"
+    dd, x, y = parse_edge(d["key"])
+    if dd not in ("V", "H"):
+        return "d must be V or H"
+    ax, ay, bx, by = door_cells(dd, x, y)
+    if not (in_bounds(ax, ay) and in_bounds(bx, by)):
+        return "on the edge of the board"
+    if not is_wall_edge(dd, x, y):
+        return "not on a wall (both sides are the same room or corridor)"
+    if cell_key(ax, ay) in rock and cell_key(bx, by) in rock:
+        return "rock on both sides"
+    return None
 
-    occupied: dict[str, str] = {}
 
-    def occupy(where: str, x: int, y: int) -> None:
-        k = cell_key(x, y)
-        if k in occupied:
-            out.append(f"{where} at {k} overlaps {occupied[k]}")
-        occupied[k] = where
-
+def _check_doors(c: _Check) -> None:
     for group in ("doors", "secretDoors"):
-        for d in q.get(group, []):
-            where = f"{group[:-1]} {d.get('key')}"
-            if d.get("key") != f"{d.get('d')}:{d.get('x')}:{d.get('y')}":
-                out.append(f"{where}: key does not match d/x/y ({d.get('d')}:{d.get('x')}:{d.get('y')})")
-                continue
-            dd, x, y = parse_edge(d["key"])
-            if dd not in ("V", "H"):
-                out.append(f"{where}: d must be V or H")
-                continue
-            ax, ay, bx, by = door_cells(dd, x, y)
-            if not (in_bounds(ax, ay) and in_bounds(bx, by)):
-                out.append(f"{where}: on the edge of the board")
-            elif not is_wall_edge(dd, x, y):
-                out.append(f"{where}: not on a wall (both sides are the same room or corridor)")
-            elif cell_key(ax, ay) in rock and cell_key(bx, by) in rock:
-                out.append(f"{where}: rock on both sides")
-    for b in q["blocked"]:
-        unique("blocked", b["id"])
-        if square(f"blocked {b['id']}", b["x"], b["y"]):
-            occupy(f"blocked {b['id']}", b["x"], b["y"])
-    for f in q["furniture"]:
-        unique("furniture", f["id"])
+        for d in c.q.get(group, []):
+            problem = _door_problem(d, c.rock)
+            if problem:
+                c.out.append(f"{group[:-1]} {d.get('key')}: {problem}")
+
+
+def _check_blocked(c: _Check) -> None:
+    for b in c.q["blocked"]:
+        c.unique("blocked", b["id"])
+        if c.square(f"blocked {b['id']}", b["x"], b["y"]):
+            c.occupy(f"blocked {b['id']}", b["x"], b["y"])
+
+
+def _check_furniture(c: _Check) -> None:
+    for f in c.q["furniture"]:
+        c.unique("furniture", f["id"])
         where = f"furniture {f['id']} ({f.get('t')})"
         if f.get("t") not in FURNITURE:
-            out.append(f"{where}: unknown type (known: {', '.join(sorted(FURNITURE))})")
+            c.out.append(f"{where}: unknown type (known: {', '.join(sorted(FURNITURE))})")
         rooms = set()
         for y in range(f["y"], f["y"] + f.get("h", 1)):
             for x in range(f["x"], f["x"] + f.get("w", 1)):
-                if square(where, x, y):
-                    occupy(where, x, y)
+                if c.square(where, x, y):
+                    c.occupy(where, x, y)
                     rooms.add(reg(x, y))
         if len(rooms) > 1 or None in rooms:
-            out.append(f"{where}: must sit inside one room (covers {sorted(r or 'corridor' for r in rooms)})")
-        if f.get("note") and f["note"] not in q["letters"]:
-            out.append(f"{where}: note {f['note']!r} has no letter on the map")
-    for m in q["monsters"]:
-        unique("monster", m["id"])
+            c.out.append(f"{where}: must sit inside one room (covers {sorted(r or 'corridor' for r in rooms)})")
+        if f.get("note") and f["note"] not in c.q["letters"]:
+            c.out.append(f"{where}: note {f['note']!r} has no letter on the map")
+
+
+def _check_monsters(c: _Check) -> None:
+    for m in c.q["monsters"]:
+        c.unique("monster", m["id"])
         where = f"monster {m['id']} ({m.get('t')})"
         if not is_monster_type(m.get("t")):
-            out.append(f"{where}: unknown type (known: {', '.join(monster_types())})")
-        for k in ("move", "attack", "defend", "body", "mind"):
-            if not isinstance(m.get(k), int):
-                out.append(f"{where}: {k} must be a number")
-        if square(where, m["x"], m["y"]):
-            occupy(where, m["x"], m["y"])
+            c.out.append(f"{where}: unknown type (known: {', '.join(monster_types())})")
+        c.out += [f"{where}: {k} must be a number" for k in ("move", "attack", "defend", "body", "mind")
+                  if not isinstance(m.get(k), int)]
+        if c.square(where, m["x"], m["y"]):
+            c.occupy(where, m["x"], m["y"])
+
+
+def _check_letters_and_notes(c: _Check) -> None:
+    q = c.q
     for letter, pos in q["letters"].items():
-        square(f"letter {letter}", pos[0], pos[1])
+        c.square(f"letter {letter}", pos[0], pos[1])
         if letter not in q["notes"]:
-            out.append(f"letter {letter} has no note")
+            c.out.append(f"letter {letter} has no note")
+    monster_ids = {m["id"] for m in q["monsters"]}
     for letter, n in q["notes"].items():
         if letter not in q["letters"]:
-            out.append(f"note {letter} has no letter on the map")
+            c.out.append(f"note {letter} has no letter on the map")
         if n.get("kind") not in NOTE_KINDS:
-            out.append(f"note {letter}: kind must be one of {', '.join(sorted(NOTE_KINDS))}")
+            c.out.append(f"note {letter}: kind must be one of {', '.join(sorted(NOTE_KINDS))}")
         if not n.get("text"):
-            out.append(f"note {letter}: no text")
-        if n.get("kind") == "monster" and n.get("monster") not in {m["id"] for m in q["monsters"]}:
-            out.append(f"note {letter}: monster {n.get('monster')!r} is not in the monster list")
-    for t in q.get("traps", []):
-        square(f"trap {t}", t.get("x"), t.get("y"))
-        # A square trap is a pit, spear or falling block; a trap with a note is a chest/furniture trap, which
-        # sits on that note's furniture (hqgm/rules/traps.py).
-        if t.get("note"):
-            on = [f for f in q.get("furniture", []) if f.get("note") == t["note"]
-                  and f["x"] <= t["x"] < f["x"] + f["w"] and f["y"] <= t["y"] < f["y"] + f["h"]]
-            if not on:
-                out.append(f"trap {t}: a chest trap must sit on the furniture carrying note {t['note']}")
-        elif t.get("kind") not in ("pit", "spear", "block"):
-            out.append(f"trap {t}: kind must be pit, spear or block (or give a note for a chest trap)")
-        # Issue #40: "auto" is Quest 12's block that drops by itself once every hero has passed it.
-        if "auto" in t and (t.get("kind") != "block" or t["auto"] is not True):
-            out.append(f"trap {t}: auto (drops by itself once every hero has passed) is true, on a block only")
-    if q.get("fallingBlocks") not in (None, "hurt"):
-        out.append('fallingBlocks: only "hurt" (Quest 13: block squares cost Body and never block)')
-    if q.get("escapeTo") is not None:
-        e = q["escapeTo"]
-        square("escapeTo", e[0], e[1])
-    out += _check_teleport(q, square)
+            c.out.append(f"note {letter}: no text")
+        if n.get("kind") == "monster" and n.get("monster") not in monster_ids:
+            c.out.append(f"note {letter}: monster {n.get('monster')!r} is not in the monster list")
+
+
+def _trap_problems(t: dict[str, Any], furniture: list[dict[str, Any]]) -> list[str]:
+    """What is wrong with one trap. A square trap is a pit, spear or falling block; a trap with a note is a
+    chest/furniture trap, which sits on that note's furniture (hqgm/rules/traps.py)."""
+    out = []
+    if t.get("note"):
+        on = [f for f in furniture if f.get("note") == t["note"]
+              and f["x"] <= t["x"] < f["x"] + f["w"] and f["y"] <= t["y"] < f["y"] + f["h"]]
+        if not on:
+            out.append(f"trap {t}: a chest trap must sit on the furniture carrying note {t['note']}")
+    elif t.get("kind") not in ("pit", "spear", "block"):
+        out.append(f"trap {t}: kind must be pit, spear or block (or give a note for a chest trap)")
+    # Issue #40: "auto" is Quest 12's block that drops by itself once every hero has passed it.
+    if "auto" in t and (t.get("kind") != "block" or t["auto"] is not True):
+        out.append(f"trap {t}: auto (drops by itself once every hero has passed) is true, on a block only")
+    return out
+
+
+def _check_traps(c: _Check) -> None:
+    for t in c.q.get("traps", []):
+        c.square(f"trap {t}", t.get("x"), t.get("y"))
+        c.out += _trap_problems(t, c.q.get("furniture", []))
+    if c.q.get("fallingBlocks") not in (None, "hurt"):
+        c.out.append('fallingBlocks: only "hurt" (Quest 13: block squares cost Body and never block)')
+
+
+def _check_escape(c: _Check) -> None:
+    if c.q.get("escapeTo") is not None:
+        e = c.q["escapeTo"]
+        c.square("escapeTo", e[0], e[1])
+
+
+def _check_wandering(c: _Check) -> None:
+    q = c.q
     if q["wandering"] is None:
         if not q.get("wanderingText"):
-            out.append("wandering is null: give wanderingText, what happens instead (Quest 10's ghost)")
+            c.out.append("wandering is null: give wanderingText, what happens instead (Quest 10's ghost)")
     elif not is_monster_type(q["wandering"]):
-        out.append(f"wandering monster {q['wandering']!r} is not a known type")
-    out += _check_events(q, square)
-    out += _check_rewards(q)
-    out += _check_win(q)
-    return out
+        c.out.append(f"wandering monster {q['wandering']!r} is not a known type")
+
+
+# validate's checkers, in the order their problems are listed (the order the old single function used). The
+# later ones are functions of their own (below) that return their problems.
+_CHECKS: tuple[Callable[[_Check], None], ...] = (
+    _check_rock_and_stairs, _check_doors, _check_blocked, _check_furniture, _check_monsters,
+    _check_letters_and_notes, _check_traps, _check_escape,
+    lambda c: c.out.extend(_check_teleport(c.q, c.square)),
+    _check_wandering,
+    lambda c: c.out.extend(_check_events(c.q, c.square)),
+    lambda c: c.out.extend(_check_rewards(c.q)),
+    lambda c: c.out.extend(_check_win(c.q)),
+)
 
 
 def _check_teleport(q: dict[str, Any], square: Any) -> list[str]:

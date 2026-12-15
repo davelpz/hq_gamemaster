@@ -15,7 +15,7 @@ golden game recorded from the old board replays identically.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from .. import cards, dice
 from ..roster import has_tag, monster_name
@@ -168,43 +168,15 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     hit monster "immediately defends", so the reroll comes in between). For that hero the attack stops after
     the roll and waits in ``turn.attackRoll``; :func:`finish_attack` then rerolls or keeps it. Every other
     attack resolves at once, exactly as before.
+
+    May the hero attack (:func:`_attack_check`), with how many dice and from how far (:func:`_attack_profile`),
+    then roll and apply (issue #128: separate, so a new weapon or card changes one of them).
     """
     turn = state["turn"]
     h = state["heroes"][hid]
-    again = turn.get("again") if turn.get("actionDone") else None
-    if turn.get("actionDone") and not again:
-        raise Illegal("You have already taken your action this turn.")
-    if again:
-        # The second attack a weapon gives (Orc's Bane: "You may attack twice if attacking an orc"): with that
-        # weapon, at a monster of that kind.
-        tm = (state.get("monsters") or {}).get(mid)
-        used = weapon if weapon is not None else h.get("weapon")
-        if not tm or not has_tag(tm["t"], again["vs"]) or used != again["weapon"]:
-            raise Illegal(f"The second attack must be with {again['weapon']}, at {_a(again['vs'])}.")
-    if h.get("mineGold"):
-        raise Illegal("Carrying the mine's gold, a hero may not attack. Put it down first (it vanishes).")
-    m = (state.get("monsters") or {}).get(mid)
-    if not m:
-        raise Illegal("There is no such monster on the board.")
-    doors = state.get("doors") or {}
-    blocked = fx_.immune(m, weapon=weapon if weapon is not None else (h.get("weapon") or FISTS))
-    if blocked:
-        raise Illegal(blocked)
-    ranged = False
-    base = h["attack"]
-    if weapon is not None:
-        base, ranged = _take_up(state, hid, m, weapon, quest or {})
-    elif not (can_melee(doors, h["x"], h["y"], m["x"], m["y"])
-              or (h.get("diagonal") and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"]))):
-        raise Illegal("Move next to the monster first (no wall or closed door between you).")
-    in_hand = h.get("weapon")
-    if weapon is None and in_hand and _weapon_card(in_hand).get("ranged"):
-        raise Illegal(f"The {h['weapon']} cannot shoot at a monster next to you. Pick another weapon, or fight with 1 die.")
-    vs = _attack_vs(weapon if weapon is not None else in_hand, m)
-    if vs:
-        base += vs
-        log(state, f"{label(hid, state)} rolls {vs} more die against the {monster_name(m)} "
-                   f"({weapon if weapon is not None else in_hand}).", True)
+    again = _attack_check(state, hid, mid, weapon)
+    m = state["monsters"][mid]
+    base, ranged = _attack_profile(state, hid, m, weapon, quest)
     bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
     extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)
     extra = sum(e.get("n", 0) for e in extra_fx)
@@ -231,6 +203,58 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
                    f"against the {monster_name(m)}. Keep the roll, or drink the Potion of Battle to reroll?", True)
         return
     _resolve_attack(state, hid, mid, atk, fx, ranged)
+
+
+def _attack_check(state: GameState, hid: str, mid: str, weapon: str | None) -> dict[str, Any] | None:
+    """Refuse an attack the hero may not make now: a second action, a second attack that is not the one its
+    weapon allows, while carrying the mine's gold, at no monster, or at a monster this weapon cannot harm.
+    Returns ``turn.again`` when this is a weapon's second attack (Orc's Bane), else None."""
+    turn = state["turn"]
+    h = state["heroes"][hid]
+    again = turn.get("again") if turn.get("actionDone") else None
+    if turn.get("actionDone") and not again:
+        raise Illegal("You have already taken your action this turn.")
+    if again:
+        # The second attack a weapon gives (Orc's Bane: "You may attack twice if attacking an orc"): with that
+        # weapon, at a monster of that kind.
+        tm = (state.get("monsters") or {}).get(mid)
+        used = weapon if weapon is not None else h.get("weapon")
+        if not tm or not has_tag(tm["t"], again["vs"]) or used != again["weapon"]:
+            raise Illegal(f"The second attack must be with {again['weapon']}, at {_a(again['vs'])}.")
+    if h.get("mineGold"):
+        raise Illegal("Carrying the mine's gold, a hero may not attack. Put it down first (it vanishes).")
+    m = (state.get("monsters") or {}).get(mid)
+    if not m:
+        raise Illegal("There is no such monster on the board.")
+    blocked = fx_.immune(m, weapon=weapon if weapon is not None else (h.get("weapon") or FISTS))
+    if blocked:
+        raise Illegal(blocked)
+    return cast("dict[str, Any] | None", again)
+
+
+def _attack_profile(state: GameState, hid: str, m: Monster, weapon: str | None,
+                    quest: Quest | None) -> tuple[int, bool]:
+    """The hero's attack dice before bonuses, and whether the attack is ranged: the named ``weapon`` taken up
+    (it may shoot or be thrown), or the one in hand next to the monster; plus the dice a weapon adds against
+    this kind of monster (logged). Refuses a melee attack out of reach, or a ranged weapon in hand used up close."""
+    h = state["heroes"][hid]
+    doors = state.get("doors") or {}
+    ranged = False
+    base = h["attack"]
+    if weapon is not None:
+        base, ranged = _take_up(state, hid, m, weapon, quest or {})
+    elif not (can_melee(doors, h["x"], h["y"], m["x"], m["y"])
+              or (h.get("diagonal") and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"]))):
+        raise Illegal("Move next to the monster first (no wall or closed door between you).")
+    in_hand = h.get("weapon")
+    if weapon is None and in_hand and _weapon_card(in_hand).get("ranged"):
+        raise Illegal(f"The {h['weapon']} cannot shoot at a monster next to you. Pick another weapon, or fight with 1 die.")
+    vs = _attack_vs(weapon if weapon is not None else in_hand, m)
+    if vs:
+        base += vs
+        log(state, f"{label(hid, state)} rolls {vs} more die against the {monster_name(m)} "
+                   f"({weapon if weapon is not None else in_hand}).", True)
+    return base, ranged
 
 
 def finish_attack(state: GameState, hid: str, reroll: bool, fx: dict[str, Any], rev: int | None = None) -> None:

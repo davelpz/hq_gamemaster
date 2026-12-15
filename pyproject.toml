@@ -46,11 +46,19 @@ line-length = 130
 target-version = "py311"
 
 [tool.ruff.lint]
-# pycodestyle, pyflakes, bugbear, import order, pyupgrade.
-select = ["E", "F", "W", "B", "I", "UP"]
+# pycodestyle, pyflakes, bugbear, import order, pyupgrade, and C901: a function with more branches than
+# max-complexity below fails (issue #128), so a long one is split along its seams before it grows further.
+select = ["E", "F", "W", "B", "I", "UP", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
 
 [tool.ruff.lint.per-file-ignores]
 "hqgm/quests.py" = ["E501"]   # the overlay SVG is markup in f-strings; wrapping it hurts more than it helps
+# create_app and build_mcp register every route and tool as a function inside one function, and McCabe counts
+# their branches together; each route is short.
+"hqgm/server.py" = ["C901"]
+"hqgm/mcp_tools.py" = ["C901"]
 
 [tool.mypy]
 python_version = "3.11"

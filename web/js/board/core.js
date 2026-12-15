@@ -1,7 +1,8 @@
 // board/core.js: The fixed board, figure names and colors, the shared state (S, the options), geometry helpers,
 // effects chips and talking to the server (adopt, act, send).
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { render } from "./main.js";
+// Rendering goes through here too (onRender, requestRender, safeRender; issue #127): core.js imports nothing from
+// main.js, so no module does, and the board's modules never load in a cycle with the entry point.
 import { H, isWallEdge, K, reg, REGION, ROOMS, W } from "../layout.js";
 
 // ---------- Fixed gameboard (the printed board, same for every quest) ----------
@@ -140,18 +141,32 @@ function act(action, args) {
   acting = p.then(() => {}, () => {});
   return p;
 }
-async function send(action, args) { const ok = await act(action, args); render(); return ok; }
+async function send(action, args) { const ok = await act(action, args); requestRender(); return ok; }
 
-// Redraw the board, but never let a drawing error end what is going on (issue #121). render() reads the whole
-// state, so a state the board does not expect yet (a new effect, an old save) can make it throw; the game on the
-// server is fine, so say so in the footer and go on. Through ui.rerender (main.js render) so core.js needs no new
-// import of main.js.
+// ---------- Rendering (issue #127) ----------
+// main.js registers its render() with onRender at load; every other module asks for a redraw here, never by
+// importing main.js (that made a cycle: core, view and view3d imported main.js, which imports them) and never
+// through window.render (kept on window for the browser tests only). Before main.js registers, asking draws
+// nothing, as the old "if (window.render)" guards did.
+const renderers = [];
+function onRender(fn) { renderers.push(fn); }
+// Redraw now, but never let a drawing error end what is going on (issue #121). render() reads the whole state, so
+// a state the board does not expect yet (a new effect, an old save) can make it throw; the game on the server is
+// fine, so say so in the footer and go on. For a walk, which draws every step as it goes.
 function safeRender() {
-  try { if (ui.rerender) ui.rerender(); }
+  try { for (const fn of renderers) fn(); }
   catch (e) {
     console.error(e);
     setStatus(`Display error: ${(e && e.message) || e} (the game is fine; reload the page if it stays)`);
   }
+}
+// Redraw soon: once, in a microtask, however many ask before it runs, so an action's reply and the copy of the same
+// state the server pushes draw once. Still before the browser paints, so nothing shows the old board.
+let renderQueued = false;
+function requestRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  queueMicrotask(() => { renderQueued = false; safeRender(); });
 }
 // Run fn with the board busy (clicks ignored, buttons greyed), and always free it again and redraw, even when fn
 // throws (issue #121: a throw left ui.busy set for good and the board ignored every click). Resolves to what fn
@@ -181,8 +196,7 @@ export const ui = {
   // Heroes drawn as they were until the battle panel shows what happened to them (Dave, 12 Dec 2026: the portrait
   // lost its Body while the Defend dice still rolled). id -> {body, alive}. fx.js holds and releases them; the
   // board reads heroes through shownHero / shownState, never S.heroes, wherever it draws them.
-  heldHeroes: {},
-  rerender: null       // main.js render(), for fx.js to redraw when it lets something go
+  heldHeroes: {}
 };
 
 // A hero as the board should draw them now: the server's state, with what a battle animation still holds back.
@@ -198,4 +212,4 @@ function shownState() {
   return { ...S, heroes };
 }
 
-export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, OPT, PAD, parseDoor, peek, reg, REGION, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };
+export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, onRender, OPT, PAD, parseDoor, peek, reg, REGION, requestRender, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };
