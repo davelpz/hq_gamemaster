@@ -220,6 +220,31 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
 - The phase 1 prototype page (`board3d.html`, with demo monsters) is gone (phase 8). Options it had that the
   board does not offer are console calls: `b3d.setOption("all", true)` (whole map), `b3d.setOption("fig",
   "views4")` (picture standees; only the Barbarian has pictures). `b3d.benchmark()` measures frames a second.
+- Performance baseline (issue #135, step 1). Every step of the visual effects plan reports its numbers against
+  this table, taken the same way.
+  - Taking it: on the table PC, start the server, open the board in the browser you play in, full screen (F11),
+    3D view, and play a quest until a room with several torches and monsters is lit (or load a save that is
+    there). Leave the camera at its usual height looking over the room, keep the mouse off the canvas, and in the
+    developer console (F12) run `await b3d.baseline()` (5 seconds; `await b3d.baseline(10000)` for 10). Run it
+    three times and keep the middle result. Then Menu, Settings, Graphics: Light, and the same again. Note the
+    version from the title screen and the browser and its version.
+  - What it reports: `fps` (frames drawn a second, capped by the screen's refresh rate, so on a fast card it shows
+    only that the view keeps up), `cpuMsAvg` / `cpuMsP95` / `cpuMsMax` (CPU time of one frame: our work each
+    frame plus three.js preparing and sending the draw calls; the GPU's own time is not measured), `drawCalls` and
+    `triangles` (one frame, shadow passes included), `programs` (compiled shaders), `geometries` and `textures`
+    (held by the GPU), `torches` and `lightsUsed` (torch lights in the scene and in use), and `gfx`,
+    `pixelRatio` and `canvas` (the size drawn at), so two runs can be checked to be alike. Firefox rounds
+    `performance.now()` to whole milliseconds, so there the p95 and max are whole numbers and the average is only
+    rough; compare CPU times between runs in the same browser.
+  - Readings (fill in; one row per run kept):
+
+    | Date | Version | Browser | Graphics | Canvas | fps | CPU ms avg / p95 | Draw calls | Triangles | Programs |
+    |------|---------|---------|----------|--------|-----|------------------|------------|-----------|----------|
+    | 2026-12-14 | 0.7.22 (perf/baseline) | Firefox 162 | Full | 1920x780 | 60 | 1.27 / 3 | 103 | 3,394,624 | 10 |
+    | 2026-12-14 | 0.7.22 (perf/baseline) | Firefox 162 | Light | 1920x780 | 60 | 1.32 / 3 | 83 | 1,617,572 | 10 |
+    | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 158 | Full | 1920x780 | 59 | 1.10 / 2.2 | 108 | 3,669,994 | 10 |
+    | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 159 | Full | 1920x780 | 60 | 0.71 / 1.6 | 108 | 3,669,994 | 10 |
+    | 2026-12-14 | 0.7.22 (perf/baseline) | Chrome 159 | Light | 1920x780 | 60 | 0.92 / 1.9 | 88 | 1,892,942 | 10 |
 
 ### 3.2 The voice
 
