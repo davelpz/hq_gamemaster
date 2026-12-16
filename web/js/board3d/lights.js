@@ -1,6 +1,7 @@
 // board3d/lights.js: the torchlight. buildDungeon (dungeon.js) gathers where torches burn (spots); assignLights
 // hands them point lights from a pool that only grows, so a reveal never changes the number of lights (which would
 // recompile every shader). The flicker is in board3d.js draw. Split out of board3d.js (issue #77).
+// The light of spell fire (fireLight) is here too; particles.js moves it.
 // Also the torch shadows (issue #135 step 5): the four torches that light the active hero most cast shadows, and every shadow
 // map, the overhead light's too, is drawn again only when something that casts one has moved.
 
@@ -64,6 +65,11 @@ function lightUp(l, color, intensity, distance) {
   return l;
 }
 
+// The light a spell's fire throws on the room (issue #135 step 6), in full graphics: one lamp that is always in the
+// scene, at intensity 0 between spells, so casting changes no light count. It casts no shadows: the fire moves every
+// frame, and drawing every figure into its six shadow pictures each time is the costliest thing the board does.
+const fireLight = new THREE.PointLight("#ff5a1e", 0, 7, 1.6);
+
 // Before a dungeon rebuild: put every torch out and forget the spots (buildDungeon gathers them again).
 function resetLights() {
   for (const t of torches) t.light.intensity = 0;
@@ -74,6 +80,7 @@ function resetLights() {
 function dropLights() {
   for (const l of lightPool) scene.remove(l);
   lightPool.length = 0; lightsUsed = 0; torches = [];
+  if (opt.gfx === "light") scene.remove(fireLight); else scene.add(fireLight);
   for (const c of casters) {
     c.spot = c.next = null; c.light.intensity = 0;
     if (opt.gfx === "light") scene.remove(c.light); else scene.add(c.light);
@@ -147,4 +154,4 @@ function staleShadows() {
 }
 const shadowStats = () => ({ draws: shadowDraws, torches: casters.filter(c => c.spot).map(c => [c.spot.x, c.spot.z, +c.light.shadow.intensity.toFixed(2)]) });
 
-export { aimShadows, assignedAt, assignLights, dropLights, LIGHTING, lightPool, lightsUsed, resetLights, SHADOWS, shadowStats, spots, staleShadows, stepShadows, torches };
+export { aimShadows, assignedAt, assignLights, dropLights, fireLight, LIGHTING, lightPool, lightsUsed, resetLights, SHADOWS, shadowStats, spots, staleShadows, stepShadows, torches };

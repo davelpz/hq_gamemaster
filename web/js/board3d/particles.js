@@ -16,8 +16,8 @@ import * as THREE from "three";
 import { instancedBufferAttribute, texture, vec4 } from "three/tsl";
 import { opt, reducedMotion, scene, wake } from "./core.js";
 import { flames } from "./dungeon.js";
-import { column, COLUMN_SECONDS, gpuCount, stepFire } from "./gpufire.js";
-import { spots } from "./lights.js";
+import { BLAST_SECONDS, BURN, column, fireBall, gpuCount, headAt, stepFire, WRATH_SECONDS } from "./gpufire.js";
+import { fireLight, spots } from "./lights.js";
 
 // How many particles may live at once, per kind (issue #135's budget: about 5,000 in full graphics, 500 in light).
 const BUDGET = { full: { glow: 4000, smoke: 1000 }, light: { glow: 400, smoke: 100 } };
@@ -158,18 +158,62 @@ function fire(x, y, z, vx, vy, vz, life, s0, s1, grav, drag) {
   emit("glow", x, y, z, vx, vy, vz, life, s0, s1, ...FIRE.rgb, FIRE.alpha, grav, drag, FIRE.cool);
 }
 
+// The light the fire throws on the room (lights.js fireLight). blaze(seconds, run): run(s) places the lamp and
+// returns its strength s seconds in (a room's torch is about 6). One lamp: the newest spell has it.
+const BLAZE = { ball: 7, blast: 26, burn: 10, wrath: 18 };
+const LAMP_Y = 2;                            // over the target's head: lower, the lamp is inside the figure and burns it white
+let lit = null;
+function blaze(dur, run) { lit = { dur, run, age: 0 }; }
+function stepBlaze(dt) {
+  if (!lit) return false;
+  const s = lit.age += dt;
+  if (s >= lit.dur) { lit = null; fireLight.intensity = 0; return false; }
+  fireLight.intensity = Math.max(0, lit.run(s)) * (.88 + .08 * Math.sin(s * 31) + .06 * Math.sin(s * 53 + 1));   // it flickers
+  return true;
+}
+// Hot embers thrown up over (x, z), for the fires simulated on the graphics card.
+function embers(n, x, z, wide) {
+  for (let i = 0; i < n; i++)
+    emit("glow", x + rnd(-.25, .25), rnd(.2, 1.2), z + rnd(-.25, .25), rnd(-wide, wide), rnd(1, 2.6), rnd(-wide, wide), rnd(.6, 1.4), .035, .012, 3, .8, .1, 1, .6, .5, .6);
+}
+
 // A spell's animation (the server's "spell" fx event, played by js/board/fx.js after the card closes). Each returns
-// how long until the fire or light reaches the target, so the board shows the wound, the fall or the healing then.
+// how long until the board may show what it did (the resist dice, the wound, the fall or the healing): when the fire
+// or light has reached the target, and for Ball of Flame a moment later.
+// Ball of Flame's flight: seconds per square, and the least and most it may take however near or far the target is
+// (slow enough to watch: Dave, 16 Dec 2026).
+const FLIGHT = { square: .35, least: 1.2, most: 3 };
+const WATCH = 1;                             // seconds the fire has the screen to itself before the resist dice are thrown
 function fireball(from, at) {
-  const [ax, az] = [from[0] + .5, from[1] + .5], [bx, bz] = [at[0] + .5, at[1] + .5];
-  const dur = Math.max(.35, Math.hypot(bx - ax, bz - az) * .09);
-  emitFor(dur, 360, (n, t) => {
-    const x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = .7 + Math.sin(t * Math.PI) * .35;
-    for (let i = 0; i < n; i++) fire(x + rnd(-.06, .06), y + rnd(-.06, .06), z + rnd(-.06, .06), rnd(-.3, .3), rnd(0, .5), rnd(-.3, .3), rnd(.2, .45), .34, .1, -.5, 1);
-    if (t >= 1) explode(at[0], at[1]);
+  const a = new THREE.Vector3(from[0] + .5, .7, from[1] + .5), b = new THREE.Vector3(at[0] + .5, .7, at[1] + .5);
+  const dur = Math.min(FLIGHT.most, Math.max(FLIGHT.least, a.distanceTo(b) * FLIGHT.square)), head = new THREE.Vector3();
+  blaze(dur + BURN + .5, s => {                // carried by the ball, a flash as it bursts, then a glow while the target burns
+    if (s < dur) { headAt(a, b, s / dur, fireLight.position); return BLAZE.ball; }
+    fireLight.position.set(b.x, LAMP_Y, b.z);
+    const since = s - dur, flash = BLAZE.blast * Math.max(0, 1 - since / .9) ** 2;
+    return Math.max(flash, BLAZE.burn * Math.min(1, (BURN + .5 - since) / .8));
   });
-  wake(dur * 1000 + 1500);
-  return dur * 1000;
+  if (fireBall(a, b, dur)) {                   // on the graphics card (gpufire.js); here only the embers of the blast
+    emitFor(dur, 0, (n, t) => { if (t >= 1) embers(50, b.x, b.z, 1.6); });
+    wake((dur + BLAST_SECONDS) * 1000);
+    return (dur + WATCH) * 1000;
+  }
+  emitFor(dur, 360, (n, t) => {
+    const { x, y, z } = headAt(a, b, t, head);
+    for (let i = 0; i < n; i++) fire(x + rnd(-.06, .06), y + rnd(-.06, .06), z + rnd(-.06, .06), rnd(-.3, .3), rnd(0, .5), rnd(-.3, .3), rnd(.2, .45), .34, .1, -.5, 1);
+    if (t >= 1) { explode(at[0], at[1]); burnOn(b.x, b.z); }
+  });
+  wake((dur + BURN) * 1000 + 1500);
+  return (dur + WATCH) * 1000;
+}
+// The target burns on after the blast (the CPU's fire; on the graphics card it is one of gpufire.js's clouds).
+function burnOn(x, z) {
+  emitFor(BURN, 260, n => {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = rnd(0, .28);
+      fire(x + Math.cos(a) * r, rnd(.05, .7), z + Math.sin(a) * r, rnd(-.15, .15), rnd(.6, 1.4), rnd(-.15, .15), rnd(.3, .6), .26, .06, -.5, .8);
+    }
+  });
 }
 function explode(x, y) {
   for (let i = 0; i < 90; i++) {
@@ -183,12 +227,11 @@ function explode(x, y) {
 }
 function fireWrath(at) {
   const [x, z] = [at[0] + .5, at[1] + .5], dur = 1;
-  if (column(at[0], at[1])) {                  // on the graphics card (gpufire.js); here only the embers it throws up
-    emitFor(dur, 90, n => {
-      for (let i = 0; i < n; i++)
-        emit("glow", x + rnd(-.25, .25), rnd(.2, 1.2), z + rnd(-.25, .25), rnd(-.5, .5), rnd(1, 2.6), rnd(-.5, .5), rnd(.6, 1.4), .035, .012, 3, .8, .1, 1, .6, .5, .6);
-    });
-    wake(COLUMN_SECONDS * 1000);
+  fireLight.position.set(x, LAMP_Y, z);
+  blaze(dur + .8, s => BLAZE.wrath * Math.min(1, s / .3) * Math.min(1, (dur + .8 - s) / .6));   // up with the column, out with it
+  if (column(new THREE.Vector3(x, 0, z))) {    // on the graphics card (gpufire.js); here only the embers it throws up
+    emitFor(dur, 90, n => embers(n, x, z, .5));
+    wake(WRATH_SECONDS * 1000);
     return 450;
   }
   emitFor(dur, 840, n => {
@@ -212,7 +255,7 @@ function heal(at) {
   return 600;
 }
 const SPELLS = { fireball, fireWrath, heal };
-// r: {fx, from: [x, y] the caster's square, at: [x, y] the target's}. Returns the ms until it lands (0: nothing).
+// r: {fx, from: [x, y] the caster's square, at: [x, y] the target's}. Returns the ms until its outcome may show (0: nothing).
 function spell(r) {
   const play = SPELLS[r && r.fx];
   if (!play || !r.at) return 0;
@@ -262,9 +305,9 @@ function step(nowMs) {
   ambient(dt);
   stepPool(pools.glow, dt);
   stepPool(pools.smoke, dt);
-  const burning = stepFire(dt);
-  return burning || ambientOn() || emitters.length > 0 || pools.glow.live > 0 || pools.smoke.live > 0;
+  const burning = stepFire(dt), glowing = stepBlaze(dt);
+  return burning || glowing || ambientOn() || emitters.length > 0 || pools.glow.live > 0 || pools.smoke.live > 0;
 }
-const liveCounts = () => ({ glow: pools.glow.live, smoke: pools.smoke.live, gpu: gpuCount() });
+const liveCounts = () => ({ glow: pools.glow.live, smoke: pools.smoke.live, gpu: gpuCount(), light: +fireLight.intensity.toFixed(2) });
 
 export { BUDGET, liveCounts, onFlash, puff, sparks, spell, step };
