@@ -92,6 +92,11 @@ once it is won or lost. Searches for treasure, traps and secret doors need no "g
 the moment the button is clicked, with the quest's notes and the Treasure deck. If there is nothing to do, it says whose turn it is. The older commands (`ZT`, `resolve`)
 still work. All dice and Treasure cards come from the server.
 
+Tired of typing go for every monster turn? Turn on **Zargon plays by himself** in Menu, Settings. The monsters then
+move as soon as the last hero ends their turn: each attacks the weakest hero it can reach or comes closer, and the
+quest's spellcasters cast their spells. This uses no AI, so there is no narration; questions and the end of a quest
+still need **go**. The choice is kept with the campaign.
+
 Prefer a flat map? The **2D** button switches the view; the choice is remembered.
 
 ![The 2D board (Quest 1 with every room shown, for the picture)](docs/images/board-2d.jpg)

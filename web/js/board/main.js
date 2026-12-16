@@ -62,7 +62,7 @@ function render() {
     if (ui.lastRound !== null && S.phase === "heroes" && (S.round||1) > ui.lastRound)
       toast("Zargon's turn is over", `Round ${S.round} · ${HERO_META[S.active].label}'s turn`);
     else if (ui.lastPhase === "heroes" && S.phase === "zargon")
-      toast("Zargon's turn", "Type go in Claude");
+      toast("Zargon's turn", S.options && S.options.zargonPlays ? "His monsters stir" : "Type go in Claude");
     ui.lastRound = S.round || 1; ui.lastPhase = S.phase;
   }
 }

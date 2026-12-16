@@ -221,6 +221,15 @@ def _free_hero(c: Ctx) -> None:
     intents.free_hero(c.state, str(c.args.get("target")), c.hero)
 
 
+def _auto_zargon(c: Ctx) -> None:
+    """The setting "Zargon plays by himself" (issue #105). Not a move: anyone may change it at any time. Turned on
+    while Zargon's turn is waiting, the turn starts (hqgm.auto_zargon hears of the change)."""
+    on = c.args.get("on")
+    if not isinstance(on, bool):
+        raise Illegal('auto_zargon needs "on": true or false.')
+    c.state["autoZargon"] = on
+
+
 @dataclass(frozen=True)
 class Action:
     """One action: what to send (shown to Claude and in errors) and the handler. ``run`` is None for the
@@ -261,6 +270,8 @@ REGISTRY: dict[str, Action] = {
     "ally_step": Action('"ally" and "to": [x, y], one square; optional "last": true on the final square', _ally_step),
     "finish_attack": Action('"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
                             _finish_attack),
+    "auto_zargon": Action('"on": true for the server to play Zargon\'s turns by itself, false to wait for "go"',
+                          _auto_zargon),
     "buy": Action('"hero" and "item" (an armory card), between quests', None),
     "start_quest": Action('"quest": the next quest of the book, or one the party lost, between quests', None),
     "equip": Action('"hero" and "item" (a weapon they own, or armor they carry), between quests', None),

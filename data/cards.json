@@ -52,7 +52,7 @@
   "dreadSpells": [
     {"name": "Fear", "target": "hero", "lineOfSight": true, "year": 2021,
      "text": "This spell causes any one hero to become so fearful that they may only use 1 Attack die. The spell can be broken by the hero on a future turn by rolling 1 red die for each of their Mind Points. If a 6 is rolled, the spell is broken."},
-    {"name": "Escape", "target": "self", "lineOfSight": false, "year": 2021,
+    {"name": "Escape", "target": "self", "flees": true, "lineOfSight": false, "year": 2021,
      "text": "This spell allows the spellcaster to disappear and instantly teleport to a secret destination known only to Zargon. This safe place is marked on the quest map."},
     {"name": "Channel Dread", "count": 2, "target": "hero", "lineOfSight": true, "year": 2024,
      "text": "This spell may be cast on any one hero to exhaust their lifeforce. Roll 1 red die. For each monster adjacent to the caster that can cast this spell, add 1 point to the die total.\nOn 1, 2, or 3 = The hero resists the spell.\nOn 4 or 5 = The hero loses 1 Body Point.\nOn 6+ = The hero loses 2 Body Points."},
@@ -60,7 +60,7 @@
      "text": "This spell surrounds any one hero in the spellcaster’s line of sight with eerie tongues of ghostly light. All monsters roll one additional Attack die when attacking the affected hero.\nThe spell can be broken at once or at the start of the hero’s future turns by the affected hero rolling 1 red die. On a roll of 5 or 6, the spell is broken."},
     {"name": "Summon Specters", "target": "self", "lineOfSight": false, "year": 2023,
      "text": "This spell conjures up a group of undead to surround and protect the spellcaster. Roll 1 red die to determine how many Specters appear.\nOn 1 or 2 = 1 Specter\nOn 3, 4, or 5 = 2 Specters\nOn 6 = 3 Specters"},
-    {"name": "Firestorm", "target": "room", "lineOfSight": false, "year": 2021,
+    {"name": "Firestorm", "target": "room", "hitsMonsters": true, "lineOfSight": false, "year": 2021,
      "text": "This spell creates a roomful of fire that inflicts 3 Body Points of damage on all heroes and monsters in the same room with the spellcaster. The spellcaster is unaffected. All victims immediately roll 2 red dice. For each 5 or 6 rolled, the damage is reduced by 1 point. Not used in corridors."},
     {"name": "Summon Undead", "target": "self", "lineOfSight": false, "year": 2021,
      "text": "This spell conjures up a group of undead to surround and protect the spellcaster. Roll 1 red die:\nOn 1 or 2 = 4 skeletons.\nOn 3 or 4 = 3 skeletons, 2 zombies.\nOn 5 or 6 = 2 zombies, 2 mummies."},

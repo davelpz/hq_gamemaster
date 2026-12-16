@@ -208,6 +208,32 @@ def test_board_plays_a_hero_round_and_a_zargon_turn(page, live_server):
     assert labels == ["r1.json", "r2.json"]
 
 
+def test_zargon_plays_by_himself_when_the_setting_is_on(page, live_server):
+    """Issue #105 step 1: switched on in Settings, the last hero's End turn is enough. The banner says the monsters
+    stir (nobody is asked to type go), the orc attacks, and the Defend roll starts round 2."""
+    expect = sync_api.expect
+    page.locator("#menuBtn").click()
+    page.locator("#tsSettingsBtn").click()
+    expect(page.locator("#stAuto")).not_to_be_checked()
+    page.locator("#stAuto").check()
+    page.wait_for_function("S.autoZargon === true")
+    page.locator('#title .ts-panel[data-panel="settings"] [data-back]').click()
+    page.locator("#tsContinue").click()
+    orc = {"id": "wm1", "t": "orc", "x": 3, "y": 15, "name": None, "body": 1, "maxBody": 1, "attack": 3, "defend": 2,
+           "move": 8, "mind": 2}
+    mcp_merge(live_server.mcp_url, {"monsters": {"wm1": orc}})
+    previous = dice.set_rng(AllSkulls())
+    try:
+        for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "His monsters stir"):
+            end_turn_and_expect(page, nxt)
+        page.locator("#cbx button.cbbtn").click()                     # the attack came by itself: roll Defend
+        expect(page.locator("#round")).to_have_text("Round 2")
+    finally:
+        dice.set_rng(previous)
+    page.reload()                                                     # kept in the save, not in this browser
+    page.wait_for_function("window.S && S.autoZargon === true")
+
+
 def dismiss_card(page, card: str) -> None:
     """Spells and potions flip their card up big for everyone; at the table a player clicks it away."""
     view = page.locator("#cardView")
