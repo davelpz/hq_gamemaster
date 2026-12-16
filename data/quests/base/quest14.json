@@ -433,6 +433,7 @@
    "x": 23,
    "y": 3,
    "name": "Witch Lord",
+   "titled": true,
    "move": 10,
    "attack": 5,
    "defend": 6,

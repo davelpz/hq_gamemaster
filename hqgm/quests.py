@@ -510,6 +510,8 @@ def _check_monster_fields(where: str, m: dict[str, Any]) -> list[str]:
         out.append(f"{where}: immune must be a list such as [\"Fire\"] or [\"spells\"]")
     if m.get("harmedOnlyBy") and not cards.find(m["harmedOnlyBy"]):
         out.append(f"{where}: harmedOnlyBy {m['harmedOnlyBy']!r} is not a card")
+    if "titled" in m and not (m["titled"] is True and m.get("name")):
+        out.append(f"{where}: titled must be true, on a monster with a name (leave it out otherwise)")
     for spell, n in (m.get("spells") or {}).items():
         if not cards.find(spell, "dreadSpells"):
             out.append(f"{where}: {spell!r} is not a Dread spell")

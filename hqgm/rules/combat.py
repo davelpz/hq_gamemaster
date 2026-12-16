@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from .. import cards, dice
-from ..roster import has_tag, monster_name
+from ..roster import has_tag, monster_name, the_monster
 from . import Illegal, fx_rev
 from . import effects as fx_
 from .allies import fall as ally_fall
@@ -114,14 +114,14 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
                           "included. Use another weapon, or fight with 1 die.")
         if not can_see(state, quest,
                        (h["x"], h["y"]), (m["x"], m["y"])):
-            raise Illegal(f"{The(hid, state)} cannot see the {monster_name(m)}.")
+            raise Illegal(f"{The(hid, state)} cannot see {the_monster(m)}.")
         ranged = True
     elif beside or (diagonal and can_melee_diagonal(doors, h["x"], h["y"], m["x"], m["y"])):
         ranged = False
     elif card.get("thrown"):
         if not can_see(state, quest,
                        (h["x"], h["y"]), (m["x"], m["y"])):
-            raise Illegal(f"{The(hid, state)} cannot see the {monster_name(m)}.")
+            raise Illegal(f"{The(hid, state)} cannot see {the_monster(m)}.")
         # Thrown: gone for good. The hero's hand falls back to another weapon, or to bare hands.
         part_with(h, weapon)
         h.pop("diagonal", None)              # the throw is this attack's reach, whatever comes to hand next
@@ -129,7 +129,7 @@ def _take_up(state: GameState, hid: str, m: Monster, weapon: str,
         log(state, f"{The(hid, state)} throws the {weapon}.", True)
         return dice_n, True
     else:
-        raise Illegal(f"The {weapon} cannot reach the {monster_name(m)} from here: move next to it"
+        raise Illegal(f"The {weapon} cannot reach {the_monster(m)} from here: move next to it"
                       + (" (or throw a dagger or handaxe, or use a crossbow)." if not card.get("thrown") else "."))
     h["weapon"] = weapon
     h["attack"] = dice_n
@@ -200,7 +200,7 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
         turn["attackRoll"] = {"monster": mid, "atk": atk, "n": n_dice, "ranged": ranged}
         state["dice"] = {"label": f"{label(hid, state)} attacks", "combat": atk, "mark": "skull"}
         log(state, f"{label(hid, state)} rolls {_count(atk, 'skull')} skull{'' if _count(atk, 'skull') == 1 else 's'} "
-                   f"against the {monster_name(m)}. Keep the roll, or drink the Potion of Battle to reroll?", True)
+                   f"against {the_monster(m)}. Keep the roll, or drink the Potion of Battle to reroll?", True)
         return
     _resolve_attack(state, hid, mid, atk, fx, ranged)
 
@@ -252,7 +252,7 @@ def _attack_profile(state: GameState, hid: str, m: Monster, weapon: str | None,
     vs = _attack_vs(weapon if weapon is not None else in_hand, m)
     if vs:
         base += vs
-        log(state, f"{label(hid, state)} rolls {vs} more die against the {monster_name(m)} "
+        log(state, f"{label(hid, state)} rolls {vs} more die against {the_monster(m)} "
                    f"({weapon if weapon is not None else in_hand}).", True)
     return base, ranged
 

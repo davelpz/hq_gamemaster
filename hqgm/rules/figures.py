@@ -85,8 +85,10 @@ def full_label(hid: str | None, where: Mapping[str, Any] | None = None) -> str:
 
 
 def mref(m: Monster) -> dict[str, Any]:
-    """The reference to a monster that combat animations (game/state.fx) carry."""
-    return {"k": "m", "id": m["id"], "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"]}
+    """The reference to a monster that combat animations (game/state.fx) carry. ``titled`` is only there for a
+    monster whose name is a title: the call-outs say "the Witch Lord" but "Balur" (who() in voice.js)."""
+    ref: dict[str, Any] = {"k": "m", "id": m["id"], "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"]}
+    return ref | {"titled": True} if m.get("titled") else ref
 
 
 # ----- who stands where -----

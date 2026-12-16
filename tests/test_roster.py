@@ -15,7 +15,9 @@ from fastapi.testclient import TestClient
 from hqgm import roster
 from hqgm.rules import Illegal
 from hqgm.rules import campaign as camp
+from hqgm.rules.figures import mref
 from hqgm.rules.intents import new_game, request
+from hqgm.rules.reveal import add_monster
 from hqgm.server import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -91,3 +93,31 @@ def test_board_gets_display_data_but_no_stat_numbers(tmp_path):
     assert r["heroes"]["dwarf"]["abilities"] == ["disarm"] and r["heroes"]["elf"]["color"]
     assert r["monsters"]["dread_warrior"] == {"name": "Dread Warrior", "abbr": "DW"}
     assert "body" not in r["heroes"]["wizard"] and "move" not in str(r["monsters"])
+
+
+# ----- a monster in a sentence -----
+
+def test_a_named_monster_goes_without_the_unless_its_name_is_a_title():
+    orc, balur = {"t": "orc", "name": None}, {"t": "dread_sorcerer", "name": "Balur"}
+    lord = {"t": "dread_sorcerer", "name": "Witch Lord", "titled": True}
+    assert [roster.the_monster(m) for m in (orc, balur, lord)] == ["the Orc", "Balur", "the Witch Lord"]
+    assert [roster.The_monster(m) for m in (orc, balur, lord)] == ["The Orc", "Balur", "The Witch Lord"]
+
+
+def test_no_message_puts_the_before_a_monster_name_by_hand():
+    """"around the Balur" (Dave's playtest, 16 Dec 2026): messages must use the_monster / The_monster."""
+    by_hand = [f"{p.name}:{n}" for p in (ROOT / "hqgm").rglob("*.py")
+               for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+               if "he {monster_name(" in line]
+    assert by_hand == []
+
+
+def test_the_title_goes_with_the_monster_onto_the_board_and_into_its_animations():
+    entry = next(m for m in Q1["monsters"] if m.get("name") == "Tomb Guardian")
+    state = {"monsters": {}}
+    add_monster(state, entry)
+    assert state["monsters"][entry["id"]]["titled"] is True
+    assert mref(state["monsters"][entry["id"]])["titled"] is True
+    plain = next(m for m in Q1["monsters"] if m.get("name") == "Verag")
+    add_monster(state, plain)
+    assert "titled" not in mref(state["monsters"][plain["id"]])

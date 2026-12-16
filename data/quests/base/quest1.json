@@ -504,7 +504,8 @@
    "defend": 4,
    "body": 2,
    "mind": 0,
-   "name": "Tomb Guardian"
+   "name": "Tomb Guardian",
+   "titled": true
   },
   {
    "id": "zo2",

@@ -825,6 +825,10 @@ def test_voice_call_outs_are_off_until_turned_on_then_speak_as_the_dice_land(pag
     named = page.evaluate("""combatLine('attack', {type: 'attack', a: {k: 'h', id: 'elf'},
         d: {k: 'm', id: 'v', t: 'gargoyle', name: 'Verag'}, hits: 2, dmg: 2, kill: false, left: 1}, null, 'a')""")
     assert named == "Two wounds! Verag has one Body left."
+    titled = page.evaluate("""combatLine('attack', {type: 'attack', a: {k: 'h', id: 'elf'},
+        d: {k: 'm', id: 'w', t: 'dread_sorcerer', name: 'Witch Lord', titled: true}, hits: 2, dmg: 2, kill: false,
+        left: 1}, null, 'a')""")
+    assert titled == "Two wounds! The Witch Lord has one Body left."
     # Turning it off silences it, and the setting is remembered.
     page.locator("#voiceBtn").click()
     page.evaluate("say('Not heard either.')")
