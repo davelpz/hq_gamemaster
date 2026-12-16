@@ -119,9 +119,11 @@ function spray(lo, hi, up = .6) {
   return [Math.cos(a) * Math.cos(e) * s, Math.sin(e) * s + rnd(0, hi * .4), Math.sin(a) * Math.cos(e) * s];
 }
 const HIT_Y = .55;                           // about chest height on a figure
-// Effects that keep emitting for a while (a fireball in flight, a column of fire): {until, run(dt, now)}.
+// Effects that keep emitting for a while (a fireball in flight, a column of fire): emitFor(seconds, rate, run) calls
+// run(n, t) every frame with how many particles are due and how far through it is (0 to 1; exactly 1 once, the last
+// time). rate is per second, never per frame: a 144 Hz screen used to get more than twice the fire of a 60 Hz one.
 const emitters = [];
-const T0 = () => performance.now() / 1000;
+function emitFor(dur, rate, run) { emitters.push({ dur, rate, run, age: 0, debt: 0 }); }
 
 // A weapon strikes home: hot sparks off the figure on square (x, y).
 function sparks(x, y, n = 36, hot = true) {
@@ -159,13 +161,12 @@ function fire(x, y, z, vx, vy, vz, life, s0, s1, grav, drag) {
 // how long until the fire or light reaches the target, so the board shows the wound, the fall or the healing then.
 function fireball(from, at) {
   const [ax, az] = [from[0] + .5, from[1] + .5], [bx, bz] = [at[0] + .5, at[1] + .5];
-  const start = T0(), dur = Math.max(.35, Math.hypot(bx - ax, bz - az) * .09);
-  emitters.push({ until: start + dur, run(dt, now) {
-    const t = Math.min(1, (now - start) / dur);
+  const dur = Math.max(.35, Math.hypot(bx - ax, bz - az) * .09);
+  emitFor(dur, 360, (n, t) => {
     const x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = .7 + Math.sin(t * Math.PI) * .35;
-    for (let i = 0; i < 6; i++) fire(x + rnd(-.06, .06), y + rnd(-.06, .06), z + rnd(-.06, .06), rnd(-.3, .3), rnd(0, .5), rnd(-.3, .3), rnd(.2, .45), .34, .1, -.5, 1);
+    for (let i = 0; i < n; i++) fire(x + rnd(-.06, .06), y + rnd(-.06, .06), z + rnd(-.06, .06), rnd(-.3, .3), rnd(0, .5), rnd(-.3, .3), rnd(.2, .45), .34, .1, -.5, 1);
     if (t >= 1) explode(at[0], at[1]);
-  } });
+  });
   wake(dur * 1000 + 1500);
   return dur * 1000;
 }
@@ -180,24 +181,24 @@ function explode(x, y) {
   }
 }
 function fireWrath(at) {
-  const [x, z] = [at[0] + .5, at[1] + .5], start = T0(), dur = 1;
-  emitters.push({ until: start + dur, run() {
-    for (let i = 0; i < 14; i++) {
+  const [x, z] = [at[0] + .5, at[1] + .5], dur = 1;
+  emitFor(dur, 840, n => {
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, r = rnd(0, .32);
       fire(x + Math.cos(a) * r, .05, z + Math.sin(a) * r, rnd(-.15, .15), rnd(1.4, 2.6), rnd(-.15, .15), rnd(.4, .7), .32, .08, -.4, .6);
     }
-  } });
+  });
   wake(dur * 1000 + 900);
   return 450;                                  // the column has risen around the target
 }
 function heal(at) {
-  const [x, z] = [at[0] + .5, at[1] + .5], start = T0(), dur = 1.2;
-  emitters.push({ until: start + dur, run() {
-    for (let i = 0; i < 4; i++) {
+  const [x, z] = [at[0] + .5, at[1] + .5], dur = 1.2;
+  emitFor(dur, 240, n => {
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, r = rnd(.15, .4);
       emit("glow", x + Math.cos(a) * r, rnd(.05, .4), z + Math.sin(a) * r, 0, rnd(.4, .8), 0, rnd(.8, 1.3), .06, .03, .9, 2.4, 1.2, 1, -.1, .2);
     }
-  } });
+  });
   wake(dur * 1000 + 1400);
   return 600;
 }
@@ -242,8 +243,12 @@ function step(nowMs) {
   const now = nowMs / 1000, dt = last ? Math.min(.1, now - last) : 0;
   last = now;
   for (let i = emitters.length - 1; i >= 0; i--) {
-    emitters[i].run(dt, T0());
-    if (T0() >= emitters[i].until) emitters.splice(i, 1);
+    const e = emitters[i], t = Math.min(1, (e.age += dt) / e.dur);
+    e.debt += e.rate * dt;
+    const n = Math.floor(e.debt);
+    e.debt -= n;
+    if (t >= 1) emitters.splice(i, 1);
+    e.run(n, t);
   }
   ambient(dt);
   stepPool(pools.glow, dt);

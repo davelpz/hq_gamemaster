@@ -38,6 +38,10 @@ sync_api.expect.set_options(timeout=EXPECT_TIMEOUT)
 
 QUEST1 = json.loads((Path(__file__).resolve().parents[1] / "data/quests/base/quest1.json").read_text(encoding="utf-8"))
 
+# The browser tests draw with WebGL 2, whatever this computer offers (issue #135 step 6): the WebGPU picture is checked
+# by eye. Only when nothing is chosen yet, so a test that picks a renderer and reloads keeps it.
+ON_WEBGL = "if (localStorage.getItem('hq.renderer') === null) localStorage.setItem('hq.renderer', 'webgl')"
+
 
 class AllSkulls:
     """Fixed dice for the test: every combat die a skull, every red die a 1."""
@@ -101,6 +105,7 @@ def page(live_server):
         if browser is None:
             pytest.skip("no Chromium, Edge or Chrome available to Playwright")
         ctx = browser.new_context(reduced_motion="reduce", viewport={"width": 1400, "height": 900})
+        ctx.add_init_script(ON_WEBGL)
         # 3D is the default view (phase 8); most tests click the 2D board, so a fresh browser starts there here.
         # (Only when nothing is saved yet: a test that picks 3D and reloads keeps it.)
         ctx.add_init_script("if (localStorage.getItem('hq.boardView') === null) localStorage.setItem('hq.boardView', '2d')")
@@ -1113,6 +1118,45 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     back_to_game(page)
 
 
+def test_spell_fire_is_as_dense_on_a_fast_screen(page, live_server):
+    """The fire was emitted per frame, so a 144 Hz screen drew more than twice what a 60 Hz one did (15 Dec 2026).
+    Here the particles are stepped by hand, half a second of Fire of Wrath at each rate."""
+    go_3d(page)
+    counts = page.evaluate("""import('/js/board3d/board3d.js').then(async b => {
+        const p = await import('/js/board3d/particles.js');
+        b.setRunning(false);
+        let now = performance.now() + 1000;
+        const run = (hz, secs) => { for (let i = 0; i < hz * secs; i++) p.step(now += 1000 / hz); };
+        const out = [];
+        for (const hz of [60, 144]) {
+            run(60, 4);                                  // whatever was alive burns out
+            p.spell({ fx: 'fireWrath', from: [3, 16], at: [3, 16] });
+            run(hz, .5);
+            out.push(p.liveCounts().glow);
+        }
+        return out;
+    })""")
+    assert counts[0] > 200 and abs(counts[0] - counts[1]) < counts[0] * .15, counts
+
+
+def test_the_renderer_choice_is_kept_and_asks_for_a_reload(page, live_server):
+    """Issue #135 step 6: Settings > Renderer. The renderer is made once, when the 3D view loads, so another choice
+    offers a reload instead of doing nothing; going back to the one in use takes the offer away."""
+    expect = sync_api.expect
+    go_3d(page)
+    assert page.evaluate("b3d.stats().backend") == "webgl"
+    open_settings(page)
+    expect(page.locator("#stRenderer")).to_have_value("webgl")
+    expect(page.locator("#stRendererNote")).to_contain_text("Drawing with WebGL 2")
+    page.select_option("#stRenderer", "auto")
+    expect(page.locator("#stReload")).to_be_visible()
+    assert page.evaluate("localStorage.getItem('hq.renderer')") == "auto"
+    page.select_option("#stRenderer", "webgl")
+    expect(page.locator("#stReload")).to_have_count(0)
+    page.evaluate("localStorage.setItem('hq.renderer', 'nonsense')")
+    assert page.evaluate("import('/js/renderer.js').then(m => m.rendererChoice())") == "auto"
+
+
 def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(page, live_server):
     """Phase 8 (issue #29): 3D is the default view. If the 3D view cannot start (here its script is blocked), the
     board shows the 2D view with a note, and does not remember 2D, so 3D is tried again next time."""
@@ -1122,6 +1166,7 @@ def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(pa
     browser = page.context.browser
     for broken in (False, True):
         ctx = browser.new_context(reduced_motion="reduce", viewport={"width": 1400, "height": 900})
+        ctx.add_init_script(ON_WEBGL)
         try:
             pg = ctx.new_page()
             if broken:

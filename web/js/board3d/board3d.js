@@ -68,7 +68,7 @@
 
 import * as THREE from "three";
 import { H, W } from "../layout.js";
-import { activeUntil, BOARD_PIECES, camera, canvas, controls, DECOR_MODELS, dungeon, facing, FIGURE_MODELS, figures, fill, FURNITURE_MODELS, opt, pace, ready, renderer, report, resize, S, setPace, setReady, setReport, setRoster, setState, sun, wake } from "./core.js";
+import { activeUntil, backend, BOARD_PIECES, camera, canvas, controls, DECOR_MODELS, dungeon, facing, FIGURE_MODELS, figures, fill, FURNITURE_MODELS, opt, pace, ready, renderer, report, resize, S, setPace, setReady, setReport, setRoster, setState, sun, wake } from "./core.js";
 import { clear } from "./materials.js";
 import { decorModels, furnModels, loadModels, models, pieces } from "./models.js";
 import { aimShadows, assignedAt, assignLights, dropLights, LIGHTING, lightPool, lightsUsed, shadowStats, staleShadows, stepShadows, torches } from "./lights.js";
@@ -224,7 +224,7 @@ const debug = {
   ringOf: key => ringFor(key).parameters.innerRadius, decor: () => Object.keys(decorModels),
   dressed: () => dungeon.children.filter(o => o.userData.decor).map(o => ({ t: o.userData.decor, x: +o.position.x.toFixed(2), z: +o.position.z.toFixed(2) })),
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
-  stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
+  stats: () => ({ backend, dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
     reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
     lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), shadows: shadowStats(), buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
   target: () => ({ x: +controls.target.x.toFixed(2), z: +controls.target.z.toFixed(2) }),
@@ -259,7 +259,7 @@ const debug = {
       const avg = times.length ? +(times.reduce((a, b) => a + b, 0) / times.length).toFixed(2) : 0;
       const info = renderer.info;
       res({
-        gfx: opt.gfx, torchesOn: opt.torches, pixelRatio: renderer.getPixelRatio(),
+        backend, gfx: opt.gfx, torchesOn: opt.torches, pixelRatio: renderer.getPixelRatio(),
         canvas: `${canvas.width}x${canvas.height}`,
         fps: Math.round((drawn - n0) / secs), cpuMsAvg: avg, cpuMsP95: at(0.95), cpuMsMax: at(1),
         drawCalls: info.render.drawCalls, triangles: info.render.triangles, shaders: info.memory.programs,
@@ -278,4 +278,4 @@ const fx = { aim, float, lunge, move, shake, shot, watch, spell,
   flash: (x, y, color) => { flash(x, y, color); onFlash(x, y, color); },
   burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 
-export { build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };
+export { backend, build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };
