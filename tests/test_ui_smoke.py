@@ -1144,6 +1144,31 @@ def test_spell_fire_is_as_dense_on_a_fast_screen(page, live_server):
     assert page.evaluate("b3d.stats().particles.gpu") == 0              # gpufire.js is for WebGPU only: not here
 
 
+def test_spell_fire_lights_the_room_and_goes_out(page, live_server):
+    """Issue #135 step 6: in full graphics a fire spell lights the room, and the lamp is out again afterwards. It is
+    always in the scene, so casting changes no light count (that would rebuild every shader); light graphics have
+    none. Stepped by hand: a frame takes seconds without a graphics card."""
+    go_3d(page)
+    seen = page.evaluate("""import('/js/board3d/board3d.js').then(async b => {
+        const p = await import('/js/board3d/particles.js'), l = await import('/js/board3d/lights.js');
+        b.setRunning(false);
+        let now = performance.now() + 1000;
+        const run = secs => { for (let i = 0; i < 60 * secs; i++) p.step(now += 1000 / 60); return p.liveCounts().light; };
+        const out = { there: !!l.fireLight.parent };
+        for (const fx of ['fireWrath', 'fireball']) {
+            run(4);
+            p.spell({ fx, from: [1, 16], at: [3, 16] });
+            out[fx] = [run(.5), run(9)];
+        }
+        b.setGraphics('light');
+        out.light = !!l.fireLight.parent;
+        return out;
+    })""")
+    assert seen["there"] and not seen["light"], seen
+    for fx in ("fireWrath", "fireball"):
+        assert seen[fx][0] > 5 and seen[fx][1] == 0, seen
+
+
 def test_the_renderer_choice_is_kept_and_asks_for_a_reload(page, live_server):
     """Issue #135 step 6: Settings > Renderer. The renderer is made once, when the 3D view loads, so another choice
     offers a reload instead of doing nothing; going back to the one in use takes the offer away."""
