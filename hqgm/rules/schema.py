@@ -76,6 +76,7 @@ class Monster(TypedDict, total=False):
     immune: list[str]         # spell schools ("Fire"), or "spells" / "weapons"
     harmedOnlyBy: str         # the one weapon that can harm it ("Spirit Blade"); every spell is blocked
     spells: dict[str, int]    # the Dread spells it knows, and how often each may be cast this quest
+    titled: bool              # its name is a title, said with "the" (the Witch Lord, but Balur)
 
 
 class Ally(TypedDict, total=False):
@@ -278,6 +279,7 @@ class QuestMonster(TypedDict, total=False):
     statue: str               # "asleep" or "awake" (Quests 5, 11)
     immune: list[str]         # spell schools, or "spells" / "weapons"
     harmedOnlyBy: str         # the one weapon that harms it
+    titled: bool              # its name is a title, said with "the" (the Witch Lord, but Balur)
 
 
 class QuestTrap(TypedDict, total=False):

@@ -105,8 +105,8 @@ def rock_set(quest: Quest) -> set[str]:
 
 
 # Quest monster fields that go onto the board with the monster (issue #6, hqgm/rules/events.py): a statue,
-# immunities, the one weapon that harms it, and the Dread spells it knows.
-QUEST_MONSTER_FIELDS = ("statue", "immune", "harmedOnlyBy", "spells")
+# immunities, the one weapon that harms it, the Dread spells it knows, and whether its name is a title.
+QUEST_MONSTER_FIELDS = ("statue", "immune", "harmedOnlyBy", "spells", "titled")
 
 
 def add_monster(state: GameState, m: QuestMonster) -> None:

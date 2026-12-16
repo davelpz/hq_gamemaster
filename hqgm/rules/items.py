@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .. import cards, dice
-from ..roster import has_tag, monster_name
+from ..roster import The_monster, has_tag, the_monster
 from . import Illegal, combat, equipment, events
 from . import effects as fx_
 from .figures import The, can_see, label, the
@@ -248,7 +248,7 @@ def _holy_water(c: ItemUse) -> None:
         raise Illegal("Holy Water is used instead of attacking: stand next to the monster.")
     fx_.damage_monster(c.state, str(c.target), m["body"], "Holy Water", by=c.hero)
     finish_action(c.state)
-    c.caption += f" on the {monster_name(m)}"
+    c.caption += f" on {the_monster(m)}"
     c.result["target"] = c.target
 
 
@@ -285,11 +285,11 @@ def _rod_of_telekinesis(c: ItemUse) -> None:
         raise Illegal("The Rod of Telekinesis needs a monster on the board as the target.")
     roll, resisted = fx_.mind_break_roll(m.get("mind", 0))
     if resisted:
-        log(state, f"The {monster_name(m)} resists the Rod of Telekinesis (rolls {', '.join(map(str, roll))}).", True)
+        log(state, f"{The_monster(m)} resists the Rod of Telekinesis (rolls {', '.join(map(str, roll))}).", True)
     else:
         m["skipRound"] = state.get("round") if state.get("phase") == "heroes" else (state.get("round") or 0) + 1
-        log(state, f"The {monster_name(m)} is trapped by magical force and misses its next turn.", True)
-    c.caption += f" on the {monster_name(m)}"
+        log(state, f"{The_monster(m)} is trapped by magical force and misses its next turn.", True)
+    c.caption += f" on {the_monster(m)}"
     c.result.update(target=c.target, resist=roll, trapped=not resisted)
 
 

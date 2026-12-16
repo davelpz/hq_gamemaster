@@ -430,6 +430,7 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | monster `statue` | `"asleep"` (cannot act or be harmed until woken), `"awake"` (unharmed until it moves or attacks) | 5, 11 |
 | monster `immune`, `harmedOnlyBy` | spell schools or "spells" / "weapons"; the one weapon that harms it (every spell blocked, non-weapon artifacts still work) | 8, 12, 14 |
 | monster `spells` | `{"Fear": 2, ...}`: the Dread spells it knows and how often | 6, 8, 12, 14 |
+| monster `titled` | `true`: its `name` is a title, so messages say "the Witch Lord"; without it a name stands alone ("Balur") | 1, 12, 14 |
 | door `false` | it never opens | 12 |
 | secret door `search: false` | a secret door search never finds it; only a note's `revealSecretDoor` does | 5 |
 | quest `start` | `[[x, y], ...]` in party order instead of the stairway | 6, 9 |

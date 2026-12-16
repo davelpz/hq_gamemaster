@@ -41,11 +41,11 @@ from typing import Any
 
 from .. import cards, dice
 from ..board import cell_key, in_bounds, reg
-from ..roster import has_tag, monster_name, new_monster, spell_schools
+from ..roster import The_monster, has_tag, monster_name, new_monster, spell_schools, the_monster
 from . import Illegal, equipment, fx_rev
 from . import effects as fx_
 from .combat import hero_weapons
-from .figures import The, can_see, free_squares_around, label, occupied, the
+from .figures import The, can_see, free_squares_around, label, mref, occupied, the
 from .geometry import edge_blocks
 from .reveal import QUEST_MONSTER_FIELDS, log, open_door_reveal, visible_corridor
 from .schema import GameState, Hero, Monster, Quest
@@ -80,8 +80,7 @@ def _figure_ref(state: GameState, fig_id: str | None) -> dict[str, Any] | None:
         return {"k": "h", "id": fig_id, "x": h["x"], "y": h["y"], "body": h.get("body"), "alive": bool(h.get("alive"))}
     m = (state.get("monsters") or {}).get(fig_id or "")
     if m is not None:
-        return {"k": "m", "id": fig_id, "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"],
-                "body": m.get("body"), "alive": True}
+        return {**mref(m), "body": m.get("body"), "alive": True}
     return None
 
 
@@ -157,7 +156,7 @@ class HeroCast:
         if not m:
             raise Illegal(f"{self.spell} needs a monster on the board as the target.")
         if not can_see(self.state, self.quest, self.me, (m["x"], m["y"])):
-            raise Illegal(f"{The(self.caster, self.state)} cannot see the {monster_name(m)}.")
+            raise Illegal(f"{The(self.caster, self.state)} cannot see {the_monster(m)}.")
         blocked = fx_.immune(m, spell=self.spell)      # Balur and Fire spells, the Witch Lord and every spell
         if blocked:
             raise Illegal(blocked)
@@ -309,13 +308,13 @@ def _genie(c: HeroCast) -> None:
     dmg = max(0, hits - defence.count("black"))
     left = max(0, m["body"] - dmg)
     ev = {"type": "attack", "a": {"k": "h", "id": c.caster, "x": h["x"], "y": h["y"]},
-          "d": {"k": "m", "id": mid, "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"]},
+          "d": mref(m),
           "atk": atk, "def": defence, "am": "skull", "dm": "black", "hits": hits, "dmg": dmg,
           "kill": dmg > 0 and left <= 0, "left": left}
     state["fx"] = {"id": c.fx["id"], "ts": c.fx["ts"], "ev": [ev]}
     state["dice"] = {"label": "The Genie attacks", "combat": atk, "vs": defence, "mark": "skull", "vsMark": "black"}
     fx_.damage_monster(state, mid, dmg, f"The Genie strikes with 5 dice ({hits} skulls)", by=c.caster, spell=c.spell)
-    c.caption += f" at the {monster_name(m)}"
+    c.caption += f" at {the_monster(m)}"
     c.result.update(target=mid, roll=atk, defence=defence, damage=dmg)
 
 
@@ -323,8 +322,8 @@ def _genie(c: HeroCast) -> None:
 def _tempest(c: HeroCast) -> None:
     mid, m = c.monster_target()
     m["skipRound"] = c.state.get("round")
-    log(c.state, f"A whirlwind envelops the {monster_name(m)}: it misses its next turn.", True)
-    c.caption += f" on the {monster_name(m)}"
+    log(c.state, f"A whirlwind envelops {the_monster(m)}: it misses its next turn.", True)
+    c.caption += f" on {the_monster(m)}"
     c.result["target"] = mid
 
 
@@ -363,9 +362,9 @@ def _flame(dice_n: int, damage: int) -> HeroHandler:
         roll, saves = _reds_5_6(dice_n)
         dmg = max(0, damage - saves)
         c.state["dice"] = {"label": f"{monster_name(m)} resists", "red": roll}
-        fx_.damage_monster(c.state, mid, dmg, f"{c.spell} (the {monster_name(m)} rolls {', '.join(map(str, roll))})",
+        fx_.damage_monster(c.state, mid, dmg, f"{c.spell} ({the_monster(m)} rolls {', '.join(map(str, roll))})",
                            by=c.caster, spell=c.spell)
-        c.caption += f" at the {monster_name(m)}"
+        c.caption += f" at {the_monster(m)}"
         c.result.update(target=mid, resist=roll, damage=dmg)
     return run
 
@@ -381,11 +380,11 @@ def _sleep(c: HeroCast) -> None:
         raise Illegal("Sleep does not work on mummies, zombies or skeletons.")
     roll, broken = fx_.mind_break_roll(m.get("mind", 0))
     if broken:
-        log(c.state, f"The {monster_name(m)} shakes off the Sleep spell (rolls {', '.join(map(str, roll))}).", True)
+        log(c.state, f"{The_monster(m)} shakes off the Sleep spell (rolls {', '.join(map(str, roll))}).", True)
     else:
         fx_.add(m, "sleep", c.spell)
-        log(c.state, f"The {monster_name(m)} falls into a deep sleep (rolls {', '.join(map(str, roll)) or 'nothing'}).", True)
-    c.caption += f" on the {monster_name(m)}"
+        log(c.state, f"{The_monster(m)} falls into a deep sleep (rolls {', '.join(map(str, roll)) or 'nothing'}).", True)
+    c.caption += f" on {the_monster(m)}"
     c.result.update(target=mid, resist=roll, asleep=not broken)
 
 
@@ -411,17 +410,13 @@ class DreadCast:
     def me(self) -> tuple[int, int]:
         return self.m["x"], self.m["y"]
 
-    @property
-    def name(self) -> str:
-        return monster_name(self.m)
-
     def hero_target(self) -> tuple[str, Hero]:
         """The target hero: living, and in sight when the card needs line of sight."""
         t = self.state["heroes"].get(self.target or "")
         if not t or not t.get("alive"):
             raise Illegal(f"{self.spell} needs a living hero as the target.")
         if self.card.get("lineOfSight") and not can_see(self.state, self.quest, self.me, (t["x"], t["y"])):
-            raise Illegal(f"The {self.name} cannot see {the(self.target, self.state)}.")
+            raise Illegal(f"{The_monster(self.m)} cannot see {the(self.target, self.state)}.")
         return str(self.target), t
 
 
@@ -457,9 +452,9 @@ def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, ta
     if not in_turn and (state.get("phase") != "zargon" or state.get("zargonDone")):
         raise Illegal("Dread spells are cast on Zargon's turn, before zargon_turn ends it.")
     if fx_.has(m, "sleep") or m.get("skipRound") == state.get("round"):
-        raise Illegal(f"The {monster_name(m)} cannot act this turn.")
+        raise Illegal(f"{The_monster(m)} cannot act this turn.")
     if m.get("castRound") == state.get("round"):
-        raise Illegal(f"The {monster_name(m)} already cast a spell this turn.")
+        raise Illegal(f"{The_monster(m)} already cast a spell this turn.")
     used = (state.get("dreadUsed") or {}).get(caster, []).count(spell)
     known = m.get("spells")
     if known is not None:
@@ -467,12 +462,12 @@ def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, ta
         # the quest says (the Witch Lord casts Fear twice in Quest 14).
         allowed = next((n for s_, n in known.items() if cards.norm(s_) == cards.norm(spell)), 0)
         if not allowed:
-            raise Illegal(f"The {monster_name(m)} does not know {spell}. It knows: {', '.join(known)}.")
+            raise Illegal(f"{The_monster(m)} does not know {spell}. It knows: {', '.join(known)}.")
         if used >= allowed:
             times = "once" if allowed == 1 else f"{allowed} times"
-            raise Illegal(f"The {monster_name(m)} has already cast {spell} {times} this quest.")
+            raise Illegal(f"{The_monster(m)} has already cast {spell} {times} this quest.")
     elif used:
-        raise Illegal(f"The {monster_name(m)} has already cast {spell} this quest.")
+        raise Illegal(f"{The_monster(m)} has already cast {spell} this quest.")
 
     if target and (why := fx_.stone_block(state, target)):
         raise Illegal(f"{why} Cast {spell} on someone else.")
@@ -610,11 +605,11 @@ def _escape(c: DreadCast) -> dict[str, Any] | None:
             x, y = near[0]
         entry.update(x=int(x), y=int(y))
         m["x"], m["y"] = int(x), int(y)
-        log(state, f"The {c.name} vanishes, and appears again across the dungeon!", True)
+        log(state, f"{The_monster(m)} vanishes, and appears again across the dungeon!", True)
     else:
         del state["monsters"][caster]
         state["seenM"] = [s_ for s_ in (state.get("seenM") or []) if s_ != caster]
-        log(state, f"The {c.name} vanishes!", True)
+        log(state, f"{The_monster(m)} vanishes!", True)
     qmons = [q for q in c.quest.get("monsters", []) if q["id"] != caster] + [entry]
     c.result.update(questMonsters=qmons, escaped=True, to=[int(x), int(y)])
     return None
@@ -728,7 +723,7 @@ def _summon(kinds_for_roll: Callable[[int], list[str]]) -> DreadHandler:
         kinds = kinds_for_roll(roll[0])
         ids = _summon_around(c.state, c.quest, c.m, kinds)
         c.state["dice"] = {"label": c.spell, "red": roll}
-        log(c.state, f"{c.spell} (rolls {roll[0]}): {len(ids)} monster(s) appear around the {c.name}.", True)
+        log(c.state, f"{c.spell} (rolls {roll[0]}): {len(ids)} monster(s) appear around {the_monster(c.m)}.", True)
         c.result.update(roll=roll, placed=ids, short=len(kinds) - len(ids))
     return run
 

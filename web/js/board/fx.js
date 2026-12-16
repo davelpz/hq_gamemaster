@@ -3,7 +3,7 @@
 import { $, CS, esc, figMeta, H, HERO_META, MON_META, requestRender, S, shownHero, T, ui } from "./core.js";
 import { defend } from "./turn.js";
 import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
-import { combatLine, narrationDone, prefetch, say } from "./voice.js";
+import { combatLine, narrationDone, prefetch, say, who } from "./voice.js";
 import { fx3d } from "./view3d.js";
 import { sfx, steps } from "./sfx.js";
 import { throwDice } from "./diceroll.js";
@@ -137,7 +137,7 @@ function maybeResume() {
   resumedPids.add(p.id);
   const m = (S.monsters || {})[p.mid], h = S.heroes[p.hero] || ally;
   fxQ.push({ type: "mattack", resume: true, pid: p.id, hits: p.hits,
-    a: m ? { k: "m", id: m.id, t: m.t, name: m.name || null, x: m.x, y: m.y } : null, d: { k: ally ? "a" : "h", id: p.hero, x: h.x, y: h.y } });
+    a: m ? { k: "m", id: m.id, t: m.t, name: m.name || null, titled: m.titled, x: m.x, y: m.y } : null, d: { k: ally ? "a" : "h", id: p.hero, x: h.x, y: h.y } });
   nextFx();
 }
 // pending ids whose attack animation has not finished yet: their Defend button stays locked
@@ -304,7 +304,7 @@ async function playFx(e) {
     if (e.def && e.def.length) { await fxWait(skipped ? 0 : T(200)); await tumbleDice(cbD, e.def, "black", "blk", isSkipped); }
     if (!e.hits) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de"), T(220)); }; }
     else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} blocks every hit`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }, T(220)); }; }
-    else if (e.kill) { res = "DESTROYED!"; cls = "kill"; sub = `${A.label} slays the ${D.label}`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#ffcf5a"); fxBurst(e.d); }, T(200)); }; }
+    else if (e.kill) { res = "DESTROYED!"; cls = "kill"; sub = `${A.label} slays ${who(e.d, D)}`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#ffcf5a"); fxBurst(e.d); }, T(200)); }; }
     else { res = `${e.dmg} HIT${e.dmg === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }, T(220)); }; }
   } else if (e.type === "mattack") {
     $("cbAn").textContent = e.resume ? "Incoming" : "Attack";

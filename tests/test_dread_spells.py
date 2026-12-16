@@ -62,6 +62,7 @@ def test_summon_orcs_places_them_around_the_caster(rig):
     s = zturn(orc("or9", 4, 17))
     out = cast_dread_spell(s, QUEST, "or9", "Summon Orcs", None, FX)
     assert len(out["placed"]) == 6 and all(s["monsters"][m]["t"] == "orc" for m in out["placed"])
+    assert any(e["m"].endswith("appear around the Orc.") for e in s["log"])
 
 
 def test_lightning_bolt_runs_until_a_wall(rig):

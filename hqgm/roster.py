@@ -101,6 +101,19 @@ def monster_name(m: Mapping[str, Any]) -> str:
     return m.get("name") or monster_type_name(m.get("t") or "monster")
 
 
+def the_monster(m: Mapping[str, Any]) -> str:
+    """A monster in the middle of a sentence: "Balur" for one with a name of its own, "the Orc" for one without,
+    and "the Witch Lord" for one whose name is a title (``titled`` in the quest file)."""
+    name = monster_name(m)
+    return name if m.get("name") and not m.get("titled") else f"the {name}"
+
+
+def The_monster(m: Mapping[str, Any]) -> str:  # noqa: N802 (reads as the sentence it starts, like figures.The)
+    """A monster at the start of a sentence: "Balur", "The Orc", "The Witch Lord"."""
+    text = the_monster(m)
+    return text[0].upper() + text[1:]
+
+
 def new_monster(kind: str, mid: str, x: int, y: int, name: str | None = None) -> Monster:
     """A game/state monster record from its stat card, for monsters the quest map does not hold (wandering
     monsters, summons, place_monster). Raises KeyError for an unknown type."""
