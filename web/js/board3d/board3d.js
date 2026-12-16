@@ -71,7 +71,7 @@ import { H, W } from "../layout.js";
 import { activeUntil, BOARD_PIECES, camera, canvas, controls, DECOR_MODELS, dungeon, facing, FIGURE_MODELS, figures, fill, FURNITURE_MODELS, opt, pace, ready, renderer, report, resize, S, setPace, setReady, setReport, setRoster, setState, sun, wake } from "./core.js";
 import { clear } from "./materials.js";
 import { decorModels, furnModels, loadModels, models, pieces } from "./models.js";
-import { assignedAt, assignLights, dropLights, LIGHTING, lightPool, lightsUsed, torches } from "./lights.js";
+import { aimShadows, assignedAt, assignLights, dropLights, LIGHTING, lightPool, lightsUsed, shadowStats, staleShadows, stepShadows, torches } from "./lights.js";
 import { buildDungeon, flames, flickerFlames, loadPainted, painted, updateCutaway } from "./dungeon.js";
 import { addFigures, modelFigs, standees, turnActive, updateModels, updateStandees } from "./figures.js";
 import { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
@@ -93,6 +93,8 @@ function build(force = true) {
   if (S) addFigures();
   startGlides();
   buildMarks();
+  aimShadows();
+  staleShadows();
   wake();
 }
 // Everything the dungeon layer draws from: when none of it changes, a state push only moves figures.
@@ -139,6 +141,7 @@ function draw(now) {
     drawTimes.push(performance.now() - t0);
   } else drawFrame(now);
 }
+let wasMoving = false;                    // a figure moved last frame: its shadow needs one more look where it stopped
 function drawFrame(now) {
   drawn++;
   stepOrbit(now);
@@ -156,10 +159,13 @@ function drawFrame(now) {
   }
   flickerFlames(now, false);                // the flames breathe like the torchlight (it flickers with reduced motion too)
   if (stepParticles(now)) wake(60);         // sparks, embers and spell fire (particles.js) keep the loop going
-  updateStandees();
-  updateModels();
-  if (applyAnims(now)) wake(60);
-  if (updateCutaway()) wake(100);
+  if (stepShadows(now)) wake(60);           // torch shadows fading in or out (lights.js)
+  const turned = [updateStandees(), updateModels()].some(Boolean);
+  const moving = applyAnims(now), walls = updateCutaway();
+  if (moving) wake(60);
+  if (walls) wake(100);
+  if (moving || wasMoving || walls || turned) staleShadows();
+  wasMoving = moving;
   hover();
   const jolt = shakeOffset(now);
   if (jolt) { camera.position.add(jolt); wake(60); }
@@ -220,7 +226,7 @@ const debug = {
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
     reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
-    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
+    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), shadows: shadowStats(), buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
   target: () => ({ x: +controls.target.x.toFixed(2), z: +controls.target.z.toFixed(2) }),
   screenOf, pickAt, portrait,
   // Slide the camera (no turn, no zoom) so it looks at board point (x, z): the tests click a square there, clear

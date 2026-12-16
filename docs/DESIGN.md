@@ -250,6 +250,15 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     pure red particles, since they are added together where they overlap and brighter ones pile up to white. Ambient, full graphics without reduced motion only:
     embers rising from the torch flames and dust drifting in the room lights; they keep the frame loop drawing
     every frame, which light graphics (the laptop) do not pay for. `b3d.stats().particles` counts the live ones.
+  - Torch shadows (issue #135 step 5, `lights.js`, `SHADOWS`), full graphics only: the four torches that light the
+    active hero's square most cast shadows (point light shadow maps, 1024 pixels a side). They have lights of their own,
+    always four, so no shader is rebuilt when they change torches; the shadows fade out, change and fade in. The plan
+    said the two nearest: those were often dim corridor torches, and the next room's light shone through the wall. A
+    room's light now hangs towards its wall torch (`TORCH_PULL` in `dungeon.js`), so shadows fall away from the flame
+    you see. Shadow maps, the overhead light's too and in light graphics as well, are drawn again only when something
+    that casts one moved (`staleShadows`), so a still board draws none. Code that moves something which casts a shadow
+    outside `build`, `applyAnims`, `updateCutaway`, `updateModels` and `updateStandees` must call it.
+    `b3d.stats().shadows` has the redraw count and the casting torches.
 - The phase 1 prototype page (`board3d.html`, with demo monsters) is gone (phase 8). Options it had that the
   board does not offer are console calls: `b3d.setOption("all", true)` (whole map), `b3d.setOption("fig",
   "views4")` (picture standees; only the Barbarian has pictures). `b3d.benchmark()` measures frames a second.
@@ -285,6 +294,15 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     | 2026-12-15 | 0.7.25 (ambient particles off: reduced motion; 12 torches, headless) | Chrome 159 | Full | 1920x1080 | 60 | 2.56 / 5 | 111 | 4,459,155 | 50 shaders |
     | 2026-12-15 | 0.7.25 (ambient particles on, about 50 live; same spot, headless) | Chrome 159 | Full | 1920x1080 | 60 | 2.50 / 5 | 112 | 4,459,251 | 52 shaders |
     | 2026-12-15 | 0.7.25 (no ambient particles in light; same spot, headless) | Chrome 159 | Light | 1920x1080 | 60 | 2.34 / 4.4 | 66 | 1,583,307 | 42 shaders |
+
+    Torch shadows, same spot and canvas, headless Chrome 159 with the frame rate uncapped (so these compare only with
+    each other; frame ms includes waiting for the GPU):
+
+    | Version | Full graphics | fps | Frame ms | CPU ms avg / p95 | Draw calls | Triangles |
+    |---------|---------------|-----|----------|------------------|------------|-----------|
+    | 0.7.25 | Any | 526 | 1.90 | 1.82 / 2.1 | 112 | 4,459,253 |
+    | 0.7.26 | Still board | 553 | 1.81 | 1.73 / 2.0 | 71 | 1,580,631 |
+    | 0.7.26 | Something moves every frame | 251 | 3.98 | 3.89 / 4.4 | 451 | 17,215,665 |
 
 ### 3.2 The voice
 
