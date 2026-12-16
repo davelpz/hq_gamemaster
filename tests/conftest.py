@@ -3,6 +3,7 @@ thread, for tests that need real HTTP (the MCP client, the stdio relay, Playwrig
 
 from __future__ import annotations
 
+import os
 import socket
 import threading
 import time
@@ -15,6 +16,7 @@ import uvicorn
 from rigs import Dice
 
 from hqgm import dice, server, tts
+from hqgm.mind import KEY_VARIABLE
 from hqgm.server import create_app
 
 
@@ -22,6 +24,14 @@ from hqgm.server import create_app
 def _testclient_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """Starlette's TestClient sends Host: testserver, which the real server refuses (issue #116). Tests only."""
     monkeypatch.setattr(server, "LOCAL_HOSTS", (*server.LOCAL_HOSTS, "testserver"))
+
+
+@pytest.fixture(autouse=True)
+def _no_claude_account(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """No test may reach the real Claude API, whatever key or sign-in this computer has: that costs money."""
+    for name in [n for n in os.environ if n.startswith("ANTHROPIC_")] + [KEY_VARIABLE]:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path_factory.mktemp("no-claude")))
 
 
 @dataclass

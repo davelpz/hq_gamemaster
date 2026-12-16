@@ -24,6 +24,7 @@ from typing import Any, cast
 
 from . import sets
 from .changes import Draft, campaign_of, change, quest_number, start_quest
+from .mind import MODELS
 from .rules import Illegal, allies, combat, equipment, events, fx_rev, intents, items, search, spells, teleport, traps
 from .rules import campaign as camp
 from .rules import effects as fx_
@@ -230,6 +231,15 @@ def _auto_zargon(c: Ctx) -> None:
     c.state["autoZargon"] = on
 
 
+def _zargon_voice(c: Ctx) -> None:
+    """Who speaks for Zargon when he plays by himself: one of hqgm.mind.MODELS, or nobody. A setting like the one above.
+    Whether Claude can be reached is not checked here: the Settings screen says so, and a silent Zargon still plays."""
+    model = c.args.get("model")
+    if not isinstance(model, str) or (model and model not in MODELS):
+        raise Illegal(f'zargon_voice needs "model": one of {", ".join(MODELS)}, or "" for a silent Zargon.')
+    c.state["zargonVoice"] = model
+
+
 @dataclass(frozen=True)
 class Action:
     """One action: what to send (shown to Claude and in errors) and the handler. ``run`` is None for the
@@ -272,6 +282,8 @@ REGISTRY: dict[str, Action] = {
                             _finish_attack),
     "auto_zargon": Action('"on": true for the server to play Zargon\'s turns by itself, false to wait for "go"',
                           _auto_zargon),
+    "zargon_voice": Action('"model": who speaks for Zargon when he plays by itself ("opus", "sonnet", "haiku"), "" for nobody',
+                           _zargon_voice),
     "buy": Action('"hero" and "item" (an armory card), between quests', None),
     "start_quest": Action('"quest": the next quest of the book, or one the party lost, between quests', None),
     "equip": Action('"hero" and "item" (a weapon they own, or armor they carry), between quests', None),

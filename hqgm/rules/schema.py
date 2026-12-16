@@ -200,9 +200,19 @@ class GameState(TypedDict, total=False):
     zargonDone: bool
     autoZargon: bool          # "Zargon plays by himself" (Settings): the server plays the monsters (hqgm.auto_zargon);
                               # carried from quest to quest (hqgm.changes.start_quest). Absent: off
+    zargonVoice: str          # who speaks for him then: a key of hqgm.mind.MODELS ("opus"), or "" for nobody; carried too
     won: bool
     questItems: list[str]     # names of quest items handed out (Quest 7's flask); what they do stays in the quest
     equipmentRoom: str        # the room where the taken equipment was found (Quest 6, hqgm.rules.equipment)
+
+
+class ZargonMemory(TypedDict, total=False):
+    """``zargon/memory``: what Zargon remembers, for the whole campaign (hqgm.rules.brief). Never sent to a browser."""
+    notes: list[str]          # oldest first; he adds and drops them himself
+    lines: list[str]          # the last things he said, so he does not repeat himself
+    grudge: str | None        # the hero he wanted hurt most last turn
+    calls: int                # answers from Claude so far, and what they cost in dollars
+    cost: float
 
 
 class CampaignHero(TypedDict, total=False):
