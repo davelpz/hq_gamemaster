@@ -7,12 +7,14 @@
 // (localStorage), so nothing changes for a browser that already played: the view and the 3D options in
 // board/view3d.js ("hq.boardView", "hq.settings3d"), the title screen's look in title/backdrop.js
 // ("hq.titleStyle"), the voice in board/voice.js ("hqVoice", and "hq.voiceSource"
-// for server or browser voice), the sound effects in board/sfx.js ("hq.sfx").
+// for server or browser voice), the sound effects in board/sfx.js ("hq.sfx"), the renderer in js/renderer.js
+// ("hq.renderer").
 import { $, esc } from "./core.js";
-import { hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
+import { backend3d, hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
 import { setVoice, setVoiceSource, voiceOn, voiceSources } from "./voice.js";
 import { setSfxLevel, SFX_LEVELS, sfxLevel } from "./sfx.js";
 import { KEYS } from "./keys.js";
+import { rendererChoice, RENDERERS, setRendererChoice } from "../renderer.js";
 import { setTitleStyle, TITLE_STYLES, titleStyle } from "../title/backdrop.js";
 
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -26,6 +28,15 @@ function select(id, label, value, options, title = "") {
 }
 function check(id, label, on, title = "") {
   return `<label class="st-row chk"${title ? ` title="${esc(title)}"` : ""}><span>${esc(label)}</span><input type="checkbox" id="${id}"${on ? " checked" : ""}></label>`;
+}
+
+// Under the Renderer choice: what the 3D view draws with now and, once another is chosen, a button that reloads the
+// page, because the renderer is made only once. (A reload in the same tab goes back into the game.)
+const drawnWith = rendererChoice();
+function rendererNote() {
+  const now = { webgpu: "WebGPU", webgl: "WebGL 2" }[backend3d()];
+  if (rendererChoice() !== drawnWith) return `Changes when the page reloads. <button type="button" id="stReload">Reload now</button>`;
+  return now ? `Drawing with ${now}.` : "";
 }
 
 function drawSettings() {
@@ -44,6 +55,8 @@ function drawSettings() {
     </div>
     <div class="st-group"><h3>3D</h3>
       ${select("stGfx", "Graphics", s.gfx, [["full", "Full"], ["light", "Light (slower computers)"]], "Light: fewer pixels, smaller shadows, only the nearest torches")}
+      ${select("stRenderer", "Renderer", rendererChoice(), RENDERERS, "Auto: WebGPU when this computer has it, otherwise WebGL 2")}
+      <p class="ts-note" id="stRendererNote">${rendererNote()}</p>
       ${select("stWalls", "Walls", s.walls, [["cut", "Cutaway"], ["full", "Full height"], ["low", "Low"]], "Cutaway lowers the walls between you and the spot you look at")}
       ${select("stCam", "Camera speed", s.camSpeed, [[0.6, "Slow"], [1, "Normal"], [1.6, "Fast"]])}
       ${select("stTex", "Textures", s.tex, [["painted", "Painted"], ["drawn", "Simple"]])}
@@ -66,6 +79,7 @@ $("stBody").addEventListener("change", e => {
     case "stVoiceSrc": setVoiceSource(v); break;
     case "stSfx": setSfxLevel(Number(v)); break;
     case "stGfx": saveSetting("gfx", v); break;
+    case "stRenderer": setRendererChoice(v); $("stRendererNote").innerHTML = rendererNote(); break;
     case "stWalls": saveSetting("walls", v); break;
     case "stCam": saveSetting("camSpeed", Number(v)); break;
     case "stTex": saveSetting("tex", v); break;
@@ -73,5 +87,6 @@ $("stBody").addEventListener("change", e => {
     case "stFollow": saveSetting("follow", v); break;
   }
 });
+$("stBody").addEventListener("click", e => { if (e.target.id === "stReload") location.reload(); });
 
 export { drawSettings };

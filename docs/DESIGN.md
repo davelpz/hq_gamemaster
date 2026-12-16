@@ -259,6 +259,13 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     that casts one moved (`staleShadows`), so a still board draws none. Code that moves something which casts a shadow
     outside `build`, `applyAnims`, `updateCutaway`, `updateModels` and `updateStandees` must call it.
     `b3d.stats().shadows` has the redraw count and the casting torches.
+  - Renderer (issue #135 step 6, `js/renderer.js`): WebGPU or WebGL 2, chosen on the Settings screen (Auto, WebGPU,
+    WebGL 2) and kept per browser (`hq.renderer`). Auto takes WebGPU when the browser offers it on a real graphics card,
+    else WebGL 2; three.js falls back by itself when WebGPU is asked for and missing. The renderer is made once, so a
+    new choice applies when the page reloads (the screen offers that). Browsers offer WebGPU only to https pages and to
+    127.0.0.1: another computer at home that opens the board by the server's address gets WebGL 2. `b3d.stats().backend`
+    says what is in use. The browser tests stay on WebGL 2, so look at a visual change in both. The portraits and the
+    title screen always use WebGL 2.
 - The phase 1 prototype page (`board3d.html`, with demo monsters) is gone (phase 8). Options it had that the
   board does not offer are console calls: `b3d.setOption("all", true)` (whole map), `b3d.setOption("fig",
   "views4")` (picture standees; only the Barbarian has pictures). `b3d.benchmark()` measures frames a second.

@@ -187,4 +187,7 @@ function coverBoard(on) {
   if (view) view.setRunning(mode === "3d" && !on);
 }
 
-export { coverBoard, fx3d, hasWebGL2, render3d, saveSetting, setMode, settings3d, viewMode };
+// What the 3D view draws with: "webgpu", "webgl", or null while it has not loaded.
+const backend3d = () => (view ? view.backend : null);
+
+export { backend3d, coverBoard, fx3d, hasWebGL2, render3d, saveSetting, setMode, settings3d, viewMode };
