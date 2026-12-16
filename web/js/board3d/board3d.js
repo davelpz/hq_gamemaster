@@ -261,7 +261,7 @@ const debug = {
       res({
         backend, gfx: opt.gfx, torchesOn: opt.torches, pixelRatio: renderer.getPixelRatio(),
         canvas: `${canvas.width}x${canvas.height}`,
-        fps: Math.round((drawn - n0) / secs), cpuMsAvg: avg, cpuMsP95: at(0.95), cpuMsMax: at(1),
+        fps: +((drawn - n0) / secs).toFixed(1), cpuMsAvg: avg, cpuMsP95: at(0.95), cpuMsMax: at(1),
         drawCalls: info.render.drawCalls, triangles: info.render.triangles, shaders: info.memory.programs,
         geometries: info.memory.geometries, textures: info.memory.textures,
         torches: torches.length, lightsUsed,

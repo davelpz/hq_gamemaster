@@ -259,6 +259,12 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     that casts one moved (`staleShadows`), so a still board draws none. Code that moves something which casts a shadow
     outside `build`, `applyAnims`, `updateCutaway`, `updateModels` and `updateStandees` must call it.
     `b3d.stats().shadows` has the redraw count and the casting torches.
+  - Fire on the graphics card (issue #135 step 6, `gpufire.js`): on WebGPU in full graphics Fire of Wrath is 24,000
+    flames and 3,000 smoke particles, moved by a compute shader with swirl and turbulence; the page sends only the
+    place and the time. `FLAME` and `SMOKE` hold the look. The flames are painted over each other, not added, so a
+    thick column keeps their orange red. The shaders are built at the first full-graphics frame, so the first cast does
+    not stall. WebGL 2 and light graphics keep the fire of `particles.js`. `b3d.stats().particles.gpu` counts them while
+    it burns. The browser tests run on WebGL 2 and do not cover this look: check it by eye on the table PC.
   - Renderer (issue #135 step 6, `js/renderer.js`): WebGPU or WebGL 2, chosen on the Settings screen (Auto, WebGPU,
     WebGL 2) and kept per browser (`hq.renderer`). Auto takes WebGPU when the browser offers it on a real graphics card,
     else WebGL 2; three.js falls back by itself when WebGPU is asked for and missing. The renderer is made once, so a

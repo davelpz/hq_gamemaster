@@ -10,12 +10,13 @@
 //
 // What it owns: the pools, the effects (burst, puff, embers, spells) and the ambient emitters (embers from the
 // torch flames, dust in the torchlight). What it does not own: when an effect plays (board3d.js fx, from
-// js/board/fx.js and cards.js) or where the torches are (dungeon.js flames, lights.js spots).
+// js/board/fx.js and cards.js), the fire simulated on the graphics card (gpufire.js, WebGPU only) or where the torches are (dungeon.js flames, lights.js spots).
 
 import * as THREE from "three";
 import { instancedBufferAttribute, texture, vec4 } from "three/tsl";
 import { opt, reducedMotion, scene, wake } from "./core.js";
 import { flames } from "./dungeon.js";
+import { column, COLUMN_SECONDS, gpuCount, stepFire } from "./gpufire.js";
 import { spots } from "./lights.js";
 
 // How many particles may live at once, per kind (issue #135's budget: about 5,000 in full graphics, 500 in light).
@@ -182,6 +183,14 @@ function explode(x, y) {
 }
 function fireWrath(at) {
   const [x, z] = [at[0] + .5, at[1] + .5], dur = 1;
+  if (column(at[0], at[1])) {                  // on the graphics card (gpufire.js); here only the embers it throws up
+    emitFor(dur, 90, n => {
+      for (let i = 0; i < n; i++)
+        emit("glow", x + rnd(-.25, .25), rnd(.2, 1.2), z + rnd(-.25, .25), rnd(-.5, .5), rnd(1, 2.6), rnd(-.5, .5), rnd(.6, 1.4), .035, .012, 3, .8, .1, 1, .6, .5, .6);
+    });
+    wake(COLUMN_SECONDS * 1000);
+    return 450;
+  }
   emitFor(dur, 840, n => {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, r = rnd(0, .32);
@@ -253,8 +262,9 @@ function step(nowMs) {
   ambient(dt);
   stepPool(pools.glow, dt);
   stepPool(pools.smoke, dt);
-  return ambientOn() || emitters.length > 0 || pools.glow.live > 0 || pools.smoke.live > 0;
+  const burning = stepFire(dt);
+  return burning || ambientOn() || emitters.length > 0 || pools.glow.live > 0 || pools.smoke.live > 0;
 }
-const liveCounts = () => ({ glow: pools.glow.live, smoke: pools.smoke.live });
+const liveCounts = () => ({ glow: pools.glow.live, smoke: pools.smoke.live, gpu: gpuCount() });
 
 export { BUDGET, liveCounts, onFlash, puff, sparks, spell, step };
