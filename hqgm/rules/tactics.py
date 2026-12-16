@@ -30,6 +30,7 @@ from typing import Any
 from .. import cards
 from ..board import cell_key, in_bounds, reg
 from . import effects as fx_
+from .brief import Wish
 from .figures import ORTHOGONAL, ally_squares, blocked_squares, can_see, hero_squares, living_allies
 from .geometry import can_melee, step_edge_blocks
 from .movement import attack_options, monster_reach
@@ -42,8 +43,9 @@ FAR = 10_000        # farther than any walk on the board: a monster that cannot 
 
 
 def play_turn(state: GameState, quest: Quest, fx: dict[str, Any], favour: str | None = None,
-              narration: str = "") -> dict[str, Any]:
-    """Play Zargon's whole turn. ``favour``: the hero he wants hurt most (None: nobody in particular).
+              narration: str = "", wish: Wish | None = None) -> dict[str, Any]:
+    """Play Zargon's whole turn. ``favour``: the hero he wants hurt most (None: nobody in particular). ``wish``: the
+    Dread spell he would like cast; its monster tries it first, and picks for itself when it is not worth casting.
 
     Returns what zargon_turn returns. When a monster cast Escape the result also holds ``questMonsters``, the
     quest map's new monster list, which the caller must store (as the cast_spell tool does). Raises Illegal when
@@ -58,7 +60,7 @@ def play_turn(state: GameState, quest: Quest, fx: dict[str, Any], favour: str | 
         if fled is not None:
             quest_monsters = fled
             continue
-        action = decide(state, quest, mid, favour, turn.blockers)
+        action = decide(state, quest, mid, favour, turn.blockers, wish if wish and wish.monster == mid else None)
         if action:
             turn.act(action)
     out = turn.finish(narration)
@@ -66,13 +68,17 @@ def play_turn(state: GameState, quest: Quest, fx: dict[str, Any], favour: str | 
 
 
 def decide(state: GameState, quest: Quest, mid: str, favour: str | None = None,
-           blockers: set[str] | None = None) -> dict[str, Any] | None:
-    """What monster ``mid`` does now, as one zargon_turn action, or None to stay where it is."""
+           blockers: set[str] | None = None, wish: Wish | None = None) -> dict[str, Any] | None:
+    """What monster ``mid`` does now, as one zargon_turn action, or None to stay where it is. ``wish``: a spell
+    wished for this monster."""
     m = state["monsters"][mid]
     has_cast = m.get("castRound") == state.get("round")      # a spell takes the place of the attack
     waiting = spells_left(state, mid)
     if waiting and not has_cast:
-        spell = _pick_spell(state, quest, mid, m, waiting, favour)
+        spell = None
+        if wish and wish.spell in waiting:
+            spell = _pick_spell(state, quest, mid, m, [wish.spell], wish.target or favour)
+        spell = spell or _pick_spell(state, quest, mid, m, waiting, favour)
         if spell:
             return {"monster": mid, "cast": spell}
     reach = monster_reach(state, quest, mid, blockers)

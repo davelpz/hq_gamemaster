@@ -234,6 +234,22 @@ def test_zargon_plays_by_himself_when_the_setting_is_on(page, live_server):
     page.wait_for_function("window.S && S.autoZargon === true")
 
 
+def test_who_speaks_for_zargon_is_chosen_in_settings(page, live_server):
+    """Issue #105 step 2: the models to choose from come from the server, and so does why he cannot speak (a test
+    never has a Claude account). The choice waits for "Zargon plays by himself" and is kept in the save."""
+    expect = sync_api.expect
+    page.locator("#menuBtn").click()
+    page.locator("#tsSettingsBtn").click()
+    expect(page.locator("#stWords option")).to_have_count(4)
+    expect(page.locator("#stWords")).to_be_disabled()
+    expect(page.locator("#stZargonNote")).to_contain_text("HQGM_ANTHROPIC_API_KEY")
+    page.locator("#stAuto").check()
+    expect(page.locator("#stWords")).to_be_enabled()
+    page.locator("#stWords").select_option("sonnet")
+    page.wait_for_function("S.zargonVoice === 'sonnet'")
+    expect(page.locator("#stWords")).to_have_value("sonnet")
+
+
 def dismiss_card(page, card: str) -> None:
     """Spells and potions flip their card up big for everyone; at the table a player clicks it away."""
     view = page.locator("#cardView")

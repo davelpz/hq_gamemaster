@@ -9,8 +9,9 @@
 // ("hq.titleStyle"), the voice in board/voice.js ("hqVoice", and "hq.voiceSource"
 // for server or browser voice), the sound effects in board/sfx.js ("hq.sfx"), the renderer in js/renderer.js
 // ("hq.renderer").
-// One setting is the campaign's, not this browser's: "Zargon plays by himself" lives in the save (game/state
-// autoZargon, issue #105), so it is sent to the server and every screen at the table shows the same.
+// Two settings are the campaign's, not this browser's: "Zargon plays by himself" and who writes his words live in the
+// save (game/state autoZargon and zargonVoice, issue #105), so they are sent to the server and every screen at the
+// table shows the same.
 import { $, act, esc, S } from "./core.js";
 import { backend3d, hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
 import { setVoice, setVoiceSource, voiceOn, voiceSources } from "./voice.js";
@@ -41,6 +42,26 @@ function rendererNote() {
   return now ? `Drawing with ${now}.` : "";
 }
 
+// Who can speak for Zargon (/api/zargon): asked each time the screen opens, so a key set meanwhile shows up.
+let zargonInfo = null;
+async function loadZargon() {
+  try { zargonInfo = await (await fetch("/api/zargon")).json(); } catch { zargonInfo = null; }
+  drawZargon();
+}
+function drawZargon() {
+  const box = $("stZargon");
+  if (!box || !S) return;
+  const z = zargonInfo, on = !!S.zargonVoice;
+  const words = [["", "Nobody (he plays in silence)"], ...(z ? z.models.map(m => [m.key, m.label]) : on ? [[S.zargonVoice, S.zargonVoice]] : [])];
+  let note = "His monsters move by themselves. With a Claude model he also speaks, holds grudges and remembers the campaign; each turn is a small charge on this computer's Claude API account.";
+  if (z && !z.ok) note += ` ${z.why}`;
+  else if (z && z.calls) note += ` This campaign so far: ${z.calls} answer${z.calls === 1 ? "" : "s"}, about $${z.cost.toFixed(2)}.`;
+  box.innerHTML = check("stAuto", "Zargon plays by himself", !!S.autoZargon, "The monsters move as soon as the last hero ends their turn. Off: type go in Claude for every turn") +
+    select("stWords", "His words from", S.zargonVoice || "", words) +
+    `<p class="ts-note" id="stZargonNote">${esc(note)} Questions and the end of a quest still need go in Claude. Kept with the campaign.</p>`;
+  /** @type {HTMLSelectElement} */ ($("stWords")).disabled = !S.autoZargon;
+}
+
 function drawSettings() {
   const s = settings3d(), src = voiceSources();
   const both = src.server && src.browser;
@@ -50,8 +71,7 @@ function drawSettings() {
       ${select("stTitle", "Title screen", titleStyle(), TITLE_STYLES, "The scene behind the menu: the heroes in a torchlit hall, or Zargon himself")}
     </div>
     <div class="st-group"><h3>Zargon</h3>
-      ${S ? check("stAuto", "Zargon plays by himself", !!S.autoZargon, "The monsters move as soon as the last hero ends their turn. Off: type go in Claude for every turn") : ""}
-      <p class="ts-note">On: his monsters move by themselves, without narration. Questions and the end of a quest still need go in Claude. Kept with the campaign.</p>
+      <div id="stZargon"></div>
     </div>
     <div class="st-group"><h3>Sound</h3>
       ${check("stVoice", "Voice: the story, call-outs and Zargon", voiceOn)}
@@ -73,14 +93,17 @@ function drawSettings() {
       <p class="st-keys">${Object.entries(KEY_NAMES).map(([a, n]) => `<span><kbd>${esc(KEYS[a].show)}</kbd> ${esc(n)}</span>`).join("")}</p>
       <p class="ts-note">In 3D: Q and E orbit, F centres on the hero, R turns them, + and - zoom. Escape closes a pop-up.</p>
     </div>
-    <p class="ts-note">All but Zargon's setting are saved in this browser, so each screen at the table keeps its own.</p>`;
+    <p class="ts-note">All but Zargon's settings are saved in this browser, so each screen at the table keeps its own.</p>`;
+  drawZargon();
+  loadZargon();
 }
 
 $("stBody").addEventListener("change", e => {
   const t = e.target, v = t.type === "checkbox" ? t.checked : t.value;
   switch (t.id) {
     // The server's answer is the truth: if it said no (not connected), the box goes back to what the save holds.
-    case "stAuto": act("auto_zargon", { on: v }).then(ok => { if (!ok && S) t.checked = !!S.autoZargon; }); break;
+    case "stAuto": act("auto_zargon", { on: v }).then(drawZargon); break;
+    case "stWords": act("zargon_voice", { model: v }).then(drawZargon); break;
     case "stView": setMode(v); break;
     case "stTitle": setTitleStyle(v); break;
     case "stVoice": setVoice(v); break;

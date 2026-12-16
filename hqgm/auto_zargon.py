@@ -1,13 +1,14 @@
-"""Zargon plays by himself: starts the monsters' turn the moment it is due (issue #105, step 1).
+"""Zargon plays by himself: starts the monsters' turn the moment it is due (issue #105).
 
 Until now Zargon's turn waited for a player to type "go" in Claude. With the campaign's setting "Zargon plays by
 himself" on (game/state ``autoZargon``, the ``auto_zargon`` action), this store listener sees that the turn is due
 (hqgm.rules.zargon.plays_alone), waits a moment so the table sees whose turn it is, and plays it with the built-in
-tactics (hqgm.rules.tactics), as one change like any other (hqgm.changes).
+tactics (hqgm.rules.tactics), as one change like any other (hqgm.changes). If the campaign also has a voice for him
+(``zargonVoice``), Claude's line, grudge and spell wish go into the turn when they come in time (hqgm.zargon_voice).
 
 What it owns: when the turn is played, one at a time, and what happens if it cannot be: the setting turns itself off
 and the board asks for "go" again, so the game is never stuck. What it does not own: the tactics, the rules, the
-setting, or Claude's side of the game. Requests that need a ruling and quest endings still wait for "go".
+setting, or what Claude is asked. Requests that need a ruling and quest endings still wait for "go".
 """
 
 from __future__ import annotations
@@ -18,11 +19,13 @@ import logging
 from typing import Any, cast
 
 from .changes import Draft, change, quest_path
+from .rules.brief import Answer
 from .rules.reveal import log as log_line
 from .rules.schema import GameState
 from .rules.tactics import play_turn
 from .rules.zargon import plays_alone
 from .store import Doc, DocStore, VersionConflict
+from .zargon_voice import ZargonVoice
 
 log = logging.getLogger("hqgm.auto_zargon")
 
@@ -39,13 +42,16 @@ class _NotNow(Exception):
 class AutoZargon:
     """Store listener that plays Zargon's turn when it is due and the open campaign says so."""
 
-    def __init__(self, store: DocStore, pause: float | None = None):
+    def __init__(self, store: DocStore, pause: float | None = None, voice: ZargonVoice | None = None):
         self.store = store
+        self.voice = voice                       # None: he plays in silence
         self.pause = PAUSE if pause is None else pause
         self._task: asyncio.Task[None] | None = None
 
     async def __call__(self, path: str, doc: Doc | None) -> None:
         if path == "game/state":
+            if self.voice and doc:
+                self.voice.heard(doc)
             self.check()
 
     def check(self) -> None:
@@ -64,15 +70,20 @@ class AutoZargon:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
+        if self.voice:
+            await self.voice.stop()
 
     async def _run(self) -> None:
         """Play for as long as a turn is due. A loop, because a turn that comes due while this task is still
         finishing (a round every hero sleeps through) finds it running and starts no second one."""
         failed = 0
         while self.due():
+            if self.voice:
+                self.voice.prepare()                 # he thinks while the table reads "Zargon's turn"
             await asyncio.sleep(self.pause)
+            answer = await self.voice.answer() if self.voice else None
             try:
-                await self._play()
+                await self._play(answer)
                 failed = 0
             except _NotNow:
                 continue
@@ -87,11 +98,13 @@ class AutoZargon:
                 await self._give_up()
                 return
 
-    async def _play(self) -> None:
+    async def _play(self, answer: Answer | None) -> None:
+        said = answer or Answer(grudge=self.voice.grudge() if self.voice else None)
+
         def run(d: Draft) -> dict[str, Any]:
             if not plays_alone(d.state):          # checked again on the state this change really starts from
                 raise _NotNow
-            out = play_turn(d.state, d.quest, d.fx)
+            out = play_turn(d.state, d.quest, d.fx, said.grudge, said.line, said.wish)
             moved = out.pop("questMonsters", None)
             if moved is not None:                 # Escape: the caster is back in the private quest map
                 d.write(quest_path(d.quest["id"]), {"monsters": moved})

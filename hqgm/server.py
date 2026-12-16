@@ -68,6 +68,7 @@ from .auto_zargon import AutoZargon
 from .backups import RoundBackups, unreadable_advice
 from .mcp_tools import build_mcp
 from .migrations import SaveTooNew
+from .mind import ClaudeMind, Mind
 from .rules import Illegal
 from .rules import campaign as camp
 from .rules.options import hero_options
@@ -76,6 +77,7 @@ from .rules.zargon import plays_alone
 from .slots import Slots, read_docs, summary
 from .store import Doc, DocStore, SaveUnreadable, VersionConflict
 from .version import build_info, build_label
+from .zargon_voice import ZargonVoice
 
 
 class NoCache:
@@ -306,16 +308,18 @@ def enabled_sets(store: DocStore) -> list[str]:
 
 
 def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None,
-               saves_dir: Path | None = None, allowed_hosts: Iterable[str] = ()) -> FastAPI:
+               saves_dir: Path | None = None, allowed_hosts: Iterable[str] = (), mind: Mind | None = None) -> FastAPI:
     """The app. ``save_file``: play that one save (``--save``, tests). Without it the campaign save slots under
     ``saves_dir`` (default saves/) are used and the slot played last is opened. ``allowed_hosts``: host names
-    the server answers to besides LOCAL_HOSTS (hqgm.__main__: the bind address, the home-network names)."""
+    the server answers to besides LOCAL_HOSTS (hqgm.__main__: the bind address, the home-network names). ``mind``:
+    who speaks for Zargon when a campaign wants a voice (default Claude; tests pass a fake)."""
     slots = None if save_file else Slots(saves_dir or SAVES)
     store = DocStore(save_file)
     store.writer = build_label()
     # One backup writer, a store listener once the save is loaded; migrations use it for "premigrate" (issue #125).
     round_backups = RoundBackups(store)
-    auto = AutoZargon(store)                       # a listener once the save is loaded, like the backups
+    words = ZargonVoice(store, mind or ClaudeMind())
+    auto = AutoZargon(store, voice=words)          # a listener once the save is loaded, like the backups
     voice = speaker or tts.Speaker()
     hub = Hub()
     store.add_listener(hub.broadcast)
@@ -375,6 +379,8 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         else:
             gone = await asyncio.to_thread(voice.prune)
             log.info("server voice ready%s", f"; pruned {gone} old clips" if gone else "")
+        why = words.status()["why"]
+        log.info("Zargon's words from Claude: %s", f"not available. {why}" if why else "ready, for campaigns that turn them on")
         store.add_listener(auto)
         auto.check()                                # a save left in the middle of Zargon's turn goes on
         try:
@@ -562,6 +568,12 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             log.exception("could not speak %r", text[:80])
             return JSONResponse({"ok": False, "error": "voice-failed", "message": str(e)}, status_code=500)
         return Response(data, media_type="audio/wav", headers={"Cache-Control": "max-age=86400"})
+
+    @app.get("/api/zargon")
+    async def zargon_api() -> JSONResponse:
+        """Whether Claude can speak for Zargon on this computer, the models to choose from, and what this campaign has
+        spent on it, for the Settings screen. His notebook itself never leaves the server."""
+        return JSONResponse(words.status(), headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/version")
     async def version_api() -> JSONResponse:
