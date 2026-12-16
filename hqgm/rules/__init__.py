@@ -30,6 +30,7 @@ The rules themselves:
 * ``ending``: escaping by the stairs; noticing a quest is won or lost.
 * ``after_change``: what runs after every change, whoever made it.
 * ``zargon``: Claude's view of the game and Zargon's checked actions.
+* ``tactics``: the built-in Zargon: how the monsters play a turn without Claude.
 * ``campaign``: what carries from one quest to the next, and the armory.
 * ``options``: what the players may do right now, for the board to draw.
 

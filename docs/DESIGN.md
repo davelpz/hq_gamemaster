@@ -57,6 +57,7 @@ hq_gamemaster/
     mcp_tools.py            MCP server and tools
     dice.py                 combat and red dice (SystemRandom)
     deck.py                 treasure deck
+    auto_zargon.py          plays Zargon's turn by itself when the campaign says so (section 10)
     backups.py              round backups in the save's history/, --restore
 slots.py                campaign save slots: saves/campaigns.json + saves/campaigns/<slug>/ (#66)
 sets.py                 game sets (data/sets.json): what a campaign turns on, where its quest book is
@@ -611,6 +612,7 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `rules/reveal.py` (M3, done) | `reveal_room`, `reveal_from` (corridor line-of-sight reveal), door reveal (board.js: "Reveal" section) |
 | `rules/intents.py` (M3-M4, done) | `new_game`, `roll_move`, `step`, `undo_move`, `open_door`, `request`, `hero_end_turn`, `adjust_body` |
 | `rules/combat.py` (M4, done) | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
+| `rules/tactics.py` (issue #105, done) | the built-in Zargon: whom each monster attacks, where it walks, when it casts (section 10) |
 | `rules/turns.py` (M4, done) | turn order, `fresh_turn`, `end_turn`, `start_round`, `settle` (auto-advance after Zargon's turn and the last defense) |
 | `rules/search.py` (M6, done) | treasure/secret/traps against quest notes and the deck, wandering monster attack |
 | `rules/allies.py` (playtest) | figures on the heroes' side that are not heroes (Quest 2's Sir Ragnar), in `game/state.allies`: added by an event note's `ally`, moved by their `escort` after that hero's own turn (`ally_roll`, `ally_step` intents; `turn.allyRoll`, `turn.allyLeft`), block monsters, monster attack targets (pending entries with `ally: true`) |
@@ -693,12 +695,25 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
   `campaigns.corrupt-<when>.json` and rebuilt from the slot folders (named after the folders).
 - `python -m hqgm --save saves/other.json` runs a separate campaign.
 
-## 10. Later: paid API trigger (not now)
+## 10. Zargon plays by himself (issue #105)
 
-Add `hqgm/agent.py` using the Anthropic Messages API with the same tool functions called in-process.
-A "Zargon's Turn" button sends `{"op":"act","action":"zargon_turn"}`; the server runs the agent loop with
-the quest rules as system prompt. The tool layer does not change, which is why tools must stay plain
-functions over the store.
+The server moves the pieces; Claude will be Zargon's voice and temper. Step 1 is done, the rest is planned.
+
+- **Step 1, the built-in Zargon (no AI).** With the campaign's setting "Zargon plays by himself" on (game/state
+  `autoZargon`, changed with the `auto_zargon` action from the Settings screen, off by default, carried from quest
+  to quest), `hqgm/auto_zargon.py` listens to the store. When `next_step` says Zargon's turn is due it waits
+  `PAUSE` seconds and plays it in one change. `hqgm/rules/tactics.py` decides for one monster at a time, on the
+  board as the earlier ones left it, and hands each decision to `zargon.TurnInPlay`, the same checked turn
+  `zargon_turn` uses. A monster attacks the hero with a grudge on them (`favour`, unused until step 2) or the
+  weakest in reach, otherwise walks closer over explored squares. A quest monster with Dread spells casts them in
+  the quest's order when it sees a hero, and flees with Escape when wounded or cornered.
+- While it is the server's turn to act, `next_step` answers `wait` with `auto: "zargon_turn"`, so Claude leaves the
+  turn alone, and the board gets `options.zargonPlays` and does not ask for "go".
+- If the turn fails (a bug, or three version conflicts in a row) the setting turns itself off and the board asks for
+  "go" again: the game never hangs.
+- Requests that need a ruling and quest endings still wait for "go".
+- **Step 2 (planned):** one Claude API request a turn for a taunt, the `favour` hero, a spell and a campaign memory.
+  **Step 3:** Ask Zargon and quest endings on the board. Details in the issue.
 
 ## 11. Security
 

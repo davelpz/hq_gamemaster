@@ -211,6 +211,8 @@ async def start_quest(store: DocStore, n: int, by: By, *, force: bool = True, cr
     current = store.get("game/state")              # re-read after the await
     prev_rev = int((current.data.get("rev") if current else 0) or 0)
     state = intents.new_game(quest, prev_rev, clock if clock is not None else now_ms(), camp.party(campaign))
+    if current and current.data.get("autoZargon"):
+        state["autoZargon"] = True                 # the campaign's setting outlives the quest (issue #105)
     minus = None
     if campaign:
         # Mid-campaign the heroes come in with their campaign kit, not the starter kit.

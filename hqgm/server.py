@@ -10,7 +10,8 @@ Everything runs on one asyncio event loop, so there is no threading and no locki
 store's own asyncio.Lock.
 
 Store listeners registered here: the WebSocket hub (live board updates) and, after the save is
-loaded, hqgm.backups.RoundBackups (one backup per round in the save's own history/ folder).
+loaded, hqgm.backups.RoundBackups (one backup per round in the save's own history/ folder) and
+hqgm.auto_zargon.AutoZargon (plays Zargon's turn by itself when the campaign's setting says so).
 
 Saves (issue #66): without ``--save`` the server keeps several campaigns side by side (hqgm.slots,
 saves/campaigns/<slug>/) and opens the one played last; the first start moves the old saves/session.json into a
@@ -63,6 +64,7 @@ from starlette.websockets import WebSocketClose
 from . import actions, migrations, roster, sets, tts
 from . import cards as cardmod
 from . import deck as deckmod
+from .auto_zargon import AutoZargon
 from .backups import RoundBackups, unreadable_advice
 from .mcp_tools import build_mcp
 from .migrations import SaveTooNew
@@ -70,6 +72,7 @@ from .rules import Illegal
 from .rules import campaign as camp
 from .rules.options import hero_options
 from .rules.schema import Campaign, GameState
+from .rules.zargon import plays_alone
 from .slots import Slots, read_docs, summary
 from .store import Doc, DocStore, SaveUnreadable, VersionConflict
 from .version import build_info, build_label
@@ -187,6 +190,8 @@ def with_options(state: dict[str, Any]) -> dict[str, Any]:
     it is logged and the board gets ``options: null`` (it then offers no moves until the next update)."""
     try:
         opts = hero_options(cast(GameState, state))
+        # Whether the server plays the monsters in a moment, or the board should ask for "go" (issue #105).
+        opts["zargonPlays"] = plays_alone(cast(GameState, state))
     except Exception:
         log.exception("hero_options failed; sending game/state without options")
         opts = None
@@ -310,6 +315,7 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     store.writer = build_label()
     # One backup writer, a store listener once the save is loaded; migrations use it for "premigrate" (issue #125).
     round_backups = RoundBackups(store)
+    auto = AutoZargon(store)                       # a listener once the save is loaded, like the backups
     voice = speaker or tts.Speaker()
     hub = Hub()
     store.add_listener(hub.broadcast)
@@ -369,8 +375,13 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         else:
             gone = await asyncio.to_thread(voice.prune)
             log.info("server voice ready%s", f"; pruned {gone} old clips" if gone else "")
-        async with mcp.session_manager.run():   # the MCP transport needs its task group running
-            yield
+        store.add_listener(auto)
+        auto.check()                                # a save left in the middle of Zargon's turn goes on
+        try:
+            async with mcp.session_manager.run():   # the MCP transport needs its task group running
+                yield
+        finally:
+            await auto.stop()
 
     app = FastAPI(title="HeroQuest Table", lifespan=lifespan)
     app.state.store = store

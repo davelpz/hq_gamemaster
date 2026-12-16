@@ -9,7 +9,9 @@
 // ("hq.titleStyle"), the voice in board/voice.js ("hqVoice", and "hq.voiceSource"
 // for server or browser voice), the sound effects in board/sfx.js ("hq.sfx"), the renderer in js/renderer.js
 // ("hq.renderer").
-import { $, esc } from "./core.js";
+// One setting is the campaign's, not this browser's: "Zargon plays by himself" lives in the save (game/state
+// autoZargon, issue #105), so it is sent to the server and every screen at the table shows the same.
+import { $, act, esc, S } from "./core.js";
 import { backend3d, hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
 import { setVoice, setVoiceSource, voiceOn, voiceSources } from "./voice.js";
 import { setSfxLevel, SFX_LEVELS, sfxLevel } from "./sfx.js";
@@ -47,6 +49,10 @@ function drawSettings() {
       ${select("stView", "View", viewMode(), [["2d", "2D: the flat board"], ["3d", hasWebGL2 ? "3D" : "3D (this browser has no WebGL 2)", !hasWebGL2]])}
       ${select("stTitle", "Title screen", titleStyle(), TITLE_STYLES, "The scene behind the menu: the heroes in a torchlit hall, or Zargon himself")}
     </div>
+    <div class="st-group"><h3>Zargon</h3>
+      ${S ? check("stAuto", "Zargon plays by himself", !!S.autoZargon, "The monsters move as soon as the last hero ends their turn. Off: type go in Claude for every turn") : ""}
+      <p class="ts-note">On: his monsters move by themselves, without narration. Questions and the end of a quest still need go in Claude. Kept with the campaign.</p>
+    </div>
     <div class="st-group"><h3>Sound</h3>
       ${check("stVoice", "Voice: the story, call-outs and Zargon", voiceOn)}
       ${both ? select("stVoiceSrc", "Voice from", src.using, [["server", "This computer (Kokoro)"], ["browser", "The browser"]],
@@ -67,12 +73,14 @@ function drawSettings() {
       <p class="st-keys">${Object.entries(KEY_NAMES).map(([a, n]) => `<span><kbd>${esc(KEYS[a].show)}</kbd> ${esc(n)}</span>`).join("")}</p>
       <p class="ts-note">In 3D: Q and E orbit, F centres on the hero, R turns them, + and - zoom. Escape closes a pop-up.</p>
     </div>
-    <p class="ts-note">Saved in this browser, so each screen at the table keeps its own.</p>`;
+    <p class="ts-note">All but Zargon's setting are saved in this browser, so each screen at the table keeps its own.</p>`;
 }
 
 $("stBody").addEventListener("change", e => {
   const t = e.target, v = t.type === "checkbox" ? t.checked : t.value;
   switch (t.id) {
+    // The server's answer is the truth: if it said no (not connected), the box goes back to what the save holds.
+    case "stAuto": act("auto_zargon", { on: v }).then(ok => { if (!ok && S) t.checked = !!S.autoZargon; }); break;
     case "stView": setMode(v); break;
     case "stTitle": setTitleStyle(v); break;
     case "stVoice": setVoice(v); break;

@@ -6,6 +6,8 @@
 * :func:`monster_options`: one monster's reachable squares, attack squares and doorways to hold.
 * :func:`zargon_turn`: a whole Zargon turn in one call. Every move and attack is checked in order
   against the board as it is after the earlier monsters moved; if any is illegal, nothing is applied.
+* :func:`begin_turn` and :class:`TurnInPlay`: the same turn one action at a time, for the built-in Zargon
+  (hqgm.rules.tactics), who decides each monster after seeing what the one before did.
 * :func:`narrate`: a log line, optionally a parchment ``note`` or a card ``reveal``.
 * :func:`gm_adjust`: the escape hatch for rulings: a checked partial update of heroes, monsters and a few
   flags, logged with Claude's reason.
@@ -257,9 +259,20 @@ def next_step(state: GameState) -> dict[str, str]:
     if phase == "zargon":
         if state.get("zargonDone"):
             return {"do": "wait", "why": "Zargon's turn is done; the next round starts on the board"}
+        if state.get("autoZargon"):
+            # ``auto`` names what the server is about to do by itself (plays_alone); for Claude it is a "wait".
+            return {"do": "wait", "auto": "zargon_turn",
+                    "why": 'the server plays the monsters by itself in a moment ("Zargon plays by himself" is on)'}
         return {"do": "zargon_turn", "why": "it is Zargon's turn"}
     active = state.get("active")
     return {"do": "wait", "why": f"it is {the(active, state)}'s turn" if active else "nothing to do yet"}
+
+
+def plays_alone(state: GameState) -> bool:
+    """Is it Zargon's turn and the server's to play (the campaign's setting "Zargon plays by himself",
+    ``autoZargon``)? hqgm.auto_zargon then plays it, and the board says so instead of asking for "go".
+    The setting is read first: with it off, nothing else about the state matters (a very old save may lack parts)."""
+    return bool(state.get("autoZargon")) and next_step(state).get("auto") == "zargon_turn"
 
 
 # ----- acting -----
@@ -272,49 +285,68 @@ def zargon_turn(state: GameState, quest: Quest, actions: list[dict[str, Any]],
     illegal step; the caller then keeps the old state, so nothing is applied.
     Returns a summary of what happened for Claude to narrate.
     """
+    _check_turn(state)
+    if not isinstance(actions, list):
+        raise Illegal('actions must be a list like [{"monster": "or2", "to": [8, 9], "attack": "elf"}].')
+    turn = begin_turn(state, quest, fx)
+    for a in actions:
+        turn.act(a)
+    return turn.finish(narration)
+
+
+def _check_turn(state: GameState) -> None:
+    """Refuse a Zargon turn that is not due."""
     if state.get("phase") != "zargon":
         raise Illegal(f"It is not Zargon's turn (phase is {state.get('phase')!r}). Wait until the heroes end their turns.")
     if state.get("zargonDone"):
         raise Illegal("Zargon's turn is already done this round.")
-    if not isinstance(actions, list):
-        raise Illegal('actions must be a list like [{"monster": "or2", "to": [8, 9], "attack": "elf"}].')
-    turn = _Turn(state, quest, fx, blocked_squares(state, quest))
-    # Sleeping monsters try to wake before anything moves (M6 effects).
+
+
+def begin_turn(state: GameState, quest: Quest, fx: dict[str, Any]) -> TurnInPlay:
+    """Start Zargon's turn: the sleeping monsters try to wake before anything moves (M6 effects). Then call
+    ``act`` once per monster that does something, and ``finish``. Raises Illegal when it is not his turn."""
+    _check_turn(state)
     asleep = {mid for mid, m in (state.get("monsters") or {}).items() if not fx_.monster_wakes(state, m)}
-    seen: set[str] = set()
-    for i, a in enumerate(actions):
-        turn.act(i, a, seen, asleep)
-    return turn.finish(narration)
+    return TurnInPlay(state, quest, fx, blocked_squares(state, quest), asleep)
 
 
 @dataclass
-class _Turn:
-    """Zargon's turn in progress: what :func:`zargon_turn` collects while the monsters act one by one."""
+class TurnInPlay:
+    """Zargon's turn in progress (:func:`begin_turn`): what it collects while the monsters act one by one."""
 
     state: GameState
     quest: Quest
     fx: dict[str, Any]
     blockers: set[str]
+    asleep: set[str]                                              # the monsters that did not wake this turn
+    seen: set[str] = field(default_factory=set)                   # the monsters that acted already
     events: list[dict[str, Any]] = field(default_factory=list)    # the board's animations, in order
     pending: list[dict[str, Any]] = field(default_factory=list)   # defenses the heroes roll
     results: list[dict[str, Any]] = field(default_factory=list)   # the summary for Claude
     last_roll: list[str] | None = None
 
-    def act(self, i: int, a: Any, seen: set[str], asleep: set[str]) -> None:
+    def can_act(self, mid: str) -> bool:
+        """May this monster do anything this turn (awake, not missing the turn, not still a statue)? The same
+        conditions :func:`_check_may_act` refuses on, for a caller that picks the actions itself."""
+        m = self.state["monsters"][mid]
+        return mid not in self.asleep and not _skips(self.state, m) and m.get("statue") != "asleep"
+
+    def act(self, a: Any) -> None:
         """One monster's action: checked, then its move, its Dread spell and its attack, in that order."""
         state = self.state
-        where = f"action {i + 1}"
+        n = len(self.seen) + 1                     # every action that gets through adds one monster to ``seen``
+        where = f"action {n}"
         mid = a.get("monster") if isinstance(a, dict) else None
         m = (state.get("monsters") or {}).get(str(mid))
         if not m or mid is None:
             on_board = ", ".join(state.get("monsters") or {}) or "none"
             raise Illegal(f"{where}: no monster {mid!r} on the board. On the board: {on_board}.")
-        if mid in seen:
+        if mid in self.seen:
             raise Illegal(f"{where}: {mid} already acted this turn.")
-        seen.add(mid)
-        where = f"action {i + 1} ({monster_name(m)} {mid})"
+        self.seen.add(mid)
+        where = f"action {n} ({monster_name(m)} {mid})"
         to, target, spell = a.get("to"), a.get("attack"), a.get("cast")
-        _check_may_act(state, m, mid in asleep, to, target, spell, where)
+        _check_may_act(state, m, mid in self.asleep, to, target, spell, where)
         steps = self.move(mid, m, to, where) if to is not None and list(to) != [m["x"], m["y"]] else 0
         res: dict[str, Any] = {"monster": mid, "to": [m["x"], m["y"]], "steps": steps}
         if m.get("statue") == "awake" and (steps or target or spell):

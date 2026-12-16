@@ -197,6 +197,8 @@ class GameState(TypedDict, total=False):
     rev: int
     by: str
     zargonDone: bool
+    autoZargon: bool          # "Zargon plays by himself" (Settings): the server plays the monsters (hqgm.auto_zargon);
+                              # carried from quest to quest (hqgm.changes.start_quest). Absent: off
     won: bool
     questItems: list[str]     # names of quest items handed out (Quest 7's flask); what they do stays in the quest
     equipmentRoom: str        # the room where the taken equipment was found (Quest 6, hqgm.rules.equipment)

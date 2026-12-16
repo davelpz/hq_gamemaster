@@ -325,6 +325,8 @@ function renderSide() {
     const n = (S.pending||[]).length;
     b.innerHTML = S.zargonDone
       ? `<div class="eyebrow">Monsters have moved</div><div class="who">Zargon's turn: defend!</div><div class="what">Roll defense for the ${n === 1 ? "attack" : n + " attacks"} below. Zargon's turn ends after the last defense.</div>`
+      : S.options && S.options.zargonPlays      // the server plays the monsters by itself in a moment (issue #105)
+      ? `<div class="eyebrow">His monsters stir</div><div class="who">Zargon's turn</div><div class="what">Zargon is moving his monsters.</div>`
       : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Zargon's turn. Type go in Claude. The board updates when the monsters move.</div>`;
   } else if (S.phase === "armory") {
     b.className = "banner";
