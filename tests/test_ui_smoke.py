@@ -328,11 +328,15 @@ def test_a_spell_plays_after_its_card_is_closed(page, live_server, rig):
     expect(page.locator("#dice")).not_to_contain_text("resists")
     shown = "import('/js/board/core.js').then(m => 'wm1' in m.shownState().monsters)"
     assert page.evaluate(shown)                        # with its name and Body marks, in 3D and on the 2D board
+    # The dice are up for under two seconds, and without a graphics card a 3D frame can take three, so a test that
+    # looks once a frame misses them: note the throw when it happens.
+    page.evaluate("""() => new MutationObserver(() => { if (document.querySelector('#diceThrow.on')) window.thrown = true; })
+        .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })""")
     dismiss_card(page, "Fire of Wrath")
     page.wait_for_function("window.played.length === 1")
     cast = page.evaluate("window.played[0]")
     assert cast["fx"] == "fireWrath" and cast["at"] == [4, 17] and cast["ms"] > 0, cast
-    page.wait_for_function(thrown)
+    page.wait_for_function("window.thrown === true")
     page.wait_for_function(f"{ghosts}.then(k => k.length === 0)")
     page.wait_for_function(f"{shown}.then(there => !there)")
     expect(page.locator("#log")).to_contain_text("destroyed")
@@ -838,7 +842,7 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     page.wait_for_function("b3d.state().heroes.barbarian.y === 16")
 
     # The performance baseline (issue #135, DESIGN.md 3.1) measures frames and reads the renderer's counts.
-    base = page.evaluate("b3d.baseline(2500)")                      # several frames even in software rendering
+    base = page.evaluate("b3d.baseline(10000)")                     # software rendering can take 3 seconds a frame
     assert base["fps"] > 0 and base["cpuMsAvg"] > 0 and base["cpuMsMax"] >= base["cpuMsP95"]
     assert base["drawCalls"] > 0 and base["triangles"] > 0 and base["shaders"] > 0
     assert base["gfx"] in ("full", "light")
@@ -1137,6 +1141,7 @@ def test_spell_fire_is_as_dense_on_a_fast_screen(page, live_server):
         return out;
     })""")
     assert counts[0] > 200 and abs(counts[0] - counts[1]) < counts[0] * .15, counts
+    assert page.evaluate("b3d.stats().particles.gpu") == 0              # gpufire.js is for WebGPU only: not here
 
 
 def test_the_renderer_choice_is_kept_and_asks_for_a_reload(page, live_server):
@@ -1283,8 +1288,11 @@ def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):
     assert page.evaluate("b3d.stats().fogEdges") == 0                # room O is closed all round
     mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 17}}, "turn": {"moveRoll": 6, "moveLeft": 6}})
     page.wait_for_function("S.heroes.barbarian.y === 17")
+    # Noted by a timer: without a graphics card a frame can take longer than the veils last, so looking once a frame
+    # (what wait_for_function does) can miss them.
+    page.evaluate("() => { setInterval(() => { if (b3d.stats().effects > 0) window.veiled = true; }, 10); }")
     page.evaluate("async () => { await openDoor('H:3:18'); }")
-    page.wait_for_function("b3d.stats().effects > 0")               # the veils over the new squares
+    page.wait_for_function("window.veiled === true")                # the veils over the new squares
     page.wait_for_function("b3d.stats().effects === 0")
     assert page.evaluate("b3d.stats().fogEdges") > 0                 # the corridor runs on into the dark
 
