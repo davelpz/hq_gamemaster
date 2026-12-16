@@ -843,9 +843,19 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     page.wait_for_function("b3d.stats().flames > 0", timeout=LOAD_3D)
     page.wait_for_function("b3d.stats().glow === true")
     full_fill = page.evaluate("b3d.stats().fill")
+    # Torch shadows (issue #135 step 5): torches by the active hero cast them, and the shadow maps are drawn again
+    # when a figure moves but not while the board is still.
+    page.wait_for_function("b3d.stats().shadows.torches.some(t => t[2] > 0)")
+    page.wait_for_function("(n => new Promise(r => setTimeout(() => r(b3d.stats().shadows.draws === n), 800)))"
+                           "(b3d.stats().shadows.draws)")
+    draws = page.evaluate("b3d.stats().shadows.draws")
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 15}}})
+    page.wait_for_function(f"b3d.stats().shadows.draws > {draws}")
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 16}}})
     page.evaluate("import('/js/board3d/board3d.js').then(m => m.setGraphics('light'))")
     page.wait_for_function("b3d.stats().glow === false")
     assert page.evaluate("b3d.stats().fill") > full_fill
+    assert page.evaluate("b3d.stats().shadows.torches") == []       # light graphics: no torch casts shadows
     page.evaluate("import('/js/board3d/board3d.js').then(m => m.setGraphics('full'))")
     page.wait_for_function("b3d.stats().glow === true")
 

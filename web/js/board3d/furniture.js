@@ -33,7 +33,7 @@ function addFurniture(f, open, isRock) {
 function fireLight(g, D) {
   g.updateMatrixWorld(true);
   const p = g.localToWorld(new THREE.Vector3(0, .3, -D / 2 + .7));
-  spots.push({ x: p.x, y: p.y, z: p.z, color: "#ff7a2a", base: 3, dist: 4, phase: 9, t0: warmAt(p.x, p.z) });
+  spots.push({ x: p.x, y: p.y, z: p.z, color: "#ff7a2a", base: 3, dist: 4, phase: 9, noShadow: true, t0: warmAt(p.x, p.z) });
 }
 
 // A furniture 3D model fitted to its squares (see FURNITURE_MODELS). g is the piece's group: length L along local

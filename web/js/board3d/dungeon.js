@@ -247,7 +247,13 @@ function buildDungeon() {
       torch((x1 + x2 + 1) / 2, (y1 + y2 + 1) / 2, 6, Math.max(7, Math.hypot(w, h) + 3));
       const mid = (a, b) => [...Array(b - a + 1).keys()].map(i => a + i).sort((p, q) => Math.abs(p - (a + b) / 2) - Math.abs(q - (a + b) / 2));
       const tries = [...mid(x1, x2).map(x => [x, y1, 0]), ...mid(y1, y2).map(y => [x1, y, 1]), ...mid(y1, y2).map(y => [x2, y, 2]), ...mid(x1, x2).map(x => [x, y2, 3])];
-      tries.some(([x, y, side]) => !under.has(K(x, y)) && sconceOn(x, y, [side]));
+      const at = tries.find(([x, y, side]) => !under.has(K(x, y)) && sconceOn(x, y, [side]));
+      // Full graphics: the light hangs towards the torch you see, so shadows fall away from that flame (issue #135 step
+      // 5). Not all the way: a light on the wall would leave the far side of a big room in the dark.
+      if (at && opt.gfx !== "light") {
+        const sp = spots[spots.length - 1], [x, y, side] = at, w = walls(x, y)[side];
+        sp.x += (w[3] - sp.x) * TORCH_PULL; sp.z += (w[4] - sp.z) * TORCH_PULL; sp.y = TORCH_PULL_Y;
+      }
     }
     const lights = [];
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -325,6 +331,8 @@ function sconce(x, z, rot) {
 // The torch flames' glows, rebuilt with the dungeon; draw (board3d.js) flickers them.
 const flames = [];
 const FLAME_SIZE = .3;
+// How far a room's light hangs from the middle (0) towards its wall torch (1), and how high.
+const TORCH_PULL = .7, TORCH_PULL_Y = 1.45;
 // Where the flame burns, in a sconce's own coordinates: the middle of the torch model's highest points, a little
 // down into the fire. Worked out once from the first sconce (every sconce is the same model, turned and moved).
 let flameAt = null;

@@ -278,18 +278,25 @@ function fallenToken(x, y, color) {
 // high up; their feet stay on the floor.
 const camXZ = new THREE.Vector2();
 // A model faces +z (south) as made; turn it to the monster it faces, else to its facing: north, east, south, west.
+// True if one turned (its shadow turns too).
 function updateModels() {
+  let turned = false;
   for (const m of modelFigs) {
-    const a = m.aim ?? QUARTER[facing[m.id] ?? FACE_DEFAULT];
-    m.group.getObjectByName("model").rotation.y = a;
+    const a = m.aim ?? QUARTER[facing[m.id] ?? FACE_DEFAULT], model = m.group.getObjectByName("model");
+    if (model.rotation.y !== a) { model.rotation.y = a; turned = true; }
     placeArrowAt(m.group, a);
   }
+  return turned;
 }
+// True if one turned to a camera that moved.
 function updateStandees() {
+  let turned = false;
   for (const s of standees) {
     const p = s.group.position;
     camXZ.set(camera.position.x - p.x, camera.position.z - p.z);
-    s.plane.rotation.y = Math.atan2(camXZ.x, camXZ.y);
+    const ry = Math.atan2(camXZ.x, camXZ.y);
+    if (Math.abs(ry - (s.shadowRy ?? 9)) > .01) { s.shadowRy = ry; turned = true; }   // since its shadow was last drawn
+    s.plane.rotation.y = ry;
     s.plane.rotation.x = -Math.atan2(camera.position.y, camXZ.length()) / 3;
     if (!s.views) continue;
     const f = facing[s.id] ?? FACE_DEFAULT;
@@ -313,6 +320,7 @@ function updateStandees() {
     if (img && img.width) s.plane.scale.x = s.height * img.width / img.height;
     s.view = view;
   }
+  return turned;
 }
 
 // Turn the hero whose turn it is a quarter turn clockwise (the party's first hero when no hero is active).
