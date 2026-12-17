@@ -152,6 +152,27 @@ def test_wand_of_magic_allows_two_different_spells(rig):
     assert s["turn"]["actionDone"]
 
 
+def test_the_spells_that_last_send_an_fx_event_too(rig):
+    """Issue #146: Tempest, Sleep, Rock Skin and Courage are drawn on the board, so each sends the "spell" event. Sleep
+    can be shaken off at once: the event has the roll and whether it held."""
+    for who, spell, fx, target in (("wizard", "Tempest", "tempest", "or9"), ("elf", "Rock Skin", "rockSkin", "dwarf"),
+                                   ("wizard", "Courage", "courage", "wizard")):
+        s = turn_of(who, orc("or9", 4, 17))
+        s["dice"] = {"label": "an older roll", "red": [1]}
+        cast_hero_spell(s, QUEST, who, spell, target, FX)
+        (ev,) = s["fx"]["ev"]
+        assert (ev["type"], ev["fx"], ev["d"]["id"]) == ("spell", fx, target) and "took" not in ev and "dmg" not in ev
+        assert ev["line"] in [e["m"] for e in s["log"]] and "fx" not in s["dice"]
+    for roll, held in ((3, True), (6, False)):
+        rig(reds=(roll,) * 6)
+        s = turn_of("wizard", orc("or9", 4, 17, mind=2))
+        cast_hero_spell(s, QUEST, "wizard", "Sleep", "or9", FX)
+        (ev,) = s["fx"]["ev"]
+        assert ev["fx"] == "sleep" and ev["took"] is held and ev["resist"] == [roll] * 2
+        assert s["dice"] == {"label": "Orc resists", "red": [roll] * 2, "fx": True}        # thrown after the mist
+        assert effects.has(s["monsters"]["or9"], "sleep") is held
+
+
 def test_a_spell_with_an_animation_sends_an_fx_event(rig):
     """Issue #135 step 4 (Dave, 14 Dec 2026: the card hid the monster falling): a fire or healing spell sends
     the board a "spell" fx event, played after the card closes. It names the caster and the target as they stood
@@ -176,5 +197,5 @@ def test_a_spell_with_an_animation_sends_an_fx_event(rig):
     assert ev["fx"] == "fireball" and ev["dmg"] == 0 and not ev["kill"] and ev["left"] == 3
     s = turn_of("wizard", orc("or9", 4, 17))
     before = s.get("fx")
-    cast_hero_spell(s, QUEST, "wizard", "Courage", "barbarian", FX)      # no animation: no event
+    cast_hero_spell(s, QUEST, "wizard", "Swift Wind", "barbarian", FX)   # no animation: no event
     assert s.get("fx") == before

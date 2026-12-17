@@ -32,7 +32,7 @@ function fxWho(w) {
   if (w.k === "a") { const am = figMeta(w.id); return { label: am.label, color: am.color, init: am.init }; }
   const mm = MON_META[w.t] || ["Monster", "?"]; return { label: w.name || mm[0], color: w.name ? "#1f4d2c" : "#2f6a3c", init: mm[1] };
 }
-// Each hero's Body and life as of the last update, for holding them as they were (below).
+// Each hero's Body, life and lasting effects as of the last update, for holding them as they were (below).
 let seenHeroes = null;
 // The monsters of the last update and of the one before it (a spell's target as it last stood: holdSpell).
 let seenMonsters = {}, beforeMonsters = {};
@@ -41,7 +41,7 @@ function lastSeen() {
   beforeMonsters = seenMonsters;
   seenMonsters = (S && S.monsters) || {};
   seenHeroes = {};
-  for (const [id, h] of Object.entries((S && S.heroes) || {})) seenHeroes[id] = { body: h.body, alive: !!h.alive };
+  for (const [id, h] of Object.entries((S && S.heroes) || {})) seenHeroes[id] = { body: h.body, alive: !!h.alive, effects: h.effects };
   return before;
 }
 // A hero being struck is drawn as they were (their Body, still standing) until the battle panel shows the blow:
@@ -240,11 +240,15 @@ function fxLunge(a, d) {
 // (Dave, 14 Dec 2026: the card used to hide the monster falling). The fire flies or rises in 3D, the resist dice
 // are thrown, then the target shows what happened: the wound, the fall, the healing. No battle panel: the card
 // already said which spell it was.
+// What a spell that does no damage says over its target when it holds, with the sound of it (issue #146).
+const LASTING = { tempest: { word: "MISSES A TURN", sound: ["swing", { rate: .55 }] }, sleep: { word: "ASLEEP" },
+  rockSkin: { word: "ROCK SKIN", sound: ["block", { rate: .7 }] }, courage: { word: "COURAGE" } };
 async function playSpell(e) {
-  const d = e.d;
+  const d = e.d, lasting = LASTING[e.fx];
   await fx3d.look(d.x, d.y);
-  if (e.fx !== "heal") sfx("hit", { gap: 120 });
-  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [d.x, d.y] });
+  if (lasting) { if (lasting.sound) sfx(...lasting.sound); }
+  else if (e.fx !== "heal") sfx("hit", { gap: 120 });
+  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [d.x, d.y], dread: e.a.k === "m" });
   if (e.resist && e.resist.length) {
     throwDice(e.resist);
     await fxWait(T(1600));
@@ -253,12 +257,14 @@ async function playSpell(e) {
   }
   if (e.fx === "heal") {
     if (e.healed) fxFloat(d.x, d.y, `+${e.healed}`, "#8fe0a0");
+  } else if (lasting && e.took !== false) {
+    fxFloat(d.x, d.y, lasting.word, "#e8dcc0");          // the look that stays comes with releaseSpell
   } else if (e.kill) {
     fxFlash(d.x, d.y, "#ffcf5a"); fxBurst(d);
   } else if (e.dmg) {
     fxFlash(d.x, d.y, "#e0483f"); fxFloat(d.x, d.y, `-${e.dmg}`, "#ff8a80");
   } else {
-    fxFlash(d.x, d.y, "#5fbf73"); fxFloat(d.x, d.y, e.resist ? "RESISTED" : "NO EFFECT", "#8fe0a0");
+    fxFlash(d.x, d.y, "#5fbf73"); fxFloat(d.x, d.y, e.resist || e.took === false ? "RESISTED" : "NO EFFECT", "#8fe0a0");
   }
   releaseSpell(e);                         // the Body marks, the log, and a hero's portrait or fall, now
   await fxWait(T(700));

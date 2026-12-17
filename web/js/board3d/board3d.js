@@ -80,6 +80,7 @@ import { aim, anims, applyAnims, burst, checkFalls, effects, figGroups, flash, f
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
 import { portrait } from "./portraits.js";
 import { isGlowing, present } from "./post.js";
+import { castSpell, endLooks, lookList, startLooks, stepLooks } from "./magic.js";
 import { liveCounts, onFlash, puff, spell, step as stepParticles } from "./particles.js";
 
 // Rebuild what changed: the dungeon when its key changed (or force), the figures always.
@@ -90,7 +91,9 @@ function build(force = true) {
   clear(figures);
   standees.length = 0; modelFigs.length = 0; pickables.length = 0;
   figGroups.clear();
+  startLooks();
   if (S) addFigures();
+  endLooks();
   startGlides();
   buildMarks();
   aimShadows();
@@ -158,6 +161,7 @@ function drawFrame(now) {
     if (warm < 1) wake(60);
   }
   flickerFlames(now, false);                // the flames breathe like the torchlight (it flickers with reduced motion too)
+  if (stepLooks(now)) wake(60);             // what drifts round a figure under a spell (magic.js)
   if (stepParticles(now)) wake(60);         // sparks, embers and spell fire (particles.js) keep the loop going
   if (stepShadows(now)) wake(60);           // torch shadows fading in or out (lights.js)
   const turned = [updateStandees(), updateModels()].some(Boolean);
@@ -226,7 +230,7 @@ const debug = {
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ backend, dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
     reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
-    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), shadows: shadowStats(), buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
+    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), looks: lookList(), shadows: shadowStats(), buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
   target: () => ({ x: +controls.target.x.toFixed(2), z: +controls.target.z.toFixed(2) }),
   screenOf, pickAt, portrait,
   // Slide the camera (no turn, no zoom) so it looks at board point (x, z): the tests click a square there, clear
@@ -273,8 +277,9 @@ const debug = {
 
 // The combat and movement effects, for the page's fx (js/board/fx.js through view3d.js).
 // flash and burst also throw particles (particles.js): sparks on a hit or block, a dust puff for a kill. spell plays
-// a spell's fire or light ({fx, from, at}) and returns the ms until it reaches the target.
-const fx = { aim, float, lunge, move, shake, shot, watch, spell,
+// a spell's fire, light or wind ({fx, from, at, dread}; magic.js has the lasting spells, particles.js the rest) and returns the ms until it reaches the target.
+const fx = { aim, float, lunge, move, shake, shot, watch,
+  spell: r => castSpell(r) || spell(r),
   flash: (x, y, color) => { flash(x, y, color); onFlash(x, y, color); },
   burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 

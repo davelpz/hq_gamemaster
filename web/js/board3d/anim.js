@@ -195,6 +195,8 @@ function float(x, y, text, color) {
   c.width = 256; c.height = 96;
   const g = c.getContext("2d");
   g.font = "800 64px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  const wide = g.measureText(text).width;
+  if (wide > 240) g.font = `800 ${Math.floor(64 * 240 / wide)}px system-ui, sans-serif`;      // "MISSES A TURN": made to fit
   g.lineWidth = 10; g.strokeStyle = "#14100e"; g.strokeText(text, 128, 48); g.fillStyle = color; g.fillText(text, 128, 48);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

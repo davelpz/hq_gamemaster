@@ -64,12 +64,13 @@ def _reveal(state: GameState, rev: int, now: int, card: str, deck: str, hero: st
 
 
 # ---------- The board's animation of a spell (issue #135 step 4) ----------
-# A spell whose card has an ``fx`` (cards.json: "fireball", "fireWrath", "heal") also sends the board an fx event,
-# like an attack: {"type": "spell", "spell", "fx", "a": caster, "d": target as it stood, "dmg" or "healed", "kill"
-# (a monster) or "fell" (a hero), "left", "resist", "line": the "casts" line in the log, after which the board hides
-# the result until the spell lands}. The board plays it after the card is closed: the fire flies,
-# the resist dice are thrown, and only then does the target show its wound, fall or healing (Dave, 14 Dec 2026:
-# the card used to hide the monster falling). The resist roll in ``state.dice`` is marked ``fx`` so the board
+# A spell whose card has an ``fx`` (cards.json: "fireball", "heal", "tempest", "sleep", ...) also sends the board an
+# fx event, like an attack: {"type": "spell", "spell", "fx", "a": caster, "d": target as it stood, "dmg" or "healed", "kill"
+# (a monster) or "fell" (a hero), "left", "resist", "took" (a spell that can be shaken off at once: did it hold?),
+# "line": the "casts" line in the log, after which the board hides the result until the spell lands}. The board plays it
+# after the card is closed: the fire flies, the resist dice are thrown, and only then does the target show its wound,
+# fall, healing or lasting effect (Dave, 14 Dec 2026: the card used to hide the monster falling). The resist roll in
+# ``state.dice`` is marked ``fx`` so the board
 # leaves throwing it to the animation.
 
 def _figure_ref(state: GameState, fig_id: str | None) -> dict[str, Any] | None:
@@ -94,6 +95,8 @@ def _spell_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any]
     for k in ("damage", "healed", "resist"):
         if k in result:
             ev["dmg" if k == "damage" else k] = result[k]
+    if "asleep" in result or "brokenAtOnce" in result:
+        ev["took"] = bool(result.get("asleep", not result.get("brokenAtOnce")))
     now = _figure_ref(state, tgt["id"])
     if tgt["k"] == "m":
         ev["kill"] = now is None
@@ -102,7 +105,7 @@ def _spell_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any]
         ev["fell"] = tgt["alive"] and not (now or {}).get("alive")
         ev["left"] = (now or {}).get("body")
     shown = state.get("dice")
-    if "resist" in ev and shown is not None:
+    if ev.get("resist") and shown is not None:       # no roll (a monster without Mind): the tray keeps its old dice
         shown["fx"] = True
     return ev
 
@@ -379,6 +382,8 @@ def _sleep(c: HeroCast) -> None:
     if has_tag(m["t"], "undead"):
         raise Illegal("Sleep does not work on mummies, zombies or skeletons.")
     roll, broken = fx_.mind_break_roll(m.get("mind", 0))
+    if roll:
+        c.state["dice"] = {"label": f"{monster_name(m)} resists", "red": roll}
     if broken:
         log(c.state, f"{The_monster(m)} shakes off the Sleep spell (rolls {', '.join(map(str, roll))}).", True)
     else:
