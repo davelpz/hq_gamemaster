@@ -72,6 +72,42 @@ def test_lightning_bolt_runs_until_a_wall(rig):
     assert s["heroes"]["dwarf"]["body"] == 5 and s["heroes"]["barbarian"]["body"] == 6
 
 
+def test_a_spell_at_everybody_sends_one_event_with_every_victim(rig):
+    """Issue #146: Firestorm and Lightning Bolt have no single target, so their event lists who was struck, as they
+    stood, with what became of each."""
+    rig(reds=(1,))
+    s = zturn(orc("or9", 4, 17), orc("or8", 4, 16))
+    s["heroes"]["wizard"]["body"] = 2
+    cast_dread_spell(s, QUEST, "or9", "Firestorm", None, FX)
+    (ev,) = s["fx"]["ev"]
+    assert (ev["type"], ev["fx"], ev["a"]["id"]) == ("spell", "firestorm", "or9") and "d" not in ev and "path" not in ev
+    hits = {h["d"]["id"]: h for h in ev["hits"]}
+    assert set(hits) == {"barbarian", "dwarf", "elf", "wizard", "or8"} and all(h["resist"] == [1, 1] for h in hits.values())
+    assert hits["or8"]["kill"] and (hits["or8"]["d"]["x"], hits["or8"]["d"]["y"]) == (4, 16)      # gone from the state
+    assert hits["wizard"]["fell"] and hits["wizard"]["left"] == 0
+    assert not hits["barbarian"]["fell"] and hits["barbarian"]["dmg"] == 3 and "body" not in hits["barbarian"]["d"]
+    assert ev["line"] in [e["m"] for e in s["log"]]
+    # Inside zargon_turn it joins the turn's events, in order.
+    s = zturn(orc("or9", 4, 17))
+    rz.zargon_turn(s, QUEST, [{"monster": "or9", "to": [3, 15], "cast": {"spell": "Firestorm"}}], "", FX)
+    assert [e["type"] for e in s["fx"]["ev"]] == ["move", "spell"]
+
+
+def test_a_bolts_path_is_sent_only_as_far_as_the_heroes_have_explored(rig):
+    """Issue #146: where a bolt stops shows where a wall is, so the board gets the explored part of its path only. Claude,
+    who has the map, gets all of it."""
+    s = zturn(orc("or9", 4, 14))
+    cast_dread_spell(s, QUEST, "or9", "Lightning Bolt", None, FX, direction="W")
+    (ev,) = s["fx"]["ev"]
+    assert ev["fx"] == "lightning" and ev["path"] == [[3, 14], [2, 14], [1, 14]]
+    assert [h["dmg"] for h in ev["hits"]] == [2, 2] and "resist" not in ev["hits"][0]
+    s = zturn(orc("or9", 3, 16))
+    s["doors"]["H:3:18"] = "open"                                 # the bolt leaves the room; nobody has looked out yet
+    out = cast_dread_spell(s, QUEST, "or9", "Lightning Bolt", None, FX, direction="S")
+    assert out["path"][:2] == [[3, 17], [3, 18]]
+    assert s["fx"]["ev"][0]["path"] == [[3, 17]]
+
+
 def test_dread_spells_that_need_a_ruling_change_nothing(rig):
     s = zturn(orc("or9", 4, 17))
     for spell in ("Escape", "Summon Specters"):           # Quest 1 has no escapeTo; no Specter card yet

@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import takewhile
 from typing import Any
 
 from .. import cards, dice
@@ -47,7 +48,7 @@ from . import effects as fx_
 from .combat import hero_weapons
 from .figures import The, can_see, free_squares_around, label, mref, occupied, the
 from .geometry import edge_blocks
-from .reveal import QUEST_MONSTER_FIELDS, log, open_door_reveal, visible_corridor
+from .reveal import QUEST_MONSTER_FIELDS, explored, log, open_door_reveal, visible_corridor
 from .schema import GameState, Hero, Monster, Quest
 from .turns import end_turn, finish_action
 
@@ -70,8 +71,10 @@ def _reveal(state: GameState, rev: int, now: int, card: str, deck: str, hero: st
 # "line": the "casts" line in the log, after which the board hides the result until the spell lands}. The board plays it
 # after the card is closed: the fire flies, the resist dice are thrown, and only then does the target show its wound,
 # fall, healing or lasting effect (Dave, 14 Dec 2026: the card used to hide the monster falling). The resist roll in
-# ``state.dice`` is marked ``fx`` so the board
-# leaves throwing it to the animation.
+# ``state.dice`` is marked ``fx`` so the board leaves throwing it to the animation.
+# A spell at everybody in its way (Firestorm, Lightning Bolt; issue #146) has no "d" but "hits": one entry for each
+# figure struck, in the order the rules struck them: {"d", "dmg", "kill" or "fell", "left", "resist"}; a bolt also has
+# its "path".
 
 def _figure_ref(state: GameState, fig_id: str | None) -> dict[str, Any] | None:
     """A hero or monster as the board's fx events name it, with its Body and life now; None if not on the
@@ -97,16 +100,38 @@ def _spell_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any]
             ev["dmg" if k == "damage" else k] = result[k]
     if "asleep" in result or "brokenAtOnce" in result:
         ev["took"] = bool(result.get("asleep", not result.get("brokenAtOnce")))
-    now = _figure_ref(state, tgt["id"])
-    if tgt["k"] == "m":
-        ev["kill"] = now is None
-        ev["left"] = now["body"] if now else 0
-    else:
-        ev["fell"] = tgt["alive"] and not (now or {}).get("alive")
-        ev["left"] = (now or {}).get("body")
+    ev |= _left_standing(state, tgt)
     shown = state.get("dice")
     if ev.get("resist") and shown is not None:       # no roll (a monster without Mind): the tray keeps its old dice
         shown["fx"] = True
+    return ev
+
+
+def _left_standing(state: GameState, tgt: dict[str, Any]) -> dict[str, Any]:
+    """What became of a figure (``tgt``: as it stood before the spell): "kill" for a monster or "fell" for a hero, and
+    the Body it has "left"."""
+    now = _figure_ref(state, tgt["id"])
+    if tgt["k"] == "m":
+        return {"kill": now is None, "left": now["body"] if now else 0}
+    return {"fell": tgt["alive"] and not (now or {}).get("alive"), "left": (now or {}).get("body")}
+
+
+def _area_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any], stood: dict[str, dict[str, Any]],
+                result: dict[str, Any], line: str) -> dict[str, Any]:
+    """The fx event of a spell that strikes everybody in its way. ``stood``: every figure as it was before the spell;
+    ``result["victims"]``: the handler's list. A bolt's path goes to the board only as far as the heroes have explored:
+    where it ends beyond that would tell them of a wall they have not seen."""
+    keep = ("k", "id", "t", "name", "x", "y")
+    hits = []
+    for v in result["victims"]:
+        tgt = stood[v.get("hero") or v["monster"]]
+        hit = {"d": {k: tgt[k] for k in keep if k in tgt}, "dmg": v["damage"]} | _left_standing(state, tgt)
+        hits.append(hit | ({"resist": v["resist"]} if "resist" in v else {}))
+    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line,
+                          "a": {k: src[k] for k in keep if k in src}, "hits": hits}
+    if "path" in result:
+        known = explored(state)
+        ev["path"] = list(takewhile(lambda sq: known is None or cell_key(*sq) in known, result["path"]))
     return ev
 
 
@@ -483,6 +508,7 @@ def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, ta
                   caption=f"{monster_name(m)} casts {spell}", result={"spell": spell, "caster": caster})
     fx_name = cards.fx_of(spell, "dreadSpells")
     src, tgt = _figure_ref(state, caster), _figure_ref(state, target)
+    stood = {i: ref for i in [*state["heroes"], *(state.get("monsters") or {})] if (ref := _figure_ref(state, i))}
     mark = _log_mark(state)
     early = handler(c)
     if early is not None:
@@ -492,8 +518,10 @@ def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, ta
     if caster in (state.get("monsters") or {}):
         state["monsters"][caster]["castRound"] = state.get("round")
     _reveal(state, fx_rev(fx), fx["ts"], spell, "dreadSpells", None, c.caption)
-    if fx_name and src and tgt:
-        ev = _spell_event(state, spell, fx_name, src, tgt, c.result, f"{c.caption}.")
+    if fx_name and src and (tgt or "victims" in c.result):
+        line = f"{c.caption}."
+        ev = (_area_event(state, spell, fx_name, src, stood, c.result, line) if "victims" in c.result or not tgt
+              else _spell_event(state, spell, fx_name, src, tgt, c.result, line))
         if in_turn:
             c.result["fxEvent"] = ev         # zargon_turn puts it among the turn's events, in order
         else:

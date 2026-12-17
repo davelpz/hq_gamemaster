@@ -1255,6 +1255,48 @@ def test_a_heros_lasting_spell_waits_for_its_animation(page, live_server):
     expect(chip).to_have_count(1)
 
 
+def test_a_firestorm_burns_before_it_shows_whom_it_hurt(page, live_server, rig):
+    """Issue #146: a spell at everybody in the room. Nobody's wound shows while the card is up; then the fire, and the
+    heroes' dice one after the other, each wound with its own roll."""
+    expect = sync_api.expect
+    rig(reds=(1,))                                                  # nobody saves: 3 damage each
+    go_3d(page)
+    url = live_server.mcp_url
+    assert mcp_call(url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]       # wm1, the caster
+    assert mcp_call(url, "place_monster", {"type": "goblin", "at": [4, 16]})["ok"]    # wm2, burned too
+    mcp_merge(url, {"phase": "zargon", "active": None})
+    page.evaluate("""import('/js/board3d/board3d.js').then(m => { const play = m.fx.spell; window.played = [];
+        m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms }); return ms; }; })""")
+    shown = ("import('/js/board/core.js').then(m => { const s = m.shownState(); "
+             "return [s.heroes.barbarian.body, s.heroes.wizard.body, 'wm2' in s.monsters]; })")
+    before = page.evaluate(shown)
+    out = mcp_call(url, "cast_spell", {"caster": "wm1", "spell": "Firestorm"})
+    assert out["ok"], out
+    expect(page.locator("#cardView")).to_be_visible()
+    page.wait_for_function("!('wm2' in S.monsters)")
+    page.wait_for_timeout(500)
+    assert page.evaluate(shown) == before and before[2] and page.evaluate("window.played") == []
+    dismiss_card(page, "Firestorm")
+    page.wait_for_function("window.played.length === 1")
+    cast = page.evaluate("window.played[0]")
+    assert cast["fx"] == "firestorm" and cast["from"] == [4, 17] and cast["ms"] > 0 and cast["hold"] > 0, cast
+    page.wait_for_function("b3d.stats().particles.glow > 0")
+    page.wait_for_function(f"{shown}.then(s => !s[2])")                  # the goblin burns with the fire ...
+    assert page.evaluate(shown)[1] == before[1]                          # ... and the last hero has not rolled yet
+    page.wait_for_function(f"{shown}.then(s => s[0] === {before[0] - 3} && s[1] === {before[1] - 3})")
+    expect(page.locator("#log")).to_contain_text("Firestorm (rolls 1, 1)")
+
+
+def test_a_lightning_bolt_is_drawn_and_goes_out(page, live_server):
+    """Issue #146: the bolt is drawn along its path and nothing of it stays; one into the wall beside the caster draws no
+    bolt."""
+    go_3d(page)
+    cast = "import('/js/board3d/board3d.js').then(m => m.fx.spell({fx: 'lightning', from: [4, 14], at: [4, 14], path: %s}))"
+    assert page.evaluate(cast % "[]") > 0 and page.evaluate("b3d.stats().effects") == 0
+    assert page.evaluate(cast % "[[3, 14], [2, 14], [1, 14]]") > 0 and page.evaluate("b3d.stats().effects") == 1
+    page.wait_for_function("b3d.stats().effects === 0 && b3d.stats().particles.light === 0")
+
+
 def test_spell_fire_is_as_dense_on_a_fast_screen(page, live_server):
     """The fire was emitted per frame, so a 144 Hz screen drew more than twice what a 60 Hz one did (15 Dec 2026).
     Here the particles are stepped by hand, half a second of Fire of Wrath at each rate."""

@@ -285,6 +285,14 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     coated materials kept per material (`coat`), so a step does not rebuild shaders; light graphics and reduced motion draw
     the looks without the drifting mist, dust and glints. Another lasting spell is a `SURFACE`, a `DRIFT` or both, a line in
     `kindsOf`, and its cast effect in `CASTS`. `b3d.stats().looks` lists them.
+  - Spells at everybody in their way (issue #146, `storm.js`): Firestorm and Lightning Bolt. Their "spell" event has no target
+    but `hits`, one entry per figure struck (`spells._area_event`), and a bolt's `path`, cut off at the first square the heroes
+    have not explored (where it stops would show a wall they have not seen). `fx.js` `playAreaSpell` plays the fire or bolt,
+    shows the monsters' fate together, then throws each hero's resist dice in turn under the hero's name; the room burns on
+    until the last of them (`hold`), and the log waits for all of it. Firestorm on the graphics card is `STORM` in `gpufire.js`:
+    85,000 particles that are born again as they die (`loop`), so the fire can last as long as it must. The bolt is two instanced
+    meshes of thin rods bent anew every 70 ms (one fading shape with reduced motion); its light gives two strokes, no
+    faster flashing.
   - Renderer (issue #135 step 6, `js/renderer.js`): WebGPU or WebGL 2, chosen on the Settings screen (Auto, WebGPU,
     WebGL 2) and kept per browser (`hq.renderer`). Auto takes WebGPU when the browser offers it on a real graphics card,
     else WebGL 2; three.js falls back by itself when WebGPU is asked for and missing. The renderer is made once, so a

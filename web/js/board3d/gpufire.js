@@ -11,7 +11,7 @@
 // additive flames pile up to white, and Dave wants spell fire orange red (15 Dec 2026). Painted, a thick column
 // settles on the flames' own colour however many there are.
 //
-// What it owns: the clouds and how Fire of Wrath and Ball of Flame look on the card. What it does not own: when a
+// What it owns: the clouds and how Fire of Wrath, Ball of Flame and Firestorm look on the card. What it does not own: when a
 // spell plays, how long until it lands and the light it throws on the room (particles.js), or the frame loop (board3d.js, through particles.js step).
 
 import * as THREE from "three";
@@ -22,7 +22,9 @@ import { backend, opt, renderer, scene } from "./core.js";
 // The clouds of each spell. Lengths are in squares, times in seconds; a pair is [least, most], picked per particle.
 // when they are born: over `dur`, from `delay` on, counted from the start or, with `after`, from the ball's landing;
 //   or, with `path`, all along the ball's flight, where the ball is at that moment.
-// where: a `ring` round the square's centre at height y, or a `ball` of that radius round the place.
+//   With `loop` (seconds, or Infinity) every particle is born again and again as it dies, for as long as the fire burns
+//   (the flight), but no longer than `loop`: a fire of any length with a steady number of flames.
+// where: `room`: anywhere on the floor of the room, at height y; a `ring` round the square's centre at height y, or a `ball` of that radius round the place.
 // how they move: rise: upward speed at birth; burst: speed away from the middle of the ball; carry: how much of the
 //   flying ball's own speed they keep (1: they fly with it, and go out when it lands); lift: upward pull; drag: how fast
 //   they slow; swirl: sideways pull round the column; pinch: pull towards its middle (flames narrow to a tip); gust,
@@ -55,21 +57,39 @@ const BALL = [
   { count: 9000, after: true, delay: .12, dur: BURN, life: [.8, 1.6], ball: [0, .4], rise: [.4, 1], burst: [.1, .7], carry: 0, lift: .4,
     drag: 1.2, swirl: 0, pinch: 0, gust: 2.6, grain: 1.3, size: [.16, .55], tall: 1, colours: SOOT, alpha: .06, order: 4 },
 ];
+// Firestorm (issue #146): the whole floor of a room. It roars up, then burns lower until the last victim has rolled.
+const STORM = [
+  { count: 46000, loop: 1.9, life: [.4, 1], room: true, y: [.02, .12], rise: [1.1, 3], lift: 2.4, drag: 1, swirl: 0, pinch: 0, gust: 11, grain: 1.9,
+    size: [.14, .04], tall: 2, colours: EMBER, alpha: .17, order: 5 },
+  { count: 34000, loop: Infinity, life: [.3, .75], room: true, y: [.02, .08], rise: [.5, 1.5], lift: 1.8, drag: 1.2, swirl: 0, pinch: 0, gust: 8, grain: 2.2,
+    size: [.12, .03], tall: 1.8, colours: EMBER, alpha: .27, order: 5 },
+  { count: 5000, loop: Infinity, life: [1, 2], room: true, y: [.8, 1.5], rise: [.4, .9], lift: .3, drag: .8, swirl: 0, pinch: 0, gust: 2.4, grain: 1,
+    size: [.25, .8], tall: 1, colours: SOOT, alpha: .05, order: 4 },
+];
 // How long a spell's last particle outlives its landing (or its start, for the column).
-const lasting = set => Math.max(...set.map(c => (c.path ? 0 : c.delay + c.dur) + c.life[1]));
-const WRATH_SECONDS = lasting(WRATH), BLAST_SECONDS = lasting(BALL);
+const lasting = set => Math.max(...set.map(c => (c.path || c.loop ? 0 : c.delay + c.dur) + c.life[1]));
+const WRATH_SECONDS = lasting(WRATH), BLAST_SECONDS = lasting(BALL), STORM_AFTER = lasting(STORM);
 
 // Build one cloud of a fire from its settings: {kernel: the compute shader, sprite}. u: the fire's uniforms.
 function makeCloud(c, u) {
   const pos = instancedArray(c.count, "vec4"), vel = instancedArray(c.count, "vec4");   // vec4: no padding to get wrong
   // A steady random number from 0 to 1 for this particle; k picks which one.
-  const rand = k => hash(instanceIndex.add(uint(k * 100003)).add(u.seed));
+  const steady = k => hash(instanceIndex.add(uint(k * 100003)).add(u.seed));
+  const life = mix(float(c.life[0]), float(c.life[1]), steady(2));
+  // loop: which of its lives this is (0 for the first), so each one starts somewhere else. Its first begins within one
+  // life of the start, so the fire is up at once.
+  const first = steady(1).mul(life), turn = c.loop ? u.clock.sub(first).div(life).floor().max(0) : null;
+  const rand = c.loop ? k => hash(instanceIndex.add(uint(k * 100003)).add(u.seed).add(uint(turn).mul(uint(7919)))) : steady;
   const between = (k, [lo, hi]) => mix(float(lo), float(hi), rand(k));
-  const born = c.path ? rand(1).mul(u.flight) : rand(1).mul(c.dur).add(c.delay).add(c.after ? u.flight : 0);
-  const life = between(2, c.life), flying = u.to.sub(u.from).div(u.flight);
+  const born = c.loop ? first.add(turn.mul(life)) : c.path ? rand(1).mul(u.flight) : rand(1).mul(c.dur).add(c.delay).add(c.after ? u.flight : 0);
+  const flying = u.to.sub(u.from).div(u.flight);
 
   // Where a particle starts and how fast, at its own moment of birth.
   function birth() {
+    if (c.room) {
+      const spot = vec3(rand(3).sub(.5).mul(u.size.x), between(6, c.y), rand(4).sub(.5).mul(u.size.y));
+      return { p: u.to.add(spot), v: vec3(0, between(5, c.rise), 0) };
+    }
     const a = rand(3).mul(Math.PI * 2), r = between(4, c.ring || c.ball), up = vec3(0, between(5, c.rise), 0);
     if (c.ring) return { p: u.to.add(vec3(cos(a).mul(r), between(6, c.y), sin(a).mul(r))), v: up };
     const high = rand(6).mul(2).sub(1), flat = sqrt(float(1).sub(high.mul(high)));          // even over a sphere
@@ -101,6 +121,7 @@ function makeCloud(c, u) {
   // t: how far through its life, 0 to 1. Unborn and dead particles are drawn with no size, which costs nothing.
   const t = u.clock.sub(born).div(life);
   let alive = t.greaterThanEqual(0).and(t.lessThan(1));
+  if (c.loop) alive = alive.and(born.lessThan(c.loop === Infinity ? u.flight : u.flight.min(c.loop)));      // no new flames after that
   if (c.carry === 1) alive = alive.and(u.clock.lessThan(u.flight));     // the ball itself is gone once it bursts
   const s = mix(float(c.size[0]), float(c.size[1]), t).mul(mix(.7, 1.3, rand(7)));
   mat.positionNode = pos.toAttribute().xyz;
@@ -128,7 +149,7 @@ function makeCloud(c, u) {
 // of each kind burns at a time (a second cast of the same spell moves it), but the two kinds can burn together.
 function makeFire(set) {
   const u = { from: uniform(new THREE.Vector3()), to: uniform(new THREE.Vector3()), flight: uniform(1),
-    clock: uniform(0), before: uniform(-1), seed: uniform(0, "uint") };
+    clock: uniform(0), before: uniform(-1), seed: uniform(0, "uint"), size: uniform(new THREE.Vector2(1, 1)) };
   return { u, clouds: set.map(c => makeCloud(c, u)), count: set.reduce((n, c) => n + c.count, 0), time: 0, end: 0 };
 }
 let fires = null, broken = false;          // made at the first full-graphics frame; broken: the card refused, so the CPU fire plays
@@ -144,19 +165,20 @@ function simulate(f) {
 // Build the shaders ahead of the first spell: the first cast used to freeze the picture for a quarter of a second.
 // Runs and draws every cloud once with all its particles already dead, so nothing shows.
 function warmUp() {
-  fires = { wrath: makeFire(WRATH), ball: makeFire(BALL) };
+  fires = { wrath: makeFire(WRATH), ball: makeFire(BALL), storm: makeFire(STORM) };
   for (const f of Object.values(fires)) {
     f.u.clock.value = f.u.before.value = 1000;
     show(f, true);
     simulate(f);
   }
 }
-function light(name, from, to, flight, seconds) {
+function light(name, from, to, flight, seconds, size = null) {
   if (!gpuFire()) return false;
   if (!fires) warmUp();
   if (broken) return false;
   const f = fires[name], u = f.u;
   u.from.value.copy(from); u.to.value.copy(to); u.flight.value = flight;
+  if (size) u.size.value.copy(size);
   u.seed.value = Math.floor(Math.random() * 1e6);
   f.time = u.clock.value = 0;
   u.before.value = -1;
@@ -170,6 +192,8 @@ function light(name, from, to, flight, seconds) {
 const column = foot => light("wrath", foot, foot, 1, WRATH_SECONDS);
 // Ball of Flame: from one point to another in `flight` seconds, along headAt, then the blast.
 const fireBall = (from, to, flight) => light("ball", from, to, flight, flight + BLAST_SECONDS);
+// Firestorm: the floor of a room, its middle at `middle` and its size (a Vector2) in squares, for `seconds`.
+const roomFire = (middle, size, seconds) => light("storm", middle, middle, seconds, seconds + STORM_AFTER, size);
 // Where the ball is, t of the way along (0 to 1); birth() above computes the same on the card.
 const ARC = .35;
 function headAt(from, to, t, out) { out.lerpVectors(from, to, t).y += Math.sin(t * Math.PI) * ARC; return out; }
@@ -192,4 +216,4 @@ function stepFire(dt) {
 // For b3d.stats(): how many particles the card is moving now.
 const gpuCount = () => (fires ? Object.values(fires).reduce((n, f) => n + (f.time < f.end ? f.count : 0), 0) : 0);
 
-export { BLAST_SECONDS, BURN, column, fireBall, gpuCount, headAt, stepFire, WRATH_SECONDS };
+export { BLAST_SECONDS, BURN, column, fireBall, gpuCount, headAt, roomFire, stepFire, WRATH_SECONDS };

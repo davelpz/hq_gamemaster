@@ -55,14 +55,23 @@ function releaseHero(id) {
 }
 // A spell's result waits for its fire or light: the target monster's Body, the log lines after the cast, and the
 // tray's resist roll (core.js ui). playSpell shows each when its moment comes; letGo drops whatever is left.
+// struck: who an event strikes, each {d, dmg, kill, fell, resist, ...}: the event itself, or its `hits` for a spell at
+// everybody in its way (Firestorm, Lightning Bolt).
+const struck = e => e.hits ? (e.type === "spell" ? e.hits : [e]) : e.d ? [e] : [];
 function holdSpell(e) {
-  const m = e.d && e.d.k === "m" && beforeMonsters[e.d.id];
-  if (m && !(e.d.id in ui.heldMonsters)) ui.heldMonsters[e.d.id] = m;
+  for (const { d } of struck(e)) {
+    const m = d.k === "m" && beforeMonsters[d.id];
+    if (m && !(d.id in ui.heldMonsters)) ui.heldMonsters[d.id] = { ...m, x: d.x, y: d.y };     // it may have moved first
+  }
   if (e.line) ui.heldLog.push(e.line);
   if (e.resist) ui.heldDice = true;
 }
+function releaseFigure(d) {
+  if (d.k === "h") delete ui.heldHeroes[d.id]; else delete ui.heldMonsters[d.id];
+  requestRender();
+}
 function releaseSpell(e) {
-  if (e.d.k === "h") delete ui.heldHeroes[e.d.id]; else delete ui.heldMonsters[e.d.id];
+  for (const { d } of struck(e)) releaseFigure(d);
   const i = ui.heldLog.indexOf(e.line);
   if (i >= 0) ui.heldLog.splice(i, 1);
   requestRender();
@@ -79,10 +88,10 @@ function checkFx() {
   const evs = (f.ev || []).map(e => ({ ...e, fxId: f.id }));
   for (const e of evs) {
     if (e.type === "move" && e.a) held.moves[e.a.id] = [e.a.x, e.a.y];
-    if ((e.type === "attack" || e.type === "spell") && e.kill && e.d) held.ghosts[e.d.id] = e.d;
+    if (e.type === "attack" || e.type === "spell") for (const h of struck(e)) if (h.kill && h.d) held.ghosts[h.d.id] = h.d;
     // A spell's target hero (wounded, felled or healed): drawn as they were until the spell lands (playSpell).
-    if (e.type === "spell" && e.d && e.d.k === "h" && before && before[e.d.id] && !(e.d.id in ui.heldHeroes))
-      ui.heldHeroes[e.d.id] = before[e.d.id];
+    if (e.type === "spell") for (const { d } of struck(e)) if (d.k === "h" && before && before[d.id] && !(d.id in ui.heldHeroes))
+      ui.heldHeroes[d.id] = before[d.id];
     if (e.type === "spell") holdSpell(e);
     // A hero's Defend roll: hold them as they were before this update until its result shows (releaseHero).
     if (e.type === "defend" && e.d && e.d.k === "h" && before && before[e.d.id] && !(e.d.id in ui.heldHeroes))
@@ -243,7 +252,35 @@ function fxLunge(a, d) {
 // What a spell that does no damage says over its target when it holds, with the sound of it (issue #146).
 const LASTING = { tempest: { word: "MISSES A TURN", sound: ["swing", { rate: .55 }] }, sleep: { word: "ASLEEP" },
   rockSkin: { word: "ROCK SKIN", sound: ["block", { rate: .7 }] }, courage: { word: "COURAGE" } };
+// What one figure shows when the spell is done with it: slain, hurt or unharmed.
+function showHit({ d, dmg, kill, resist, took }) {
+  if (kill) { fxFlash(d.x, d.y, "#ffcf5a"); fxBurst(d); }
+  else if (dmg) { fxFlash(d.x, d.y, "#e0483f"); fxFloat(d.x, d.y, `-${dmg}`, "#ff8a80"); }
+  else { fxFlash(d.x, d.y, "#5fbf73"); fxFloat(d.x, d.y, resist || took === false ? "RESISTED" : "NO EFFECT", "#8fe0a0"); }
+}
+// A spell at everybody in its way (Firestorm, Lightning Bolt; issue #146): the fire or the bolt first, then what it did.
+// With resist rolls (Firestorm) the monsters burn together, then each hero's dice are thrown in turn, under their name;
+// the room goes on burning until the last of them (hold). Without (Lightning Bolt) everybody is struck at once.
+const HERO_ROLL = 2300;                    // ms for one hero: the dice (as playSpell) and a look at the result
+async function playAreaSpell(e) {
+  const rolls = e.hits.filter(h => h.d.k === "h" && h.resist), atOnce = e.hits.filter(h => !rolls.includes(h));
+  await fx3d.look(e.a.x, e.a.y);
+  sfx(e.fx === "lightning" ? "shot" : "hit", { gap: 120 });
+  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [e.a.x, e.a.y], path: e.path, hold: T(HERO_ROLL) * rolls.length });
+  for (const h of atOnce) { showHit(h); releaseFigure(h.d); }
+  if (atOnce.length) await fxWait(T(700));
+  for (const h of rolls) {
+    fxFloat(h.d.x, h.d.y, fxWho(h.d).label.toUpperCase(), "#e8dcc0");       // whose dice these are
+    throwDice(h.resist);
+    await fxWait(T(1600));
+    showHit(h);
+    releaseFigure(h.d);
+    await fxWait(T(HERO_ROLL - 1600));
+  }
+  releaseSpell(e);                         // the log, now that everybody has rolled
+}
 async function playSpell(e) {
+  if (e.hits) return playAreaSpell(e);
   const d = e.d, lasting = LASTING[e.fx];
   await fx3d.look(d.x, d.y);
   if (lasting) { if (lasting.sound) sfx(...lasting.sound); }
@@ -259,13 +296,7 @@ async function playSpell(e) {
     if (e.healed) fxFloat(d.x, d.y, `+${e.healed}`, "#8fe0a0");
   } else if (lasting && e.took !== false) {
     fxFloat(d.x, d.y, lasting.word, "#e8dcc0");          // the look that stays comes with releaseSpell
-  } else if (e.kill) {
-    fxFlash(d.x, d.y, "#ffcf5a"); fxBurst(d);
-  } else if (e.dmg) {
-    fxFlash(d.x, d.y, "#e0483f"); fxFloat(d.x, d.y, `-${e.dmg}`, "#ff8a80");
-  } else {
-    fxFlash(d.x, d.y, "#5fbf73"); fxFloat(d.x, d.y, e.resist || e.took === false ? "RESISTED" : "NO EFFECT", "#8fe0a0");
-  }
+  } else showHit(e);
   releaseSpell(e);                         // the Body marks, the log, and a hero's portrait or fall, now
   await fxWait(T(700));
 }
