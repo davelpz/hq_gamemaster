@@ -180,6 +180,9 @@ def _flee(turn: TurnInPlay, mid: str, m: Monster) -> list[Any] | None:
         return None
     out = cast_dread_spell(state, quest, mid, spell, None, turn.fx, in_turn=True)
     moved: list[Any] | None = out.pop("questMonsters", None)     # None: no free square to flee to, nothing changed
+    ev = out.pop("fxEvent", None)                                # the board's smoke, in its place in the turn
+    if ev:
+        turn.events.append(ev)
     if moved is not None:
         turn.results.append({"monster": mid, "cast": out})
     return moved

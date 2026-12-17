@@ -146,6 +146,7 @@ def test_a_wounded_spellcaster_escapes_and_the_quest_map_gets_it_back():
     assert "balur" not in s["monsters"]
     back = next(m for m in out["questMonsters"] if m["id"] == "balur")
     assert [back["x"], back["y"]] == q["escapeTo"] and back["body"] == 2
+    assert [e["fx"] for e in s["fx"]["ev"]] == ["escape"]                   # the board's smoke (issue #146)
 
 
 def test_a_cornered_spellcaster_escapes_before_it_is_hurt():

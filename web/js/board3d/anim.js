@@ -55,7 +55,7 @@ function startGlides() {
     const to = [g.userData.base.x, g.userData.base.z], from = lastPos.get(key);
     lastPos.set(key, to);
     const a = anims.get(key);
-    if (a && (a.kind === "route" || a.kind === "fall" || a.kind === "rise") && now - a.t0 < a.dur) continue;
+    if (a && (a.kind === "route" || a.kind === "fall" || a.kind === "rise" || a.kind === "emerge" || a.kind === "sink") && now - a.t0 < a.dur) continue;
     if (!from || reducedMotion() || Math.hypot(to[0] - from[0], to[1] - from[1]) < .01) continue;
     const at = a && now - a.t0 < a.dur && a.pts ? animPoint(a, now) : null;
     const start = at ? [at.x, at.z] : from;
@@ -105,6 +105,11 @@ function applyAnims(now) {
       const e = Math.min(1, k * 1.6);
       g.rotation.x = -Math.PI / 2 * e * e;                       // tips over, faster as it goes
       g.position.set(base.x, -.05 * e, base.z);
+    } else if (a.kind === "emerge") {
+      g.position.set(base.x, -DEEP * (1 - k) * (1 - k), base.z);
+    } else if (a.kind === "sink") {                              // the smoke gathers first; then it stays down until it is taken away
+      const e = Math.min(1, Math.max(0, (k - .3) / .42));
+      g.position.set(base.x, -DEEP * e * e, base.z);
     } else if (a.kind === "rise") {
       g.rotation.x = -Math.PI / 2 * (1 - k) * (1 - k);
     } else {
@@ -138,6 +143,17 @@ function aim(a, d) {
     wake();
   }
 }
+// A summoned monster climbs out of the floor, or one that escapes sinks into it (smoke.js has the smoke round it).
+// emerge may be called just before the monster's first build; sink lasts longer than the fall itself (dur * .72), so
+// the figure is still down when the board takes it away.
+const DEEP = 1.7;                            // far enough for the tallest figure and the name over it
+function climb(kind, key, dur) {
+  if (reducedMotion()) return;
+  anims.set(key, { kind, t0: performance.now(), dur });
+  wake();
+}
+const rise = w => climb("emerge", refKey(w), 1100);
+const sink = (id, dur) => climb("sink", "m:" + id, dur);
 const refKey = w => (w.k === "h" ? "h:" : w.k === "a" ? "a:" : "m:") + w.id;
 // The attacker steps toward the defender and back (a shot or a throw has no lunge: see shot).
 function lunge(a, d) {
@@ -239,4 +255,4 @@ function move(e) {
   return dur;
 }
 
-export { aim, anims, applyAnims, burst, checkFalls, effect, effects, figGroups, flash, float, lunge, move, shot, startGlides, toppling, track };
+export { aim, anims, applyAnims, burst, checkFalls, effect, effects, figGroups, flash, float, lunge, move, rise, shot, sink, startGlides, toppling, track };

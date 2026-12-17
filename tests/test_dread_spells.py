@@ -108,6 +108,34 @@ def test_a_bolts_path_is_sent_only_as_far_as_the_heroes_have_explored(rig):
     assert s["fx"]["ev"][0]["path"] == [[3, 17]]
 
 
+def test_a_summoning_tells_the_board_who_came_and_where(rig):
+    """Issue #146: the board keeps the new monsters out of sight until their smoke rises, so the event names them."""
+    rig(reds=(1,))
+    s = zturn(orc("or9", 4, 17))
+    out = cast_dread_spell(s, QUEST, "or9", "Summon Undead", None, FX)
+    (ev,) = s["fx"]["ev"]
+    assert (ev["type"], ev["fx"], ev["a"]["id"], ev["roll"]) == ("spell", "summonUndead", "or9", [1]) and "d" not in ev
+    assert [d["id"] for d in ev["placed"]] == out["placed"] and len(out["placed"]) == 4
+    assert all((s["monsters"][d["id"]]["x"], s["monsters"][d["id"]]["y"]) == (d["x"], d["y"]) for d in ev["placed"])
+    assert s["dice"]["fx"] is True and ev["line"] in [e["m"] for e in s["log"]]
+
+
+@pytest.mark.parametrize("room_open", [False, True])
+def test_the_escape_event_never_says_where_the_caster_went(rig, room_open):
+    """Issue #146: an fx event goes to every browser, and where Escape leads is Zargon's secret."""
+    quest = dict(QUEST, escapeTo=[12, 9])
+    s = zturn(orc("or9", 4, 17))
+    if room_open:
+        s.setdefault("rooms", {})["K"] = True
+    out = cast_dread_spell(s, quest, "or9", "Escape", None, FX)
+    assert out["to"] == [12, 9]                                              # Claude is told
+    (ev,) = s["fx"]["ev"]
+    assert set(ev) == {"type", "spell", "fx", "line", "a"} and ev["fx"] == "escape"
+    assert (ev["a"]["x"], ev["a"]["y"]) == (4, 17)
+    if not room_open:
+        assert "or9" not in s["monsters"] and "escapeTo" not in str(s) and "[12, 9]" not in str(s["fx"])
+
+
 def test_dread_spells_that_need_a_ruling_change_nothing(rig):
     s = zturn(orc("or9", 4, 17))
     for spell in ("Escape", "Summon Specters"):           # Quest 1 has no escapeTo; no Specter card yet

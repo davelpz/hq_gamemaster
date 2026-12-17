@@ -63,8 +63,11 @@ function holdSpell(e) {
     const m = d.k === "m" && beforeMonsters[d.id];
     if (m && !(d.id in ui.heldMonsters)) ui.heldMonsters[d.id] = { ...m, x: d.x, y: d.y };     // it may have moved first
   }
+  // A summoned monster is not there until its smoke rises; the caster of Escape still is, until its own has.
+  for (const d of e.placed || []) ui.heldMonsters[d.id] = null;
+  if (e.fx === "escape" && beforeMonsters[e.a.id]) ui.heldMonsters[e.a.id] = { ...beforeMonsters[e.a.id], x: e.a.x, y: e.a.y };
   if (e.line) ui.heldLog.push(e.line);
-  if (e.resist) ui.heldDice = true;
+  if (e.resist || e.roll) ui.heldDice = true;
 }
 function releaseFigure(d) {
   if (d.k === "h") delete ui.heldHeroes[d.id]; else delete ui.heldMonsters[d.id];
@@ -279,8 +282,46 @@ async function playAreaSpell(e) {
   }
   releaseSpell(e);                         // the log, now that everybody has rolled
 }
+// The tray shows the last roll only: another cast still to play keeps its own roll hidden.
+function showTray() { if (!fxQ.some(q => q.type === "spell" && (q.resist || q.roll))) ui.heldDice = false; }
+// A summoning (issue #146): the die that says who comes, then smoke on each square, one after the other, and the
+// monsters climb out of it.
+const SUMMON_GAP = 220;                    // ms between one monster and the next
+async function playSummon(e) {
+  await fx3d.look(e.a.x, e.a.y);
+  throwDice(e.roll);
+  await fxWait(T(2100));                   // longer than a resist roll: the die must be gone before the smoke starts
+  showTray();
+  sfx("swing", { rate: .45 });
+  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [e.a.x, e.a.y], squares: e.placed.map(d => [d.x, d.y]), gap: SUMMON_GAP });
+  for (const d of e.placed) { fx3d.rise(d); releaseFigure(d); await fxWait(SUMMON_GAP); }
+  releaseSpell(e);
+  await fxWait(T(1000));
+}
+// Escape: the caster sinks away in black smoke. The event does not say where to, and neither does anything here. Only
+// when the caster is in game/state again (it fled to a room that is open already, for all to see) does it rise there.
+async function playEscape(e) {
+  const at = [e.a.x, e.a.y];
+  await fx3d.look(...at);
+  sfx("swing", { rate: .45 });
+  await fx3d.spell({ fx: "escape", from: at, at, id: e.a.id });
+  ui.heldMonsters[e.a.id] = null;
+  requestRender();
+  await fxWait(T(1000));
+  const now = ((S && S.monsters) || {})[e.a.id];
+  if (now) {
+    await fx3d.look(now.x, now.y);
+    await fx3d.spell({ fx: "summon", from: [now.x, now.y], at: [now.x, now.y], squares: [[now.x, now.y]], gap: 0 });
+    fx3d.rise(e.a);
+  }
+  releaseFigure(e.a);
+  releaseSpell(e);
+  await fxWait(T(700));
+}
 async function playSpell(e) {
   if (e.hits) return playAreaSpell(e);
+  if (e.placed) return playSummon(e);
+  if (e.fx === "escape") return playEscape(e);
   const d = e.d, lasting = LASTING[e.fx];
   await fx3d.look(d.x, d.y);
   if (lasting) { if (lasting.sound) sfx(...lasting.sound); }
@@ -289,8 +330,7 @@ async function playSpell(e) {
   if (e.resist && e.resist.length) {
     throwDice(e.resist);
     await fxWait(T(1600));
-    // The tray shows the last roll only: another cast still to play keeps its own roll hidden.
-    if (!fxQ.some(q => q.type === "spell" && q.resist)) ui.heldDice = false;
+    showTray();
   }
   if (e.fx === "heal") {
     if (e.healed) fxFloat(d.x, d.y, `+${e.healed}`, "#8fe0a0");

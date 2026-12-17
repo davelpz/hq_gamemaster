@@ -211,7 +211,10 @@ function shownHero(id) {
   return h && o ? { ...h, ...o } : h;
 }
 // The monsters as the board should draw them now, by id (the same idea, for a spell's target).
-function shownMonsters() { return { ...(S && S.monsters), ...ui.heldMonsters }; }
+// One held as null is not there yet (its summoning smoke has not risen) or no longer (it has just escaped).
+function shownMonsters() {
+  return Object.fromEntries(Object.entries({ ...(S && S.monsters), ...ui.heldMonsters }).filter(([, m]) => m));
+}
 // The log as the board should show it now: up to the first cast whose result is still to come.
 function shownLog() {
   const log = (S && S.log) || [];

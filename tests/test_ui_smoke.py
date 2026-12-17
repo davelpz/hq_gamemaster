@@ -1297,6 +1297,54 @@ def test_a_lightning_bolt_is_drawn_and_goes_out(page, live_server):
     page.wait_for_function("b3d.stats().effects === 0 && b3d.stats().particles.light === 0")
 
 
+def test_summoned_monsters_come_with_their_smoke_and_escape_takes_one_away(page, live_server, rig):
+    """Issue #146: nobody is on the board before the smoke rises, though game/state has them already; then they climb out
+    of the floor. Escape: the caster stands there until its smoke has closed over it."""
+    expect = sync_api.expect
+    rig(reds=(1,))                                                  # four orcs
+    page.emulate_media(reduced_motion="no-preference")              # with reduced motion nobody climbs or sinks
+    go_3d(page)
+    url = live_server.mcp_url
+    assert mcp_call(url, "place_monster", {"type": "orc", "at": [4, 15]})["ok"]       # wm1, the caster
+    mcp_merge(url, {"phase": "zargon", "active": None})
+    page.evaluate("""Promise.all([import('/js/board3d/board3d.js'), import('/js/board3d/anim.js')]).then(([m, a]) => {
+        const play = m.fx.spell; window.played = [];
+        const rise = m.fx.rise; window.risen = [];
+        m.fx.rise = w => { rise(w); window.risen.push([w.id, a.anims.get('m:' + w.id)?.kind]); };
+        m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms, anim: a.anims.get('m:' + r.id)?.kind });
+            return ms; }; })""")
+    shown = "import('/js/board/core.js').then(m => Object.keys(m.shownState().monsters).sort().join())"
+    out = mcp_call(url, "cast_spell", {"caster": "wm1", "spell": "Summon Orcs"})
+    assert out["ok"] and len(out["placed"]) == 4, out
+    expect(page.locator("#cardView")).to_be_visible()
+    page.wait_for_function("Object.keys(S.monsters).length === 5")
+    page.wait_for_timeout(500)
+    assert page.evaluate(shown) == "wm1" and page.evaluate("b3d.figPos('m:sm1')") is None
+    expect(page.locator("#log")).not_to_contain_text("appear around")
+    dismiss_card(page, "Summon Orcs")
+    page.wait_for_function("window.played.length === 1")
+    cast = page.evaluate("window.played[0]")
+    assert cast["fx"] == "summon" and len(cast["squares"]) == 4 and cast["ms"] > 0, cast
+    page.wait_for_function("[1, 2, 3, 4].every(n => (b3d.figPos('m:sm' + n) || { y: 1 }).y === 0)")
+    assert page.evaluate("window.risen") == [[f"sm{n}", "emerge"] for n in range(1, 5)]
+    expect(page.locator("#log")).to_contain_text("appear around")
+
+    quest = mcp_call(url, "get_doc", {"path": "zargon/quest1"})
+    assert mcp_call(url, "write_doc", {"path": "zargon/quest1", "op": "merge", "data": {"escapeTo": [12, 9]},
+                                       "if_version": quest["version"]})["ok"]
+    mcp_merge(url, {"monsters": {"wm1": {"castRound": None}}})
+    assert mcp_call(url, "cast_spell", {"caster": "wm1", "spell": "Escape"})["ok"]
+    expect(page.locator("#cardView")).to_be_visible()
+    page.wait_for_function("!('wm1' in S.monsters)")
+    page.wait_for_timeout(500)
+    assert "wm1" in page.evaluate(shown) and page.evaluate("b3d.figPos('m:wm1').y") == 0
+    dismiss_card(page, "Escape")
+    page.wait_for_function("b3d.figPos('m:wm1') === null")
+    gone = page.evaluate("window.played")[1:]
+    assert [(p["fx"], p["anim"], p["at"]) for p in gone] == [("escape", "sink", [4, 15])]      # and no smoke anywhere else
+    expect(page.locator("#log")).to_contain_text("vanishes!")
+
+
 def test_spell_fire_is_as_dense_on_a_fast_screen(page, live_server):
     """The fire was emitted per frame, so a 144 Hz screen drew more than twice what a 60 Hz one did (15 Dec 2026).
     Here the particles are stepped by hand, half a second of Fire of Wrath at each rate."""
