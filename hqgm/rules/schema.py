@@ -201,7 +201,7 @@ class GameState(TypedDict, total=False):
     rev: int
     by: str
     zargonDone: bool
-    autoZargon: bool          # "Zargon plays by himself" (Settings): the server plays the monsters (hqgm.auto_zargon);
+    autoZargon: bool          # Settings: "The table" plays Zargon: the server plays the monsters (hqgm.auto_zargon);
                               # carried from quest to quest (hqgm.changes.start_quest). Absent: off
     zargonVoice: str          # who speaks for him then: a key of hqgm.mind.MODELS ("opus"), or "" for nobody; carried too
     won: bool

@@ -700,7 +700,9 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
   `GET /api/questbook` lists the quests with their status, `rules/campaign.quest_book_status`), Armory
   (`web/js/board/armory.js`), Restart quest (two clicks; the `new_game` action), Settings
   (`web/js/board/settings.js`, issue #70: per browser, in localStorage, as before; the only place the view and the
-  3D options are set), the server's version. The rule (Dave, 11 Dec 2026): the board is for playing a quest,
+  3D options are set. Redesigned in issue #157: tabs for Zargon, Board & 3D, Sound and Keys, each marked "This campaign"
+  or "This screen only"; each setting's explanation written under it; rows of buttons and switches over real radio and
+  checkbox inputs that keep the old ids), the server's version. The rule (Dave, 11 Dec 2026): the board is for playing a quest,
   everything else is on the title screen. So between quests (phase `armory`) the title is up and stays up: once
   the ending scroll is read it opens at the Quest book, a page opened then goes to its menu, and the menu leads with
   the Quest book and the Armory, with no Continue or Restart quest (`closeTitle` keeps it up then, unless a quest
@@ -739,6 +741,11 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
 ## 10. Zargon plays by himself (issue #105)
 
 The server moves the pieces; Claude is Zargon's voice and temper. Steps 1 to 3 are done.
+
+Since issue #157 the Settings screen asks "Who plays Zargon?" with three cards made of the two stored settings:
+"Claude, in the Claude app" (`autoZargon` off), "The table, in silence" (on, no `zargonVoice`) and "The table, with
+Claude as his voice" (on, with a model; the model and whether Claude can be reached show under that card only).
+Choosing a card sets the voice before `autoZargon`, so a turn that starts at once has its voice.
 
 - **Step 1, the built-in Zargon (no AI).** With the campaign's setting "Zargon plays by himself" on (game/state
   `autoZargon`, changed with the `auto_zargon` action from the Settings screen, off by default, carried from quest

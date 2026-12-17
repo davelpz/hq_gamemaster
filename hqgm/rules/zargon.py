@@ -272,7 +272,7 @@ def next_step(state: GameState) -> dict[str, str]:
         if state.get("autoZargon"):
             # ``auto`` names what the server is about to do by itself (plays_alone); for Claude it is a "wait".
             return {"do": "wait", "auto": "zargon_turn",
-                    "why": 'the server plays the monsters by itself in a moment ("Zargon plays by himself" is on)'}
+                    "why": 'the server plays the monsters by itself in a moment (Settings, Who plays Zargon: "The table")'}
         return {"do": "zargon_turn", "why": "it is Zargon's turn"}
     active = state.get("active")
     return {"do": "wait", "why": f"it is {the(active, state)}'s turn" if active else "nothing to do yet"}
