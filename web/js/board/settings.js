@@ -53,12 +53,12 @@ function drawZargon() {
   if (!box || !S) return;
   const z = zargonInfo, on = !!S.zargonVoice;
   const words = [["", "Nobody (he plays in silence)"], ...(z ? z.models.map(m => [m.key, m.label]) : on ? [[S.zargonVoice, S.zargonVoice]] : [])];
-  let note = "His monsters move by themselves. With a Claude model he also speaks, holds grudges and remembers the campaign; each turn is a small charge on this computer's Claude API account.";
+  let note = "His monsters move by themselves. With a Claude model he also speaks, holds grudges, answers questions, has the last word when a quest ends and remembers the campaign; each answer is a small charge on this computer's Claude API account.";
   if (z && !z.ok) note += ` ${z.why}`;
   else if (z && z.calls) note += ` This campaign so far: ${z.calls} answer${z.calls === 1 ? "" : "s"}, about $${z.cost.toFixed(2)}.`;
   box.innerHTML = check("stAuto", "Zargon plays by himself", !!S.autoZargon, "The monsters move as soon as the last hero ends their turn. Off: type go in Claude for every turn") +
     select("stWords", "His words from", S.zargonVoice || "", words) +
-    `<p class="ts-note" id="stZargonNote">${esc(note)} Questions and the end of a quest still need go in Claude. Kept with the campaign.</p>`;
+    `<p class="ts-note" id="stZargonNote">${esc(note)} Kept with the campaign.</p>`;
   /** @type {HTMLSelectElement} */ ($("stWords")).disabled = !S.autoZargon;
 }
 

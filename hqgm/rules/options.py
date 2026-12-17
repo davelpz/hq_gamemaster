@@ -46,7 +46,7 @@ from typing import Any
 from .. import cards, roster
 from ..board import cell_key, in_bounds, reg
 from . import effects as fx_
-from . import equipment
+from . import ending, equipment
 from .combat import FISTS, defend_dice, hero_weapons
 from .figures import (
     ORTHOGONAL,
@@ -352,7 +352,7 @@ def hero_options(state: GameState) -> dict[str, Any]:
                              "taken": equipment.taken(state["heroes"][hid])}
                        for hid in state.get("order") or list(state.get("heroes") or {})
                        if hid in (state.get("heroes") or {})},
-            "turn": turn_options(state), "dying": death_saves(state),
+            "turn": turn_options(state), "dying": death_saves(state), "ending": ending.view(state),
             # The dice each waiting attack's hero will roll to Defend, by pending id (the board's Defend button).
             "defendDice": {p["id"]: defend_dice(state, state["heroes"][p["hero"]])
                            for p in state.get("pending") or []

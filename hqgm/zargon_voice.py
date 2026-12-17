@@ -1,15 +1,17 @@
 """Zargon speaks: when Claude is asked for his words, how long the table waits, and where the answer goes (issue #105,
-step 2).
+steps 2 and 3).
 
 On his turn (hqgm.auto_zargon) Claude is asked once, while the board shows that the monsters stir. An answer in time
 gives the turn its spoken line, its grudge and a wish for a Dread spell. A late one never holds the game up: the
 monsters play with the built-in tactics and the line is said when it comes. Between his turns he gets one extra line a
-round at most, when a hero falls or a named monster dies. That makes two requests a round the most it can cost.
+round at most, when a hero falls or a named monster dies. That makes two requests a round the most it can cost, plus
+one for each question a player asks (:meth:`ZargonVoice.reply_to`) and one when a quest ends (Mentor's
+epilogue and Zargon's parting line).
 
 What it owns: the timing, his notebook ``zargon/memory`` (read, updated, with what the campaign has cost so far), and
 what happens without an answer: a silent turn, and one line in the game log until he speaks again.
 What it does not own: what he is told and which parts of his answer count (hqgm.rules.brief), the request
-(hqgm.mind), his character (data/zargon_character.md) or the turn itself (hqgm.auto_zargon).
+(hqgm.mind), his character and tasks (data/zargon_*.md) or the turn itself (hqgm.auto_zargon).
 
 Nothing here raises into the game: whatever goes wrong, the turn is played.
 """
@@ -20,26 +22,50 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Callable, Coroutine
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 from .changes import Draft, change, ensure_quest, quest_number
 from .mind import MODELS, Mind, MindError, Reply
-from .rules.brief import SCHEMA, Answer, big_news, brief, check_answer, remember
+from .rules.brief import (
+    ENDING_SCHEMA,
+    QUESTION_SCHEMA,
+    SCHEMA,
+    Answer,
+    big_news,
+    brief,
+    check_answer,
+    check_ending,
+    check_question,
+    ending_brief,
+    question_brief,
+    remember,
+)
 from .rules.reveal import log as log_line
-from .rules.schema import GameState, ZargonMemory
+from .rules.schema import GameState, Quest, ZargonMemory
 from .rules.zargon import narrate, plays_alone
 from .store import Doc, DocStore, VersionConflict, Write
 
 log = logging.getLogger("hqgm.zargon_voice")
 
+T = TypeVar("T")
+
 MEMORY = "zargon/memory"
-CHARACTER = Path(__file__).resolve().parent.parent / "data" / "zargon_character.md"
+TEXTS = Path(__file__).resolve().parent.parent / "data"
 
 LIMIT = 10.0        # seconds the monsters wait for his words, counted from the end of the last hero's turn
+ENDING_LIMIT = 15.0     # seconds the end of a quest waits for the epilogue; then the scroll has the plain words
+QUESTION_LIMIT = 25.0   # seconds a question may take; the monsters' turn waits for the answer too
 TRIES = 3           # a line meets another change: say it again on the newer state
 
 Moment = tuple[int, int, int]        # the open save (DocStore.generation), the quest and the round
+
+
+def task_text(*names: str) -> str:
+    """Who he is, then what is asked of him: data/zargon_character.md and zargon_<name>.md for each name. Read each
+    time, so they can be edited while the server runs."""
+    return "\n\n".join((TEXTS / f"zargon_{n}.md").read_text(encoding="utf-8").strip() for n in ("character", *names))
 
 
 class ZargonVoice:
@@ -100,8 +126,40 @@ class ZargonVoice:
         busy = self._turn is not None and not self._turn[2].done()
         if not news or moment is None or moment == self._reacted or busy or plays_alone(state) or not self._wanted(state):
             return
+        if state.get("questOver"):                           # the epilogue tells it
+            return
         self._reacted = moment
         self._start(self._say_when_ready(moment, self._start(self._ask(state, news))))
+
+    # ----- when a quest ends, and when a player asks -----
+
+    async def ending(self) -> Answer:
+        """Mentor's ``epilogue`` and Zargon's parting ``line`` for the quest that is over. Both are empty without a
+        voice or an answer in time: the scroll then has the plain words and Zargon keeps quiet."""
+        state = self._state()
+        if state is None or not self._wanted(state):
+            return Answer()
+        answer = await self._in_time(ENDING_LIMIT, self._request(
+            state, task_text("ending"), ending_brief, ENDING_SCHEMA, lambda now, raw, memory: check_ending(raw, memory)))
+        return answer or Answer()
+
+    async def reply_to(self, request: dict[str, Any]) -> str:
+        """His answer to a player's question (one of game/state.requests), or "" if there is none."""
+        state = self._state()
+        if state is None or not self._wanted(state):
+            return ""
+        answer = await self._in_time(QUESTION_LIMIT, self._request(
+            state, task_text("question", "rules"), lambda s, quest, memory: question_brief(s, quest, request),
+            QUESTION_SCHEMA, lambda now, raw, memory: check_question(raw)))
+        return answer or ""
+
+    @staticmethod
+    async def _in_time(limit: float, work: Coroutine[Any, Any, T | None]) -> T | None:
+        try:
+            return await asyncio.wait_for(work, limit)
+        except TimeoutError:
+            log.info("no answer in %.0f s", limit)
+            return None
 
     # ----- for the Settings screen -----
 
@@ -144,17 +202,22 @@ class ZargonVoice:
         return bool(state.get("autoZargon")) and state.get("zargonVoice") in MODELS
 
     async def _ask(self, state: GameState, news: str) -> Answer | None:
+        """His words for a turn, or about ``news``."""
+        return await self._request(state, task_text("turn"), lambda s, quest, memory: brief(s, quest, memory, news), SCHEMA,
+                                   check_answer)
+
+    async def _request(self, state: GameState, system: str, report: Callable[[GameState, Quest, ZargonMemory], str],
+                       schema: dict[str, Any], check: Callable[[GameState, Any, ZargonMemory], T]) -> T | None:
         """One request, its answer checked and noted down. None, never an error, when there is no answer."""
         generation = self.store.generation
         try:
             quest = await ensure_quest(self.store, quest_number(dict(state)), generation=generation)
             memory = self._memory()
-            reply = await self.mind.ask(str(state.get("zargonVoice")), CHARACTER.read_text(encoding="utf-8"),
-                                        brief(state, quest, memory, news), SCHEMA)
+            reply = await self.mind.ask(str(state.get("zargonVoice")), system, report(state, quest, memory), schema)
             now = self._state()
             if now is None or self.store.generation != generation:
                 return None
-            answer = check_answer(now, reply.data, memory)
+            answer = check(now, reply.data, memory)
             await self._note_down(answer, reply, generation)
             self._complained = False
             return answer
@@ -167,10 +230,11 @@ class ZargonVoice:
             await self._complain("something went wrong on the server", generation)
         return None
 
-    async def _note_down(self, answer: Answer, reply: Reply, generation: int) -> None:
+    async def _note_down(self, answer: Any, reply: Reply, generation: int) -> None:
         # Read again: another answer may have been noted while this one was on its way. Nothing is awaited between
         # this read and the write.
-        memory = remember(self._memory(), answer)
+        # An answer to a question leaves nothing but its price.
+        memory = remember(self._memory(), answer) if isinstance(answer, Answer) else self._memory()
         memory["calls"] = (memory.get("calls") or 0) + 1
         memory["cost"] = (memory.get("cost") or 0.0) + reply.cost
         await self.store.transaction([Write(MEMORY, memory, "set")], generation=generation)

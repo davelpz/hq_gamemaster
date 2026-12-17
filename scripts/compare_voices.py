@@ -4,7 +4,7 @@
     .venv\\Scripts\\python scripts\\compare_voices.py opus haiku       only these models
     .venv\\Scripts\\python scripts\\compare_voices.py --show           print what Claude is sent; asks nothing, costs nothing
 
-It uses the game's own report, character text and request (hqgm.rules.brief, data/zargon_character.md, hqgm.mind), so
+It uses the game's own report, texts and request (hqgm.rules.brief, data/zargon_character.md and zargon_turn.md, hqgm.mind), so
 what it prints is what the table would hear. Each line comes with its waiting time and price, and the totals are at the
 end. It touches no save. It needs the same Claude API account as the game.
 """
@@ -22,7 +22,7 @@ from hqgm.mind import MODELS, ClaudeMind, MindError
 from hqgm.roster import new_monster
 from hqgm.rules.brief import SCHEMA, brief, check_answer
 from hqgm.rules.intents import new_game
-from hqgm.zargon_voice import CHARACTER
+from hqgm.zargon_voice import task_text
 
 QUEST = json.loads((Path(__file__).resolve().parent.parent / "data/quests/base/quest1.json").read_text(encoding="utf-8"))
 
@@ -75,7 +75,7 @@ async def compare(models: list[str]) -> int:
     if why:
         print(why)
         return 1
-    character = CHARACTER.read_text(encoding="utf-8")
+    character = task_text("turn")
     totals = {k: [0.0, 0.0, 0] for k in models}                # dollars, seconds, answers
     for title, state, memory, news in MOMENTS:
         print(f"\n== {title} ==")
@@ -107,7 +107,7 @@ def main() -> int:
     ap.add_argument("--show", action="store_true", help="print the character text and the reports, and ask nothing")
     args = ap.parse_args()
     if args.show:
-        print(CHARACTER.read_text(encoding="utf-8"))
+        print(task_text("turn"))
         for title, state, memory, news in MOMENTS:
             print(f"\n======== {title} ========\n{brief(state, QUEST, memory, news)}")      # type: ignore[arg-type]
         return 0

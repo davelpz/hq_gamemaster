@@ -10,7 +10,8 @@
 // combat lines, "zargon" what Claude narrates as Zargon (state.speech, hqgm/rules/zargon.py speak()).
 //
 // Who waits for whom: the story is never interrupted; a call-out that arrives while it reads is dropped (as
-// before). Zargon's words wait their turn and are always said, and the board's animations wait for them
+// before), and a scroll that opens or closes takes none of Zargon's words away: they come after it (his parting line
+// after Mentor's epilogue). Zargon's words wait their turn and are always said, and the board's animations wait for them
 // (narrationDone: he announces his turn, then the monsters act). Call-outs queue behind Zargon, but only the
 // newest one waits, and one that cannot start within CALLOUT_LATE of its dice landing is dropped: a line about
 // what is already over is worse than none (Dave, 12 Dec 2026: Zargon told what had already happened).
@@ -70,6 +71,7 @@ let audio = null;                                     // the <audio> playing now
 let playing = null;                                   // the kind playing now: "story", "zargon", "callout" or null
 const queue = [];                                     // tracks waiting: { kind, role, parts }
 let reading = null;                                   // truthy while the story is being read
+let track = null;                                     // the track being said
 
 // The browser's voice, for when the server cannot speak. The best English voice it has: Edge's "Natural"
 // voices sound far better than the plain Windows ones Chrome has.
@@ -120,7 +122,7 @@ async function playPart(role, text, myGen, by) {
 
 async function playTrack(t) {
   const myGen = gen;
-  playing = t.kind;
+  playing = t.kind; track = t;
   if (t.kind === "story") reading = t;
   for (let i = 0; i < t.parts.length && myGen === gen; i++) {
     if (i === 0 && t.by && performance.now() > t.by) break;   // a call-out whose moment has passed
@@ -148,6 +150,15 @@ function narrationDone() {
     tick();
   });
 }
+// Stop talking, but keep what Zargon still has to say (a line cut off starts again), and go on with ``first`` (the
+// story) before it.
+function stopExceptZargon(first) {
+  const his = [...(playing === "zargon" ? [track] : []), ...queue.filter(q => q.kind === "zargon")];
+  stopAll();
+  if (first) first();
+  queue.push(...his);
+  next();
+}
 function stopAll() {
   gen++; queue.length = 0; playing = null; reading = null;
   if (audio) { const a = audio; audio = null; a.pause(); }   // its part ends; the track sees gen and quits
@@ -170,12 +181,11 @@ function enqueue(kind, role, text) {
 // ---------- The story ----------
 function startReading() {
   const lines = [...$("qnLines").children].map(li => li.textContent).join(" ");   // an ending's rewards and fallen
-  stopAll();
-  enqueue("story", "story", `${$("qnTitle").textContent}. ${$("qnText").textContent} ${lines}`);
+  stopExceptZargon(() => enqueue("story", "story", `${$("qnTitle").textContent}. ${$("qnText").textContent} ${lines}`));
 }
 function stopReading() {
   if (!reading) return;
-  stopAll();
+  stopExceptZargon();
 }
 
 // ---------- Zargon ----------

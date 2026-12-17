@@ -614,7 +614,7 @@ def test_a_fallen_hero_is_offered_a_save_at_the_moment_of_death(page, live_serve
 
 def test_the_board_says_when_the_quest_can_be_ended(page, live_server):
     """Issue #38: with Verag destroyed and every hero on the stairway, the banner says the quest is complete
-    and to type go; an escaped hero is stamped ESCAPED, not FALLEN, and leaves no token behind."""
+    and offers to end it; an escaped hero is stamped ESCAPED, not FALLEN, and leaves no token behind."""
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     mcp_merge(live_server.mcp_url, {"heroes": {"elf": {"escaped": True, "alive": False}}})
@@ -627,7 +627,44 @@ def test_the_board_says_when_the_quest_can_be_ended(page, live_server):
     assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"barbarian": {"x": 1}}},
                                                        "reason": "back on the stairs"})["ok"]
     expect(page.locator("#banner")).to_contain_text("Quest complete!")
-    expect(page.locator("#banner")).to_contain_text("Type go in Claude to end the quest")
+    expect(page.locator("#banner")).to_contain_text("End the quest when you are ready")
+    expect(page.locator("#actions button", has_text="End the quest")).to_be_enabled()
+
+
+def test_the_players_end_the_quest_and_say_who_carries_the_fallen_heros_things(page, live_server):
+    """Issue #105 step 3: "End the quest" on the board, no Claude. The Dwarf fell, so the board asks first."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    mcp_merge(live_server.mcp_url, {"heroes": {"dwarf": {"body": 0, "alive": False}}, "dead": ["ga1"]})
+    assert mcp_call(live_server.mcp_url, "gm_adjust", {"patch": {"heroes": {"barbarian": {"x": 1}}},
+                                                       "reason": "back on the stairs"})["ok"]
+    page.locator("#actions button", has_text="End the quest").click()
+    expect(page.locator("#endGo")).to_be_disabled()
+    page.locator('#endModal [data-fallen="dwarf"]').select_option("elf")
+    page.locator("#endGo").click()
+    page.wait_for_function("S.phase === 'armory'")
+    expect(page.locator("#qnote")).to_be_visible()
+    expect(page.locator("#qnLines")).to_contain_text("The Elf carries their things home")
+
+
+def test_a_question_is_typed_on_the_board_and_answered_on_a_scroll(page, live_server):
+    """Issue #105 step 3: Z opens the box, Enter asks. A test has no Claude account, so the answer comes the old way,
+    through the Claude app, and lands on the same scroll."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    page.keyboard.press("z")
+    expect(page.locator("#askText")).to_be_focused()
+    expect(page.locator("#askText")).to_have_value("")
+    expect(page.locator("#askSend")).to_be_disabled()
+    page.keyboard.type("Can a <b>staff</b> hit diagonally?")
+    page.keyboard.press("Enter")
+    expect(page.locator("#askModal")).to_be_hidden()
+    expect(page.locator("#requests")).to_contain_text("asks: Can a <b>staff</b> hit diagonally?")
+    expect(page.locator("#requests")).to_contain_text("Type go in Claude")
+    assert mcp_call(live_server.mcp_url, "resolve_request", {"ruling": "It can, sadly for my orcs."})["ok"]
+    expect(page.locator("#qnote")).to_be_visible()
+    expect(page.locator("#qnTitle")).to_have_text("Can a <b>staff</b> hit diagonally?")
+    expect(page.locator("#qnText")).to_have_text("It can, sadly for my orcs.")
 
 
 def test_a_crossbow_shot_is_offered_without_picking_the_monster(page, live_server):
@@ -1413,6 +1450,30 @@ def test_the_server_voice_reads_the_story_and_speaks_for_zargon(page, live_serve
     page.wait_for_timeout(500)
     assert asked.count(("zargon", "You hear laughter in the dark.")) == 1
     assert page.evaluate("window.__said || []") == []
+
+
+def test_zargons_parting_line_comes_after_mentors_epilogue(page, live_server):
+    """Dave, 16 Dec 2026: Mentor closes the quest (the scroll, in the story voice) and Zargon has the last word. His line
+    waits for the scroll, and closing the scroll early does not lose it. The browser's voice is replaced by one that
+    speaks until it is cancelled."""
+    expect = sync_api.expect
+    page.evaluate("""() => {
+      window.__said = []; let now = null;
+      speechSynthesis.speak = u => { window.__said.push(u.text); now = u; };
+      speechSynthesis.cancel = () => { const u = now; now = null; if (u && u.onend) u.onend(); };
+    }""")
+    page.locator("#voiceBtn").click()
+    page.evaluate("window.__said.length = 0")
+    mcp_merge(live_server.mcp_url, {
+        "note": {"id": "end1-x", "kind": "ending", "eyebrow": "Victory!", "title": "Quest 1: The Trial",
+                 "text": "Well done, my friends.", "lines": [], "gold": 0, "hero": None, "ts": "$now"},
+        "speech": {"id": "zx", "text": "Enjoy it while it lasts.", "ts": "$now"}})
+    expect(page.locator("#qnote.ending.open")).to_be_visible()
+    page.wait_for_function("window.__said.some(t => t.includes('my friends'))")
+    page.wait_for_timeout(300)
+    assert not any("while it lasts" in t for t in page.evaluate("window.__said"))      # Mentor is still reading
+    page.locator("#qnote").click()
+    page.wait_for_function("window.__said.some(t => t.includes('while it lasts'))")
 
 
 def test_zargon_speaks_before_his_monsters_act(page, live_server):

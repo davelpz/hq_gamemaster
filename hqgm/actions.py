@@ -25,7 +25,7 @@ from typing import Any, cast
 from . import sets
 from .changes import Draft, campaign_of, change, quest_number, start_quest
 from .mind import MODELS
-from .rules import Illegal, allies, combat, equipment, events, fx_rev, intents, items, search, spells, teleport, traps
+from .rules import Illegal, allies, combat, ending, equipment, events, fx_rev, intents, items, search, spells, teleport, traps
 from .rules import campaign as camp
 from .rules import effects as fx_
 from .rules.after_change import after_change
@@ -104,9 +104,9 @@ def _defend(c: Ctx) -> None:
 
 
 def _request(c: Ctx) -> None:
-    """A search resolves on the spot (no "go" in Claude); a spell request or a question stays open."""
+    """A search resolves on the spot (no "go" in Claude); a spell request or a question (``text``) stays open."""
     kind = str(c.args.get("kind"))
-    intents.request(c.state, kind, c.hero, quest=c.quest)
+    intents.request(c.state, kind, c.hero, quest=c.quest, text=c.args.get("text"))
     if kind in search.AUTO_KINDS:
         _, patch = search.resolve_now(c.state, c.quest, c.deck, fx_rev(c.fx), int(c.fx["ts"]), c.fx)
         if patch:
@@ -222,6 +222,12 @@ def _free_hero(c: Ctx) -> None:
     intents.free_hero(c.state, str(c.args.get("target")), c.hero)
 
 
+def _end_quest(c: Ctx) -> None:
+    """The players end a quest that is won or lost. The server closes it a moment later (hqgm.auto_zargon), with
+    Mentor's epilogue and Zargon's parting line when Claude speaks for him."""
+    ending.ask_to_end(c.state, c.args.get("give"))
+
+
 def _auto_zargon(c: Ctx) -> None:
     """The setting "Zargon plays by himself" (issue #105). Not a move: anyone may change it at any time. Turned on
     while Zargon's turn is waiting, the turn starts (hqgm.auto_zargon hears of the change)."""
@@ -258,7 +264,7 @@ REGISTRY: dict[str, Action] = {
     "open_door": Action('"key", for example "H:3:18"', _open_door),
     "attack": Action('"monster": a monster id; optional "weapon": any weapon the hero carries, or "fists"', _attack),
     "defend": Action('optional "pid": the first entry of game/state.pending', _defend),
-    "request": Action('"kind": treasure, secret, traps, spell or other', _request),
+    "request": Action('"kind": treasure, secret, traps, spell or other (a question, its words in "text")', _request),
     "end_turn": Action("", _end_turn),
     "adjust_body": Action('"hero" and "delta": +1 or -1', _adjust_body),
     "cast_spell": Action('"spell", "target" (hero or monster id), or "door" for Genie opening a door', _cast_spell),
@@ -280,6 +286,8 @@ REGISTRY: dict[str, Action] = {
     "ally_step": Action('"ally" and "to": [x, y], one square; optional "last": true on the final square', _ally_step),
     "finish_attack": Action('"reroll": true to drink the Potion of Battle and reroll, false to keep the roll',
                             _finish_attack),
+    "end_quest": Action('"give": for each fallen hero, the survivor who carries their things home, or null for nobody',
+                        _end_quest),
     "auto_zargon": Action('"on": true for the server to play Zargon\'s turns by itself, false to wait for "go"',
                           _auto_zargon),
     "zargon_voice": Action('"model": who speaks for Zargon when he plays by itself ("opus", "sonnet", "haiku"), "" for nobody',

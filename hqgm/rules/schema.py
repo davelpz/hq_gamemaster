@@ -169,12 +169,15 @@ class GameState(TypedDict, total=False):
     seenCells: list[str]
     seenM: list[str]
     dead: list[str]
+    ending: dict[str, Any]     # {"give": {fallen hero: survivor or None}}: the players ended the quest (rules.ending)
     questOver: dict[str, str]  # {"outcome": "won" | "failed", "why"} while the quest can be ended (rules.ending)
     dying: list[str]          # heroes at the moment of death (effects.fall): saved, or let fall (let_fall)
     killedBy: dict[str, str]  # monster id -> the hero who destroyed it (a prize for the killer)
     killedType: dict[str, str]  # monster id -> its type, for those in killedBy (a bounty by type, Quest 11)
     pending: list[dict[str, Any]]    # defenses waiting to be rolled
-    requests: list[dict[str, Any]]   # requests for Zargon
+    # Requests for Zargon. A question (kind "other", rules.ask) has its words in "text", and "unanswered" once Claude
+    # could not be reached.
+    requests: list[dict[str, Any]]
     searched: dict[str, list[str]]   # room letter -> heroes who have searched it for treasure (p.15: once each)
     items: dict[str, list[str]]      # hero id -> items carried
     itemsUsed: dict[str, list[str]]

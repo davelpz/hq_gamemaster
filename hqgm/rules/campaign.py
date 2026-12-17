@@ -430,7 +430,7 @@ def _hand_on(campaign: Campaign, state: GameState, hid: str, heir: str | None) -
         stolen = [t for t in things if cards.find(t, "artifacts")]
         campaign["lostArtifacts"] = campaign.get("lostArtifacts", []) + stolen
         return {"died": True, "claimedByMonsters": things, "gold": ch["gold"], "artifactsToReturn": stolen}
-    if heir not in state["heroes"] or not state["heroes"][heir].get("alive"):
+    if heir not in survivors(state):           # alive, or out by the stairs (Quests 6, 9 and 10)
         raise Illegal(f"{heir!r} cannot pick up {the(hid, state)}'s things (not a living hero).")
     hh = campaign["heroes"][heir]
     hh["gold"] += ch["gold"]
@@ -492,6 +492,7 @@ def to_armory(state: GameState, quest: Quest, campaign: Campaign) -> None:
     state["phase"], state["active"], state["pending"], state["requests"] = "armory", None, [], []
     state["zargonDone"], state["dice"] = False, None
     state.pop("questOver", None)
+    state.pop("ending", None)
     state["turn"] = None  # type: ignore[typeddict-item]  # null between hero turns (schema.GameState.turn)
     apply_to_state(state, quest, campaign)
     for h in state["heroes"].values():
