@@ -1205,6 +1205,56 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     back_to_game(page)
 
 
+def test_a_spell_that_lasts_shows_on_the_figure_until_it_ends(page, live_server):
+    """Issue #146: the look that stays on a figure comes from its effects in game/state alone, and goes with them. Only
+    Courage's extra dice have its glints (a Potion of Strength's are not)."""
+    go_3d(page)
+    looks = "JSON.stringify(b3d.stats().looks)"
+    assert page.evaluate(looks) == "[]"
+    wm = mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 15]})
+    assert wm["ok"], wm
+    mcp_merge(live_server.mcp_url, {
+        "monsters": {"wm1": {"skipRound": page.evaluate("S.round"), "effects": [{"kind": "sleep", "src": "Sleep"}]}},
+        "heroes": {"barbarian": {"effects": [{"kind": "rockSkin", "src": "Rock Skin", "n": 1}]},
+                   "dwarf": {"effects": [{"kind": "attackDice", "src": "Courage", "n": 2, "breakNoLos": True}]},
+                   "elf": {"effects": [{"kind": "attackDice", "src": "Potion of Strength", "n": 2}]}}})
+    page.wait_for_function(f"{looks} === '[\"m:wm1 sleep\",\"m:wm1 tempest\",\"h:barbarian rockSkin\",\"h:dwarf courage\"]'")
+    running = page.evaluate("b3d.stats().effects")
+    # The stone bursts off the Barbarian when the spell breaks.
+    page.evaluate("""() => { window.most = 0;
+        setInterval(() => { window.most = Math.max(window.most, b3d.stats().effects); }, 10); }""")
+    mcp_merge(live_server.mcp_url, {"monsters": {"wm1": {"skipRound": 0, "effects": []}},
+                                    "heroes": {"barbarian": {"effects": []}, "dwarf": {"effects": []}}})
+    page.wait_for_function(f"{looks} === '[]' && window.most > {running}")
+
+
+def test_a_heros_lasting_spell_waits_for_its_animation(page, live_server):
+    """Issue #146: a hero's lasting effect waits for the spell's animation, like a wound does, so the stone look and the
+    effect's label are not there while the card is still up."""
+    expect = sync_api.expect
+    for who in ("Dwarf", "Elf", "Wizard"):
+        end_turn_and_expect(page, f"{who}'s turn")
+    choose_view(page, "3d")
+    page.wait_for_function("window.b3d && b3d.stats().figures > 0", timeout=LOAD_3D)
+    mcp_merge(live_server.mcp_url, {"spells": {"wizard": ["Earth", "Fire", "Water"]}})
+    page.evaluate("""import('/js/board3d/board3d.js').then(m => { const play = m.fx.spell; window.played = [];
+        m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms, looks: b3d.stats().looks }); return ms; }; })""")
+    page.locator("#actions button", has_text="Cast spell").click()
+    page.locator('#spellModal [data-spell="Courage"]').click()
+    page.locator("#spellModal button.tgt", has_text="Barbarian").click()
+    expect(page.locator("#cardView")).to_be_visible()
+    page.wait_for_function("S.heroes.barbarian.effects && S.heroes.barbarian.effects.length === 1")
+    page.wait_for_timeout(500)
+    chip = page.locator('#heroes [data-hero="barbarian"] .fxchip')
+    expect(chip).to_have_count(0)
+    dismiss_card(page, "Courage")
+    page.wait_for_function("window.played.length === 1")
+    cast = page.evaluate("window.played[0]")
+    assert cast["fx"] == "courage" and cast["ms"] > 0 and cast["dread"] is False and cast["looks"] == [], cast
+    page.wait_for_function("b3d.stats().looks.includes('h:barbarian courage')")
+    expect(chip).to_have_count(1)
+
+
 def test_spell_fire_is_as_dense_on_a_fast_screen(page, live_server):
     """The fire was emitted per frame, so a 144 Hz screen drew more than twice what a 60 Hz one did (15 Dec 2026).
     Here the particles are stepped by hand, half a second of Fire of Wrath at each rate."""

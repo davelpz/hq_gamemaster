@@ -172,6 +172,19 @@ def test_zargon_turn_move_then_cast():
                        [{"monster": "or9", "attack": "wizard", "cast": {"spell": "Fear", "target": "wizard"}}], "", FX)
 
 
+def test_dread_sleep_and_tempest_send_an_fx_event(rig):
+    """Issue #146: the event of a Dread Sleep says whether the hero shook it off at once."""
+    for roll, held in ((3, True), (6, False)):
+        rig(reds=(roll,) * 6)
+        s = zturn(orc("or9", 4, 17))
+        cast_dread_spell(s, QUEST, "or9", "Sleep", "wizard", FX)
+        (ev,) = s["fx"]["ev"]
+        assert ev["fx"] == "sleep" and ev["a"]["k"] == "m" and ev["took"] is held
+    s = zturn(orc("or9", 4, 17))
+    cast_dread_spell(s, QUEST, "or9", "Tempest", "wizard", FX)
+    assert s["fx"]["ev"][0]["fx"] == "tempest" and "took" not in s["fx"]["ev"][0]
+
+
 def test_a_dread_ball_of_flame_sends_an_fx_event(rig):
     """Issue #135 step 4: a monster's Ball of Flame sends the board the same "spell" event as a hero's, with
     the hero's fall; inside zargon_turn the event joins the turn's events, after the caster's move."""

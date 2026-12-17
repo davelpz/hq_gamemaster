@@ -4,13 +4,13 @@
 // board3d.js (issue #77).
 
 import * as THREE from "three";
-import { dot, materialColor, vec3, vec4 } from "three/tsl";
 import { K, reg } from "../layout.js";
-import { camera, ctx, FACE_DEFAULT, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, HERO, MAX_ANISOTROPY, MON, opt, renderer, S } from "./core.js";
+import { camera, ctx, FACE_DEFAULT, facing, FIG_H, FIGURE_MODELS, FIGURE_VIEWS, figures, HERO, MAX_ANISOTROPY, MON, opt, S } from "./core.js";
 import { canvasTex, cyl, M, rng } from "./materials.js";
 import { models, piece, pieces } from "./models.js";
 import { toppling, track } from "./anim.js";
 import { monsterProxy, pickProxy, ringFor } from "./pick.js";
+import { dress } from "./magic.js";
 import { build } from "./board3d.js";
 
 const loader = new THREE.TextureLoader();
@@ -100,6 +100,7 @@ function addFigures() {
       // it, else to the nearest living hero.
       const g = modelFigure(key, m.x + .5, m.y + .5, null);
       g.getObjectByName("model").rotation.y = monsterFacing(m);
+      dress(g, "m:" + m.id, m);
       track("m:" + m.id, g);
       if (m.ghost) continue;
       if (m.name || m.maxBody > 1) {
@@ -110,6 +111,7 @@ function addFigures() {
       continue;
     }
     const g = standee(m.x + .5, m.y + .5, tokenTex(mm.abbr || "?", m.statue ? "#6b6f74" : m.name ? "#1f4d2c" : "#2f6a3c", false, m.statue ? "#c9ced3" : "#0f2416"), .75, 128 / 192);
+    dress(g, "m:" + m.id, m);
     track("m:" + m.id, g);
     if (m.ghost) continue;
     if (m.name || m.maxBody > 1) { const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null); l.position.y = 1.0; g.add(l); }
@@ -146,15 +148,17 @@ function addFigures() {
     let g;
     if (opt.fig === "model" && models[id]) {
       g = modelFigure(id, x, z, id, manual[id] ? null : towardNearestMonster(h.x, h.y, mons));
+      dress(g, "h:" + id, h);                 // what its spells look like (magic.js), before anything else joins the model
       g.add(facingArrow());
     } else if (FIGURE_VIEWS[id]) {
       const views = Object.fromEntries(FIGURE_VIEWS[id].map(v => [v, pictureTex(`figures/${id}-${v}.png`)]));
       g = standee(x, z, views.front, FIG_H, .78, { id, views });
+      dress(g, "h:" + id, h);
       g.add(facingArrow());
     } else {
       g = standee(x, z, tokenTex(hm.init, hm.color), .8, 128 / 192);
+      dress(g, "h:" + id, h);
     }
-    if ((h.effects || []).some(e => e.kind === "stone")) petrify(g);   // Quest 7: a stone statue for a while
     if (S.active === id) {
       const ring = new THREE.Mesh(ringFor(id), M.ring);
       ring.position.y = .015;
@@ -164,23 +168,6 @@ function addFigures() {
     pickProxy(g, (FIGURE_MODELS[id] || { height: 1 }).height, { kind: "figure", label: `${hm.label || id}: Body ${h.body}` });
     track("h:" + id, g);
   }
-}
-// A hero turned to stone (Quest 7's purple flask): every surface of the figure in grey, its painted detail kept
-// as shades of grey. Each material is cloned (models share theirs) and turned into its node version (the renderer's
-// own conversion, so any material type the models use works), whose colour is the painted colour (colour times
-// texture) made grey and a little warm.
-const STONE = (() => {
-  const c = materialColor;
-  return vec4(vec3(dot(c.rgb, vec3(.299, .587, .114))).mul(vec3(.95, .94, .9)), c.a);
-})();
-function petrify(g) {
-  g.traverse(o => {
-    if (!o.isMesh || !o.material || o.name === "facing") return;
-    const m = renderer.library.fromMaterial(o.material.clone());
-    if (!m) return;                       // a material with no node version: left in colour
-    m.colorNode = STONE;
-    o.material = m;
-  });
 }
 // An arrow on the floor shows which way a figure faces (4-view pictures and models depend on it).
 function facingArrow() {

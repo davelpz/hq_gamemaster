@@ -113,7 +113,7 @@ const fx3d = {
   shake: p => { if (on3d()) view.fx.shake(p); },
   float: (x, y, t, c) => { if (on3d()) view.fx.float(x, y, t, c); },
   burst: w => { if (on3d()) { view.fx.burst(w); render3d(); } },
-  // A spell's fire or light, {fx, from, at} (fx.js playSpell); resolves when it reaches the target.
+  // A spell's fire, light or wind, {fx, from, at, dread: a monster cast it} (fx.js playSpell); resolves when it reaches the target.
   spell: r => {
     const ms = on3d() ? view.fx.spell(r) : 0;
     return ms ? new Promise(res => setTimeout(res, ms)) : Promise.resolve();

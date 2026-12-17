@@ -40,7 +40,8 @@ const SPOT = spotTexture();
 // One pool: the simulation arrays and the instanced sprite that draws them.
 // Per particle: position p, velocity v, age and life (seconds), size from s0 to s1, colour rgb (may be over 1 to
 // glow) and alpha a0, fading to 0 at the end; gravity g (units per second squared, + is down), drag (per second);
-// cool: how much of its green and blue it loses by the end (fire: orange when new, deep red as it dies).
+// cool: how much of its green and blue it loses by the end (fire: orange when new, deep red as it dies); spin: how fast
+// it is carried round the point c (radians per second, on top of its velocity; 0: it is not), for whirlwinds and mist.
 function makePool(kind, blending) {
   const n = MAX[kind];
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 4), size = new Float32Array(n);
@@ -48,6 +49,7 @@ function makePool(kind, blending) {
     p: new Float32Array(n * 3), v: new Float32Array(n * 3), age: new Float32Array(n), life: new Float32Array(n),
     s0: new Float32Array(n), s1: new Float32Array(n), rgb: new Float32Array(n * 3), a0: new Float32Array(n),
     g: new Float32Array(n), drag: new Float32Array(n), cool: new Float32Array(n),
+    spin: new Float32Array(n), c: new Float32Array(n * 2),
     attrPos: new THREE.InstancedBufferAttribute(pos, 3), attrCol: new THREE.InstancedBufferAttribute(col, 4),
     attrSize: new THREE.InstancedBufferAttribute(size, 1) };
   for (const a of [P.attrPos, P.attrCol, P.attrSize]) a.setUsage(THREE.DynamicDrawUsage);
@@ -70,7 +72,7 @@ const pools = {
 };
 
 // Add one particle; false when the kind is at its budget (the effect just has fewer).
-function emit(kind, x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, grav = 0, drag = 0, cool = 0) {
+function emit(kind, x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, grav = 0, drag = 0, cool = 0, spin = 0, cx = 0, cz = 0) {
   const P = pools[kind];
   if (P.live >= BUDGET[opt.gfx === "light" ? "light" : "full"][kind]) return false;
   const i = P.live++;
@@ -79,12 +81,14 @@ function emit(kind, x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, grav = 0, dra
   P.age[i] = 0; P.life[i] = life; P.s0[i] = s0; P.s1[i] = s1;
   P.rgb[i * 3] = r; P.rgb[i * 3 + 1] = g; P.rgb[i * 3 + 2] = b; P.a0[i] = a;
   P.g[i] = grav; P.drag[i] = drag; P.cool[i] = cool;
+  P.spin[i] = spin; P.c[i * 2] = cx; P.c[i * 2 + 1] = cz;
   return true;
 }
 // Move particle j into slot i (when i died).
 function moveDown(P, i, j) {
   for (const arr of [P.p, P.v, P.rgb]) { arr[i * 3] = arr[j * 3]; arr[i * 3 + 1] = arr[j * 3 + 1]; arr[i * 3 + 2] = arr[j * 3 + 2]; }
-  for (const arr of [P.age, P.life, P.s0, P.s1, P.a0, P.g, P.drag, P.cool]) arr[i] = arr[j];
+  for (const arr of [P.age, P.life, P.s0, P.s1, P.a0, P.g, P.drag, P.cool, P.spin]) arr[i] = arr[j];
+  P.c[i * 2] = P.c[j * 2]; P.c[i * 2 + 1] = P.c[j * 2 + 1];
 }
 function stepPool(P, dt) {
   let i = 0;
@@ -94,6 +98,10 @@ function stepPool(P, dt) {
     const k = Math.max(0, 1 - P.drag[i] * dt);
     P.v[i * 3] *= k; P.v[i * 3 + 1] = (P.v[i * 3 + 1] - P.g[i] * dt) * k; P.v[i * 3 + 2] *= k;
     P.p[i * 3] += P.v[i * 3] * dt; P.p[i * 3 + 1] += P.v[i * 3 + 1] * dt; P.p[i * 3 + 2] += P.v[i * 3 + 2] * dt;
+    if (P.spin[i]) {
+      const s = Math.sin(P.spin[i] * dt), c = Math.cos(P.spin[i] * dt), dx = P.p[i * 3] - P.c[i * 2], dz = P.p[i * 3 + 2] - P.c[i * 2 + 1];
+      P.p[i * 3] = P.c[i * 2] + dx * c - dz * s; P.p[i * 3 + 2] = P.c[i * 2 + 1] + dx * s + dz * c;
+    }
     if (P.p[i * 3 + 1] < .02 && P.v[i * 3 + 1] < 0) { P.p[i * 3 + 1] = .02; P.v[i * 3 + 1] *= -.3; P.v[i * 3] *= .6; P.v[i * 3 + 2] *= .6; }
     i++;
   }
@@ -162,8 +170,10 @@ function fire(x, y, z, vx, vy, vz, life, s0, s1, grav, drag) {
 // returns its strength s seconds in (a room's torch is about 6). One lamp: the newest spell has it.
 const BLAZE = { ball: 7, blast: 26, burn: 10, wrath: 18 };
 const LAMP_Y = 2;                            // over the target's head: lower, the lamp is inside the figure and burns it white
+// color: the lamp's, fire's own unless the spell has another (Courage is gold).
 let lit = null;
-function blaze(dur, run) { lit = { dur, run, age: 0 }; }
+const FIRELIGHT = fireLight.color.clone();
+function blaze(dur, run, color = FIRELIGHT) { lit = { dur, run, age: 0 }; fireLight.color.set(color); }
 function stepBlaze(dt) {
   if (!lit) return false;
   const s = lit.age += dt;
@@ -310,4 +320,4 @@ function step(nowMs) {
 }
 const liveCounts = () => ({ glow: pools.glow.live, smoke: pools.smoke.live, gpu: gpuCount(), light: +fireLight.intensity.toFixed(2) });
 
-export { BUDGET, liveCounts, onFlash, puff, sparks, spell, step };
+export { blaze, BUDGET, emit, emitFor, LAMP_Y, liveCounts, onFlash, puff, rnd, sparks, spell, step };

@@ -276,6 +276,15 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     column. It is one lamp (`fireLight` in `lights.js`) that stays in the scene at intensity 0 between spells, so
     casting recompiles nothing. It casts no shadows, so it can reach a little past a wall.
     `b3d.stats().particles.light` is its strength now.
+  - Spells that last (issue #146, `magic.js`): Tempest (a whirlwind), Sleep (mist), Rock Skin (stones close on the hero) and
+    Courage (a flare of gold). Each has a cast effect, played like the fire through the card's `fx`, and a look that stays on the
+    figure until the spell ends: a turning whirlwind, a dim blue figure with mist, cracked grey stone, gold glints circling the weapon
+    arm. The look is drawn only from game/state (`effects`, a monster's `skipRound`, so the Rod of Telekinesis gets the whirlwind
+    too), and a hero's effects are held back until the animation has played (`ui.heldHeroes`). When Rock Skin ends, the stone
+    bursts off. A monster's Tempest and Sleep have sicklier colours. The event's `took` says whether a Sleep held. Looks are
+    coated materials kept per material (`coat`), so a step does not rebuild shaders; light graphics and reduced motion draw
+    the looks without the drifting mist, dust and glints. Another lasting spell is a `SURFACE`, a `DRIFT` or both, a line in
+    `kindsOf`, and its cast effect in `CASTS`. `b3d.stats().looks` lists them.
   - Renderer (issue #135 step 6, `js/renderer.js`): WebGPU or WebGL 2, chosen on the Settings screen (Auto, WebGPU,
     WebGL 2) and kept per browser (`hq.renderer`). Auto takes WebGPU when the browser offers it on a real graphics card,
     else WebGL 2; three.js falls back by itself when WebGPU is asked for and missing. The renderer is made once, so a
