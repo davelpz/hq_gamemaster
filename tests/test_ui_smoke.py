@@ -255,6 +255,13 @@ def test_who_speaks_for_zargon_is_chosen_in_settings(page, live_server):
     page.wait_for_function("S.zargonVoice === 'sonnet'")
 
 
+def keep_cards_up(page) -> None:
+    """A revealed card closes by itself after 13 seconds. On a busy machine a test that checks what the board holds back
+    while the card is up, then clicks it away, could see it close first and wait for nothing (issue #159). Keep cards
+    up until clicked, for this page (not after a reload)."""
+    page.evaluate("import('/js/board/cards.js').then(m => { m.REVEAL.ms = 10 * 60 * 1000; })")
+
+
 def dismiss_card(page, card: str) -> None:
     """Spells and potions flip their card up big for everyone; at the table a player clicks it away."""
     view = page.locator("#cardView")
@@ -286,6 +293,7 @@ def test_the_board_recovers_when_the_connection_drops_during_an_action(page, liv
 
 def test_spells_and_items_from_the_board(page, live_server):
     """M6: the spell picker, the Use and Give buttons in the hero popup, and effect badges."""
+    keep_cards_up(page)
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]      # wm1
@@ -343,6 +351,7 @@ def test_a_spell_plays_after_its_card_is_closed(page, live_server, rig):
     """Dave, 14 Dec 2026: the spell card hid the monster falling. A fire spell's outcome waits for the card: while
     it is up the slain orc still stands (held) and the resist roll is not thrown; once it is closed the fire plays,
     the dice are thrown and then the orc falls. (The server runs in this process, so rig fixes its dice.)"""
+    keep_cards_up(page)
     expect = sync_api.expect
     rig(reds=(2,))                                     # the orc fails to resist (5 or 6 saves)
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
@@ -393,6 +402,7 @@ def test_a_spell_plays_after_its_card_is_closed(page, live_server, rig):
 def test_a_wounded_monster_keeps_its_body_until_the_spell_lands(page, live_server, rig):
     """Dave, 15 Dec 2026: a mummy's Body marks dropped while the fire was still flying. The board draws the Body it
     had until then; once the spell has played nothing is held back any more."""
+    keep_cards_up(page)
     expect = sync_api.expect
     rig(reds=(2,))
     r = mcp_call(live_server.mcp_url, "place_monster", {"type": "mummy", "at": [4, 17]})
@@ -1253,6 +1263,7 @@ def test_a_spell_that_lasts_shows_on_the_figure_until_it_ends(page, live_server)
 def test_a_heros_lasting_spell_waits_for_its_animation(page, live_server):
     """Issue #146: a hero's lasting effect waits for the spell's animation, like a wound does, so the stone look and the
     effect's label are not there while the card is still up."""
+    keep_cards_up(page)
     expect = sync_api.expect
     for who in ("Dwarf", "Elf", "Wizard"):
         end_turn_and_expect(page, f"{who}'s turn")
@@ -1280,6 +1291,7 @@ def test_a_heros_lasting_spell_waits_for_its_animation(page, live_server):
 def test_a_firestorm_burns_before_it_shows_whom_it_hurt(page, live_server, rig):
     """Issue #146: a spell at everybody in the room. Nobody's wound shows while the card is up; then the fire, and the
     heroes' dice one after the other, each wound with its own roll."""
+    keep_cards_up(page)
     expect = sync_api.expect
     rig(reds=(1,))                                                  # nobody saves: 3 damage each
     go_3d(page)
@@ -1306,6 +1318,9 @@ def test_a_firestorm_burns_before_it_shows_whom_it_hurt(page, live_server, rig):
     page.wait_for_function(f"{shown}.then(s => !s[2])")                  # the goblin burns with the fire ...
     assert page.evaluate(shown)[1] == before[1]                          # ... and the last hero has not rolled yet
     page.wait_for_function(f"{shown}.then(s => s[0] === {before[0] - 3} && s[1] === {before[1] - 3})")
+    # The log line waits until the last hero has rolled and the room stops burning (fx.js releaseSpell); that runs on
+    # the 3D view's frames, which come slowly on a busy machine (issue #159), so wait for the board to let it go.
+    page.wait_for_function("import('/js/board/core.js').then(m => !m.ui.heldLog.length)", timeout=LOAD_3D)
     expect(page.locator("#log")).to_contain_text("Firestorm (rolls 1, 1)")
 
 
@@ -1322,6 +1337,7 @@ def test_a_lightning_bolt_is_drawn_and_goes_out(page, live_server):
 def test_summoned_monsters_come_with_their_smoke_and_escape_takes_one_away(page, live_server, rig):
     """Issue #146: nobody is on the board before the smoke rises, though game/state has them already; then they climb out
     of the floor. Escape: the caster stands there until its smoke has closed over it."""
+    keep_cards_up(page)
     expect = sync_api.expect
     rig(reds=(1,))                                                  # four orcs
     page.emulate_media(reduced_motion="no-preference")              # with reduced motion nobody climbs or sinks
@@ -1390,6 +1406,7 @@ def test_the_spells_for_one_move_stay_on_the_hero_until_it_is_made(page, live_se
 def test_zargons_grip_shows_on_the_hero_only_once_its_spell_has_played(page, live_server, rig):
     """Issue #146 step 5: Command's threads stay off the hero until the card is closed and the spell has played; Rust
     tells the board what it ate; every Dread look comes and goes with the hero's effects."""
+    keep_cards_up(page)
     rig(reds=(1,))                                                  # nobody breaks anything at once
     go_3d(page)
     url = live_server.mcp_url
@@ -1423,6 +1440,7 @@ def test_zargons_grip_shows_on_the_hero_only_once_its_spell_has_played(page, liv
 def test_the_genie_opens_a_door_and_only_then_is_the_room_seen(page, live_server):
     """Issue #146: game/state has the door open as soon as the spell is cast. The 3D board shows the map as it was until
     the Genie has struck the door."""
+    keep_cards_up(page)
     expect = sync_api.expect
     go_3d(page)
     url = live_server.mcp_url

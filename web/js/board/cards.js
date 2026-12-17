@@ -134,6 +134,10 @@ function checkReveal() {
   if (first && !(r.ts && Date.now() - r.ts < 45000)) return;   // don't replay an old reveal on page load
   playReveal(r.card, r.deck, revealCaption(r));
 }
+// How long a revealed card stays up before it closes by itself (a player may click it away sooner). An object, so the
+// browser tests can keep a card up until they click it (issue #159: on a busy machine the 13 seconds ran out while a
+// test still checked what the board held back behind the card).
+const REVEAL = { ms: 12000 };
 // Two sources can announce the same card (state.reveal and a new treasure draw in zargon/deck). Play it once;
 // if the second source arrives while the card is up, only take its caption.
 let lastPlayed = { card: null, at: 0 };
@@ -143,7 +147,7 @@ function playReveal(card, deck, caption) {
     return;
   }
   lastPlayed = { card, at: Date.now() };
-  showCard(card, deck, { reveal: true, caption, autoMs: 12000 });
+  showCard(card, deck, { reveal: true, caption, autoMs: REVEAL.ms });
   if (card === "Wandering Monster") say("A wandering monster!");
 }
 // Treasure draws reveal themselves: every new entry in zargon/deck.drawn flips up, even if Zargon wrote no reveal.
@@ -159,4 +163,4 @@ function onDeck(d) {
 }
 $("lastCardBtn").addEventListener("click", () => { const r = S && S.reveal; if (r && r.card) showCard(r.card, r.deck, { caption: revealCaption(r) }); });
 
-export { CARD_ALIAS, CARD_DECKS, CARD_INDEX, cardFace, cardSlug, cardSrc, cardThumb, checkNote, checkReveal, closeCard, closeNote, cvFlipTimer, cvSeq, cvTimer, deckSeen, lastNoteId, lastPlayed, lastRevealId, onDeck, playReveal, qnTimer, questScroll, revealCaption, showCard, showNote };
+export { CARD_ALIAS, CARD_DECKS, CARD_INDEX, cardFace, cardSlug, cardSrc, cardThumb, checkNote, checkReveal, closeCard, closeNote, cvFlipTimer, cvSeq, cvTimer, deckSeen, lastNoteId, lastPlayed, lastRevealId, onDeck, playReveal, qnTimer, questScroll, REVEAL, revealCaption, showCard, showNote };
