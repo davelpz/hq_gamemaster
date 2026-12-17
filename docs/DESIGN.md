@@ -739,7 +739,7 @@ The server moves the pieces; Claude is Zargon's voice and temper. Steps 1 to 3 a
 - **Step 3, questions and endings on the board.** `rules/zargon.does_alone` says what the server should do for Zargon now:
   `zargon_turn`, `end_quest` or `answer`. `auto_zargon.py` does it, one thing at a time.
   - **Ask Zargon** opens a box; the words go into the request (`text`). With a voice, Claude answers once: he gets what the
-    table can see, the cards that may matter and the rules sheet `data/zargon_rules.md`, never his notebook, as the players
+    table can see, the party's cards and the rules sheet `data/zargon_rules.md`, never his notebook, as the players
     choose the words. The answer is a scroll (`note`, kind `answer`) read aloud, and changes nothing on the board. No answer
     within 25 seconds leaves the question for "go" (`unanswered`), and it does not hold up the monsters.
   - **End the quest** is a button as soon as a quest is won or lost, with or without Claude (`end_quest` action, kept in

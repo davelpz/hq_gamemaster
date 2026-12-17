@@ -148,12 +148,12 @@ def _gear(state: GameState, hid: str) -> list[str]:
 
 
 def _card_lines(state: GameState, hid: str, text: str) -> list[str]:
-    """The text of the asker's own cards and of every card the question names. A thing without a card (a quest's
+    """The text of every card the party holds, the asker's first, and of any other card the question names. All of them,
+    because a question is often about a friend's spell, or has its exception on a friend's card (Dave, 16 Dec 2026: asked
+    about damage, he said the Wizard's fire spells were "not before me"). A thing without a card (a quest's
     strange flask) is said to be unknown: the players may not learn from him what it does."""
     asked = cards.norm(text).casefold()
-    names = _gear(state, hid)
-    for other in state["heroes"]:
-        names += [n for n in _gear(state, other) if cards.norm(n).casefold() in asked]
+    names = [n for h in [hid, *(h for h in state["heroes"] if h != hid)] for n in _gear(state, h)]
     names += [n for d in cards.DECKS for n in cards.names(d) if cards.norm(n).rstrip("!").casefold() in asked]
     out = []
     for name in dict.fromkeys(names):

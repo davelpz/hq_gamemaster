@@ -87,6 +87,15 @@ def test_the_report_for_a_question_has_the_cards_and_no_secrets():
     assert "asks: Can the Dwarf use" in text.splitlines()[-1]
 
 
+def test_the_report_for_a_question_has_the_whole_partys_cards():
+    s = asking("How much damage does magic do?", **VOICE)
+    s["items"] = {"dwarf": ["Heroic Brew"]}
+    text = brief.question_brief(s, QUEST, s["requests"][0])
+    for card in ("Ball of Flame", "Fire of Wrath", "Heroic Brew", "Broadsword"):       # the Wizard's, the Dwarf's, ...
+        assert text.count(f"- {card}: ") == 1 and "nobody knows" not in text
+    assert "you can make two attacks" in text
+
+
 def test_every_task_has_its_text():
     assert all(task_text(t).startswith("You are Zargon") for t in ("turn", "ending", "question"))
     both = task_text("question", "rules")
