@@ -60,7 +60,7 @@
      "text": "This spell surrounds any one hero in the spellcaster’s line of sight with eerie tongues of ghostly light. All monsters roll one additional Attack die when attacking the affected hero.\nThe spell can be broken at once or at the start of the hero’s future turns by the affected hero rolling 1 red die. On a roll of 5 or 6, the spell is broken."},
     {"name": "Summon Specters", "target": "self", "lineOfSight": false, "year": 2023,
      "text": "This spell conjures up a group of undead to surround and protect the spellcaster. Roll 1 red die to determine how many Specters appear.\nOn 1 or 2 = 1 Specter\nOn 3, 4, or 5 = 2 Specters\nOn 6 = 3 Specters"},
-    {"name": "Firestorm", "target": "room", "hitsMonsters": true, "lineOfSight": false, "year": 2021,
+    {"name": "Firestorm", "fx": "firestorm", "target": "room", "hitsMonsters": true, "lineOfSight": false, "year": 2021,
      "text": "This spell creates a roomful of fire that inflicts 3 Body Points of damage on all heroes and monsters in the same room with the spellcaster. The spellcaster is unaffected. All victims immediately roll 2 red dice. For each 5 or 6 rolled, the damage is reduced by 1 point. Not used in corridors."},
     {"name": "Summon Undead", "target": "self", "lineOfSight": false, "year": 2021,
      "text": "This spell conjures up a group of undead to surround and protect the spellcaster. Roll 1 red die:\nOn 1 or 2 = 4 skeletons.\nOn 3 or 4 = 3 skeletons, 2 zombies.\nOn 5 or 6 = 2 zombies, 2 mummies."},
@@ -82,7 +82,7 @@
      "notes": "Affects all heroes in the caster's room or corridor."},
     {"name": "Command", "target": "hero", "lineOfSight": true, "year": 2021,
      "text": "This spell puts any one hero under Zargon’s control. The spell can be broken immediately or on a future turn by the hero rolling 1 red die for each of their Mind Points. If a 6 is rolled, the spell is broken. However, until the spell is broken, Zargon, on their turn, can move the hero as a monster and attack other heroes."},
-    {"name": "Lightning Bolt", "target": "direction", "lineOfSight": false, "year": 2021,
+    {"name": "Lightning Bolt", "fx": "lightning", "target": "direction", "lineOfSight": false, "year": 2021,
      "text": "This spell may be cast in a horizontal, vertical, or diagonal direction. The bolt will travel in a straight line until it strikes a wall or closed door. It inflicts 2 Body Points of damage on all heroes or monsters that stand in its path.",
      "notes": "Travels in a straight line from the caster; follow the card text for what stops it."}
   ],
