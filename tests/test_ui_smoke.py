@@ -1365,6 +1365,39 @@ def test_the_spells_for_one_move_stay_on_the_hero_until_it_is_made(page, live_se
     assert page.evaluate(looks) == ""
 
 
+def test_zargons_grip_shows_on_the_hero_only_once_its_spell_has_played(page, live_server, rig):
+    """Issue #146 step 5: Command's threads stay off the hero until the card is closed and the spell has played; Rust
+    tells the board what it ate; every Dread look comes and goes with the hero's effects."""
+    rig(reds=(1,))                                                  # nobody breaks anything at once
+    go_3d(page)
+    url = live_server.mcp_url
+    looks = "b3d.stats().looks.filter(l => l.startsWith('h:')).sort().join()"
+    assert mcp_call(url, "place_monster", {"type": "orc", "at": [4, 15]})["ok"]       # wm1
+    mcp_merge(url, {"phase": "zargon", "active": None, "heroes": {"barbarian": {"x": 3, "y": 16}}})     # in the orc's sight
+    page.evaluate("""import('/js/board3d/board3d.js').then(m => { const play = m.fx.spell; window.played = [];
+        m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms }); return ms; }; })""")
+    assert mcp_call(url, "cast_spell", {"caster": "wm1", "spell": "Command", "target": "barbarian"})["ok"]
+    sync_api.expect(page.locator("#cardView")).to_be_visible()
+    page.wait_for_function("S.heroes.barbarian.effects.some(e => e.kind === 'commanded')")
+    page.wait_for_timeout(400)
+    assert page.evaluate(looks) == ""
+    dismiss_card(page, "Command")
+    page.wait_for_function(f"{looks} === 'h:barbarian command'")
+    cast = page.evaluate("window.played[0]")
+    assert (cast["fx"], cast["id"], cast["at"]) == ("command", "barbarian", [3, 16]) and cast["ms"] > 0, cast
+    mcp_merge(url, {"monsters": {"wm1": {"castRound": None}}})
+    assert mcp_call(url, "cast_spell", {"caster": "wm1", "spell": "Rust", "target": "barbarian"})["ok"]
+    dismiss_card(page, "Rust")
+    page.wait_for_function("window.played.length === 2")
+    assert page.evaluate("[window.played[1].fx, window.played[1].item]") == ["rust", "Broadsword"]
+    grip = [{"kind": k, "src": "x"} for k in ("fear", "restrained", "dreadlights")]
+    held = [{"kind": "paralyzed", "src": "Cloud of Dread"}]
+    mcp_merge(url, {"heroes": {"barbarian": {"effects": grip}, "dwarf": {"effects": held}}})
+    page.wait_for_function(f"{looks} === 'h:barbarian dreadlights,h:barbarian fear,h:barbarian grasp,h:dwarf cloud'")
+    mcp_merge(url, {"heroes": {"barbarian": {"effects": []}, "dwarf": {"effects": []}}})
+    page.wait_for_function(f"{looks} === ''")
+
+
 def test_the_genie_opens_a_door_and_only_then_is_the_room_seen(page, live_server):
     """Issue #146: game/state has the door open as soon as the spell is cast. The 3D board shows the map as it was until
     the Genie has struck the door."""

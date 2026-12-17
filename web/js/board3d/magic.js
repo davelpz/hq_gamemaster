@@ -1,5 +1,6 @@
-// board3d/magic.js: the spells that last (issue #146): Tempest, Sleep, Rock Skin, Courage, and the
-// three for one move: Swift Wind, Veil of Mist and Pass Through Rock. Each has two parts: a
+// board3d/magic.js: the spells that last (issue #146): Tempest, Sleep, Rock Skin, Courage, the
+// three for one move: Swift Wind, Veil of Mist and Pass Through Rock, and how Zargon's grip on a hero looks (dread.js has
+// those spells' own effects). Each has two parts: a
 // short effect when it is cast, then a quiet look that stays on the figure until the spell ends, so the table can see
 // who is asleep or protected.
 //
@@ -20,6 +21,7 @@ import { canvasTex, rng } from "./materials.js";
 import { effect, figGroups } from "./anim.js";
 import { blaze, emit, emitFor, LAMP_Y, rnd } from "./particles.js";
 import { fireLight } from "./lights.js";
+import { DREAD_DRIFT, prop } from "./dread.js";
 
 const TURN = Math.PI * 2;
 // The colours of a hero's spell and of a monster's: the same spell from Zargon's side looks sicklier.
@@ -291,6 +293,9 @@ const SURFACE = {
   rockWalk: vec4(mix(materialColor.rgb, vec3(grey.mul(.9).add(.3)).mul(vec3(1.08, .96, .78)), .82).mul(mix(.75, 1.15, smoothstep(-.2, .2, mx_noise_float(positionGeometry.mul(14))))),
     mix(.45, 1, smoothstep(-.15, .2, mx_noise_float(positionGeometry.mul(6))))),
   sleep: vec4(mix(materialColor.rgb, vec3(grey), .55).mul(vec3(.5, .62, 1.05)), materialColor.a),
+  cloud: vec4(mix(materialColor.rgb, vec3(grey), .55).mul(vec3(.56, .4, .76)), materialColor.a),     // paralyzed: Cloud of Dread
+  // Drained, "white with fear" (Dave, 17 Dec 2026): ashen and cold, a little sickly; dread.js puts a shadow under them.
+  fear: vec4(mix(materialColor.rgb, vec3(grey.mul(.5).add(.55)), .85).mul(vec3(.88, 1, .78)), materialColor.a),
 };
 const GLASS = new Set(["veil", "rockWalk"]);
 // Each surface is a copy of the model's material in its node version (the renderer's own conversion, so any material
@@ -316,10 +321,13 @@ function coat(g, look) {
 // The looks in this build and the last: figure key -> {kind: when it began (ms)}; `old` is null before the first.
 let looks = new Map(), old = null, quest = null;
 let winds = [];                               // the whirlwinds standing now: {w, since}
+let props = [];                               // and the vines, threads and rings (dread.js prop)
 // Which looks a figure has, from the state alone.
 function kindsOf(fig) {
   const has = k => (fig.effects || []).some(e => e.kind === k), out = [];
-  for (const [kind, look] of [["stone", "stone"], ["sleep", "sleep"], ["veilOfMist", "veil"], ["passThroughRock", "rockWalk"], ["rockSkin", "rockSkin"]])
+  // In this order: the first with a SURFACE is the figure's coat.
+  for (const [kind, look] of [["stone", "stone"], ["sleep", "sleep"], ["paralyzed", "cloud"], ["veilOfMist", "veil"], ["passThroughRock", "rockWalk"],
+    ["rockSkin", "rockSkin"], ["fear", "fear"], ["restrained", "grasp"], ["commanded", "command"], ["dreadlights", "dreadlights"]])
     if (has(kind)) out.push(look);
   if ((fig.effects || []).some(e => e.kind === "moveDice" && e.src === "Swift Wind")) out.push("swiftWind");      // a Potion of Speed has none
   // A monster under Tempest has skipRound (so has one held by the Rod of Telekinesis: it misses its turn too).
@@ -328,7 +336,7 @@ function kindsOf(fig) {
   return out;
 }
 // board3d.js build calls startLooks, then dress for each figure (through figures.js), then endLooks.
-function startLooks() { old = quest === (S && S.quest) ? looks : null; quest = S && S.quest; looks = new Map(); winds = []; }
+function startLooks() { old = quest === (S && S.quest) ? looks : null; quest = S && S.quest; looks = new Map(); winds = []; props = []; }
 // Put on figure g (just built; nothing but its model in it yet) what its spells look like. key: as anim.js track.
 function dress(g, key, fig) {
   const kinds = kindsOf(fig);
@@ -348,6 +356,11 @@ function dress(g, key, fig) {
     const w = gusts(.55);
     g.add(w.g);
     winds.push({ w, since: now.swiftWind });
+  }
+  const model = g.getObjectByName("model");
+  for (const k of kinds) {
+    const p = prop(k, model ? model.rotation.y : 0);
+    if (p) { g.add(p.g); props.push(p); }
   }
 }
 // Where each hero stood at the last build, and who trails Swift Wind: figure key -> where the trail has got to.
@@ -394,7 +407,7 @@ function endLooks() {
 // Each frame (board3d.js drawFrame): turn the whirlwinds, and give off what drifts round the others. True while
 // something must keep moving.
 const drifting = () => opt.gfx !== "light" && !reducedMotion();
-const RATE = { sleep: 7, courage: 11, tempest: 16, veil: 8, rockWalk: 14, swiftWind: 5 };       // particles a second, each figure
+const RATE = { sleep: 7, courage: 11, tempest: 16, veil: 8, rockWalk: 14, swiftWind: 5, cloud: 9, fear: 6, dreadlights: 16 };   // a second, each figure
 let last = 0;
 const debts = new Map();                      // figure key + look -> the part of a particle still owed
 function stepLooks(now) {
@@ -403,9 +416,10 @@ function stepLooks(now) {
   const still = reducedMotion();
   for (const { w, since } of winds) { w.spin(still ? 0 : now / 1000 * 3.2); w.fade(still ? 1 : Math.min(1, Math.max(0, (now - since) / 700))); }
   if (trails.size && drifting()) stepTrails();
+  for (const p of props) p.step(now / 1000, !drifting());       // threads sway and the ring flickers, with full graphics
   if (!looks.size) { debts.clear(); return false; }
   if (!drifting()) return false;
-  let busy = false;
+  let busy = props.length > 0;
   for (const [key, kinds] of looks) {
     const g = figGroups.get(key);
     if (!g) continue;
@@ -445,6 +459,7 @@ const DRIFT = {
     emit("smoke", x + Math.cos(a) * .42, rnd(.04, .5), z + Math.sin(a) * .42, 0, .05, 0, rnd(.5, .9), .08, .2, ...BREEZE, .25, 0, 0, 0, 5, x, z);
   },
   tempest(g, dread) { windDust(g.position.x, g.position.z, dread, 3.4); },
+  ...DREAD_DRIFT,
 };
 // For b3d.stats(): the looks on the board now, as "m:wm1 sleep".
 const lookList = () => [...looks].flatMap(([key, kinds]) => Object.keys(kinds).map(k => `${key} ${k}`));

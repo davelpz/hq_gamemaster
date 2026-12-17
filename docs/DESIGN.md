@@ -306,6 +306,12 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     strike and not the hero. His body is the model `genie` when models.json lists one, otherwise puffs of blue smoke shaped
     like him. When he opens a door the server has opened it already, so `fx.js` holds the whole map as it was
     (`ui.heldBoard`, `core.js` `MAP_KEYS`) until he strikes it. Only the 3D board waits; the 2D one shows the room at once.
+  - Zargon's grip (issue #146 step 5, `dread.js`): Fear, Command, Dreadlights, Creeping Grasp, Channel Dread, Rust and
+    Cloud of Dread each have a cast effect. The five that hold a hero also leave a look, drawn from the hero's `effects`
+    in `magic.js` like the others: Fear darkens them, Cloud of Dread turns them purple-grey, Command ties red threads to
+    them, Dreadlights keeps a green ring at their feet and Creeping Grasp winds vines round them. The threads, ring and
+    vines are meshes, so they show in light graphics too. Cloud of Dread's event carries the squares its fog covers
+    (`area`, only those explored), Channel Dread's its die (`roll`) and Rust's the item it destroyed (`item`).
   - Renderer (issue #135 step 6, `js/renderer.js`): WebGPU or WebGL 2, chosen on the Settings screen (Auto, WebGPU,
     WebGL 2) and kept per browser (`hq.renderer`). Auto takes WebGPU when the browser offers it on a real graphics card,
     else WebGL 2; three.js falls back by itself when WebGPU is asked for and missing. The renderer is made once, so a

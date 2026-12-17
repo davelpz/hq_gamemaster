@@ -41,7 +41,7 @@ from itertools import takewhile
 from typing import Any
 
 from .. import cards, dice
-from ..board import cell_key, in_bounds, reg
+from ..board import H, W, cell_key, in_bounds, reg
 from ..roster import The_monster, has_tag, monster_name, new_monster, spell_schools, the_monster
 from . import Illegal, equipment, fx_rev
 from . import effects as fx_
@@ -102,9 +102,15 @@ def _spell_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any]
             ev["dmg" if k == "damage" else k] = result[k]
     if "asleep" in result or "brokenAtOnce" in result:
         ev["took"] = bool(result.get("asleep", not result.get("brokenAtOnce")))
+    if "held" in result:                             # Creeping Grasp: did the vines catch the hero
+        ev["took"] = bool(result["held"])
+    if "destroyed" in result:                        # Rust: the sword or helmet it ate, which game/state shows anyway
+        ev["item"] = result["destroyed"]
+    if all(isinstance(v, int) for v in result.get("roll") or ["no"]):
+        ev["roll"] = result["roll"]                  # Channel Dread's red die (Creeping Grasp's combat die is not one)
     ev |= _left_standing(state, tgt)
     shown = state.get("dice")
-    if ev.get("resist") and shown is not None:       # no roll (a monster without Mind): the tray keeps its old dice
+    if (ev.get("resist") or ev.get("roll")) and shown is not None:   # no roll: the tray keeps its old dice
         shown["fx"] = True
     return ev
 
@@ -127,13 +133,18 @@ def _area_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any],
     hits = []
     for v in result["victims"]:
         tgt = stood[v.get("hero") or v["monster"]]
-        hit = {"d": {k: tgt[k] for k in keep if k in tgt}, "dmg": v["damage"]} | _left_standing(state, tgt)
+        hit = {"d": {k: tgt[k] for k in keep if k in tgt}, "dmg": v.get("damage", 0)} | _left_standing(state, tgt)
+        if "brokenAtOnce" in v:
+            hit["took"] = not v["brokenAtOnce"]
         hits.append(hit | ({"resist": v["resist"]} if "resist" in v else {}))
     ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line,
                           "a": {k: src[k] for k in keep if k in src}, "hits": hits}
     if "path" in result:
         known = explored(state)
         ev["path"] = list(takewhile(lambda sq: known is None or cell_key(*sq) in known, result["path"]))
+    if "area" in result:                             # Cloud of Dread's room or corridor, as far as it is explored
+        known = explored(state)
+        ev["area"] = [sq for sq in result["area"] if known is None or cell_key(*sq) in known]
     return ev
 
 
@@ -722,12 +733,13 @@ def _creeping_grasp(c: DreadCast) -> None:
     tid, t = c.hero_target()
     grasp = dice.roll_combat(1)
     if grasp[0] == "skull":
-        fx_.damage_hero(c.state, tid, 1, "Creeping Grasp")
+        c.result["damage"] = fx_.damage_hero(c.state, tid, 1, "Creeping Grasp")
         if t.get("alive"):
             fx_.add(t, "restrained", c.spell)
     else:
         log(c.state, f"The vines miss {the(tid, c.state)}.", True)
     c.result.update(target=tid, roll=grasp, held=grasp[0] == "skull")
+    c.result.setdefault("damage", 0)
     c.caption += f" on {the(tid, c.state)}"
 
 
@@ -757,6 +769,9 @@ def _cloud_of_dread(c: DreadCast) -> None:
     state = c.state
     room = reg(*c.me)
     area = None if room else visible_corridor(state, c.quest, *c.me)
+    # Where the fog rolls (issue #146): the whole room, or the corridor squares the caster can see.
+    c.result["area"] = ([[x, y] for y in range(H) for x in range(W) if reg(x, y) == room] if room
+                        else sorted([int(n) for n in k.split(",")] for k in area or ()))
     caught = []
     for hid, t in state["heroes"].items():
         if not t.get("alive"):

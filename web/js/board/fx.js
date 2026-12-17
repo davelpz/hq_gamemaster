@@ -260,12 +260,15 @@ function fxLunge(a, d) {
 const LASTING = { tempest: { word: "MISSES A TURN", sound: ["swing", { rate: .55 }] }, sleep: { word: "ASLEEP" },
   swiftWind: { word: "SWIFT WIND", sound: ["swing", { rate: 1.3 }] }, veil: { word: "VEIL OF MIST", sound: ["swing", { rate: .5 }] },
   rockWalk: { word: "THROUGH ROCK", sound: ["block", { rate: .5 }] },
-  rockSkin: { word: "ROCK SKIN", sound: ["block", { rate: .7 }] }, courage: { word: "COURAGE" } };
+  rockSkin: { word: "ROCK SKIN", sound: ["block", { rate: .7 }] }, courage: { word: "COURAGE" },
+  fear: { word: "AFRAID", sound: ["swing", { rate: .4 }] }, command: { word: "COMMANDED", sound: ["swing", { rate: .6 }] },
+  dreadlights: { word: "DREADLIGHTS", sound: ["swing", { rate: .8 }] }, grasp: { word: "HELD", sound: ["block", { rate: .4 }] },
+  cloudOfDread: { word: "PARALYZED", sound: ["swing", { rate: .35 }] } };
 // What one figure shows when the spell is done with it: slain, hurt or unharmed.
-function showHit({ d, dmg, kill, resist, took }) {
+function showHit({ d, dmg, kill, resist, roll, took }) {
   if (kill) { fxFlash(d.x, d.y, "#ffcf5a"); fxBurst(d); }
   else if (dmg) { fxFlash(d.x, d.y, "#e0483f"); fxFloat(d.x, d.y, `-${dmg}`, "#ff8a80"); }
-  else { fxFlash(d.x, d.y, "#5fbf73"); fxFloat(d.x, d.y, resist || took === false ? "RESISTED" : "NO EFFECT", "#8fe0a0"); }
+  else { fxFlash(d.x, d.y, "#5fbf73"); fxFloat(d.x, d.y, resist || roll || took === false ? "RESISTED" : "NO EFFECT", "#8fe0a0"); }
 }
 // A spell at everybody in its way (Firestorm, Lightning Bolt; issue #146): the fire or the bolt first, then what it did.
 // With resist rolls (Firestorm) the monsters burn together, then each hero's dice are thrown in turn, under their name;
@@ -273,10 +276,14 @@ function showHit({ d, dmg, kill, resist, took }) {
 const HERO_ROLL = 2300;                    // ms for one hero: the dice (as playSpell) and a look at the result
 async function playAreaSpell(e) {
   const rolls = e.hits.filter(h => h.d.k === "h" && h.resist), atOnce = e.hits.filter(h => !rolls.includes(h));
+  const lasting = LASTING[e.fx];             // Cloud of Dread: no damage, a word over each hero it holds
   await fx3d.look(e.a.x, e.a.y);
-  sfx(e.fx === "lightning" ? "shot" : "hit", { gap: 120 });
-  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [e.a.x, e.a.y], path: e.path, hold: T(HERO_ROLL) * rolls.length });
-  for (const h of atOnce) { showHit(h); releaseFigure(h.d); }
+  if (lasting) sfx(...lasting.sound); else sfx(e.fx === "lightning" ? "shot" : "hit", { gap: 120 });
+  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [e.a.x, e.a.y], path: e.path, area: e.area, hold: T(HERO_ROLL) * rolls.length });
+  for (const h of atOnce) {
+    if (lasting && h.took !== false) fxFloat(h.d.x, h.d.y, lasting.word, "#e8dcc0"); else showHit(h);
+    releaseFigure(h.d);
+  }
   if (atOnce.length) await fxWait(T(700));
   for (const h of rolls) {
     fxFloat(h.d.x, h.d.y, fxWho(h.d).label.toUpperCase(), "#e8dcc0");       // whose dice these are
@@ -350,16 +357,21 @@ async function playSpell(e) {
   await fx3d.look(d.x, d.y);
   if (lasting) { if (lasting.sound) sfx(...lasting.sound); }
   else if (e.fx !== "heal") sfx("hit", { gap: 120 });
-  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [d.x, d.y], dread: e.a.k === "m" });
-  if (e.resist && e.resist.length) {
-    throwDice(e.resist);
+  await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [d.x, d.y], dread: e.a.k === "m", id: d.id, took: e.took, item: e.item });
+  const thrown = e.resist && e.resist.length ? e.resist : e.roll;      // a resist roll, or Channel Dread's die
+  if (thrown && thrown.length) {
+    throwDice(thrown);
     await fxWait(T(1600));
     showTray();
   }
   if (e.fx === "heal") {
     if (e.healed) fxFloat(d.x, d.y, `+${e.healed}`, "#8fe0a0");
   } else if (lasting && e.took !== false) {
+    if (e.dmg) { showHit(e); await fxWait(T(500)); }    // Creeping Grasp hurts as it holds
     fxFloat(d.x, d.y, lasting.word, "#e8dcc0");          // the look that stays comes with releaseSpell
+  } else if (e.item) {
+    fxFlash(d.x, d.y, "#c8641e");                        // Rust: the sword or helmet is gone
+    fxFloat(d.x, d.y, `${e.item.toUpperCase()} RUSTS AWAY`, "#f0a060");
   } else showHit(e);
   releaseSpell(e);                         // the Body marks, the log, and a hero's portrait or fall, now
   await fxWait(T(700));
