@@ -73,7 +73,7 @@ from .rules import Illegal
 from .rules import campaign as camp
 from .rules.options import hero_options
 from .rules.schema import Campaign, GameState
-from .rules.zargon import plays_alone
+from .rules.zargon import board_notes
 from .slots import Slots, read_docs, summary
 from .store import Doc, DocStore, SaveUnreadable, VersionConflict
 from .version import build_info, build_label
@@ -192,8 +192,8 @@ def with_options(state: dict[str, Any]) -> dict[str, Any]:
     it is logged and the board gets ``options: null`` (it then offers no moves until the next update)."""
     try:
         opts = hero_options(cast(GameState, state))
-        # Whether the server plays the monsters in a moment, or the board should ask for "go" (issue #105).
-        opts["zargonPlays"] = plays_alone(cast(GameState, state))
+        # What the server does for Zargon by itself, and what the board should ask "go" for (issue #105).
+        opts.update(board_notes(cast(GameState, state)))
     except Exception:
         log.exception("hero_options failed; sending game/state without options")
         opts = None

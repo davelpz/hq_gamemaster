@@ -213,7 +213,7 @@ def test_next_step_tells_claude_to_wait_while_the_server_plays():
     assert next_step(s)["do"] == "wait" and plays_alone(s)
     assert with_options(s)["options"]["zargonPlays"] is True
     # A ruling, a defense still to roll and a finished quest go first, as always.
-    s["requests"] = [{"hero": "elf", "kind": "other", "round": 1, "x": 1, "y": 15}]
+    s["requests"] = [{"hero": "elf", "kind": "ruling", "round": 1, "x": 1, "y": 15}]
     assert next_step(s)["do"] == "resolve" and not plays_alone(s)
     assert with_options(s)["options"]["zargonPlays"] is False
 
@@ -364,4 +364,4 @@ def test_a_quest_that_is_over_is_not_played():
     for h in s["heroes"].values():
         h.update(alive=False, body=0)
     after_change(s, QUEST, FX)
-    assert next_step(s)["do"] == "end_quest" and not plays_alone(s)
+    assert next_step(s)["auto"] == "end_quest" and not plays_alone(s)

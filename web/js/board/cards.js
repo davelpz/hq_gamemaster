@@ -70,7 +70,8 @@ let lastRevealId;
 function revealCaption(r) { return r.caption || (r.hero && HERO_META[r.hero] ? `${HERO_META[r.hero].label}: ${r.card}` : r.card); }
 // ---------- Quest note scroll ----------
 // state.note = { id, title, text, gold?, hero?, ts }. Every open board unrolls a new id once. kind "ending" (the
-// quest is over, hqgm.rules.campaign.ending_note) adds eyebrow (the outcome) and lines (rewards, the fallen).
+// quest is over, hqgm.rules.campaign.ending_note) adds eyebrow (the outcome) and lines (rewards, the fallen). kind
+// "answer" (hqgm.rules.ask) is Zargon's answer to a question, under the question.
 let lastNoteId, qnTimer = null;
 function checkNote() {
   const n = S && S.note;
@@ -91,13 +92,14 @@ function showNote(n, auto) {
   const quest = n.kind === "quest" || n.kind === "ending";
   v.classList.toggle("parchment", quest);
   v.classList.toggle("ending", n.kind === "ending");
+  v.classList.toggle("answer", n.kind === "answer");
   $("qnEye").textContent = n.eyebrow || (quest ? "Read aloud to all players" : n.hero && HERO_META[n.hero] ? `${HERO_META[n.hero].label} searches` : "Quest note");
   $("qnTitle").textContent = n.title || "";
   $("qnText").textContent = n.text || "";
   $("qnLines").replaceChildren(...(n.lines || []).map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
   $("qnGold").textContent = n.gold ? `+${n.gold} gold` : "";
   v.classList.remove("open"); v.hidden = false; void v.offsetWidth; v.classList.add("open");
-  clearTimeout(qnTimer); if (auto && !quest) qnTimer = setTimeout(closeNote, T(9000));
+  clearTimeout(qnTimer); if (auto && !quest && n.kind !== "answer") qnTimer = setTimeout(closeNote, T(9000));
   if (auto && n.kind === "trap") sfx("trap");
   stopReading();
   if (quest && voiceOn) startReading();

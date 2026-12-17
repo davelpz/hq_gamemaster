@@ -29,11 +29,13 @@ from . import Illegal, events
 from . import effects as fx_
 from .allies import summary_lines
 from .allies import target as ally_target
+from .ask import answers_questions, waiting_question
+from .ending import ends_alone
 from .figures import The, blocked_squares, full_label, hero_name, label, mref, occupied, the
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach, monster_route
 from .options import death_saves
-from .reveal import explored, find_secret_door, log
+from .reveal import explored, find_secret_door, log, speak
 from .schema import GameState, Monster, Quest
 from .spells import cast_dread_spell
 from .traps import in_pit, monster_dice
@@ -245,10 +247,18 @@ def next_step(state: GameState) -> dict[str, str]:
     if saving:
         return {"do": "wait", "why": f"the players decide whether to save {the(saving[0]['hero'], state)}"}
     over = state.get("questOver")
+    if over and ends_alone(state):
+        return {"do": "wait", "auto": "end_quest", "outcome": over["outcome"],
+                "why": f"the server ends the quest by itself in a moment ({over['why']})"}
     if over and state.get("phase") != "armory":
         return {"do": "end_quest", "outcome": over["outcome"], "why": over["why"]}
-    if state.get("requests"):
-        r = state["requests"][0]
+    if waiting_question(state):
+        return {"do": "wait", "auto": "answer", "why": "the server has Zargon answer a question by itself in a moment"}
+    # A question nobody could answer keeps nobody waiting when the server plays the monsters (it stays open for "go").
+    skip = state.get("phase") == "zargon" and state.get("autoZargon")
+    open_ = [r for r in state.get("requests") or [] if not (skip and r["kind"] == "other")]
+    if open_:
+        r = open_[0]
         return {"do": "resolve", "why": f"{the(r['hero'], state)}'s {REQUEST_WORDS.get(r['kind'], r['kind'])} is waiting"}
     phase = state.get("phase")
     if phase == "armory":
@@ -266,6 +276,21 @@ def next_step(state: GameState) -> dict[str, str]:
         return {"do": "zargon_turn", "why": "it is Zargon's turn"}
     active = state.get("active")
     return {"do": "wait", "why": f"it is {the(active, state)}'s turn" if active else "nothing to do yet"}
+
+
+def does_alone(state: GameState) -> str | None:
+    """What the server should do for Zargon by itself now: "zargon_turn", "end_quest" (the players pressed End the
+    quest, or it ends by itself: hqgm.rules.ending.ends_alone), "answer" (a question) or None. hqgm.auto_zargon does
+    it. An old save may lack parts, so a state that cannot have anything to do is not looked into."""
+    if not state.get("autoZargon") and state.get("ending") is None:
+        return None
+    return next_step(state).get("auto")
+
+
+def board_notes(state: GameState) -> dict[str, bool]:
+    """For the board's texts: whether the server plays the monsters in a moment, and whether a question is answered
+    here or waits for "go" in Claude."""
+    return {"zargonPlays": plays_alone(state), "zargonAnswers": answers_questions(state)}
 
 
 def plays_alone(state: GameState) -> bool:
@@ -476,13 +501,6 @@ def _card_deck(cards: dict[str, Any], name: str, deck: str | None) -> str:
         if any(c.get("name") == name for c in cards.get(d, [])):
             return d
     raise Illegal(f"No card named {name!r}{' in ' + deck if deck else ''}. Use lookup_card to find the exact name.")
-
-
-def speak(state: GameState, text: str, sid: str, now: int) -> None:
-    """Zargon says ``text`` out loud: every board with its voice on speaks it in Zargon's voice (hqgm.tts,
-    role "zargon"), once per ``id``. Only Claude's own words go here (narrate and zargon_turn's narration),
-    never the rules' log lines: those are the call-outs' job. Dave, 7 Dec 2026: Zargon gets a voice."""
-    state["speech"] = {"id": sid, "text": text, "ts": now}
 
 
 def narrate(state: GameState, text: str, rev: int, now: int, cards: dict[str, Any],

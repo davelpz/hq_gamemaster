@@ -1,4 +1,4 @@
-"""What Claude is told when he speaks as Zargon, and what his answer may do (issue #105, step 2).
+"""What Claude is told when he speaks as Zargon, and what his answer may do (issue #105, steps 2 and 3).
 
 The server moves the monsters (hqgm.rules.tactics); Claude gives Zargon his words, his grudge, a wish for a Dread
 spell and his memory, in one answer a turn. This module owns both ends of that, as pure functions over plain dicts:
@@ -9,9 +9,13 @@ spell and his memory, in one answer a turn. This module owns both ends of that, 
   board. Anything else (a hero who is dead, a spell the monster does not have) is dropped, never an error.
 * :func:`remember`: his notebook, the stored document ``zargon/memory``, after an answer. It belongs to the campaign,
   survives from quest to quest and is capped. It never goes to a browser (hqgm.server.BROWSER_READABLE).
+* :func:`ending_brief`, :data:`ENDING_SCHEMA`, :func:`check_ending`: the same when a quest ends: Mentor's
+  epilogue for the scroll (he opens every quest, so he closes it too) and Zargon's parting line, in one answer.
+* :func:`question_brief`, :data:`QUESTION_SCHEMA`, :func:`check_question`: the same for a player's question. He gets no
+  notebook then: the players choose the words, and must not be able to talk him into reading it out.
 * :func:`big_news`: what is worth a word at once, between his turns: a hero falls, a named monster dies.
 
-What it does not own: his character (data/zargon_character.md), the request itself (hqgm.mind), when he is asked
+What it does not own: his character and his tasks (data/zargon_*.md), the request itself (hqgm.mind), when he is asked
 (hqgm.zargon_voice), or the rules: the spell he wishes for is cast only if hqgm.rules.tactics finds it worth casting.
 """
 
@@ -25,6 +29,7 @@ from .. import cards
 from ..roster import hero_label, monster_name, monster_type_name
 from . import effects as fx_
 from .figures import can_see, label
+from .options import spellbook
 from .schema import GameState, Monster, Quest, ZargonMemory
 from .zargon import spells_left
 
@@ -53,6 +58,23 @@ SCHEMA: dict[str, Any] = {
 }
 
 
+_NOTES = {k: SCHEMA["properties"][k] for k in ("remember", "forget")}
+ENDING_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"epilogue": {"type": "string", "description": "What Mentor says to close the quest."},
+                   "line": {"type": "string", "description": "Zargon's parting line."}, **_NOTES},
+    "required": ["epilogue", "line", "remember", "forget"],
+    "additionalProperties": False,
+}
+QUESTION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"answer": {"type": "string", "description": "Zargon's answer to the player."}},
+    "required": ["answer"],
+    "additionalProperties": False,
+}
+LONG_CHARS = 900        # an epilogue or an answer: a scroll's worth
+
+
 @dataclass(frozen=True)
 class Wish:
     """The Dread spell he would like cast: hqgm.rules.tactics tries it first."""
@@ -69,6 +91,7 @@ class Answer:
     wish: Wish | None = None
     remember: list[str] = field(default_factory=list)
     forget: list[str] = field(default_factory=list)       # the notes themselves, not their numbers
+    epilogue: str = ""                                    # Mentor's words, when a quest ends (never his own ``line``)
 
 
 # ----- the report -----
@@ -76,19 +99,68 @@ class Answer:
 def brief(state: GameState, quest: Quest, memory: ZargonMemory, news: str = "") -> str:
     """The report for one answer. ``news``: what just happened, when he is asked between his turns
     (:func:`big_news`); empty for his turn."""
-    board = state.get("board") or {}
-    parts = [f"# Quest {state.get('quest')}: {board.get('name') or 'unnamed'}, round {state.get('round')}",
-             f"The heroes' goal: {board.get('goal') or 'unknown'}",
-             "## Heroes\n" + "\n".join(_hero_line(state, hid) for hid in state["heroes"]),
-             "## Your monsters on the board\n" + ("\n".join(_monster_lines(state, quest)) or "None."),
-             "## What just happened, oldest first\n" + "\n".join(_news(state)),
-             "## Your notes\n" + _notes(memory)]
+    parts = [*_table(state, quest), "## Your notes\n" + _notes(memory)]
     if news:
         parts.append(f"## Now\nIt is not your turn yet, but this cannot pass without a word from you: {news} "
                      "Say one line about it. Leave caster, spell and target empty.")
     else:
         parts.append("## Now\nIt is your turn. Speak, and then your monsters move.")
     return "\n\n".join(parts)
+
+
+def ending_brief(state: GameState, quest: Quest, memory: ZargonMemory) -> str:
+    """The report for the end of a quest, sent while the quest is over but not yet closed (``questOver``)."""
+    over = state.get("questOver") or {}
+    how = "The heroes have won" if over.get("outcome") == "won" else "The heroes have lost"
+    return "\n\n".join([*_table(state, quest, rounds=3), "## Your notes\n" + _notes(memory),
+                        f"## Now\nThe quest is over. {how}: {over.get('why') or 'no reason given'}. Close the story."])
+
+
+def question_brief(state: GameState, quest: Quest, request: dict[str, Any]) -> str:
+    """The report for one question: the table, what everybody carries, the cards that may matter, the question."""
+    hid, text = request["hero"], str(request.get("text") or "")
+    gear = [f"- {label(h, state)}: {', '.join(_gear(state, h)) or 'nothing'}" for h in state["heroes"]]
+    stats = {m["t"]: f"- {monster_type_name(m['t'])}: Move {m['move']}, Attack {m['attack']}, Defend {m['defend']}, "
+                     f"Body {m.get('maxBody', m['body'])}" for m in (state.get("monsters") or {}).values()}
+    return "\n\n".join([*_table(state, quest),
+                        "## What the heroes carry, and the spells they have left\n" + "\n".join(gear),
+                        "## Monster cards\n" + ("\n".join(stats.values()) or "No monster is on the board."),
+                        "## Cards\n" + ("\n".join(_card_lines(state, hid, text)) or "None."),
+                        f"## The question\n{label(hid, state)} (id {hid}) asks: {text}"])
+
+
+def _table(state: GameState, quest: Quest, rounds: int = 1) -> list[str]:
+    """What every report begins with: the quest, the figures, and the log of this round and the ``rounds`` before."""
+    board = state.get("board") or {}
+    return [f"# Quest {state.get('quest')}: {board.get('name') or 'unnamed'}, round {state.get('round')}",
+            f"The heroes' goal: {board.get('goal') or 'unknown'}",
+            "## Heroes\n" + "\n".join(_hero_line(state, hid) for hid in state["heroes"]),
+            "## Your monsters on the board\n" + ("\n".join(_monster_lines(state, quest)) or "None."),
+            "## What just happened, oldest first\n" + "\n".join(_news(state, rounds))]
+
+
+def _gear(state: GameState, hid: str) -> list[str]:
+    """Weapons, armor, items and the spells not cast yet, by card name."""
+    h = state["heroes"][hid]
+    weapons = h.get("weapons") or [str(h.get("weapon") or "")]
+    return [str(x) for x in [*weapons, *str(h.get("armor") or "").split(", "), *(state.get("items") or {}).get(hid, []),
+                             *(c["name"] for c in spellbook(state, hid) if not c["used"])] if x]
+
+
+def _card_lines(state: GameState, hid: str, text: str) -> list[str]:
+    """The text of the asker's own cards and of every card the question names. A thing without a card (a quest's
+    strange flask) is said to be unknown: the players may not learn from him what it does."""
+    asked = cards.norm(text).casefold()
+    names = _gear(state, hid)
+    for other in state["heroes"]:
+        names += [n for n in _gear(state, other) if cards.norm(n).casefold() in asked]
+    names += [n for d in cards.DECKS for n in cards.names(d) if cards.norm(n).rstrip("!").casefold() in asked]
+    out = []
+    for name in dict.fromkeys(names):
+        card = cards.find(name)
+        out.append(f"- {name}: " + (" ".join(str(card.get("text") or "").split()) if card
+                                    else "no card; nobody knows what it does until it is used."))
+    return out
 
 
 def _hero_line(state: GameState, hid: str) -> str:
@@ -133,9 +205,9 @@ def _in_sight(state: GameState, quest: Quest, m: Monster) -> list[str]:
             if h.get("alive", True) and can_see(state, quest, (m["x"], m["y"]), (h["x"], h["y"]))]
 
 
-def _news(state: GameState) -> list[str]:
-    """The game log of this round and the last, which the players read too. His own lines are in it."""
-    since = int(state.get("round") or 1) - 1
+def _news(state: GameState, rounds: int = 1) -> list[str]:
+    """The game log of this round and the ``rounds`` before it, which the players read too. His own lines are in it."""
+    since = int(state.get("round") or 1) - rounds
     return [f"- {e['m']}" for e in state.get("log") or [] if int(e.get("r") or 0) >= since][-NEWS_LINES:] or ["- Nothing yet."]
 
 
@@ -162,12 +234,29 @@ def check_answer(state: GameState, raw: Any, memory: ZargonMemory) -> Answer:
         known = next((s for s in _castable(state, caster) if cards.norm(s).casefold() == cards.norm(spell).casefold()), None)
         if known:
             wish = Wish(caster, known, _living(state, raw.get("target")))
-    remember = [_short(n) for n in raw.get("remember") or [] if isinstance(n, str) and n.strip()][:NOTES_A_TURN]
-    # The numbers are those of the report he was sent (``memory``). The notebook may change before this answer is noted
-    # down, so from here on a note is named by its text.
+    return Answer(_spoken(raw.get("line")), grudge, wish, *_note_changes(raw, memory))
+
+
+def check_ending(raw: Any, memory: ZargonMemory) -> Answer:
+    """Mentor's epilogue, Zargon's parting line and what he notes down about the quest. His grudge stays as it was."""
+    if not isinstance(raw, dict):
+        return Answer(grudge=memory.get("grudge"))
+    return Answer(_spoken(raw.get("line")), memory.get("grudge"), None, *_note_changes(raw, memory),
+                  epilogue=_spoken(raw.get("epilogue"), LONG_CHARS))
+
+
+def check_question(raw: Any) -> str:
+    """His answer to a question, or "" if there is none to use."""
+    return _spoken(raw.get("answer"), LONG_CHARS) if isinstance(raw, dict) else ""
+
+
+def _note_changes(raw: dict[str, Any], memory: ZargonMemory) -> tuple[list[str], list[str]]:
+    """The notes to add and to drop. The numbers are those of the report he was sent (``memory``). The notebook may
+    change before this answer is noted down, so from here on a note is named by its text."""
+    add, drop = raw.get("remember"), raw.get("forget")
     notes = memory.get("notes") or []
-    forget = [notes[n - 1] for n in raw.get("forget") or [] if type(n) is int and 1 <= n <= len(notes)]
-    return Answer(_spoken(raw.get("line")), grudge, wish, remember, forget)
+    return ([_short(n) for n in add if isinstance(n, str) and n.strip()][:NOTES_A_TURN] if isinstance(add, list) else [],
+            [notes[n - 1] for n in drop if type(n) is int and 1 <= n <= len(notes)] if isinstance(drop, list) else [])
 
 
 def _living(state: GameState, hid: Any) -> str | None:
@@ -179,15 +268,15 @@ def _short(note: str) -> str:
     return " ".join(note.split()[:NOTE_WORDS])
 
 
-def _spoken(line: Any) -> str:
+def _spoken(line: Any, limit: int = LINE_CHARS) -> str:
     """His line, fit to be read aloud and shown: one paragraph, no dashes (the voice trips over them, and the
     table's texts have none), not endless."""
     if not isinstance(line, str):
         return ""
     text = re.sub(r"\s*[\u2013\u2014]\s*", ", ", " ".join(line.split())).strip('"\u201c\u201d ')
-    if len(text) <= LINE_CHARS:
+    if len(text) <= limit:
         return text
-    cut = text[:LINE_CHARS]
+    cut = text[:limit]
     end = max(cut.rfind(c) for c in ".!?")
     return cut[:end + 1] if end > 0 else cut.rsplit(" ", 1)[0] + "."
 

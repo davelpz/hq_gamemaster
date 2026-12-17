@@ -12,6 +12,8 @@ import { moveHero, openDoor } from "./turn.js";
 import { openSpells } from "./spells.js";
 import { render3d } from "./view3d.js";
 import { checkDying } from "./dying.js";
+import { closeAsk } from "./ask.js";
+import { checkEnding, closeEnding } from "./ending.js";
 import { checkSfx, sfx } from "./sfx.js";
 import { bootTitle, titleEscape, titleGame } from "./title.js";
 import { checkQuestBook } from "./questbook.js";
@@ -26,7 +28,8 @@ document.addEventListener("contextmenu", e => {
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (ui.title) { titleEscape(); return; }
-  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (spellPick) closeSpells(); else if (openHeroId) closeHero();
+  if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (!$("askModal").hidden) closeAsk(); else if (!$("endModal").hidden) closeEnding();
+  else if (spellPick) closeSpells(); else if (openHeroId) closeHero();
 });
 
 function render() {
@@ -44,7 +47,7 @@ function render() {
   // renders again when the last animation ends. Cards do not wait: a spell or potion card shows the action
   // itself, before its attack plays (the Genie), and the attack waits for it (fx.js waitOverlays).
   if (!fxBusy && !fxQ.length) checkNote();
-  checkSpeech(); checkDying(); checkSfx(); checkQuestBook();
+  checkSpeech(); checkDying(); checkEnding(); checkSfx(); checkQuestBook();
   for (const [type, id] of fx) {
     const who = theHero(id, true);   // "Borin" or "The Dwarf" (issue #126: was "The Borin")
     if (type === "fall") {

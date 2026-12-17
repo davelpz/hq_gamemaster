@@ -38,7 +38,7 @@ def test_quest_1_is_won_when_verag_is_dead_and_everyone_is_home():
     s["heroes"]["barbarian"].update(x=1, y=14)
     ending.check(s, QUEST)
     assert s["questOver"]["outcome"] == "won"
-    assert s["log"][-1]["m"].startswith("The quest is won!") and "Type go in Claude" in s["log"][-1]["m"]
+    assert s["log"][-1]["m"].startswith("The quest is won!") and "Press End the quest" in s["log"][-1]["m"]
     n = len(s["log"])
     ending.check(s, QUEST)
     assert len(s["log"]) == n                          # said once

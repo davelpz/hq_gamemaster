@@ -333,8 +333,9 @@ def build_mcp(store: DocStore, cards_path: Path) -> MCPServer:
         the same room who picks up their weapons, armor, gold and treasure, e.g. {"elf": "dwarf"}; a dead hero
         left out is robbed by the monsters (stolen artifacts come back as treasure early in the next quest:
         see lostArtifacts). Gold, items and kit are saved to the campaign; Body, Mind and spells are restored.
-        ``epilogue``: two to four sentences closing the story, in your own words (the Quest Book has no ending
-        text), shown to the players on the ending scroll with the rewards and the fallen; please write one.
+        ``epilogue``: two to four sentences closing the story, as Mentor (he opens every quest; the Quest Book has no
+        ending text), read in the storyteller's voice and shown on the ending scroll with the rewards and the fallen;
+        please write one.
         ``expect_rev``: optional, the ``rev`` from your last get_situation. The call is refused, with nothing
         applied, if the game changed since: use it to call again after an error that says the call MAY have
         been applied, so it never happens twice.

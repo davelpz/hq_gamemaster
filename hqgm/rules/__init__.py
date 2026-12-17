@@ -19,6 +19,7 @@ The rules themselves:
 * ``turns``: turn order, ending a turn, starting a round.
 * ``combat``: hero attacks and defense.
 * ``movement``: where a monster can go and whom it can attack from there.
+* ``ask``: a hero's question to Zargon, and the answer as a scroll.
 * ``search``: resolving a hero's request (treasure, secret doors, traps, questions).
 * ``traps``: springing, jumping and disarming traps, and fighting from a pit.
 * ``spells``: hero spells and Dread spells, as their cards say.

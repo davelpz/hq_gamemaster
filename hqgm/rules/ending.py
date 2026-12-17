@@ -24,15 +24,23 @@ no blocking, no attacks), but they count as a survivor at the end (hqgm.rules.ca
 
 :func:`check` runs after every action (hqgm.rules.after_change, on every write path) and keeps ``questOver`` up to date:
 {"outcome": "won" | "failed", "why"} while the quest can be ended, gone when it can no longer be (a hero
-stepped off the stairs). The server does not end the quest itself: Claude does, with its closing words, when
-the players say go (hqgm.rules.zargon.next_step says "end_quest"). Every hero dead is "failed".
+stepped off the stairs). Every hero dead is "failed". From there the quest ends in one of three ways (issue #105,
+step 3): the players press "End the quest" (:func:`ask_to_end` leaves their choices in ``ending``), it ends by itself
+when Zargon plays by himself and nobody has anything left to decide (:func:`ends_alone`), or Claude ends it after
+"go" in the Claude app (hqgm.rules.zargon.next_step says "end_quest"). hqgm.auto_zargon does the first two.
 
-What it does not own: ending the quest (hqgm.rules.campaign.end_quest, hqgm.gm_tools.end_quest).
+What the players decide: who carries a fallen hero's things home (:func:`fallen`). It cannot be undone, so the server
+never decides it for them.
+
+What it does not own: ending the quest (hqgm.rules.campaign.end_quest, hqgm.gm_tools.close_quest).
 """
 
 from __future__ import annotations
 
-from .figures import The, on_stairs
+from typing import Any
+
+from . import Illegal
+from .figures import The, on_stairs, the
 from .reveal import log
 from .schema import GameState, Quest, WinCondition
 
@@ -117,8 +125,60 @@ def check(state: GameState, quest: Quest) -> None:
     before = state.get("questOver")
     if now is None:
         state.pop("questOver", None)
+        state.pop("ending", None)
         return
     state["questOver"] = now
     if before != now:
         msg = "The quest is won!" if now["outcome"] == "won" else "The quest is lost."
-        log(state, f"{msg} ({now['why']}) Type go in Claude to end it.")
+        how = "" if ends_alone(state) else " Press End the quest when you are ready, or type go in Claude."
+        log(state, f"{msg} ({now['why']}){how}")
+
+
+# ----- ending it -----
+
+def fallen(state: GameState) -> list[dict[str, Any]]:
+    """The fallen heroes whose things somebody could carry home, each with the survivors who could: [{"hero", "heirs"}].
+    The rulebook (p.22) lets only a hero in the same room pick them up; game/state does not say who was, the players
+    do. Empty when nobody came through: the monsters take everything."""
+    heirs = survivors(state)
+    return [{"hero": hid, "heirs": heirs} for hid in state["heroes"] if hid not in heirs] if heirs else []
+
+
+def _all_done(state: GameState) -> bool:
+    """Nobody is still in the dungeon with something to do there: every hero is home, escaped or fallen. False after
+    Quest 10's "every monster dead", say: the heroes may still want to search for treasure."""
+    return all(on_stairs(state, h["x"], h["y"]) for h in state["heroes"].values() if h.get("alive"))
+
+
+def ends_alone(state: GameState) -> bool:
+    """Should the server end the quest now? The players said so, or Zargon plays by himself and nothing is left to do
+    or to decide."""
+    if not state.get("questOver") or state.get("phase") == "armory":
+        return False
+    return state.get("ending") is not None or bool(state.get("autoZargon") and _all_done(state) and not fallen(state))
+
+
+def ask_to_end(state: GameState, give: Any) -> None:
+    """The players end the quest. ``give``: for each hero in :func:`fallen`, the survivor who carries their things
+    home, or None for the monsters. Every one must be named, so none is lost by an oversight."""
+    if not state.get("questOver") or state.get("phase") == "armory":
+        raise Illegal("The quest is not over yet.")
+    if state.get("ending") is not None:
+        raise Illegal("The quest is already ending.")
+    give = give if isinstance(give, dict) else {}
+    chosen: dict[str, str | None] = {}
+    for f in fallen(state):
+        hid = f["hero"]
+        if hid not in give or (give[hid] is not None and give[hid] not in f["heirs"]):
+            raise Illegal(f"Say who carries {the(hid, state)}'s things home: one of {', '.join(f['heirs'])}, or nobody (null).")
+        chosen[hid] = give[hid]
+    state["ending"] = {"give": chosen}
+
+
+def view(state: GameState) -> dict[str, Any] | None:
+    """What the board shows while the quest can be ended, or None. ``soon``: the server is ending it. ``ask``: only
+    the players' choice for the fallen is missing, so the board asks at once."""
+    if not state.get("questOver") or state.get("phase") == "armory":
+        return None
+    soon, dead = ends_alone(state), fallen(state)
+    return {"soon": soon, "fallen": dead, "ask": bool(not soon and dead and state.get("autoZargon") and _all_done(state))}

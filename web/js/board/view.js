@@ -1,6 +1,8 @@
 // board/view.js: Drawing: the dice tray, the board (squares, furniture, traps, doors, figures, the move highlights
 // from S.options) and the side panel with the action buttons.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
+import { openAsk } from "./ask.js";
+import { endQuest } from "./ending.js";
 import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, requestRender, rockSet, S, send, shownHero, shownLog, shownMonsters, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
 import { KEYS, markKey } from "./keys.js";
 import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
@@ -305,11 +307,12 @@ function renderSide() {
   $("round").textContent = S ? `Round ${S.round||1}` : "";
   // banner
   const b = $("banner");
+  const end = S.options && S.options.ending;         // how the quest ends from here (hqgm/rules/ending.py view())
   if (S.questOver && S.phase !== "armory") {
     // The quest can be ended (hqgm.rules.ending): the goal is done and everyone is home, or every hero fell.
     const won = S.questOver.outcome === "won";
     b.className = won ? "banner" : "banner zargon";
-    b.innerHTML = `<div class="eyebrow">${won ? "The quest is won" : "The quest is lost"}</div><div class="who">${won ? "Quest complete!" : "All is lost"}</div><div class="what">${esc(S.questOver.why)}. Type go in Claude to end the quest.</div>`;
+    b.innerHTML = `<div class="eyebrow">${won ? "The quest is won" : "The quest is lost"}</div><div class="who">${won ? "Quest complete!" : "All is lost"}</div><div class="what">${esc(S.questOver.why.replace(/^./, c => c.toUpperCase()).replace(/\.$/, ""))}. ${end && end.soon ? "Zargon closes the book on this quest…" : "End the quest when you are ready."}</div>`;
   } else if (S.phase === "heroes") {
     const hm = HERO_META[S.active];
     b.className = "banner";
@@ -333,7 +336,7 @@ function renderSide() {
     b.innerHTML = `<div class="eyebrow">Between quests</div><div class="who">The armory is open</div><div class="what">Spend your gold in the armory, then start the next quest from the quest book (both in the Menu).</div>`;
   } else {
     b.className = "banner zargon";
-    b.innerHTML = `<div class="who">Quest over</div><div class="what">Ask Claude to end the quest (end_quest), or restart it from the Menu.</div>`;
+    b.innerHTML = `<div class="who">Quest over</div><div class="what">Type go in Claude to end the quest, or restart it from the Menu.</div>`;
   }
   sweepBanner();
   // pending defends
@@ -348,13 +351,14 @@ function renderSide() {
   }).join("");
   $("pending").querySelectorAll("[data-show]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); showAttack(a.dataset.show); }));
   // open requests wait for Claude: spells, questions, and the odd search the server could not finish (kind
-  // "ruling"); searches themselves resolve at once. Claude clears S.requests when it resolves them.
+  // "ruling"); searches themselves resolve at once. A question with its words is answered by the server when Zargon
+  // has a voice (options.zargonAnswers), unless it already got no answer; the others wait for "go".
   const reqs = S.requests || [];
   const REQ_LABEL = { treasure: "searches for treasure", secret: "searches for secret doors", traps: "searches for traps", spell: "wants to cast a spell", other: "asks Zargon something", ruling: "waits for Zargon's ruling on a search" };
   $("requests").innerHTML = reqs.length ? `<div class="requests">
       <div class="eyebrow">Waiting for Zargon</div>
-      ${reqs.map(r => `<div class="t">${esc((HERO_META[r.hero] || { label: r.hero }).label)} ${esc(REQ_LABEL[r.kind] || r.kind)}.</div>`).join("")}
-      <div class="pnote">Type go in Claude.</div></div>` : "";
+      ${reqs.map(r => `<div class="t">${esc((HERO_META[r.hero] || { label: r.hero }).label)} ${r.text ? `asks: ${esc(r.text)}` : `${esc(REQ_LABEL[r.kind] || r.kind)}.`}</div>`).join("")}
+      <div class="pnote">${S.options && S.options.zargonAnswers && reqs.every(r => r.text && !r.unanswered) ? "Zargon considers his answer…" : "Type go in Claude."}</div></div>` : "";
   // actions
   // In the 3D HUD the bar shows only what can be done now (a button disabled by the rules gets .na and is hidden),
   // and while an action is on its way (ui.busy) the bar keeps its buttons, greyed, instead of redrawing them all
@@ -365,21 +369,23 @@ function renderSide() {
   const a = freeze ? document.createElement("div") : live; if (!freeze) a.innerHTML = ""; let hint = "";
   // Between quests (phase "armory") the board shows no buttons: the armory and the quest book are on the title
   // screen, which is up then (board/questbook.js checkQuestBook, board/title.js).
+  // ``key``: the shortcut action in board/keys.js (roll, undo, attack, cast, treasure, doors, traps, ask, end).
+  const btn = (label, fn, dis, cls, key) => {
+    const x = document.createElement("button"); x.type = "button";
+    x.innerHTML = actionIcon(label) + `<span>${esc(label)}</span>`; x.title = label;
+    x.disabled = !!dis; if (cls) x.className = cls;
+    if (dis && !ui.busy && !/^Rolled /.test(label)) x.classList.add("na");   // not possible now (a roll stays: it shows the number)
+    if (key) markKey(x, key);
+    x.addEventListener("click", fn); a.appendChild(x); return x;
+  };
+  // Won or lost: in any phase, beside whatever else can still be done (issue #105, step 3).
+  if (end && !end.soon && !pend.length) btn("End the quest", endQuest, ui.busy, "wide primary");
   if (S.phase === "heroes" && !pend.length) {
     const t = S.turn, hh = S.heroes[S.active], to = TOPT() || {};
     const near = (to.near || []).map(id => S.monsters[id]).filter(Boolean);
     let sel = ui.selected && S.monsters[ui.selected];
     if ((!sel || !near.includes(sel)) && near.length === 1) sel = near[0];
     const adj = sel && near.includes(sel);
-    // ``key``: the shortcut action in board/keys.js (roll, undo, attack, cast, treasure, doors, traps, ask, end).
-    const btn = (label, fn, dis, cls, key) => {
-      const x = document.createElement("button"); x.type = "button";
-      x.innerHTML = actionIcon(label) + `<span>${esc(label)}</span>`; x.title = label;
-      x.disabled = !!dis; if (cls) x.className = cls;
-      if (dis && !ui.busy && !/^Rolled /.test(label)) x.classList.add("na");   // not possible now (a roll stays: it shows the number)
-      if (key) markKey(x, key);
-      x.addEventListener("click", fn); a.appendChild(x); return x;
-    };
     if (t.attackRoll) {
       // Potion of Battle: the attack dice are rolled and shown in the tray; the monster has not defended yet.
       const sk = t.attackRoll.atk.filter(f => f === "skull").length;
@@ -420,7 +426,7 @@ function renderSide() {
     search("Search treasure", "treasure", "treasure");
     search("Search doors", "secret", "doors");
     search("Search traps", "traps", "traps");
-    btn("Ask Zargon", () => request("other"), ui.busy, "", "ask");
+    btn("Ask Zargon", openAsk, ui.busy, "", "ask");
     // Creeping Grasp: the held hero, or a hero next to them, can spend the action to tear the vines away.
     for (const vid of to.freeVines || [])
       btn(vid === S.active ? "Break free of the vines" : `Free ${theHero(vid)}`, () => send("free_hero", { hero: S.active, target: vid }), t.actionDone || ui.busy, "wide");

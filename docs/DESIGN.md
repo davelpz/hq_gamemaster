@@ -615,6 +615,7 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `rules/reveal.py` (M3, done) | `reveal_room`, `reveal_from` (corridor line-of-sight reveal), door reveal (board.js: "Reveal" section) |
 | `rules/intents.py` (M3-M4, done) | `new_game`, `roll_move`, `step`, `undo_move`, `open_door`, `request`, `hero_end_turn`, `adjust_body` |
 | `rules/combat.py` (M4, done) | attack/defend resolution, `pending` queue, fallen heroes, `fx` events (section 4a of the reference) |
+| `rules/ask.py` (issue #105, done) | a hero's question, when the server answers it, and the answer as a scroll (section 10) |
 | `rules/brief.py` (issue #105, done) | what Claude is told when he speaks as Zargon, and what his answer may do (section 10) |
 | `rules/tactics.py` (issue #105, done) | the built-in Zargon: whom each monster attacks, where it walks, when it casts (section 10) |
 | `rules/turns.py` (M4, done) | turn order, `fresh_turn`, `end_turn`, `start_round`, `settle` (auto-advance after Zargon's turn and the last defense) |
@@ -701,7 +702,7 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
 
 ## 10. Zargon plays by himself (issue #105)
 
-The server moves the pieces; Claude is Zargon's voice and temper. Steps 1 and 2 are done, the rest is planned.
+The server moves the pieces; Claude is Zargon's voice and temper. Steps 1 to 3 are done.
 
 - **Step 1, the built-in Zargon (no AI).** With the campaign's setting "Zargon plays by himself" on (game/state
   `autoZargon`, changed with the `auto_zargon` action from the Settings screen, off by default, carried from quest
@@ -733,9 +734,24 @@ The server moves the pieces; Claude is Zargon's voice and temper. Steps 1 and 2 
     one line in the log until he speaks again.
   - The key is `HQGM_ANTHROPIC_API_KEY`, or whatever the SDK finds (`ant auth login`). `/api/zargon` tells the Settings
     screen whether he can speak and what the campaign has spent.
-  - His character is `data/zargon_character.md`, read for every request, so it can be edited while the server runs.
+  - His texts are in `data/`, read for every request, so they can be edited while the server runs.
     `scripts/compare_voices.py` runs the models side by side on the same six moments.
-- **Step 3 (planned):** Ask Zargon and quest endings on the board. Details in the issue.
+- **Step 3, questions and endings on the board.** `rules/zargon.does_alone` says what the server should do for Zargon now:
+  `zargon_turn`, `end_quest` or `answer`. `auto_zargon.py` does it, one thing at a time.
+  - **Ask Zargon** opens a box; the words go into the request (`text`). With a voice, Claude answers once: he gets what the
+    table can see, the cards that may matter and the rules sheet `data/zargon_rules.md`, never his notebook, as the players
+    choose the words. The answer is a scroll (`note`, kind `answer`) read aloud, and changes nothing on the board. No answer
+    within 25 seconds leaves the question for "go" (`unanswered`), and it does not hold up the monsters.
+  - **End the quest** is a button as soon as a quest is won or lost, with or without Claude (`end_quest` action, kept in
+    `ending` until the server closes the quest). If a hero fell and somebody survived, the players first say who carries
+    their things home: it cannot be undone and the save does not know who was in the room.
+  - With "Zargon plays by himself" on, the quest ends without the button once every hero is home, escaped or fallen and there
+    is nothing to decide (`rules/ending.ends_alone`). A quest won with heroes still in the dungeon (Quest 10) waits for them.
+  - One request gives both last words. Mentor, who opens every quest, closes it on the ending scroll, in the story voice;
+    Zargon then says a parting line in his own (logged too). They may take 15 seconds; without them the scroll has the plain
+    words.
+  - Still for "go": a spell request, and a search in a quest whose wandering monster has no stat card (none today).
+- His texts: `data/zargon_character.md` (who he is) plus one per task, `zargon_turn.md`, `zargon_ending.md`, `zargon_question.md`.
 
 ## 11. Security
 

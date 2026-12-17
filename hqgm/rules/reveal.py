@@ -85,6 +85,13 @@ def log(state: GameState, msg: str, quiet: bool = False) -> None:
         del entries[:-LOG_MAX]
 
 
+def speak(state: GameState, text: str, sid: str, now: int) -> None:
+    """Zargon says ``text`` out loud: every board with its voice on speaks it in Zargon's voice (hqgm.tts,
+    role "zargon"), once per ``id``. Only Claude's own words go here (narrate and zargon_turn's narration),
+    never the rules' log lines: those are the call-outs' job. Dave, 7 Dec 2026: Zargon gets a voice."""
+    state["speech"] = {"id": sid, "text": text, "ts": now}
+
+
 def summarize(found: Sequence[Mapping[str, Any]]) -> str:
     """"2 Goblins, Orc": counts by display name, in first-seen order (like the JS)."""
     counts: dict[str, int] = {}

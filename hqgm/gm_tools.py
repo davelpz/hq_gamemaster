@@ -212,33 +212,35 @@ async def get_campaign(store: DocStore) -> dict[str, Any]:
     return {"ok": True, "exists": True, "version": doc.version, **doc.data}
 
 
+def close_quest(d: Draft, outcome: str, reward_each: int = 0, give: dict[str, str | None] | None = None,
+                epilogue: str | None = None) -> dict[str, Any]:
+    """The change that ends a quest, whoever ends it (Claude's end_quest below, or the server: hqgm.auto_zargon): the
+    quest goes into the campaign, the armory opens and the ending scroll is written. Returns the summary plus
+    ``lostArtifacts``."""
+    if d.state.get("phase") == "armory":
+        raise Illegal("The quest is already over; the armory is open. Next: load_quest.")
+    campaign: Campaign = d.read("campaign") or camp.new_campaign()  # type: ignore[assignment]
+    summary = camp.end_quest(campaign, d.state, d.quest, outcome, reward_each, give)
+    camp.to_armory(d.state, d.quest, campaign)
+    for line in summary["rewards"]:
+        log(d.state, line, True)
+    log(d.state, f"Quest {d.quest['id']} is over ({outcome}). Body, Mind and spells are restored. The armory is open.", True)
+    d.state["note"] = camp.ending_note(d.quest, outcome, summary, epilogue, f"end{d.quest['id']}-{d.rev}", d.fx["ts"], d.state)
+    d.write("campaign", campaign, "set")
+    return {**summary, "lostArtifacts": campaign.get("lostArtifacts", [])}
+
+
 async def end_quest(store: DocStore, outcome: str, reward_each: int = 0,
                     give: dict[str, str | None] | None = None, epilogue: str | None = None,
                     expect_rev: int | None = None) -> dict[str, Any]:
     """Close the current quest into the campaign and open the armory (game/state phase "armory"). Every board
     shows the ending scroll (game/state.note, kind "ending"): the outcome, ``epilogue`` (Claude's closing
     words), the rewards paid and what became of the fallen. Campaign and game/state are stored together."""
-    box: dict[str, Any] = {}
-
-    def run(d: Draft) -> None:
-        if d.state.get("phase") == "armory":
-            raise Illegal("The quest is already over; the armory is open. Next: load_quest.")
-        campaign: Campaign = d.read("campaign") or camp.new_campaign()  # type: ignore[assignment]
-        summary = camp.end_quest(campaign, d.state, d.quest, outcome, reward_each, give)
-        camp.to_armory(d.state, d.quest, campaign)
-        for line in summary["rewards"]:
-            log(d.state, line, True)
-        log(d.state, f"Quest {d.quest['id']} is over ({outcome}). Body, Mind and spells are restored. The armory is open.",
-            True)
-        d.state["note"] = camp.ending_note(d.quest, outcome, summary, epilogue, f"end{d.quest['id']}-{d.rev}", d.fx["ts"],
-                                        d.state)
-        d.write("campaign", campaign, "set")
-        box.update(summary=summary, campaign=campaign)
     async def go() -> dict[str, Any]:
-        doc, _, _ = await change(store, "zargon", run, expect_rev=expect_rev)
+        doc, summary, _ = await change(store, "zargon", lambda d: close_quest(d, outcome, reward_each, give, epilogue),
+                                       expect_rev=expect_rev)
         assert doc is not None
-        return {"ok": True, "version": doc.version, **box["summary"],
-                "lostArtifacts": box["campaign"].get("lostArtifacts", [])}
+        return {"ok": True, "version": doc.version, **summary}
     return await _guard(go)
 
 

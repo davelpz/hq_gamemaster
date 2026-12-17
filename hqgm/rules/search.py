@@ -34,7 +34,7 @@ from .. import cards
 from .. import deck as deckmod
 from ..board import cell_key, door_cells, reg
 from ..roster import is_monster_type, monster_name, new_monster
-from . import Illegal, events
+from . import Illegal, ask, events
 from . import effects as fx_
 from .combat import attack_now, hero_weapons
 from .figures import The, free_squares_around, label, the
@@ -141,7 +141,9 @@ def resolve_request(state: GameState, quest: Quest, deck: dict[str, Any] | None,
     s = _Search(state, quest, req["hero"], ruling, rev, now, fx, {"hero": req["hero"], "kind": kind})
     deck_patch = None
     if kind in ("other", "ruling"):
-        if ruling:
+        if ruling and req.get("text"):
+            ask.answer(state, req, ruling, rev, now)
+        elif ruling:
             log(state, ruling, True)
         s.result["answered"] = bool(ruling)
     elif kind == "treasure":

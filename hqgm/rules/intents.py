@@ -26,7 +26,7 @@ from typing import Any
 
 from .. import dice, roster
 from ..board import cell_key, reg
-from . import STATE_SCHEMA, Illegal, allies, effects, ending, equipment, traps
+from . import STATE_SCHEMA, Illegal, allies, ask, effects, ending, equipment, traps
 from .figures import The, blocker_at, can_see, door_refusal, hero_step_refusal, label, on_stairs, search_refusal, the
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
@@ -327,10 +327,10 @@ def no_treasure_here(quest: Quest | None, x: int, y: int) -> bool:
                for letter, at in (quest.get("letters") or {}).items())
 
 
-def request(state: GameState, kind: str, hero: str | None = None, *, quest: Quest) -> None:
+def request(state: GameState, kind: str, hero: str | None = None, *, quest: Quest, text: Any = "") -> None:
     """A hero asks for a search, a spell or a question. Everything but a question uses the action. The
     request action then resolves searches on the spot (hqgm.rules.search.resolve_now); spells and questions
-    stay open for Claude.
+    stay open for Claude (hqgm.rules.ask has the questions; ``text`` is what the player asks).
     ``quest`` is the private map: line of sight for the monsters-in-sight check, and the treasure search a
     quest forbids, refused before the action is spent; nothing about the room is given away beyond what the
     Quest Book tells the players."""
@@ -338,7 +338,10 @@ def request(state: GameState, kind: str, hero: str | None = None, *, quest: Ques
     no_open_defense(state)
     if kind not in REQUEST_LABELS:
         raise Illegal(f"Unknown request {kind!r}. Use one of: {', '.join(REQUEST_LABELS)}.")
-    if kind != "other" and state["turn"].get("actionDone"):
+    if kind == "other":
+        ask.put(state, hid, ask.question(text))
+        return
+    if state["turn"].get("actionDone"):
         raise Illegal("You have already taken your action this turn.")
     if kind == "spell" and not roster.spell_schools(hid):
         casters = [label(h, state) for h in state.get("order") or [] if roster.spell_schools(h)]
@@ -356,9 +359,8 @@ def request(state: GameState, kind: str, hero: str | None = None, *, quest: Ques
     state.setdefault("requests", []).append({"hero": hid, "kind": kind, "round": state.get("round"), "x": h["x"], "y": h["y"]})
     # Searches resolve at once (hqgm.rules.search.resolve_now, run by the request action); only a spell
     # request or a question waits for Claude.
-    log(state, f"{label(hid, state)} {REQUEST_LABELS[kind]}." + (" Type go in Claude." if kind in ("spell", "other") else ""))
-    if kind != "other":
-        finish_action(state)
+    log(state, f"{label(hid, state)} {REQUEST_LABELS[kind]}." + (" Type go in Claude." if kind == "spell" else ""))
+    finish_action(state)
 
 
 def hero_end_turn(state: GameState, hero: str | None = None) -> None:

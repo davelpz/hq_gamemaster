@@ -298,6 +298,15 @@ svg text { font-family: var(--f-body); }
 .qnote .lines { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid rgba(120,80,30,.3); list-style: none; text-align: left; font: 600 15px/1.45 var(--f-body); color: #4a2c14; }
 .qnote .lines:empty { display: none; }
 .qnote .lines li + li { margin-top: 4px; }
+/* Zargon's answer: the question small above it, so the answer is what the eye finds */
+.qnote.answer h3 { font: italic 600 17px/1.35 Georgia, serif; color: #6b4a2a; }
+.qnote.answer .txt { color: #5a1a14; }
+/* the question box and the end of a quest (board/ask.js, board/ending.js) */
+#askModal .sub, #endModal .sub { margin-left: 0; padding-left: 0; }
+#askText { width: 100%; box-sizing: border-box; resize: vertical; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--brass); background: rgba(0,0,0,.35); color: inherit; font: 400 17px/1.4 var(--f-body); }
+.ask-btns { display: flex; justify-content: flex-end; gap: 10px; }
+.end-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.end-row select { min-width: 160px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--brass); background: #1c1622; color: inherit; font: inherit; }
 .qnote.ending .eyebrow { font-size: 14px; color: #9a6b0c; }
 @keyframes hq-unroll { 0% { transform: scaleY(0); } 100% { transform: scaleY(1); } }
 @keyframes hq-ink { 0% { opacity: 0; transform: translateY(4px); } 100% { opacity: 1; transform: none; } }

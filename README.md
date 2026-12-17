@@ -94,11 +94,12 @@ still work. All dice and Treasure cards come from the server.
 
 Tired of typing go for every monster turn? Turn on **Zargon plays by himself** in Menu, Settings. The monsters then
 move as soon as the last hero ends their turn: each attacks the weakest hero it can reach or comes closer, and the
-quest's spellcasters cast their spells. Questions and the end of a quest still need **go**. The choice is kept with the
-campaign.
+quest's spellcasters cast their spells. A quest that is won or lost ends by itself too. The choice is kept with
+the campaign.
 
 By itself that uses no AI and Zargon says nothing. To give him a voice, choose a Claude model under **His words from**,
-below that setting. He then speaks on his turn, holds grudges and remembers the campaign. Each answer is a small charge
+below that setting. He then speaks on his turn, holds grudges, answers **Ask Zargon** on a scroll,
+has a parting line when a quest ends (after Mentor's epilogue on the scroll) and remembers the campaign. Each answer is a small charge
 on a Claude API account (separate from a claude.ai plan), and Settings shows what the campaign has spent. The server
 finds the account in one of two ways:
 
@@ -108,7 +109,9 @@ finds the account in one of two ways:
 
 Then open a new terminal and start the server again. Set a monthly spending limit in the Console to be safe. To hear the
 models side by side first: `python scripts/compare_voices.py` (18 small paid requests). His character is in
-`data/zargon_character.md`; change it as you like.
+`data/zargon_character.md` and the rules he answers from in `data/zargon_rules.md`; change them as you like.
+
+With or without any of this, **End the quest** appears on the board when a quest is won or lost.
 
 Prefer a flat map? The **2D** button switches the view; the choice is remembered.
 
