@@ -84,6 +84,7 @@ import { genie, strike } from "./genie.js";
 import { castSmoke } from "./smoke.js";
 import { castStorm } from "./storm.js";
 import { castSpell, endLooks, lookList, startLooks, stepLooks } from "./magic.js";
+import { castDread } from "./dread.js";
 import { liveCounts, onFlash, puff, spell, step as stepParticles } from "./particles.js";
 
 // Rebuild what changed: the dungeon when its key changed (or force), the figures always.
@@ -283,7 +284,7 @@ const debug = {
 // a spell's fire, light or wind ({fx, from, at, dread}; storm.js has
 // Firestorm and Lightning Bolt, smoke.js the summonings and Escape, genie.js the Genie, magic.js the lasting spells, particles.js the rest) and returns the ms until it reaches the target.
 const fx = { aim, float, lunge, move, rise, shake, shot, strike, watch,
-  spell: r => castStorm(r) || castSmoke(r) || genie(r) || castSpell(r) || spell(r),
+  spell: r => castStorm(r) || castSmoke(r) || genie(r) || castSpell(r) || castDread(r) || spell(r),
   flash: (x, y, color) => { flash(x, y, color); onFlash(x, y, color); },
   burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 

@@ -267,3 +267,43 @@ def test_a_dread_ball_of_flame_sends_an_fx_event(rig):
     assert kinds == ["move", "spell"], kinds
     assert s["fx"]["ev"][1]["line"] in [e["m"] for e in s["log"]]
     assert "fxEvent" not in str(s.get("log"))
+
+
+def test_the_spells_that_grip_a_hero_send_an_fx_event(rig):
+    """Issue #146 step 5: Fear, Command, Dreadlights and Creeping Grasp say whether they took; Channel Dread sends its
+    die and Rust the item it ate, which the board shows flaking off."""
+    for spell, fx, roll, took in (("Fear", "fear", 1, None), ("Command", "command", 1, True), ("Command", "command", 6, False),
+                                  ("Dreadlights", "dreadlights", 6, False)):
+        rig(reds=(roll,) * 6)
+        s = zturn(orc("or9", 4, 17))
+        cast_dread_spell(s, QUEST, "or9", spell, "wizard", FX)
+        (ev,) = s["fx"]["ev"]
+        assert (ev["fx"], ev["a"]["id"], ev["d"]["id"], ev.get("took")) == (fx, "or9", "wizard", took), spell
+    for face, took in (("skull", True), ("shield", False)):
+        rig(faces=(face,))
+        s = zturn(orc("or9", 4, 17))
+        cast_dread_spell(s, QUEST, "or9", "Creeping Grasp", "wizard", FX)
+        (ev,) = s["fx"]["ev"]
+        assert (ev["fx"], ev["took"], ev.get("dmg")) == ("grasp", took, 1 if took else 0) and "roll" not in ev
+    rig(reds=(5,))
+    s = zturn(orc("or9", 4, 17))
+    cast_dread_spell(s, QUEST, "or9", "Channel Dread", "wizard", FX)
+    (ev,) = s["fx"]["ev"]
+    assert (ev["fx"], ev["roll"], ev["dmg"]) == ("channel", [5], 1) and s["dice"]["fx"] is True
+    s = zturn(orc("or9", 3, 15))
+    cast_dread_spell(s, QUEST, "or9", "Rust", "dwarf", FX)
+    (ev,) = s["fx"]["ev"]
+    assert (ev["fx"], ev["d"]["id"], ev["item"]) == ("rust", "dwarf", "Shortsword")
+
+
+def test_cloud_of_dread_sends_its_room_and_who_it_held(rig):
+    """Issue #146 step 5: the fog fills the caster's room, so the event carries its squares; each hero caught says
+    whether they threw it off at once."""
+    rig(reds=(6, 1, 1, 1, 1, 1) * 4)
+    s = zturn(orc("or9", 4, 17))
+    out = cast_dread_spell(s, QUEST, "or9", "Cloud of Dread", None, FX)
+    (ev,) = s["fx"]["ev"]
+    assert ev["fx"] == "cloudOfDread" and "d" not in ev and [4, 17] in ev["area"] and [1, 14] in ev["area"]
+    assert ev["area"] == out["area"] and all(h["dmg"] == 0 and h["d"]["k"] == "h" for h in ev["hits"])
+    assert {h["d"]["id"]: h["took"] for h in ev["hits"]} == {v["hero"]: not v["brokenAtOnce"] for v in out["victims"]}
+    assert len(ev["hits"]) == 4
