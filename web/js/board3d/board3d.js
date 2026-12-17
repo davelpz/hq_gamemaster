@@ -80,6 +80,7 @@ import { aim, anims, applyAnims, burst, checkFalls, effects, figGroups, flash, f
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
 import { portrait } from "./portraits.js";
 import { isGlowing, present } from "./post.js";
+import { genie, strike } from "./genie.js";
 import { castSmoke } from "./smoke.js";
 import { castStorm } from "./storm.js";
 import { castSpell, endLooks, lookList, startLooks, stepLooks } from "./magic.js";
@@ -280,9 +281,9 @@ const debug = {
 // The combat and movement effects, for the page's fx (js/board/fx.js through view3d.js).
 // flash and burst also throw particles (particles.js): sparks on a hit or block, a dust puff for a kill. spell plays
 // a spell's fire, light or wind ({fx, from, at, dread}; storm.js has
-// Firestorm and Lightning Bolt, smoke.js the summonings and Escape, magic.js the lasting spells, particles.js the rest) and returns the ms until it reaches the target.
-const fx = { aim, float, lunge, move, rise, shake, shot, watch,
-  spell: r => castStorm(r) || castSmoke(r) || castSpell(r) || spell(r),
+// Firestorm and Lightning Bolt, smoke.js the summonings and Escape, genie.js the Genie, magic.js the lasting spells, particles.js the rest) and returns the ms until it reaches the target.
+const fx = { aim, float, lunge, move, rise, shake, shot, strike, watch,
+  spell: r => castStorm(r) || castSmoke(r) || genie(r) || castSpell(r) || spell(r),
   flash: (x, y, color) => { flash(x, y, color); onFlash(x, y, color); },
   burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 

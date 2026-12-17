@@ -202,6 +202,8 @@ export const ui = {
   // result is not shown yet. heldDice: the dice tray keeps the last roll until the resist dice have been thrown.
   heldMonsters: {},
   heldLog: [],
+  // The whole map as it was (the last state before a Genie opened a door), until he has struck it: the 3D board only.
+  heldBoard: null,
   heldDice: false
 };
 
@@ -213,7 +215,7 @@ function shownHero(id) {
 // The monsters as the board should draw them now, by id (the same idea, for a spell's target).
 // One held as null is not there yet (its summoning smoke has not risen) or no longer (it has just escaped).
 function shownMonsters() {
-  return Object.fromEntries(Object.entries({ ...(S && S.monsters), ...ui.heldMonsters }).filter(([, m]) => m));
+  return Object.fromEntries(Object.entries({ ...((ui.heldBoard || S || {}).monsters), ...ui.heldMonsters }).filter(([, m]) => m));
 }
 // The log as the board should show it now: up to the first cast whose result is still to come.
 function shownLog() {
@@ -225,12 +227,15 @@ function shownLog() {
   }
   return log.slice(0, end);
 }
+// What of game/state shows the map (board3d.js dungeonKey draws the dungeon from these).
+const MAP_KEYS = ["board", "seenCells", "rooms", "doors", "secretFound", "furniture", "traps", "looseCeiling", "blocked", "mine"];
 // The state the 3D view draws: S, with the held figures put back as they were (the same object when nothing is held).
 function shownState() {
-  if (!S || !(Object.keys(ui.heldHeroes).length || Object.keys(ui.heldMonsters).length)) return S;
+  if (!S || !(ui.heldBoard || Object.keys(ui.heldHeroes).length || Object.keys(ui.heldMonsters).length)) return S;
   const heroes = { ...S.heroes };
   for (const id of Object.keys(ui.heldHeroes)) if (heroes[id]) heroes[id] = shownHero(id);
-  return { ...S, heroes, monsters: shownMonsters() };
+  const map = ui.heldBoard ? { options: null, ...Object.fromEntries(MAP_KEYS.map(k => [k, ui.heldBoard[k]])) } : {};
+  return { ...S, ...map, heroes, monsters: shownMonsters() };
 }
 
 export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, onRender, OPT, PAD, parseDoor, peek, reg, REGION, requestRender, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownLog, shownMonsters, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };

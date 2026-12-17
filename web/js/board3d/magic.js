@@ -1,4 +1,5 @@
-// board3d/magic.js: the spells that last (issue #146): Tempest, Sleep, Rock Skin and Courage. Each has two parts: a
+// board3d/magic.js: the spells that last (issue #146): Tempest, Sleep, Rock Skin, Courage, and the
+// three for one move: Swift Wind, Veil of Mist and Pass Through Rock. Each has two parts: a
 // short effect when it is cast, then a quiet look that stays on the figure until the spell ends, so the table can see
 // who is asleep or protected.
 //
@@ -13,6 +14,7 @@
 
 import * as THREE from "three";
 import { abs, dot, materialColor, mix, mx_noise_float, positionGeometry, smoothstep, vec3, vec4 } from "three/tsl";
+import { isWallEdge } from "../layout.js";
 import { opt, reducedMotion, renderer, S, wake } from "./core.js";
 import { canvasTex, rng } from "./materials.js";
 import { effect, figGroups } from "./anim.js";
@@ -177,8 +179,98 @@ function courage(x, z) {
   return 1100;
 }
 
+// ---------- Swift Wind ----------
+// Streaks of wind racing round the hero: bands with one bright head and a long tail, level where Tempest is a funnel.
+const streakTex = canvasTex(256, 32, (g, w, h) => {
+  const along = g.createLinearGradient(0, 0, w, 0);
+  along.addColorStop(0, "rgba(255,255,255,0)"); along.addColorStop(.8, "rgba(255,255,255,.75)");
+  along.addColorStop(.96, "rgba(255,255,255,1)"); along.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = along; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = "destination-in";
+  const across = g.createLinearGradient(0, 0, 0, h);
+  across.addColorStop(0, "rgba(0,0,0,0)"); across.addColorStop(.5, "rgba(0,0,0,1)"); across.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = across; g.fillRect(0, 0, w, h);
+});
+const streakGeo = new THREE.CylinderGeometry(1, 1, 1, 40, 1, true, 0, Math.PI * 1.25);
+// Each streak: radius, height over the floor, how thick, its speed, its tilt, where it starts.
+const STREAKS = [[.42, .1, .07, 1.5, .05, 0], [.38, .24, .05, 1.9, -.09, 2.1], [.44, .36, .045, 1.25, .1, 4], [.36, .52, .04, 2.1, -.06, 5.2]];
+function gusts(strength) {
+  const g = new THREE.Group();
+  const bands = STREAKS.map(([r, y, thick, speed, tilt, a0]) => {
+    const mat = new THREE.MeshBasicMaterial({ map: streakTex, color: "#dcecf2", transparent: true, opacity: strength, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(streakGeo, mat), lean = new THREE.Group();
+    m.scale.set(r, thick, r);
+    m.userData.shared = true;
+    m.renderOrder = 2;
+    lean.position.y = y; lean.rotation.x = tilt;
+    lean.add(m); g.add(lean);
+    return { m, mat, speed, a0 };
+  });
+  return { g, spin: a => { for (const b of bands) b.m.rotation.y = b.a0 + a * b.speed; }, fade: k => { for (const b of bands) b.mat.opacity = strength * k; } };
+}
+const BREEZE = [.42, .48, .52];
+function swiftWind(x, z) {
+  const dur = 1.7, w = gusts(.95);
+  w.g.position.set(x, 0, z);
+  effect(w.g, dur * 1000, k => {
+    const s = k * dur, grown = smoothly(s / .5);
+    w.g.scale.set(1.5 - .4 * grown, .3 + 1.5 * grown, 1.5 - .4 * grown);      // closes on the hero as it climbs
+    w.spin(s * 9);
+    w.fade(Math.min(1, s / .25) * Math.min(1, (dur - s) / .5));
+  });
+  emitFor(dur - .4, 60, n => {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TURN, r = rnd(.35, .6);
+      emit("smoke", x + Math.cos(a) * r, rnd(.03, .9), z + Math.sin(a) * r, 0, rnd(.1, .5), 0, rnd(.4, .8), .1, .22, ...BREEZE, .3, 0, 0, 0, 9, x, z);
+    }
+  });
+  wake(dur * 1000 + 700);
+  return 1200;
+}
+const smoothly = k => { const t = Math.min(1, Math.max(0, k)); return t * t * (3 - 2 * t); };
+
+// ---------- Veil of Mist ----------
+const HAZE = [.4, .46, .54];
+function veil(x, z) {
+  const dur = 1.6;
+  emitFor(dur, 85, (n, t) => {                // mist runs in along the floor, then climbs round the hero
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TURN, r = rnd(.5, .8) - .4 * t, life = rnd(1.1, 1.8);
+      emit("smoke", x + Math.cos(a) * r, rnd(.05, .2 + .8 * t), z + Math.sin(a) * r, -Math.cos(a) * .25, rnd(.05, .35), -Math.sin(a) * .25, life,
+           .4, .95, ...HAZE.map(v => v * rnd(.6, 1.15)), .2, 0, .4, 0, rnd(.8, 1.6), x, z);
+    }
+  });
+  wake(dur * 1000 + 1800);
+  return 1500;
+}
+
+// ---------- Pass Through Rock ----------
+const GRIT = [.34, .3, .25];
+function rockWalk(x, z) {
+  const dur = 1.4;
+  emitFor(dur, 130, n => {                    // dust streams up off the hero, with sparkling grains in it
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TURN, r = rnd(.14, .34), y = rnd(.05, .95);
+      emit("smoke", x + Math.cos(a) * r, y, z + Math.sin(a) * r, Math.cos(a) * .15, rnd(.1, .5), Math.sin(a) * .15, rnd(.5, 1), .09, .26, ...GRIT.map(v => v * rnd(.6, 1.3)), .5, 0, .5, 0, 1.4, x, z);
+      if (i % 2 === 0) emit("glow", x + Math.cos(a) * r, y, z + Math.sin(a) * r, 0, rnd(.1, .5), 0, rnd(.4, .9), .03, .012, 1.1, .95, .7, .9, 0, .3, 0, 1.4, x, z);
+    }
+  });
+  wake(dur * 1000 + 900);
+  return 1200;
+}
+// A hero has just stepped through the wall between two squares: dust bursts out of it on both sides.
+function wallDust([ax, ay], [bx, by]) {
+  const x = (ax + bx) / 2 + .5, z = (ay + by) / 2 + .5, nx = bx - ax, nz = by - ay;      // n: the way through
+  for (let i = 0; i < 70; i++) {
+    const side = i % 2 ? 1 : -1, off = rnd(-.38, .38), v = rnd(.3, 1.2) * side;
+    emit("smoke", x + nz * off + nx * .08 * side, rnd(.05, 1), z + nx * off + nz * .08 * side, nx * v, rnd(-.1, .35), nz * v, rnd(.6, 1.3),
+         .16, .5, ...GRIT.map(c => c * rnd(.5, 1.3)), .6, .25, 1.8);
+  }
+  wake(1600);
+}
+
 // ---------- Casting ----------
-const CASTS = { tempest, sleep, rockSkin, courage };
+const CASTS = { tempest, sleep, rockSkin, courage, swiftWind, veil, rockWalk };
 // r: {fx, at: [x, y] the target's square, dread: a monster cast it}. Returns the ms until its outcome may show, or 0
 // when the spell is not one of these (then it is particles.js spell's).
 function castSpell(r) {
@@ -194,8 +286,13 @@ const crack = smoothstep(0, .09, abs(mx_noise_float(positionGeometry.mul(9))));
 const SURFACE = {
   stone: vec4(vec3(grey).mul(vec3(.95, .94, .9)), materialColor.a),
   rockSkin: vec4(mix(materialColor.rgb, vec3(grey.mul(1.1).add(.24)).mul(vec3(1, .96, .88)), .88).mul(mix(.25, 1, crack)), materialColor.a),
+  // See-through (GLASS below): a pale ghost under the Veil, and stone-coloured with holes worn in it for Pass Through Rock.
+  veil: vec4(mix(materialColor.rgb, vec3(grey), .45).mul(vec3(.95, 1.1, 1.3)).add(vec3(.07, .09, .12)), .62),
+  rockWalk: vec4(mix(materialColor.rgb, vec3(grey.mul(.9).add(.3)).mul(vec3(1.08, .96, .78)), .82).mul(mix(.75, 1.15, smoothstep(-.2, .2, mx_noise_float(positionGeometry.mul(14))))),
+    mix(.45, 1, smoothstep(-.15, .2, mx_noise_float(positionGeometry.mul(6))))),
   sleep: vec4(mix(materialColor.rgb, vec3(grey), .55).mul(vec3(.5, .62, 1.05)), materialColor.a),
 };
+const GLASS = new Set(["veil", "rockWalk"]);
 // Each surface is a copy of the model's material in its node version (the renderer's own conversion, so any material
 // type works). Kept, one per material and look: figures are rebuilt with every step, and a new material each time means
 // building its shader again.
@@ -209,6 +306,7 @@ function coat(g, look) {
       m = renderer.library.fromMaterial(o.material.clone());
       if (!m) return;                         // a material with no node version: left as it is
       m.colorNode = SURFACE[look];
+      if (GLASS.has(look)) m.transparent = true;
       if (o.userData.shared) surfaces.set(key, m);      // a picture standee's material is made anew each time: not kept
     }
     o.material = m;
@@ -221,7 +319,9 @@ let winds = [];                               // the whirlwinds standing now: {w
 // Which looks a figure has, from the state alone.
 function kindsOf(fig) {
   const has = k => (fig.effects || []).some(e => e.kind === k), out = [];
-  for (const k of ["stone", "sleep", "rockSkin"]) if (has(k)) out.push(k);
+  for (const [kind, look] of [["stone", "stone"], ["sleep", "sleep"], ["veilOfMist", "veil"], ["passThroughRock", "rockWalk"], ["rockSkin", "rockSkin"]])
+    if (has(kind)) out.push(look);
+  if ((fig.effects || []).some(e => e.kind === "moveDice" && e.src === "Swift Wind")) out.push("swiftWind");      // a Potion of Speed has none
   // A monster under Tempest has skipRound (so has one held by the Rod of Telekinesis: it misses its turn too).
   if (has("missTurn") || (fig.skipRound != null && fig.skipRound === S.round)) out.push("tempest");
   if ((fig.effects || []).some(e => e.kind === "attackDice" && e.breakNoLos)) out.push("courage");
@@ -236,7 +336,7 @@ function dress(g, key, fig) {
   const was = (old && old.get(key)) || {}, now = {};
   for (const k of kinds) now[k] = was[k] ?? performance.now();
   looks.set(key, now);
-  const surface = kinds.find(k => SURFACE[k]);      // one coat: stone before sleep before Rock Skin
+  const surface = kinds.find(k => SURFACE[k]);      // one coat, the first in kindsOf's order
   if (surface) coat(g, surface);
   if (now.tempest !== undefined) {
     const w = whirlwind(key[0] === "h", .42);
@@ -244,19 +344,57 @@ function dress(g, key, fig) {
     g.add(w.g);
     winds.push({ w, since: now.tempest });
   }
+  if (now.swiftWind !== undefined) {
+    const w = gusts(.55);
+    g.add(w.g);
+    winds.push({ w, since: now.swiftWind });
+  }
+}
+// Where each hero stood at the last build, and who trails Swift Wind: figure key -> where the trail has got to.
+let squares = new Map();
+const trails = new Map();
+// Was there a wall, a closed door or solid rock in this one step?
+function throughWall(a, b) {
+  if (!a || !b || Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) !== 1) return false;
+  const d = a[0] !== b[0] ? "V" : "H", x = Math.max(a[0], b[0]), y = Math.max(a[1], b[1]);
+  const rock = new Set((S.board && S.board.rock) || []);
+  return (isWallEdge(d, x, y) && (S.doors || {})[`${d}:${x}:${y}`] !== "open") || rock.has(a.join()) || rock.has(b.join());
+}
+// The wind behind a hero walking on a Swift Wind roll: a little for every bit of floor covered.
+function stepTrails() {
+  for (const [key, was] of trails) {
+    const g = figGroups.get(key);
+    if (!g) continue;
+    const dx = g.position.x - was.x, dz = g.position.z - was.z, far = Math.hypot(dx, dz);
+    if (far < .04) continue;
+    if (far < 2) for (let i = 0; i < Math.ceil(far * 26); i++) {
+      const t = Math.random(), x = was.x + dx * t + rnd(-.22, .22), z = was.z + dz * t + rnd(-.22, .22);
+      emit("smoke", x, rnd(.05, .8), z, dx / far * .5, rnd(-.02, .1), dz / far * .5, rnd(.45, .9), .1, .34, ...BREEZE, .28, 0, 1.2);
+      if (i % 3 === 0) emit("glow", x, rnd(.1, .8), z, dx / far * .9, 0, dz / far * .9, rnd(.3, .6), .035, .015, .9, 1.15, 1.3, .8, 0, 1);
+    }
+    trails.set(key, g.position.clone());
+  }
 }
 function endLooks() {
+  const were = squares;
+  squares = new Map(Object.entries((S && S.heroes) || {}).map(([id, h]) => ["h:" + id, [h.x, h.y]]));
+  for (const key of trails.keys()) if (!S || "h:" + S.active !== key) trails.delete(key);
   if (!old) return;
   for (const [key, was] of old) {
     const g = figGroups.get(key);
     if (was.rockSkin !== undefined && g && !(looks.get(key) || {}).rockSkin) crackOff(g.position.x, g.position.z);
+    // Swift Wind is used up by the roll; the hero trails it for as long as they walk on that roll.
+    if (was.swiftWind !== undefined && g && !(looks.get(key) || {}).swiftWind && S.turn && S.turn.moveRoll && "h:" + S.active === key)
+      trails.set(key, g.position.clone());
+    // The last step of the move ends Pass Through Rock, so it is the look before the step that counts.
+    if (was.rockWalk !== undefined && throughWall(were.get(key), squares.get(key))) wallDust(were.get(key), squares.get(key));
   }
 }
 
 // Each frame (board3d.js drawFrame): turn the whirlwinds, and give off what drifts round the others. True while
 // something must keep moving.
 const drifting = () => opt.gfx !== "light" && !reducedMotion();
-const RATE = { sleep: 7, courage: 11, tempest: 16 };       // particles a second, each figure
+const RATE = { sleep: 7, courage: 11, tempest: 16, veil: 8, rockWalk: 14, swiftWind: 5 };       // particles a second, each figure
 let last = 0;
 const debts = new Map();                      // figure key + look -> the part of a particle still owed
 function stepLooks(now) {
@@ -264,6 +402,7 @@ function stepLooks(now) {
   last = now;
   const still = reducedMotion();
   for (const { w, since } of winds) { w.spin(still ? 0 : now / 1000 * 3.2); w.fade(still ? 1 : Math.min(1, Math.max(0, (now - since) / 700))); }
+  if (trails.size && drifting()) stepTrails();
   if (!looks.size) { debts.clear(); return false; }
   if (!drifting()) return false;
   let busy = false;
@@ -292,6 +431,18 @@ const DRIFT = {
     const x = g.position.x + out * Math.cos(a) + ahead * Math.sin(a), z = g.position.z - out * Math.sin(a) + ahead * Math.cos(a);
     const b = Math.random() * TURN, r = rnd(.12, .2);
     emit("glow", x + Math.cos(b) * r, rnd(.35, .85), z + Math.sin(b) * r, 0, rnd(-.03, .06), 0, rnd(1.3, 2.2), .05, .02, ...GLINT, 1, 0, 0, 0, 2.2, x, z);
+  },
+  veil(g) {
+    const a = Math.random() * TURN, d = rnd(.1, .4), { x, z } = g.position;
+    emit("smoke", x + Math.cos(a) * d, rnd(.05, .8), z + Math.sin(a) * d, 0, rnd(.02, .1), 0, rnd(2, 3.2), .4, .85, ...HAZE, .13, 0, 0, 0, .5, x, z);
+  },
+  rockWalk(g) {                                // grains running off the hero to the floor
+    const a = Math.random() * TURN, d = rnd(.12, .26), { x, z } = g.position;
+    emit("smoke", x + Math.cos(a) * d, rnd(.3, .95), z + Math.sin(a) * d, 0, -.1, 0, rnd(.6, 1.1), .06, .12, ...GRIT, .6, .5);
+  },
+  swiftWind(g) {
+    const a = Math.random() * TURN, { x, z } = g.position;
+    emit("smoke", x + Math.cos(a) * .42, rnd(.04, .5), z + Math.sin(a) * .42, 0, .05, 0, rnd(.5, .9), .08, .2, ...BREEZE, .25, 0, 0, 0, 5, x, z);
   },
   tempest(g, dread) { windDust(g.position.x, g.position.z, dread, 3.4); },
 };
