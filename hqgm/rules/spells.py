@@ -75,6 +75,8 @@ def _reveal(state: GameState, rev: int, now: int, card: str, deck: str, hero: st
 # A spell at everybody in its way (Firestorm, Lightning Bolt; issue #146) has no "d" but "hits": one entry for each
 # figure struck, in the order the rules struck them: {"d", "dmg", "kill" or "fell", "left", "resist"}; a bolt also has
 # its "path".
+# A summoning has "placed" instead (who appeared, where) and its "roll"; the board keeps them out of sight until their
+# smoke rises. Escape has neither: only "a", the caster on the square it left. Where it went is Zargon's secret.
 
 def _figure_ref(state: GameState, fig_id: str | None) -> dict[str, Any] | None:
     """A hero or monster as the board's fx events name it, with its Body and life now; None if not on the
@@ -133,6 +135,34 @@ def _area_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any],
         known = explored(state)
         ev["path"] = list(takewhile(lambda sq: known is None or cell_key(*sq) in known, result["path"]))
     return ev
+
+
+def _smoke_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any], result: dict[str, Any],
+                 line: str) -> dict[str, Any]:
+    """The fx event of a summoning or of Escape. Never copy ``result["to"]`` into it: that is where the caster of
+    Escape went, and an fx event goes to every browser."""
+    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line,
+                          "a": {k: src[k] for k in ("k", "id", "t", "name", "x", "y") if k in src}}
+    if "placed" in result:
+        ev |= {"placed": [mref(state["monsters"][mid]) for mid in result["placed"]], "roll": result["roll"]}
+        shown = state.get("dice")
+        if shown is not None:
+            shown["fx"] = True                       # the animation throws the die, after the card is closed
+    return ev
+
+
+def _dread_event(c: DreadCast, src: dict[str, Any] | None, tgt: dict[str, Any] | None,
+                 stood: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """The board's event for the Dread spell just cast, or None for one without an animation."""
+    fx_name = cards.fx_of(c.spell, "dreadSpells")
+    line = f"{c.caption}."
+    if not fx_name or not src:
+        return None
+    if "victims" in c.result:
+        return _area_event(c.state, c.spell, fx_name, src, stood, c.result, line)
+    if "placed" in c.result or c.result.get("escaped"):
+        return _smoke_event(c.state, c.spell, fx_name, src, c.result, line)
+    return _spell_event(c.state, c.spell, fx_name, src, tgt, c.result, line) if tgt else None
 
 
 def _reds_5_6(n: int) -> tuple[list[int], int]:
@@ -506,7 +536,6 @@ def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, ta
         return {"needs_ruling": f"{spell} is not handled by the server yet. Apply it with gm_adjust."}
     c = DreadCast(state, quest, caster, m, spell, card, target, direction, adjacent_casters, item,
                   caption=f"{monster_name(m)} casts {spell}", result={"spell": spell, "caster": caster})
-    fx_name = cards.fx_of(spell, "dreadSpells")
     src, tgt = _figure_ref(state, caster), _figure_ref(state, target)
     stood = {i: ref for i in [*state["heroes"], *(state.get("monsters") or {})] if (ref := _figure_ref(state, i))}
     mark = _log_mark(state)
@@ -518,10 +547,8 @@ def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, ta
     if caster in (state.get("monsters") or {}):
         state["monsters"][caster]["castRound"] = state.get("round")
     _reveal(state, fx_rev(fx), fx["ts"], spell, "dreadSpells", None, c.caption)
-    if fx_name and src and (tgt or "victims" in c.result):
-        line = f"{c.caption}."
-        ev = (_area_event(state, spell, fx_name, src, stood, c.result, line) if "victims" in c.result or not tgt
-              else _spell_event(state, spell, fx_name, src, tgt, c.result, line))
+    ev = _dread_event(c, src, tgt, stood)
+    if ev:
         if in_turn:
             c.result["fxEvent"] = ev         # zargon_turn puts it among the turn's events, in order
         else:

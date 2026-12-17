@@ -293,6 +293,11 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     85,000 particles that are born again as they die (`loop`), so the fire can last as long as it must. The bolt is two instanced
     meshes of thin rods bent anew every 70 ms (one fading shape with reduced motion); its light gives two strokes, no
     faster flashing.
+  - Spells of smoke (issue #146, `smoke.js`): the summonings and Escape. A summoning's event names who was `placed` and the
+    `roll`; `fx.js` `playSummon` throws the die, then the monsters, kept out of sight until now (`ui.heldMonsters` as null),
+    climb out of the smoke one after the other (`anim.js` `rise`). Escape's event has only the square the caster left
+    (`spells._smoke_event`), never where it went. If that is a room already open, the caster is in game/state for all to see,
+    and `playEscape` lets it rise there. Violet smoke for Zargon's own magic, green for the undead.
   - Renderer (issue #135 step 6, `js/renderer.js`): WebGPU or WebGL 2, chosen on the Settings screen (Auto, WebGPU,
     WebGL 2) and kept per browser (`hq.renderer`). Auto takes WebGPU when the browser offers it on a real graphics card,
     else WebGL 2; three.js falls back by itself when WebGPU is asked for and missing. The renderer is made once, so a
