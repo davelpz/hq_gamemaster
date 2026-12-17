@@ -186,6 +186,7 @@ class HeroCast:
     at_death: bool
     caption: str = ""
     result: dict[str, Any] = field(default_factory=dict)
+    animated: bool = False                # the handler has put its own events in state["fx"] (Genie)
 
     @property
     def h(self) -> Hero:
@@ -270,7 +271,7 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
 
     state.setdefault("spellsUsed", {}).setdefault(caster, []).append(spell)
     _reveal(state, fx_rev(fx), fx["ts"], spell, "spells", caster, c.caption)
-    if fx_name and src and tgt:
+    if fx_name and src and tgt and not c.animated:
         state["fx"] = {"id": fx["id"], "ts": fx["ts"],
                        "ev": [_spell_event(state, spell, fx_name, src, tgt, c.result, f"{c.caption}.")]}
     log_before(state, mark, f"{c.caption}.")
@@ -347,6 +348,16 @@ def _own_turn_check(state: GameState, h: Hero, caster: str, spell: str) -> bool:
     return True
 
 
+def _genie_comes(c: HeroCast, where: dict[str, Any], *then: dict[str, Any]) -> None:
+    """The board's events for the Genie (issue #146): he appears (``where``: over a monster's square "at", or at a "door",
+    with the log "line" after which the board hides what lies beyond until he has struck it), then what he does. In the
+    attack itself ``a`` is the caster, marked "genie" so the board lets the Genie strike and not the hero."""
+    ev = {"type": "spell", "spell": c.spell, "fx": cards.fx_of(c.spell, "spells"),
+          "a": {"k": "h", "id": c.caster, "x": c.h["x"], "y": c.h["y"]}} | where
+    c.state["fx"] = {"id": c.fx["id"], "ts": c.fx["ts"], "ev": [ev, *then]}
+    c.animated = True
+
+
 @hero_spell("Genie")
 def _genie(c: HeroCast) -> None:
     state, quest, h = c.state, c.quest, c.h
@@ -358,6 +369,7 @@ def _genie(c: HeroCast) -> None:
         open_door_reveal(state, quest, c.door, c.me if h.get("alive") else None)
         c.caption += " and a door bursts open"
         c.result["door"] = c.door
+        _genie_comes(c, {"door": c.door, "line": f"{c.caption}."})
         return
     mid, m = c.monster_target()
     atk = dice.roll_combat(5)
@@ -365,11 +377,11 @@ def _genie(c: HeroCast) -> None:
     defence = dice.roll_combat(0 if fx_.has(m, "sleep") else m["defend"]) if hits else []
     dmg = max(0, hits - defence.count("black"))
     left = max(0, m["body"] - dmg)
-    ev = {"type": "attack", "a": {"k": "h", "id": c.caster, "x": h["x"], "y": h["y"]},
+    ev = {"type": "attack", "a": {"k": "h", "id": c.caster, "x": h["x"], "y": h["y"], "genie": True},
           "d": mref(m),
           "atk": atk, "def": defence, "am": "skull", "dm": "black", "hits": hits, "dmg": dmg,
           "kill": dmg > 0 and left <= 0, "left": left}
-    state["fx"] = {"id": c.fx["id"], "ts": c.fx["ts"], "ev": [ev]}
+    _genie_comes(c, {"at": [m["x"], m["y"]]}, ev)
     state["dice"] = {"label": "The Genie attacks", "combat": atk, "vs": defence, "mark": "skull", "vsMark": "black"}
     fx_.damage_monster(state, mid, dmg, f"The Genie strikes with 5 dice ({hits} skulls)", by=c.caster, spell=c.spell)
     c.caption += f" at {the_monster(m)}"

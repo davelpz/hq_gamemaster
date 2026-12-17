@@ -114,13 +114,16 @@ const fx3d = {
   float: (x, y, t, c) => { if (on3d()) view.fx.float(x, y, t, c); },
   burst: w => { if (on3d()) { view.fx.burst(w); render3d(); } },
   // A spell's fire, light or wind, {fx, from, at, dread: a monster cast it}; a bolt's path, how long a
-  // room burns on (hold, ms); the squares of a summoning; who escapes (id) (fx.js playSpell); resolves when it reaches the target.
+  // room burns on (hold, ms); the squares of a summoning; who escapes (id); which
+  // way the Genie's door runs (door: V or H) (fx.js playSpell); resolves when it reaches the target.
   spell: r => {
     const ms = on3d() ? view.fx.spell(r) : 0;
     return ms ? new Promise(res => setTimeout(res, ms)) : Promise.resolve();
   },
   // A summoned monster climbs out of the floor; call it just before the monster is drawn for the first time.
   rise: w => { if (on3d()) view.fx.rise(w); },
+  // The Genie strikes whoever or whatever he came for, and is gone.
+  strike: () => { if (on3d()) view.fx.strike(); },
   // Glide the camera to board square (x, y) if it is off to one side; resolves when it gets there.
   look: (x, y) => {
     if (!on3d()) return Promise.resolve();

@@ -298,6 +298,14 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     climb out of the smoke one after the other (`anim.js` `rise`). Escape's event has only the square the caster left
     (`spells._smoke_event`), never where it went. If that is a room already open, the caster is in game/state for all to see,
     and `playEscape` lets it rise there. Violet smoke for Zargon's own magic, green for the undead.
+  - The spells for one move (issue #146, `magic.js`): Swift Wind (streaks of wind round the hero, a trail while they walk
+    on the doubled roll), Veil of Mist (the hero a pale ghost) and Pass Through Rock (sandy, worn through, and dust bursting
+    out of each wall crossed; the last step ends the spell, so the look before the step decides). Like the others, each look
+    is drawn only from the hero's `effects`.
+  - The Genie (issue #146, `genie.js`): a "spell" event before his attack, which is marked `a.genie` so `fxLunge` has him
+    strike and not the hero. His body is the model `genie` when models.json lists one, otherwise puffs of blue smoke shaped
+    like him. When he opens a door the server has opened it already, so `fx.js` holds the whole map as it was
+    (`ui.heldBoard`, `core.js` `MAP_KEYS`) until he strikes it. Only the 3D board waits; the 2D one shows the room at once.
   - Renderer (issue #135 step 6, `js/renderer.js`): WebGPU or WebGL 2, chosen on the Settings screen (Auto, WebGPU,
     WebGL 2) and kept per browser (`hq.renderer`). Auto takes WebGPU when the browser offers it on a real graphics card,
     else WebGL 2; three.js falls back by itself when WebGPU is asked for and missing. The renderer is made once, so a

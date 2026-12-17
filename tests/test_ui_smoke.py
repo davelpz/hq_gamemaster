@@ -1345,6 +1345,49 @@ def test_summoned_monsters_come_with_their_smoke_and_escape_takes_one_away(page,
     expect(page.locator("#log")).to_contain_text("vanishes!")
 
 
+def test_the_spells_for_one_move_stay_on_the_hero_until_it_is_made(page, live_server):
+    """Issue #146: Swift Wind, Veil of Mist and Pass Through Rock show on the hero, and dust bursts from a wall they cross."""
+    go_3d(page)
+    url = live_server.mcp_url
+    looks = "b3d.stats().looks.filter(l => l.startsWith('h:barbarian')).sort().join()"
+    mcp_merge(url, {"heroes": {"barbarian": {"x": 3, "y": 17, "effects": [
+        {"kind": "moveDice", "src": "Swift Wind", "mult": 2}, {"kind": "passThroughRock", "src": "Pass Through Rock"},
+        {"kind": "veilOfMist", "src": "Veil of Mist"}]}}})
+    page.wait_for_function(f"{looks} === 'h:barbarian rockWalk,h:barbarian swiftWind,h:barbarian veil'")
+    assert page.evaluate("b3d.stats().particles.smoke") == 0
+    # Through the south wall of the room (no door there), the last step of the move: the spell is spent, the dust flies.
+    mcp_merge(url, {"seenCells": ["3,18"], "heroes": {"barbarian": {"x": 3, "y": 18, "effects": []}}})
+    page.wait_for_function(f"{looks} === ''")
+    page.wait_for_function("b3d.stats().particles.smoke > 20")
+    # A Potion of Speed also doubles the dice, but it is not the wind.
+    mcp_merge(url, {"heroes": {"barbarian": {"effects": [{"kind": "moveDice", "src": "Potion of Speed", "mult": 2}]}}})
+    page.wait_for_timeout(500)
+    assert page.evaluate(looks) == ""
+
+
+def test_the_genie_opens_a_door_and_only_then_is_the_room_seen(page, live_server):
+    """Issue #146: game/state has the door open as soon as the spell is cast. The 3D board shows the map as it was until
+    the Genie has struck the door."""
+    expect = sync_api.expect
+    go_3d(page)
+    url = live_server.mcp_url
+    mcp_merge(url, {"active": "wizard", "turn": {"hero": "wizard", "moveRoll": None, "moveLeft": 0, "moved": False,
+                                                 "actionDone": False, "spellsCast": []}})
+    page.evaluate("""import('/js/board3d/board3d.js').then(m => { const f = m.fx.strike; window.struck = [];
+        m.fx.strike = () => { window.struck.push(m.debug.state().doors['H:3:18'] || 'none'); f(); }; })""")
+    out = mcp_call(url, "cast_spell", {"caster": "wizard", "spell": "Genie", "door": "H:3:18"})
+    assert out["ok"], out
+    expect(page.locator("#cardView")).to_be_visible()
+    page.wait_for_function("S.doors['H:3:18'] === 'open'")
+    page.wait_for_timeout(400)
+    assert page.evaluate("b3d.state().doors['H:3:18']") != "open"
+    dismiss_card(page, "Genie")
+    page.wait_for_function("window.struck.length === 1")
+    assert page.evaluate("window.struck")[0] != "open"
+    page.wait_for_function("b3d.state().doors['H:3:18'] === 'open'")
+    page.wait_for_function("b3d.stats().effects === 0 && b3d.stats().particles.light === 0")       # and he is gone
+
+
 def test_spell_fire_is_as_dense_on_a_fast_screen(page, live_server):
     """The fire was emitted per frame, so a 144 Hz screen drew more than twice what a 60 Hz one did (15 Dec 2026).
     Here the particles are stepped by hand, half a second of Fire of Wrath at each rate."""

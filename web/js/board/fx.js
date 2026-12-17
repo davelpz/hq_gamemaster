@@ -1,6 +1,6 @@
 // board/fx.js: Combat animation (state.fx), the battle panel, toasts and hero fall / rise effects.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, CS, esc, figMeta, H, HERO_META, MON_META, requestRender, S, shownHero, T, ui } from "./core.js";
+import { $, CS, esc, figMeta, H, HERO_META, MON_META, parseDoor, requestRender, S, shownHero, T, ui } from "./core.js";
 import { defend } from "./turn.js";
 import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
 import { combatLine, narrationDone, prefetch, say, who } from "./voice.js";
@@ -36,9 +36,11 @@ function fxWho(w) {
 let seenHeroes = null;
 // The monsters of the last update and of the one before it (a spell's target as it last stood: holdSpell).
 let seenMonsters = {}, beforeMonsters = {};
+let seenState = null, beforeState = null;      // and the whole state, for a door the Genie opens
 function lastSeen() {
   const before = seenHeroes;
   beforeMonsters = seenMonsters;
+  beforeState = seenState; seenState = S;
   seenMonsters = (S && S.monsters) || {};
   seenHeroes = {};
   for (const [id, h] of Object.entries((S && S.heroes) || {})) seenHeroes[id] = { body: h.body, alive: !!h.alive, effects: h.effects };
@@ -66,6 +68,7 @@ function holdSpell(e) {
   // A summoned monster is not there until its smoke rises; the caster of Escape still is, until its own has.
   for (const d of e.placed || []) ui.heldMonsters[d.id] = null;
   if (e.fx === "escape" && beforeMonsters[e.a.id]) ui.heldMonsters[e.a.id] = { ...beforeMonsters[e.a.id], x: e.a.x, y: e.a.y };
+  if (e.door && beforeState) ui.heldBoard = beforeState;
   if (e.line) ui.heldLog.push(e.line);
   if (e.resist || e.roll) ui.heldDice = true;
 }
@@ -79,7 +82,7 @@ function releaseSpell(e) {
   if (i >= 0) ui.heldLog.splice(i, 1);
   requestRender();
 }
-function letGo() { ui.heldHeroes = {}; ui.heldMonsters = {}; ui.heldLog = []; ui.heldDice = false; }
+function letGo() { ui.heldBoard = null; ui.heldHeroes = {}; ui.heldMonsters = {}; ui.heldLog = []; ui.heldDice = false; }
 function checkFx() {
   const before = lastSeen();
   const f = S && S.fx; if (!f || !f.id) return;
@@ -240,6 +243,7 @@ function fxBurst(w) {
   setTimeout(() => g.remove(), T(1200));
 }
 function fxLunge(a, d) {
+  if (a && a.genie) { sfx("swing", { rate: .7 }); fx3d.strike(); return; }        // the hero who called him stays put
   if (a && d) sfx(a.ranged ? "shot" : "swing", { gain: .7 });
   if (a && d && a.ranged) fx3d.shot(a, d);
   if (!a || !d || a.ranged) return;      // shooting or throwing: nobody steps forward
@@ -254,6 +258,8 @@ function fxLunge(a, d) {
 // already said which spell it was.
 // What a spell that does no damage says over its target when it holds, with the sound of it (issue #146).
 const LASTING = { tempest: { word: "MISSES A TURN", sound: ["swing", { rate: .55 }] }, sleep: { word: "ASLEEP" },
+  swiftWind: { word: "SWIFT WIND", sound: ["swing", { rate: 1.3 }] }, veil: { word: "VEIL OF MIST", sound: ["swing", { rate: .5 }] },
+  rockWalk: { word: "THROUGH ROCK", sound: ["block", { rate: .5 }] },
   rockSkin: { word: "ROCK SKIN", sound: ["block", { rate: .7 }] }, courage: { word: "COURAGE" } };
 // What one figure shows when the spell is done with it: slain, hurt or unharmed.
 function showHit({ d, dmg, kill, resist, took }) {
@@ -318,7 +324,25 @@ async function playEscape(e) {
   releaseSpell(e);
   await fxWait(T(700));
 }
+// The Genie: he rises over the monster, and the attack that follows in the queue is his (fxLunge); or beside the door,
+// which he strikes open: until then the 3D board shows the map as it was.
+async function playGenie(e) {
+  const door = e.door ? parseDoor(e.door) : null;
+  // A door is on the left (V) or top (H) edge of its square.
+  const at = door ? [door.x - (door.d === "V" ? .5 : 0), door.y - (door.d === "H" ? .5 : 0)] : e.at;
+  await fx3d.look(...at);
+  sfx("swing", { rate: .5 });
+  await fx3d.spell({ fx: "genie", from: [e.a.x, e.a.y], at, door: door && door.d });
+  if (!door) return;
+  fx3d.strike();
+  await fxWait(260);
+  ui.heldBoard = null;
+  sfx("hit", { rate: .7 });
+  releaseSpell(e);
+  await fxWait(T(1200));
+}
 async function playSpell(e) {
+  if (e.fx === "genie") return playGenie(e);
   if (e.hits) return playAreaSpell(e);
   if (e.placed) return playSummon(e);
   if (e.fx === "escape") return playEscape(e);

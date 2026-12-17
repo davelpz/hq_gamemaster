@@ -9,7 +9,7 @@
 // Nothing here is a rule and nothing is sent anywhere. A clip that fails to load is silent. Browsers only start
 // sound after the player has clicked or pressed a key on the page, so the first sounds of a fresh page wait for
 // that (the AudioContext is resumed on the first gesture).
-import { $, S } from "./core.js";
+import { $, S, shownState } from "./core.js";
 
 const NAMES = ["dice", "swing", "hit", "block", "slay", "fall", "step1", "step2", "step3", "door", "shot", "trap"];
 const LEVELS = [0, 0.25, 0.5, 1];                     // Off, Low, Medium, High
@@ -83,7 +83,7 @@ function checkSfx() {
   if (!S) return;
   const now = { heroes: {}, doors: {} };
   for (const [id, h] of Object.entries(S.heroes || {})) now.heroes[id] = [h.x, h.y];
-  for (const [k, v] of Object.entries(S.doors || {})) now.doors[k] = v;
+  for (const [k, v] of Object.entries(shownState().doors || {})) now.doors[k] = v;
   if (seen) {
     for (const [id, [x, y]] of Object.entries(now.heroes)) {
       const p = seen.heroes[id];

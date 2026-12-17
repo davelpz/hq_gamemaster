@@ -66,10 +66,16 @@ def test_genie_attack_and_door(rig):
     rig(faces=("skull",))                               # 5 skulls; the orc defends with 2 skulls, no black shields
     s = turn_of("wizard", orc("or9", 4, 17))
     out = cast_hero_spell(s, QUEST, "wizard", "Genie", "or9", FX)
-    assert out["damage"] == 5 and "or9" in s["dead"] and s["fx"]["ev"][0]["a"]["id"] == "wizard"
+    assert out["damage"] == 5 and "or9" in s["dead"]
+    # The board: he comes, then the attack is his and not the Wizard's (issue #146).
+    comes, attack = s["fx"]["ev"]
+    assert (comes["type"], comes["fx"], comes["at"], comes["a"]["id"]) == ("spell", "genie", [4, 17], "wizard")
+    assert "d" not in comes and attack["type"] == "attack" and attack["a"]["genie"] and attack["kill"]
     s = turn_of("wizard")
     cast_hero_spell(s, QUEST, "wizard", "Genie", None, FX, door="H:3:18")
     assert s["doors"]["H:3:18"] == "open"
+    (comes,) = s["fx"]["ev"]
+    assert comes["door"] == "H:3:18" and "at" not in comes and comes["line"] in [e["m"] for e in s["log"]]
 
 
 def test_sleep_and_tempest_on_monsters(rig):
@@ -196,6 +202,6 @@ def test_a_spell_with_an_animation_sends_an_fx_event(rig):
     (ev,) = s["fx"]["ev"]
     assert ev["fx"] == "fireball" and ev["dmg"] == 0 and not ev["kill"] and ev["left"] == 3
     s = turn_of("wizard", orc("or9", 4, 17))
-    before = s.get("fx")
-    cast_hero_spell(s, QUEST, "wizard", "Swift Wind", "barbarian", FX)   # no animation: no event
-    assert s.get("fx") == before
+    cast_hero_spell(s, QUEST, "wizard", "Swift Wind", "barbarian", FX)
+    (ev,) = s["fx"]["ev"]
+    assert ev["fx"] == "swiftWind" and ev["d"]["id"] == "barbarian" and not ev["fell"]

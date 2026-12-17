@@ -127,7 +127,12 @@ function applyAnims(now) {
   return anims.size > 0 || effects.length > 0;
 }
 // end (optional) runs once when the effect is over, to put back whatever it changed.
-function effect(obj, dur, step, end) { scene.add(obj); effects.push({ obj, t0: performance.now(), dur, step, end }); wake(); }
+// Returns its entry: setting the entry's dur to 0 ends it at the next frame.
+function effect(obj, dur, step, end) {
+  const e = { obj, t0: performance.now(), dur, step, end };
+  scene.add(obj); effects.push(e); wake();
+  return e;
+}
 
 // ---- The combat effects (fx.js calls these through the page, at the same moments as its 2D ones) ----
 // A monster in a battle turns to the one it fights, attacker or defender, at once and for as long as they stay
