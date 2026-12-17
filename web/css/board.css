@@ -618,15 +618,78 @@ body.is3d.has-ally .dice { left: 238px; }
 .qb-q.locked, .qb-q.missing { opacity: .55; }
 .qb-msg { font-size: 14px; color: #f0d9b5; }
 
-/* ---------- Settings screen (board/settings.js, issue #70) ---------- */
-.ts-panel.st { width: min(520px, 100%); justify-self: center; }
-.st-body { display: grid; gap: 12px; background: rgba(29,27,36,.94); border: 1px solid #4a4155; border-radius: 10px; padding: 14px 18px;
-  max-height: min(60vh, 600px); overflow-y: auto; }
-.st-group { display: grid; gap: 6px; }
-.st-group h3 { margin: 0 0 2px; font-family: var(--f-display); font-size: 15px; color: var(--brass); letter-spacing: .05em; }
-.st-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
-.st-row select { font: inherit; font-size: 14px; color: var(--ink); background: var(--stone-2); border: 1px solid #5a4e66; border-radius: 6px; padding: 4px 8px; min-width: 190px; }
-.st-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brass); }
+/* ---------- Settings screen (board/settings.js, issue #70; redesigned in issue #157) ----------
+   Tabs, each pane saying who it affects; a row per setting with its explanation under its name; rows of buttons and
+   switches with real radio and checkbox inputs underneath (laid over the button, see-through, so clicks and the
+   keyboard reach them). */
+.ts-panel.st { width: min(780px, 100%); justify-self: center; }
+.st-body { background: rgba(29,27,36,.95); border: 1px solid #4a4155; border-radius: 12px; overflow: hidden; text-align: left; }
+.st-tabs { display: flex; gap: 2px; padding: 0 14px; background: rgba(0,0,0,.25); border-bottom: 1px solid #3a3344; }
+.st-tab { display: flex; align-items: center; gap: 8px; padding: 12px 18px 10px; background: none; border: 0; border-bottom: 3px solid transparent;
+  border-radius: 0; color: var(--ink-dim); font-size: 15px; }
+.st-tab svg { width: 17px; height: 17px; opacity: .85; }
+.st-tab:hover:not(:disabled) { color: var(--ink); }
+.st-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--brass); }
+/* One height for every tab (the tallest, Zargon's), so the panel does not jump about when the tab changes. */
+.st-pane { display: grid; gap: 14px; align-content: start; padding: 18px 22px 20px; height: min(62vh, 600px); overflow-y: auto; }
+.st-pane[hidden] { display: none; }
+.st-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.st-head h3 { margin: 0; font: 700 19px var(--f-display); color: var(--brass); letter-spacing: .03em; }
+.st-scope { font-size: 12.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 3px 9px; border-radius: 99px; white-space: nowrap; }
+.st-scope.camp { color: #f0d9a0; background: rgba(209,168,76,.14); border: 1px solid rgba(209,168,76,.45); }
+.st-scope.here { color: #b9c6dd; background: rgba(120,150,200,.1); border: 1px solid rgba(120,150,200,.35); }
+.st-lead { margin: -6px 0 0; color: var(--ink-dim); font-size: 15px; }
+.st-note { margin: 0; font-size: 13.5px; color: var(--ink-dim); }
+.st-row { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; }
+.st-label { font-weight: 700; font-size: 15.5px; }
+.st-help { font-size: 13.5px; color: var(--ink-dim); margin-top: 1px; line-height: 1.3; }
+.st-row.off, .st-adv.off { opacity: .45; }
+.st-sec { font: 700 12.5px var(--f-body); text-transform: uppercase; letter-spacing: .12em; color: var(--ink-dim); border-top: 1px solid #3a3344; padding-top: 12px; }
+.st-sec span { text-transform: none; letter-spacing: 0; font-weight: 400; }
+/* A row of buttons. */
+.st-seg { display: inline-flex; background: var(--stone); border: 1px solid #4a4155; border-radius: 8px; padding: 2px; gap: 2px; }
+.st-seg label { position: relative; }
+.st-seg input, .st-card > input, .st-switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.st-seg span { display: block; padding: 5px 13px; border-radius: 6px; font-size: 14px; font-weight: 700; color: var(--ink-dim); white-space: nowrap; text-align: center; }
+.st-seg small { display: block; font-size: 11px; font-weight: 600; opacity: .8; }
+.st-seg input:checked + span { background: var(--brass); color: #231a08; }
+.st-seg label:hover input:not(:checked):not(:disabled) + span { color: var(--ink); background: rgba(255,255,255,.05); }
+.st-seg input:disabled + span { opacity: .4; }
+.st-seg input:focus-visible + span, .st-switch input:focus-visible + span { outline: 2px solid var(--brass); outline-offset: 2px; }
+/* A switch. */
+.st-switch { position: relative; display: inline-block; width: 42px; height: 24px; }
+.st-switch input { z-index: 1; }             /* over its picture, so a click lands on it */
+.st-switch span { position: absolute; inset: 0; border-radius: 99px; background: #4a4155; transition: background .15s; }
+.st-switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #bdb3c6; transition: left .15s; }
+.st-switch input:checked + span { background: var(--brass); }
+.st-switch input:checked + span::after { left: 21px; background: #231a08; }
+.st-adv summary { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--ink-dim); }
+.st-adv[open] summary { margin-bottom: 10px; }
+.st-adv .st-note { margin-top: 6px; }
+/* Who plays Zargon: three cards. */
+.st-cards { display: grid; gap: 10px; }
+.st-card { position: relative; display: grid; grid-template-columns: 22px 44px 1fr; gap: 12px; align-items: start; padding: 13px 15px; border-radius: 10px;
+  background: rgba(255,255,255,.03); border: 1px solid #3d3548; cursor: pointer; }
+.st-card:hover { border-color: #6a5d78; }
+.st-card.on { background: rgba(209,168,76,.09); border-color: rgba(209,168,76,.7); box-shadow: 0 0 0 1px rgba(209,168,76,.25) inset; cursor: default; }
+.st-card > input:focus-visible ~ .st-radio { outline: 2px solid var(--brass); outline-offset: 2px; }
+.st-card.on > input { pointer-events: none; }        /* the voice part inside it takes its own clicks */
+.st-radio { width: 18px; height: 18px; margin-top: 3px; border-radius: 50%; border: 2px solid #7a6e88; display: grid; place-items: center; }
+.st-card.on .st-radio { border-color: var(--brass); }
+.st-card.on .st-radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); }
+.st-ic { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; background: var(--stone-3); color: var(--ink-dim); }
+.st-card.on .st-ic { background: rgba(209,168,76,.18); color: var(--brass); }
+.st-ic svg { width: 24px; height: 24px; }
+.st-card-text { display: grid; }
+.st-card-title { font-weight: 800; font-size: 16.5px; color: var(--ink); }
+.st-card-desc { font-size: 14.5px; color: #cfc5b4; margin-top: 2px; line-height: 1.35; }
+.st-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.st-facts span { font-size: 12.5px; color: var(--ink-dim); background: rgba(255,255,255,.05); border-radius: 5px; padding: 2px 7px; }
+.st-sub { position: relative; z-index: 1; display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(209,168,76,.25); cursor: default; }
+.st-status { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; color: var(--ink-dim); line-height: 1.35; }
+.st-dot { flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: var(--good); box-shadow: 0 0 6px var(--good); }
+.st-status.bad { color: #f0b9b3; }
+.st-status.bad .st-dot { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
 
 
 /* The red dice thrown across the screen (js/board/diceroll.js): CSS 3D cubes, under scrolls and cards. A die is

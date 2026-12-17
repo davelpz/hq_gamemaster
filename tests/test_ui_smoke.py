@@ -214,8 +214,8 @@ def test_zargon_plays_by_himself_when_the_setting_is_on(page, live_server):
     expect = sync_api.expect
     page.locator("#menuBtn").click()
     page.locator("#tsSettingsBtn").click()
-    expect(page.locator("#stAuto")).not_to_be_checked()
-    page.locator("#stAuto").check()
+    expect_picked(page, "stWho", "app")                              # Claude in the Claude app, by default
+    pick(page, "stWho", "table")
     page.wait_for_function("S.autoZargon === true")
     page.locator('#title .ts-panel[data-panel="settings"] [data-back]').click()
     page.locator("#tsContinue").click()
@@ -235,19 +235,24 @@ def test_zargon_plays_by_himself_when_the_setting_is_on(page, live_server):
 
 
 def test_who_speaks_for_zargon_is_chosen_in_settings(page, live_server):
-    """Issue #105 step 2: the models to choose from come from the server, and so does why he cannot speak (a test
-    never has a Claude account). The choice waits for "Zargon plays by himself" and is kept in the save."""
+    """Issue #105 step 2, as issue #157 shows it: the models to choose from come from the server, and so does why he
+    cannot speak (a test never has a Claude account). They show under the voice card only; choosing that card turns on
+    "the table plays him" with a model, and the choice is kept in the save."""
     expect = sync_api.expect
     page.locator("#menuBtn").click()
     page.locator("#tsSettingsBtn").click()
-    expect(page.locator("#stWords option")).to_have_count(4)
-    expect(page.locator("#stWords")).to_be_disabled()
+    expect(page.locator("#stWords")).to_have_count(0)
+    pick(page, "stWho", "voice")
+    page.wait_for_function("S.autoZargon === true && S.zargonVoice === 'opus'")
+    expect(page.locator("#stWords input")).to_have_count(3)
     expect(page.locator("#stZargonNote")).to_contain_text("HQGM_ANTHROPIC_API_KEY")
-    page.locator("#stAuto").check()
-    expect(page.locator("#stWords")).to_be_enabled()
-    page.locator("#stWords").select_option("sonnet")
+    pick(page, "stWords", "sonnet")
     page.wait_for_function("S.zargonVoice === 'sonnet'")
-    expect(page.locator("#stWords")).to_have_value("sonnet")
+    expect_picked(page, "stWords", "sonnet")
+    pick(page, "stWho", "table")                                      # in silence: the table still plays him
+    page.wait_for_function("S.autoZargon === true && S.zargonVoice === ''")
+    pick(page, "stWho", "voice")                                      # the voice last chosen comes back
+    page.wait_for_function("S.zargonVoice === 'sonnet'")
 
 
 def dismiss_card(page, card: str) -> None:
@@ -989,6 +994,23 @@ def open_settings(page) -> None:
     sync_api.expect(page.locator("#tsSettings")).to_be_visible()
 
 
+def show_setting(page, name: str) -> None:
+    """Issue #157: Settings has tabs and an Advanced fold. Open the tab (and the fold) that holds control ``name``."""
+    page.evaluate("""n => { const el = document.getElementById(n), pane = el.closest('[data-pane]');
+        document.querySelector(`#stBody .st-tab[data-tab="${pane.dataset.pane}"]`).click();
+        const fold = el.closest('details'); if (fold) fold.open = true; }""", name)
+
+
+def pick(page, name: str, value) -> None:
+    """Choose ``value`` in the row of buttons ``name`` (radio inputs underneath)."""
+    show_setting(page, name)
+    page.locator(f'#{name} input[value="{value}"]').check()
+
+
+def expect_picked(page, name: str, value) -> None:
+    sync_api.expect(page.locator(f"#{name} input:checked")).to_have_value(str(value))
+
+
 def back_to_game(page) -> None:
     """Back from Settings to the menu (Escape), then Continue."""
     page.keyboard.press("Escape")
@@ -998,7 +1020,7 @@ def back_to_game(page) -> None:
 
 def choose_view(page, view: str) -> None:
     open_settings(page)
-    page.select_option("#stView", view)
+    pick(page, "stView", view)
     back_to_game(page)
 
 
@@ -1179,12 +1201,12 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     assert page.evaluate("b3d.opt.tex") == "painted"
     expect(page.locator("#set3dBtn")).to_have_count(0)
     open_settings(page)
-    page.select_option("#stGfx", "light")
+    pick(page, "stGfx", "light")
     page.wait_for_function("b3d.stats().lightsUsed <= 10 && b3d.stats().lights <= 12")
-    page.select_option("#stWalls", "low")
-    page.select_option("#stCam", "1.6")
+    pick(page, "stWalls", "low")
+    pick(page, "stCam", "1.6")
     page.locator("#stTorch").uncheck()
-    page.select_option("#stTex", "drawn")
+    pick(page, "stTex", "drawn")
     assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
     assert page.evaluate("b3d.stats().torches") == 0
     back_to_game(page)
@@ -1199,9 +1221,9 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     expect(page.locator("#board")).to_be_hidden()                    # still 3D
     assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
     open_settings(page)
-    expect(page.locator("#stWalls")).to_have_value("low")
+    expect_picked(page, "stWalls", "low")
     expect(page.locator("#stTorch")).not_to_be_checked()
-    expect(page.locator("#stTex")).to_have_value("drawn")
+    expect_picked(page, "stTex", "drawn")
     back_to_game(page)
 
 
@@ -1475,12 +1497,13 @@ def test_the_renderer_choice_is_kept_and_asks_for_a_reload(page, live_server):
     go_3d(page)
     assert page.evaluate("b3d.stats().backend") == "webgl"
     open_settings(page)
-    expect(page.locator("#stRenderer")).to_have_value("webgl")
+    show_setting(page, "stRenderer")
+    expect_picked(page, "stRenderer", "webgl")
     expect(page.locator("#stRendererNote")).to_contain_text("Drawing with WebGL 2")
-    page.select_option("#stRenderer", "auto")
+    pick(page, "stRenderer", "auto")
     expect(page.locator("#stReload")).to_be_visible()
     assert page.evaluate("localStorage.getItem('hq.renderer')") == "auto"
-    page.select_option("#stRenderer", "webgl")
+    pick(page, "stRenderer", "webgl")
     expect(page.locator("#stReload")).to_have_count(0)
     page.evaluate("localStorage.setItem('hq.renderer', 'nonsense')")
     assert page.evaluate("import('/js/renderer.js').then(m => m.rendererChoice())") == "auto"
@@ -1544,6 +1567,7 @@ def test_the_camera_follows_the_hero_whose_turn_it_is(page, live_server):
     near = f"(t => Math.hypot(t.x - {dwarf['x'] + .5}, t.z - {dwarf['y'] + .5}) < .2)(b3d.target())"
     page.wait_for_function(near)
     open_settings(page)
+    show_setting(page, "stFollow")
     page.locator("#stFollow").uncheck()
     back_to_game(page)
     page.evaluate("b3d.centerOn(13, 9)")
@@ -1848,13 +1872,13 @@ def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_se
     page.locator("#menuBtn").click()
     page.locator("#tsSettingsBtn").click()
     expect(page.locator("#tsSettings")).to_be_visible()
-    page.select_option("#stSfx", "0")
+    pick(page, "stSfx", "0")
     expect(page.locator("#sfxBtn")).to_have_attribute("data-level", "off")
     page.locator("#stVoice").check()
     expect(page.locator("#voiceBtn")).to_have_attribute("aria-pressed", "true")
-    page.select_option("#stWalls", "low")
+    pick(page, "stWalls", "low")
     page.locator("#stTorch").uncheck()
-    page.select_option("#stView", "3d")
+    pick(page, "stView", "3d")
     page.wait_for_function("document.body.classList.contains('is3d')")
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
     assert page.evaluate("[b3d.opt.walls, b3d.opt.torches]") == ["low", False]
@@ -1862,10 +1886,10 @@ def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_se
     page.reload()                                                         # the title was up: it shows again
     expect(page.locator("#title")).to_be_visible()
     page.locator("#tsSettingsBtn").click()
-    expect(page.locator("#stView")).to_have_value("3d")
-    expect(page.locator("#stSfx")).to_have_value("0")
+    expect_picked(page, "stView", "3d")
+    expect_picked(page, "stSfx", "0")
     expect(page.locator("#stVoice")).to_be_checked()
-    expect(page.locator("#stWalls")).to_have_value("low")
+    expect_picked(page, "stWalls", "low")
     expect(page.locator("#stTorch")).not_to_be_checked()
     page.keyboard.press("Escape")
     page.locator("#tsContinue").click()
@@ -1883,14 +1907,14 @@ def test_the_title_screen_shows_the_hall_and_settings_switch_it_to_zargons_gaze(
     expect(page.locator("#title")).to_have_class(re.compile(r"\bts-hall\b"))
     page.wait_for_function("document.querySelector('#title .ts-stage').classList.contains('on')", timeout=LOAD_3D)
     page.locator("#tsSettingsBtn").click()
-    expect(page.locator("#stTitle")).to_have_value("hall")
-    page.select_option("#stTitle", "gaze")
+    expect_picked(page, "stTitle", "hall")
+    pick(page, "stTitle", "gaze")
     expect(page.locator("#title")).to_have_class(re.compile(r"\bts-gaze\b"))
     page.wait_for_function("document.querySelector('#title .ts-stage').classList.contains('on')", timeout=LOAD_3D)
     page.reload()
     expect(page.locator("#title")).to_have_class(re.compile(r"\bts-gaze\b"))
     page.locator("#tsSettingsBtn").click()
-    page.select_option("#stTitle", "plain")
+    pick(page, "stTitle", "plain")
     expect(page.locator("#title")).to_have_class(re.compile(r"\bts-plain\b"))
     expect(page.locator("#title .ts-stage")).not_to_have_class(re.compile(r"\bon\b"))   # no 3D scene for plain
     page.keyboard.press("Escape")
