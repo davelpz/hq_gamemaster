@@ -181,11 +181,14 @@ async def test_resolve_a_search_cast_a_dread_spell_and_get_a_ruling(live_server)
             before = payload(await s.call_tool("get_doc", {"path": "game/state"}))
             assert before["data"]["heroes"]["wizard"]["effects"][0]["kind"] == "fear"
 
-            # A second caster (or9 already cast this turn): Summon Specters needs a ruling, so nothing changes.
+            # A second caster (or9 already cast this turn). Summon Specters is a 2023 card, in no set this campaign
+            # plays (issue #155): refused, naming the spells in play, and nothing changes. (Cast without a campaign's
+            # sets it needs a ruling: tests/test_dread_spells.py.)
             await s.call_tool("place_monster", {"type": "orc", "at": [3, 17], "monster_id": "or8"})
             before = payload(await s.call_tool("get_doc", {"path": "game/state"}))
-            ruling = payload(await s.call_tool("cast_spell", {"caster": "or8", "spell": "Summon Specters"}))
-            assert ruling["ok"] is False and ruling["error"] == "needs_ruling"
+            refused = payload(await s.call_tool("cast_spell", {"caster": "or8", "spell": "Summon Specters"}))
+            assert refused["ok"] is False and "not in the game sets" in refused["message"], refused
+            assert "Summon Orcs" in refused["message"] and "Dreadlights" not in refused["message"]
             after = payload(await s.call_tool("get_doc", {"path": "game/state"}))
             assert after["version"] == before["version"]
 

@@ -43,14 +43,14 @@ FAR = 10_000        # farther than any walk on the board: a monster that cannot 
 
 
 def play_turn(state: GameState, quest: Quest, fx: dict[str, Any], favour: str | None = None,
-              narration: str = "", wish: Wish | None = None) -> dict[str, Any]:
+              narration: str = "", wish: Wish | None = None, set_ids: list[str] | None = None) -> dict[str, Any]:
     """Play Zargon's whole turn. ``favour``: the hero he wants hurt most (None: nobody in particular). ``wish``: the
     Dread spell he would like cast; its monster tries it first, and picks for itself when it is not worth casting.
 
     Returns what zargon_turn returns. When a monster cast Escape the result also holds ``questMonsters``, the
     quest map's new monster list, which the caller must store (as the cast_spell tool does). Raises Illegal when
-    it is not Zargon's turn."""
-    turn = begin_turn(state, quest, fx)
+    it is not Zargon's turn. ``set_ids``: the campaign's game sets (issue #155)."""
+    turn = begin_turn(state, quest, fx, set_ids)
     quest_monsters = None
     for mid in _order(turn):
         m = (state.get("monsters") or {}).get(mid)
@@ -178,7 +178,7 @@ def _flee(turn: TurnInPlay, mid: str, m: Monster) -> list[Any] | None:
                    for h in state["heroes"].values())
     if m["body"] >= m.get("maxBody", m["body"]) and not cornered:
         return None
-    out = cast_dread_spell(state, quest, mid, spell, None, turn.fx, in_turn=True)
+    out = cast_dread_spell(state, quest, mid, spell, None, turn.fx, in_turn=True, set_ids=turn.set_ids)
     moved: list[Any] | None = out.pop("questMonsters", None)     # None: no free square to flee to, nothing changed
     ev = out.pop("fxEvent", None)                                # the board's smoke, in its place in the turn
     if ev:

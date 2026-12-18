@@ -130,7 +130,8 @@ async def monster_options(store: DocStore, monster: str) -> dict[str, Any]:
 
 async def zargon_turn(store: DocStore, actions: list[dict[str, Any]], narration: str = "",
                       expect_rev: int | None = None) -> dict[str, Any]:
-    out = await _mutate(store, lambda d: rz.zargon_turn(d.state, d.quest, actions, narration, d.fx),
+    out = await _mutate(store, lambda d: rz.zargon_turn(d.state, d.quest, actions, narration, d.fx,
+                                                         sets.enabled(d.read("campaign"))),
                         expect_rev=expect_rev)
     if out["ok"]:
         out.update(out.pop("result"))
@@ -174,10 +175,12 @@ async def cast_spell(store: DocStore, caster: str, spell: str, target: str | Non
                      item: str | None = None, expect_rev: int | None = None) -> dict[str, Any]:
     """A hero spell (caster = a hero id) or a Dread spell (caster = a monster id)."""
     def run(d: Draft) -> dict[str, Any]:
+        in_play = sets.enabled(d.read("campaign"))           # the campaign's game sets (issue #155)
         if caster in d.state["heroes"]:
-            return spells.cast_hero_spell(d.state, d.quest, caster, spell, target, d.fx, door=door, at_death=at_death)
+            return spells.cast_hero_spell(d.state, d.quest, caster, spell, target, d.fx, door=door, at_death=at_death,
+                                          set_ids=in_play)
         res = spells.cast_dread_spell(d.state, d.quest, caster, spell, target, d.fx, direction=direction,
-                                      adjacent_casters=adjacent_casters, item=item)
+                                      adjacent_casters=adjacent_casters, item=item, set_ids=in_play)
         qmons = res.pop("questMonsters", None)
         if qmons is not None:
             # Escape: the caster goes back into the private quest map at its escape square, stored with

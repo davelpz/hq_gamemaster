@@ -66,6 +66,7 @@ class Ctx:
     fx: dict[str, Any]
     from_board: bool
     deck: dict[str, Any] | None = None            # zargon/deck, for a treasure search's draw
+    set_ids: list[str] | None = None              # the campaign's game sets, for the spells cast (issue #155)
     out: dict[str, Any] = field(default_factory=dict)   # what a handler hands back to act(): "deck" (a patch)
 
     @property
@@ -136,7 +137,7 @@ def _cast_spell(c: Ctx) -> None:
     else:
         hid = _hero_turn(c.state, c.args)
     res = spells.cast_hero_spell(c.state, c.quest, hid, str(c.args.get("spell")), c.args.get("target"), c.fx,
-                                 door=c.args.get("door"), at_death=bool(c.args.get("at_death")))
+                                 door=c.args.get("door"), at_death=bool(c.args.get("at_death")), set_ids=c.set_ids)
     if res.get("needs_ruling"):
         raise Illegal(res["needs_ruling"])
 
@@ -300,7 +301,8 @@ REGISTRY: dict[str, Action] = {
 
 
 def run_action(state: GameState, quest: Quest, action: str, args: dict[str, Any],
-               fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None) -> dict[str, Any]:
+               fx: dict[str, Any], from_board: bool = True, deck: dict[str, Any] | None = None,
+               set_ids: list[str] | None = None) -> dict[str, Any]:
     """Run one action's handler on ``state`` (mutated in place), without the after-change checks.
     ``new_game``, ``buy``, ``equip`` and ``start_quest`` are not here (see :class:`Action`).
 
@@ -311,7 +313,7 @@ def run_action(state: GameState, quest: Quest, action: str, args: dict[str, Any]
     entry = REGISTRY.get(action)
     if entry is None or entry.run is None:
         raise Illegal(f"Unknown action {action!r}.")
-    ctx = Ctx(state, quest, args, fx, from_board, deck)
+    ctx = Ctx(state, quest, args, fx, from_board, deck, set_ids=set_ids)
     entry.run(ctx)
     return ctx.out
 
@@ -359,7 +361,7 @@ async def act(store: DocStore, action: str, args: dict[str, Any], *, from_board:
     else:
         def run(d: Draft) -> None:
             deck = d.read("zargon/deck")
-            out = run_action(d.state, d.quest, action, args, d.fx, from_board, deck)
+            out = run_action(d.state, d.quest, action, args, d.fx, from_board, deck, sets.enabled(d.read("campaign")))
             if out.get("deck") and deck is not None:
                 # A treasure search drew a card: zargon/deck is stored with game/state, and the board hears
                 # about the deck first, so it never sees a state that has not drawn the card.

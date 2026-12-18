@@ -22,6 +22,7 @@ import contextlib
 import logging
 from typing import Any, cast
 
+from . import sets
 from .changes import Draft, change, quest_path
 from .gm_tools import close_quest
 from .rules import ask
@@ -127,7 +128,7 @@ class AutoZargon:
         def run(d: Draft) -> dict[str, Any]:
             if does_alone(d.state) != "zargon_turn":          # checked again on the state this change really starts from
                 raise _NotNow
-            out = play_turn(d.state, d.quest, d.fx, said.grudge, said.line, said.wish)
+            out = play_turn(d.state, d.quest, d.fx, said.grudge, said.line, said.wish, sets.enabled(d.read("campaign")))
             moved = out.pop("questMonsters", None)
             if moved is not None:                 # Escape: the caster is back in the private quest map
                 d.write(quest_path(d.quest["id"]), {"monsters": moved})
