@@ -52,17 +52,18 @@ function moveDice(t, faces) {
 
 // Roll to move; once rolled, the squares left (walked on the big screen) and Take back.
 function moveBlock(hid, t, busy, faces, rolling) {
-  if (t.allyRoll != null) return "";
+  if (t.allyRoll != null) return `<button type="button" class="btn brass walkmap" data-act="openmap" ${busy ? "disabled" : ""}>${icon("boot", 20)}Move your companion on the map</button>`;
   if (!t.moveRoll || rolling) {
     const done = t.actionDone && t.moved;
     return `<button type="button" class="btn blood rollmove" data-act="roll" ${busy || done || rolling ? "disabled" : ""}>
       <span class="dice"><span class="rdie">?</span>${S.heroes[hid].moveDice === 1 ? "" : '<span class="rdie">?</span>'}</span>
-      <span class="lbl"><b>${rolling ? "Rolling…" : "Roll to move"}</b><small>Then walk on the big screen</small></span></button>`;
+      <span class="lbl"><b>${rolling ? "Rolling…" : "Roll to move"}</b><small>Then walk on the map</small></span></button>`;
   }
   const undo = t.moved && !t.actionDone && !t.noUndo;
   return `<div class="panel moved"><span class="dice">${moveDice(t, faces)}</span>
-      <span class="lbl"><b>${t.moveLeft > 0 ? `${plural(t.moveLeft, "square")} left` : "Movement done"}</b><small>${t.moveLeft > 0 ? `Rolled ${t.moveRoll}: walk on the big screen` : `Rolled ${t.moveRoll}`}</small></span>
-      ${undo ? `<button type="button" class="btn stone undo" data-act="undo" ${busy ? "disabled" : ""}>${icon("back", 18)}Take back</button>` : ""}</div>`;
+      <span class="lbl"><b>${t.moveLeft > 0 ? `${plural(t.moveLeft, "square")} left` : "Movement done"}</b><small>Rolled ${t.moveRoll}</small></span>
+      ${undo ? `<button type="button" class="btn stone undo" data-act="undo" ${busy ? "disabled" : ""}>${icon("back", 18)}Take back</button>` : ""}</div>
+    ${t.moveLeft > 0 ? `<button type="button" class="btn brass walkmap" data-act="openmap" ${busy ? "disabled" : ""}>${icon("boot", 20)}Walk on the map</button>` : ""}`;
 }
 
 // One action tile: a portrait or an icon, a title and a line under it.

@@ -177,6 +177,7 @@ function cardView(list, i, owner) {
 function menuSheet(sound) {
   return `<div class="sheetbox" role="dialog" aria-label="Menu">
     <div class="grab"></div>
+    <button type="button" class="btn stone" data-act="openmap">${icon("boot", 20)}Map of the dungeon</button>
     <button type="button" class="btn stone" data-act="change">${icon("swap", 20)}Change hero</button>
     <button type="button" class="btn stone" data-act="sound" aria-pressed="${sound}">${icon(sound ? "sound" : "mute", 20)}Sound ${sound ? "on" : "off"}</button>
     <button type="button" class="btn ghost" data-act="menuclose">Close</button>

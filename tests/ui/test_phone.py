@@ -270,6 +270,10 @@ def test_my_turn_on_the_phone_rolls_to_move_attacks_with_thrown_dice_and_ends(pa
         expect(ph.locator('#rollfx .d3.red.landed[data-face="1"]')).to_have_count(2)
         expect(ph.locator("#rollfx .total b")).to_have_text("2")
         expect(ph.locator("#rollfx")).to_be_hidden()
+        # Rolled here, so the map opens to walk: the orc beside him is a target; Actions goes back to the turn.
+        expect(ph.locator(".screen.map .mt small")).to_contain_text("2 of 2 squares left")
+        expect(ph.locator('[data-act="maptarget"][data-mid="or9"]')).to_have_count(1)
+        ph.locator('.row2 [data-act="mapclose"]').tap()
         expect(ph.locator(".panel.moved")).to_contain_text("2 squares left")
         expect(ph.locator(".panel.moved .rdie")).to_have_text(["1", "1"])
         page.wait_for_function("S.turn.moveRoll === 2")              # the big screen has the roll too
@@ -359,4 +363,83 @@ def test_the_phone_searches_and_asks_zargon(page, live_server):
     expect(ph.locator("#sheet")).to_be_hidden()
     page.wait_for_function("S.turn.actionDone || (S.requests || []).some(r => r.hero === 'dwarf' && r.kind === 'traps')")
     expect(ph.locator('.tile[data-act="search"]')).to_have_count(0)
+    assert not errors, errors
+
+
+def _walk_target(page, n: int) -> str:
+    """A square the active hero can end a move on, ``n`` squares away along the server's path (options turn.move)."""
+    return page.evaluate("""n => {
+      const m = S.options.turn.move, h = S.heroes[S.active], from = h.x + "," + h.y;
+      const len = k => { let i = 0; while (k && k !== from) { k = m.prev[k]; i++; } return i; };
+      return m.ends.find(k => len(k) === n);
+    }""", n)
+
+
+def test_the_phone_walks_the_hero_on_the_map(page, live_server):
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    previous = dice.set_rng(AllSkulls())                  # the red dice roll 1 and 1: two squares
+    try:
+        dwarf_turn(live_server, page, monster=False)
+        ph.locator('[data-act="roll"]').tap()
+        expect(ph.locator(".screen.map .mt small")).to_contain_text("2 of 2 squares left")
+    finally:
+        dice.set_rng(previous)
+    k = _walk_target(page, 2)
+    assert k, "no square two steps away"
+    # One tap picks the square: the path and its length show; Walk sends one step per square.
+    ph.locator(f'[data-act="mappick"][data-k="{k}"]').tap()
+    expect(ph.locator(".panel.pick")).to_contain_text("Walk 2 squares")
+    ph.locator('[data-act="mapwalk"]').tap()
+    x, y = map(int, k.split(","))
+    page.wait_for_function(f"S.heroes.dwarf.x === {x} && S.heroes.dwarf.y === {y} && S.turn.moveLeft === 0")
+    expect(ph.locator(".screen.map .mt small")).to_contain_text("0 of 2 squares left")
+    expect(ph.locator('[data-act="mappick"]')).to_have_count(0)
+    # The zoom buttons change how much of the dungeon shows.
+    before = ph.locator("svg.minimap").get_attribute("viewBox")
+    ph.locator('[data-act="zoomout"]').tap()
+    expect(ph.locator("svg.minimap")).not_to_have_attribute("viewBox", before)
+    assert not errors, errors
+
+
+def test_the_map_opens_a_door_and_picks_a_monster_to_attack(page, live_server):
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    # The Dwarf beside a closed door the rules let him open (options turn.doors), with an orc in reach.
+    doors = page.evaluate("Object.keys(S.doors || {}).filter(k => S.doors[k] === 'closed')")
+    spot = None
+    for key in doors:
+        d, x, y = key.split(":")
+        x, y = int(x), int(y)
+        for sx, sy in ((x - 1, y), (x, y)) if d == "V" else ((x, y - 1), (x, y)):
+            dwarf_turn(live_server, page, monster=False, heroes={"dwarf": {"x": sx, "y": sy}})
+            page.wait_for_function(f"S.heroes.dwarf.x === {sx} && S.heroes.dwarf.y === {sy}")
+            if page.evaluate(f"(S.options.turn.doors || []).includes({key!r})"):
+                spot = (key, sx, sy)
+                break
+        if spot:
+            break
+    assert spot, "no door the Dwarf can open"
+    key, sx, sy = spot
+    ph.locator('[data-act="menu"]').first.tap()
+    ph.locator('[data-act="openmap"]').tap()
+    expect(ph.locator(".screen.map.mine")).to_be_visible()
+    # The door: gold-edged, one tap opens it on the server.
+    ph.locator(f'[data-act="mapdoor"][data-key="{key}"]').tap()
+    page.wait_for_function(f"S.doors[{key!r}] === 'open'")
+    expect(ph.locator(f'[data-act="mapdoor"][data-key="{key}"]')).to_have_count(0)
+    # A monster in reach: tapping it opens the attack sheet on it. (A square beside him the rules call in reach: not
+    # through a wall, not another hero's.)
+    h = page.evaluate("S.heroes.dwarf")
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        orc = {"id": "or9", "t": "orc", "x": h["x"] + dx, "y": h["y"] + dy, "body": 1, "maxBody": 1,
+               "attack": 3, "defend": 2, "move": 8, "mind": 2}
+        mcp_merge(live_server.mcp_url, {"monsters": {"or9": orc}, "seenM": ["or9"]})
+        page.wait_for_function(f"S.monsters.or9 && S.monsters.or9.x === {h['x'] + dx} && S.monsters.or9.y === {h['y'] + dy}")
+        if page.evaluate("(S.options.turn.near || []).includes('or9')"):
+            break
+    else:
+        raise AssertionError("no square beside the Dwarf for the orc")
+    ph.locator('[data-act="maptarget"][data-mid="or9"]').tap()
+    expect(ph.locator("#sheet .foehead h1")).to_have_text("Attack the Orc")
     assert not errors, errors

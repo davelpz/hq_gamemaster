@@ -7,18 +7,21 @@
 //
 // What it owns: which heroes this phone plays (remembered on the phone, localStorage "hq.phone.heroes"), which screen
 // is up, and when to alert the player (alert.js). The screens are Join and My hero (screens.js), My turn with its
-// sheets (turn.js), and Defend and Attack, which draw themselves while the dice play out (defend.js, attack.js: thrown
-// dice). Walking still happens on the big screen; the phone's map is the issue's step 3.
-import { act, adopt, HERO_META, lastActError, loadRoster, OPT, S, setStatus, ui } from "../board/core.js";
+// sheets (turn.js), the Map (map.js: walking, doors, traps and attacks on my turn, a map to look at otherwise; this
+// module walks the path square by square and pans the view), and Defend and Attack, which draw themselves while the
+// dice play out (defend.js, attack.js: thrown dice).
+import { act, adopt, CS, HERO_META, K, lastActError, loadRoster, OPT, S, setStatus, TOPT, ui } from "../board/core.js";
 import { alertPlayer, needsTap, setSound, soundOn, unlock } from "./alert.js";
 import { cardView, heroCards, heroScreen, joinScreen, menuSheet, spellCards, waitScreen } from "./screens.js";
 import { dyingSheet, sheetHtml, targets, turnScreen, waysToAttack } from "./turn.js";
 import { AttackThrow } from "./attack.js";
 import { DefendThrow } from "./defend.js";
 import { DiceTray } from "./dice3d.js";
+import { inView, mapScreen, pathTo, viewBox, viewOn, ZOOMS } from "./map.js";
 
 const KEY = "hq.phone.heroes";
 const ARM_MS = 1200;            // the Defend dice wake this long after the attack shows (the big screen plays the blow)
+const STEP_PAUSE = 154;         // between one square and the next as the hero walks (the big screen's 140 ms, times SLOW)
 
 const $ = id => document.getElementById(id);
 function loadMine() {
@@ -41,7 +44,7 @@ const phone = {
   throw: null,                  // the dice screen while it plays out (a DefendThrow or an AttackThrow), or null
   sheet: null,                  // the sheet over My turn: {kind: attack|spells|items|search|ask, ..., msg}
   moveFaces: null,              // {hero, round, faces}: the red dice of the move roll seen this turn
-  seenMoves: new Set(),         // move rolls already seen ("round|hero|total"), so each is rolled on screen once
+  lastMove: undefined,          // "round|hero|total" of the move roll in the last state, so a new roll is rolled on screen once
   rolling: false,               // the red dice are rolling across the screen
   booted: false,                // the first state has been looked at (what it holds is not played again)
   seenPending: new Set(),       // attacks already alerted for
@@ -49,6 +52,9 @@ const phone = {
   lastFx: undefined,            // S.fx.id last looked at (undefined: not yet, so old results are not replayed)
   lastActive: undefined,        // S.active / phase last seen, to alert once when a turn starts
   busy: false,
+  map: null,                    // the Map screen: {view: {cx, cy, zoom}, pick: what is picked on it, or null}
+  mapAfterRoll: false,          // open the map once the red dice this phone rolled have landed
+  walking: false,               // a walk is going square by square
 };
 
 // ---------- what to show ----------
@@ -88,15 +94,22 @@ function render() {
       const later = laterMine();
       const notice = later ? `${HERO_META[later.hero].label} is attacked next: wait for the first defense.` : "";
       const mf = phone.moveFaces, faces = mf && mf.hero === S.active && mf.round === S.round ? mf.faces : null;
-      html = myTurn() && phone.cur === S.active ? turnScreen(phone.cur, myHeroes(), notice, phone.busy, faces, phone.rolling)
+      if (phone.map) {
+        const mine = !!myTurn(), hid = mine ? S.active : phone.cur;
+        checkPick(mine);
+        html = mapScreen(hid, phone.map.view, mapAspect(), phone.map.pick, mine, phone.busy || phone.walking, faces);
+      } else html = myTurn() && phone.cur === S.active ? turnScreen(phone.cur, myHeroes(), notice, phone.busy, faces, phone.rolling)
         : heroScreen(phone.cur, myHeroes(), notice);
     }
     if (app.dataset.html !== html) { app.innerHTML = html; app.dataset.html = html; }
+    // The map was drawn to a guessed shape: fit its viewBox to the box it landed in.
+    const svg = phone.map && app.querySelector("svg.minimap");
+    if (svg) { const v = viewBox(phone.map.view, mapAspect()); svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`); }
     document.body.dataset.screen = app.firstElementChild ? app.firstElementChild.classList[1] || "" : "";
   }
   // The sheet over My turn (or a fallen hero's last chance, which wins). Redrawn only when it changes, so a question
   // being typed survives a new state.
-  if (phone.sheet && !(myTurn() && phone.cur === S.active && !phone.throw)) phone.sheet = null;
+  if (phone.sheet && !(myTurn() && (phone.cur === S.active || phone.map) && !phone.throw)) phone.sheet = null;
   const dying = live && !phone.throw ? myDying() : null;
   const sheet = dying ? dyingSheet(dying) : phone.sheet ? sheetHtml(S.active, phone.sheet) : "";
   const sh = $("sheet");
@@ -110,6 +123,101 @@ function render() {
   $("cardview").hidden = !phone.card;
   if (phone.card) $("cardview").innerHTML = cardView(phone.card.list, phone.card.i, phone.card.owner);
   $("tapsound").hidden = !(needsTap() && phone.mine.length && !phone.choosing);
+}
+
+// ---------- the map ----------
+// The map box's height over its width (the SVG's viewBox is made to that shape); before it is drawn, a guess from the
+// window. render() draws again once when the guess was off.
+function mapAspect() {
+  const b = $("mapbox");
+  if (b && b.clientWidth) return b.clientHeight / b.clientWidth;
+  return Math.max(0.8, (window.innerHeight - 330) / Math.max(200, window.innerWidth - 24));
+}
+// Open the map, on the figure that moves now (the escorted ally, or my active hero), else the hero on screen.
+function openMap() {
+  const to = myTurn() ? TOPT() : null;
+  const ally = to && to.ally && to.ally.ends && to.ally.ends.length ? (S.allies || {})[to.ally.id] : null;
+  const fig = ally || S.heroes[myTurn() ? S.active : phone.cur];
+  phone.map = { view: viewOn(fig, 1), pick: null };
+  phone.menu = false;
+  phone.sheet = null;
+  $("app").dataset.html = "";
+}
+// Drop a pick the new state no longer allows (the square was walked to, the door opened, the trap disarmed).
+function checkPick(mine) {
+  const m = phone.map, pk = m && m.pick, to = mine ? TOPT() : null;
+  if (!pk) return;
+  let ok = !!to;
+  if (ok && pk.kind === "walk") ok = !!(to.move && to.move.ends.includes(pk.k)) && !(to.ally && to.ally.ends && to.ally.ends.length);
+  else if (ok && pk.kind === "ally") ok = !!(to.ally && to.ally.ends.includes(pk.k));
+  else if (ok && pk.kind === "jump") ok = (to.jumps || []).some(j => K(j.to[0], j.to[1]) === pk.k);
+  else if (ok && pk.kind === "trap") ok = (to.disarm || []).some(t => K(t.x, t.y) === pk.k);
+  if (!ok) m.pick = null;
+}
+// Keep a figure in view: move the view onto it when it nears the edge.
+function follow(fig) {
+  const m = phone.map;
+  if (m && fig && !inView(m.view, mapAspect(), fig.x, fig.y)) m.view = viewOn(fig, m.view.zoom);
+}
+// Walk the hero (or the escorted ally) to the square picked: one server step per square, as the big screen does
+// (board/turn.js moveHero), so rooms open up square by square and a trap stops the walk where it springs.
+async function walkTo(k, ally) {
+  if (phone.walking || phone.busy) return;
+  const to = TOPT(), hid = S.active;
+  const r = ally ? to && to.ally : to && to.move;
+  if (!r || !r.ends.includes(k)) return;
+  const fig = ally ? (S.allies || {})[r.id] : S.heroes[hid];
+  const steps = pathTo(r.prev, K(fig.x, fig.y), k);
+  phone.walking = true;
+  phone.map.pick = null;
+  try {
+    for (let i = 0; i < steps.length; i++) {
+      const [x, y] = steps[i].split(",").map(Number), last = i === steps.length - 1;
+      const ok = ally ? await act("ally_step", { hero: hid, ally: r.id, to: [x, y], last })
+        : await act("step", { hero: hid, to: [x, y], last });
+      if (!ok) { flashError(); break; }
+      follow(ally ? (S.allies || {})[r.id] : S.heroes[hid]);
+      render();
+      if (ally ? !(S.turn && S.turn.allyLeft > 0) || S.turn.allyLeaveBlock
+        : S.active !== hid || !S.turn || !(S.turn.moveLeft > 0) || S.turn.leaveBlock) break;
+      await new Promise(res => setTimeout(res, STEP_PAUSE));
+    }
+  } finally { phone.walking = false; onState(); }
+}
+// The map's taps. Returns true when the click was one of them.
+function mapClick(a, b) {
+  const m = phone.map, d = b.dataset, hid = S && S.active;
+  if (a === "openmap") { openMap(); render(); return true; }
+  if (!m) return false;
+  if (a === "mapclose") { phone.map = null; render(); return true; }
+  if (a === "zoomin" || a === "zoomout") {
+    m.view.zoom = Math.max(0, Math.min(ZOOMS.length - 1, m.view.zoom + (a === "zoomin" ? -1 : 1)));
+    render(); return true;
+  }
+  if (a === "mapcenter") {
+    const to = myTurn() ? TOPT() : null;
+    const ally = to && to.ally && to.ally.ends && to.ally.ends.length ? (S.allies || {})[to.ally.id] : null;
+    m.view = viewOn(ally || S.heroes[myTurn() ? hid : phone.cur], m.view.zoom); render(); return true;
+  }
+  if (!myTurn() || phone.walking || phone.busy) return ["mappick", "mapjump", "mapdoor", "maptarget", "maptrap", "mapwalk", "mapgo"].includes(a);
+  const to = TOPT() || {};
+  if (a === "mappick") {
+    const kind = to.ally && to.ally.ends && to.ally.ends.length ? "ally" : "walk";
+    // A second tap on the square picked walks there.
+    if (m.pick && m.pick.kind === kind && m.pick.k === d.k) { walkTo(d.k, kind === "ally"); return true; }
+    m.pick = { kind, k: d.k };
+  } else if (a === "mapjump") m.pick = { kind: "jump", k: d.to, trap: d.trap.split(",").map(Number) };
+  else if (a === "maptrap") m.pick = { kind: "trap", k: d.k };
+  else if (a === "mapwalk" && m.pick) { walkTo(m.pick.k, m.pick.kind === "ally"); return true; }
+  else if (a === "mapgo" && m.pick && m.pick.kind === "jump") {
+    sendIntent("jump", { hero: hid, trap: m.pick.trap, to: m.pick.k.split(",").map(Number) }); return true;
+  } else if (a === "mapgo" && m.pick && m.pick.kind === "trap") {
+    sendIntent("disarm", { hero: hid, trap: m.pick.k.split(",").map(Number) }); return true;
+  } else if (a === "mapdoor") { m.pick = null; sendIntent("open_door", { hero: hid, key: d.key }); return true; }
+  else if (a === "maptarget") { m.pick = { kind: "monster", mid: d.mid }; phone.sheet = { kind: "attack", mid: d.mid, weapon: null }; }
+  else return false;
+  render();
+  return true;
 }
 
 // The Defend screen for an attack on one of my heroes (``att``: the pending attack), or, with ``replay``, for a defense
@@ -163,6 +271,9 @@ async function showRoll(faces) {
   fx.className = "";
   fx.hidden = true;
   phone.rolling = false;
+  // Rolled on this phone: straight on to the map to walk (the Actions button there comes back).
+  if (phone.mapAfterRoll && myTurn() && S.turn && S.turn.moveLeft > 0 && !phone.throw) openMap();
+  phone.mapAfterRoll = false;
   render();
 }
 
@@ -200,15 +311,14 @@ function onState() {
   phone.lastFx = fx ? fx.id : null;
   // The move roll's red dice, kept for the turn screen after the next roll replaces them in S.dice; a new one of my
   // heroes' rolls (from here or the big screen) rolls across the screen.
-  const dc = S.dice;
+  // A roll is new when the turn's roll changed since the last state (not "never seen": the same total can come up
+  // again in a round, after a take-back or a reset).
+  const dc = S.dice, mv = S.turn && S.turn.moveRoll ? `${S.round}|${S.active}|${S.turn.moveRoll}` : null;
   if (dc && dc.red && dc.hero && /moves$/.test(dc.label || "")) {
     phone.moveFaces = { hero: dc.hero, round: S.round, faces: dc.red };
-    const key = `${S.round}|${dc.hero}|${(S.turn || {}).moveRoll}`;
-    if (!phone.seenMoves.has(key)) {
-      phone.seenMoves.add(key);
-      if (phone.booted && phone.mine.includes(dc.hero) && !phone.throw) showRoll(dc.red);
-    }
+    if (mv && mv !== phone.lastMove && dc.hero === S.active && phone.booted && phone.mine.includes(dc.hero) && !phone.throw) showRoll(dc.red);
   }
+  phone.lastMove = mv;
   phone.booted = true;
   // The Potion of Battle: the attack stopped after the roll (turn.attackRoll), so the dice land on it and wait.
   const held = S.turn && S.turn.attackRoll;
@@ -219,6 +329,7 @@ function onState() {
     phone.cur = turn;
     alertPlayer("turn");
   }
+  if (turn !== phone.lastActive && phone.map) phone.map.pick = null;
   phone.lastActive = turn;
   render();
 }
@@ -283,6 +394,7 @@ document.addEventListener("click", e => {
   else if (a === "cardclose") phone.card = null;
   else if (a === "back") { if (phone.throw) phone.throw.finish(); return; }
   else if (a === "throw") { if (phone.throw) phone.throw.go(); return; }
+  else if (mapClick(a, b)) return;
   else if (turnClick(a, b)) return;
   render();
 });
@@ -306,6 +418,7 @@ function turnClick(a, b) {
   if (!myTurn()) return false;
   const sheet = phone.sheet;
   const SEND = { roll: ["roll_move"], undo: ["undo_move"], end: ["end_turn"], throughdoor: ["through_door"], takegold: ["take_gold"], dropgold: ["drop_gold"] };
+  if (a === "roll") phone.mapAfterRoll = true;
   if (SEND[a]) { sendIntent(SEND[a][0], { hero: hid }); return true; }
   if (a === "disarm") { sendIntent("disarm", { hero: hid, trap: [+d.x, +d.y] }); return true; }
   if (a === "free") { sendIntent("free_hero", { hero: hid, target: d.hero }); return true; }
@@ -342,11 +455,69 @@ document.addEventListener("pointerdown", () => { if (needsTap()) { unlock(); set
 // A portrait that is missing tries its other file (a named monster's type), then shows the figure's letter.
 document.addEventListener("error", e => {
   const img = e.target;
+  // A portrait on the map (an SVG image): its other file, or none.
+  if (img instanceof SVGImageElement) {
+    if (img.dataset.alt) { img.setAttribute("href", img.dataset.alt); delete img.dataset.alt; } else img.remove();
+    return;
+  }
   if (!(img instanceof HTMLImageElement)) return;
   if (img.dataset.alt) { const alt = img.dataset.alt; delete img.dataset.alt; img.src = alt; return; }
   const box = img.closest(".medal, .pbox");
   if (box) box.classList.add("noimg");
 }, true);
+// Dragging the map moves the view (the viewBox is changed while the finger moves, and kept when it lifts); two fingers
+// pinch to zoom by steps. A drag longer than a few pixels is not a tap, so it picks nothing.
+let drag = null, dragged = false;
+document.addEventListener("pointerdown", e => {
+  const svg = e.target instanceof Element ? e.target.closest("svg.minimap") : null;
+  if (!svg || !phone.map) return;
+  if (drag) { drag.pts[e.pointerId] = [e.clientX, e.clientY]; drag.d0 = null; return; }
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: phone.map.view.cx, cy: phone.map.view.cy, svg, moved: false, pts: { [e.pointerId]: [e.clientX, e.clientY] } };
+  dragged = false;
+});
+document.addEventListener("pointermove", e => {
+  if (!drag || !phone.map) return;
+  drag.pts[e.pointerId] = [e.clientX, e.clientY];
+  const ids = Object.keys(drag.pts);
+  if (ids.length > 1) {                       // a pinch: one zoom step per 60 pixels the fingers move apart or together
+    const [a, b] = ids.map(i => drag.pts[i]), dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (drag.d0 == null) drag.d0 = dist;
+    const steps = Math.trunc((dist - drag.d0) / 60);
+    if (steps) {
+      drag.d0 = dist;
+      phone.map.view.zoom = Math.max(0, Math.min(ZOOMS.length - 1, phone.map.view.zoom - steps));
+      drag.moved = dragged = true;
+      render();
+    }
+    return;
+  }
+  if (e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 8) return;
+  drag.moved = dragged = true;
+  const box = $("mapbox"), sq = (box ? box.clientWidth : 360) / ZOOMS[phone.map.view.zoom];
+  phone.map.view.cx = drag.cx - dx / sq;
+  phone.map.view.cy = drag.cy - dy / sq;
+  const svg = document.querySelector("svg.minimap");
+  if (svg) { const v = viewBox(phone.map.view, mapAspect()); svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`); }
+});
+const endDrag = e => {
+  if (!drag) return;
+  delete drag.pts[e.pointerId];
+  if (Object.keys(drag.pts).length) return;
+  // Keep the view where the board allows (viewBox clamps it), so the next drag starts from what is shown.
+  if (drag.moved && phone.map) {
+    const v = viewBox(phone.map.view, mapAspect());
+    phone.map.view.cx = (v.x + v.w / 2) / CS; phone.map.view.cy = (v.y + v.h / 2) / CS;
+    render();
+  }
+  drag = null;
+};
+document.addEventListener("pointerup", endDrag);
+document.addEventListener("pointercancel", endDrag);
+// The click after a drag picks nothing.
+document.addEventListener("click", e => { if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
+window.addEventListener("resize", () => { if (phone.map) render(); });
 // A tap on the dark around a sheet closes it (not a fallen hero's: that one needs an answer).
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && phone.sheet) { phone.sheet = null; render(); } });
 // A swipe across the card viewer pages through the cards.

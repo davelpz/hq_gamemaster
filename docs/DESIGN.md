@@ -439,8 +439,8 @@ mockups approved on 18 Dec (linked from the issue).
   `js/phone/throw.js`, shared with the Attack screen.
 - **My turn (step 2, `js/phone/turn.js`).** When one of mine is the active hero and no defense waits, the phone
   shows the turn: Roll to move (a tap, no flick: the red dice tumble across the whole screen, land on the server's
-  roll and the total pops up, `#rollfx`; a roll made with the mouse rolls on the phone too), then the squares left
-  (walking is still done on the big screen until the mini map), Take back, then a tile for each thing the hero can do now, all from `S.options.turn` (the same
+  roll and the total pops up, `#rollfx`; a roll made with the mouse rolls on the phone too; rolled on the phone,
+  the map opens to walk), then the squares left with "Walk on the map", Take back, then a tile for each thing the hero can do now, all from `S.options.turn` (the same
   list as the big screen's buttons): Attack, Cast a spell, Search, Disarm, Use an item, Ask Zargon, and the quest
   extras (break free, pick up the chest, through the door, the mine's gold). Search held back by the rules shows
   the server's reason instead. Each tile opens a sheet over the turn: the monster and the weapon (each way to
@@ -458,8 +458,19 @@ mockups approved on 18 Dec (linked from the issue).
   my turn flashes the screen's edge (red or gold) and plays a short synthesised sound (Web Audio, so Safari plays
   it); Android also buzzes. A browser plays sound only after a tap: joining is that tap, and after a reload a
   "Tap for sound" pill asks for one. The menu turns the sound off.
-- **Later steps** (the issue's plan): a 2D mini map to move, open doors and attack from, and keeping the screen
-  awake if it proves a problem at the table (a silent looping video, or HTTPS).
+- **The map (step 3, `js/phone/map.js`).** The dungeon around the hero as an SVG in the approved mockup's look:
+  floors painted with the 3D board's textures (`web/models/textures`, a room tile over 2 squares, a corridor tile
+  over 4, as `PAINTED` in `board3d/dungeon.js`), blood-red walls, furniture, known traps, doors, and every figure as
+  its portrait (monsters with a Body bar). Only what game/state holds is drawn: the fog hides what the heroes have
+  not seen, and the view stays over what they have (`knownBox`). On my turn the gold squares are `turn.move.ends`
+  (or the escorted ally's `turn.ally`): a tap picks one and shows the path and its length, Walk (or a second tap)
+  walks it one `step` per square as the big screen does, so rooms open square by square and a trap stops the walk.
+  A door in `turn.doors` opens on a tap; a trap in `turn.disarm` offers Disarm, and the blue squares of
+  `turn.jumps` offer Jump; a monster in `turn.near` opens the attack sheet on it. Drag pans, pinch or the buttons
+  zoom (`ZOOMS`, squares across), and the walking hero is followed near the edge. Off turn (the menu's "Map of the
+  dungeon") it is a map to look at. main.js owns the walking and the panning; map.js only draws.
+- **Later** (the issue's plan): keeping the screen awake if it proves a problem at the table (a silent looping
+  video, or HTTPS).
 
 ## 4. Data model
 
