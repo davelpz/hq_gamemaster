@@ -399,6 +399,12 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     async def index() -> FileResponse:
         return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
+    @app.get("/phone")
+    async def phone() -> FileResponse:
+        """The phone controller (issue #106): each player plays their hero from their own phone or tablet, while
+        this page's board stays on the big screen. Same socket, same game/state, same intents as the board."""
+        return FileResponse(WEB / "phone.html", headers={"Cache-Control": "no-cache"})
+
     @app.get("/api/armory")
     async def armory() -> JSONResponse:
         """The armory deck for the board's shop screen (public card data: name, cost, slot, dice, who may use it).
