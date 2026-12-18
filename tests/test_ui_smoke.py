@@ -255,6 +255,20 @@ def test_who_speaks_for_zargon_is_chosen_in_settings(page, live_server):
     page.wait_for_function("S.zargonVoice === 'sonnet'")
 
 
+def wait_until(page, expr: str, timeout: int = ACTION_TIMEOUT) -> None:
+    """Wait until ``expr`` resolves to something true: an expression that gives a promise, such as
+    ``import('/js/board/core.js').then(m => ...)`` to read a module's state. ``page.wait_for_function`` cannot do that:
+    it takes the promise itself for true and returns at once, so such a wait never waited (found in the Firestorm test,
+    which then read the log before the spell was done). Polls in the page every 100 ms."""
+    page.evaluate("""async ([expr, ms]) => {
+        const test = new Function(`return (${expr});`), end = performance.now() + ms;
+        while (!(await test())) {
+            if (performance.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${expr}`);
+            await new Promise(r => setTimeout(r, 100));
+        }
+    }""", [expr, timeout])
+
+
 def keep_cards_up(page) -> None:
     """A revealed card closes by itself after 13 seconds. On a busy machine a test that checks what the board holds back
     while the card is up, then clicks it away, could see it close first and wait for nothing (issue #159). Keep cards
@@ -393,8 +407,8 @@ def test_a_spell_plays_after_its_card_is_closed(page, live_server, rig):
     cast = page.evaluate("window.played[0]")
     assert cast["fx"] == "fireWrath" and cast["at"] == [4, 17] and cast["ms"] > 0, cast
     page.wait_for_function("window.thrown === true")
-    page.wait_for_function(f"{ghosts}.then(k => k.length === 0)")
-    page.wait_for_function(f"{shown}.then(there => !there)")
+    wait_until(page, f"{ghosts}.then(k => k.length === 0)")
+    wait_until(page, f"{shown}.then(there => !there)")
     expect(page.locator("#log")).to_contain_text("destroyed")
     expect(page.locator("#dice")).to_contain_text("resists")
 
@@ -418,7 +432,7 @@ def test_a_wounded_monster_keeps_its_body_until_the_spell_lands(page, live_serve
     assert page.evaluate(shown) == full
     expect(page.locator("#board title", has_text=f"Body {full}").first).to_be_attached()
     dismiss_card(page, "Fire of Wrath")
-    page.wait_for_function(f"{shown}.then(b => b === {full - 1})")
+    wait_until(page, f"{shown}.then(b => b === {full - 1})")
     page.wait_for_function("!ui.heldLog.length && !ui.heldDice && !Object.keys(ui.heldMonsters).length")
     expect(page.locator("#log")).to_contain_text("takes 1 damage")
 
@@ -1315,12 +1329,12 @@ def test_a_firestorm_burns_before_it_shows_whom_it_hurt(page, live_server, rig):
     cast = page.evaluate("window.played[0]")
     assert cast["fx"] == "firestorm" and cast["from"] == [4, 17] and cast["ms"] > 0 and cast["hold"] > 0, cast
     page.wait_for_function("b3d.stats().particles.glow > 0")
-    page.wait_for_function(f"{shown}.then(s => !s[2])")                  # the goblin burns with the fire ...
+    wait_until(page, f"{shown}.then(s => !s[2])")                         # the goblin burns with the fire ...
     assert page.evaluate(shown)[1] == before[1]                          # ... and the last hero has not rolled yet
-    page.wait_for_function(f"{shown}.then(s => s[0] === {before[0] - 3} && s[1] === {before[1] - 3})")
+    wait_until(page, f"{shown}.then(s => s[0] === {before[0] - 3} && s[1] === {before[1] - 3})", LOAD_3D)
     # The log line waits until the last hero has rolled and the room stops burning (fx.js releaseSpell); that runs on
     # the 3D view's frames, which come slowly on a busy machine (issue #159), so wait for the board to let it go.
-    page.wait_for_function("import('/js/board/core.js').then(m => !m.ui.heldLog.length)", timeout=LOAD_3D)
+    page.wait_for_function("!ui.heldLog.length", timeout=LOAD_3D)
     expect(page.locator("#log")).to_contain_text("Firestorm (rolls 1, 1)")
 
 
