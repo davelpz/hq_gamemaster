@@ -109,7 +109,7 @@ def test_the_board_offers_no_spells_items_or_weapons():
     assert turn_options(s)["canCast"] is False
     s["active"], s["turn"]["hero"] = "barbarian", "barbarian"
     s["monsters"] = {"or1": orc("or1", 5, 13)}
-    assert turn_options(s)["attacks"]["or1"] == [{"weapon": "fists", "how": "fists"}]
+    assert turn_options(s)["attacks"]["or1"] == [{"weapon": "fists", "how": "fists", "dice": 1}]
 
 
 def test_no_saves_at_the_moment_of_death_without_equipment():

@@ -71,14 +71,36 @@ def test_attacks_per_weapon():
     s["heroes"]["barbarian"]["weapons"] = ["Broadsword", "Crossbow", "Dagger"]
     t = op.turn_options(s)
     assert t["near"] == ["or9", "or8"]                 # the crossbow and the dagger reach or8 from here
-    assert t["attacks"]["or9"] == [{"weapon": "Broadsword", "how": "melee"}, {"weapon": "Dagger", "how": "melee"}]
-    assert t["attacks"]["or8"] == [{"weapon": "Crossbow", "how": "shoot"}, {"weapon": "Dagger", "how": "throw"}]
+    assert t["attacks"]["or9"] == [{"weapon": "Broadsword", "how": "melee", "dice": 3},
+                                   {"weapon": "Dagger", "how": "melee", "dice": 1}]
+    assert t["attacks"]["or8"] == [{"weapon": "Crossbow", "how": "shoot", "dice": 3},
+                                   {"weapon": "Dagger", "how": "throw", "dice": 1}]
+
+
+def test_each_way_to_attack_says_how_many_dice_the_attack_rolls(rig):
+    # The phone holds this many dice before the throw (web/js/phone/attack.js), so it must be what the attack rolls:
+    # the weapon's dice, plus Courage and potions, only 1 in Fear (hqgm.rules.combat.attack_dice).
+    from rigs import FX
+
+    from hqgm.rules import combat, effects
+    rig(faces=("white",))                                  # no skulls: the orc does not defend, the dice are all ours
+    for setup, want in ((lambda h: None, 3),
+                        (lambda h: h.update(bonusAttack=2), 5),
+                        (lambda h: effects.add(h, "attackDice", "Potion of Strength", n=2), 5),
+                        (lambda h: effects.add(h, "fear", "Fear"), 1)):
+        s = corridor(orc("or9", 13, 12), moves=0)
+        h = s["heroes"]["barbarian"]
+        h.update(weapons=["Broadsword"], weapon="Broadsword", attack=3)
+        setup(h)
+        assert op.turn_options(s)["attacks"]["or9"][0]["dice"] == want
+        combat.attack(s, "barbarian", "or9", FX, weapon="Broadsword")
+        assert len(s["dice"]["combat"]) == want
 
 
 def test_bare_hands_when_only_a_crossbow_is_carried():
     s = corridor(orc("or9", 13, 12), moves=0)
     s["heroes"]["barbarian"].update(weapons=["Crossbow"], weapon="Crossbow")
-    assert op.turn_options(s)["attacks"]["or9"] == [{"weapon": "fists", "how": "fists"}]
+    assert op.turn_options(s)["attacks"]["or9"] == [{"weapon": "fists", "how": "fists", "dice": 1}]
 
 
 def test_jumps_and_disarming_a_found_trap():
@@ -161,7 +183,7 @@ def test_a_hero_whose_equipment_is_taken_is_offered_no_spells_items_or_weapons()
     o = op.hero_options(s)
     assert o["heroes"]["wizard"]["taken"] is True and o["heroes"]["wizard"]["items"][0]["use"] is False
     assert o["turn"]["canCast"] is False
-    assert o["turn"]["attacks"]["or1"] == [{"weapon": "fists", "how": "fists"}]
+    assert o["turn"]["attacks"]["or1"] == [{"weapon": "fists", "how": "fists", "dice": 1}]
     equipment.give_back(s, "wizard")
     o = op.hero_options(s)
     assert o["turn"]["canCast"] is True and o["heroes"]["wizard"]["items"][0]["use"] is True

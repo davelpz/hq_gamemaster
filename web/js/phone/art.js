@@ -60,6 +60,7 @@ const ICON = {
   dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.2"/><circle cx="15.5" cy="15.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/>',
   star: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6-4.5-4.2 6.1-.7z"/>',
   swap: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+  door: '<path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21M3.5 21h17"/><circle cx="14.6" cy="12.5" r="1"/>',
 };
 function icon(name, size = 22, color = "currentColor", width = 2, label = "") {
   const aria = label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"';
