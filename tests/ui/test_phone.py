@@ -1,5 +1,6 @@
 """Browser tests of the phone controller (issue #106, step 1): a phone joins as a hero, shows that hero, defends from
-the phone when a monster attacks, and the big screen (the ``page`` fixture's board) follows on the same server.
+the phone when a monster attacks, and the big screen (the ``page`` fixture's board) follows on the same server. Step 4:
+the big screen marks the heroes played from a phone and opens the join panel.
 
 The phone is a second browser context in the same browser: a phone-sized window with touch, as Playwright's mobile
 emulation gives it. The server side (the page is served, loads no 3D, every figure has a portrait) is
@@ -147,4 +148,34 @@ def test_a_tablet_held_sideways_shows_the_hero_sheet_beside_the_cards(page, live
     cols = ph.locator(".screen.hero > .col")
     a, b = cols.nth(0).bounding_box(), cols.nth(1).bounding_box()
     assert a and b and b["x"] > a["x"] + a["width"] - 1       # side by side
+    assert not errors, errors
+
+
+def test_the_big_screen_shows_who_plays_from_a_phone_and_how_to_join(page, live_server):
+    """Step 4: a phone's hero is marked on the big screen's hero card and in the Phones panel, which has the
+    address phones open (no QR code here: the test server answers only this computer, and the panel says so)."""
+    expect = sync_api.expect
+    expect(page.locator("#phonesBtn .pcount")).to_have_count(0)
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    expect(ph.locator(".hhead .name")).to_have_text("Dwarf")
+    expect(page.locator('#heroes .hero[data-hero="dwarf"] .onphone').first).to_be_attached()
+    expect(page.locator('#heroes .hero[data-hero="elf"] .onphone')).to_have_count(0)
+    expect(page.locator("#phonesBtn .pcount")).to_have_text("1")
+    page.locator("#phonesBtn").click()
+    panel = page.locator("#phonesPanel")
+    expect(panel.locator('.pj-row[data-hero="dwarf"] .pj-tag')).to_have_text("On a phone")
+    expect(panel.locator('.pj-row[data-hero="elf"] .pj-tag')).to_have_text("This screen")
+    expect(panel.locator(".pj-scan")).to_contain_text("--host 0.0.0.0")
+    # Joining a second hero from the menu updates the big screen at once.
+    ph.locator('[data-act="menu"]').tap()
+    ph.locator('[data-act="change"]').tap()
+    ph.locator('.jtile[data-hero="elf"]').tap()
+    ph.locator('[data-act="join"]').tap()
+    expect(panel.locator('.pj-row[data-hero="elf"] .pj-tag')).to_have_text("On a phone")
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+    # The phone goes away (its page closes): the marks go with it.
+    ph.context.close()
+    expect(page.locator("#heroes .onphone")).to_have_count(0)
+    expect(page.locator("#phonesBtn .pcount")).to_have_count(0)
     assert not errors, errors

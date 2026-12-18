@@ -10,6 +10,7 @@ import { openHero, openHeroId } from "./hero.js";
 import { openSpells } from "./spells.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
 import { actionIcon, renderZargonCard, statHtml, sweepBanner } from "./hud.js";
+import { phoneBadge } from "./phones.js";
 import { throwDice } from "./diceroll.js";
 
 // ---------- Rendering ----------
@@ -464,9 +465,9 @@ function renderHeroCards() {
     return `<button type="button" class="hero${S.active===id && S.phase==="heroes"?" active":""}${h.alive?"":h.escaped?" escaped":" dead"}${hurt?" hurt":""}" data-hero="${id}" aria-label="${esc(hm.label)} details" style="--hc:${hm.color}">
       <div class="pt">${pt}</div>
       <div class="stats">${statHtml("atk", h.attack + (h.bonusAttack || 0), "Attack dice")}${statHtml("def", h.defend, "Defend dice")}${statHtml("body", h.body, `Body ${h.body}/${h.maxBody}`)}${statHtml("mind", h.mind, `Mind ${h.mind}/${h.maxMind}`)}</div>
-      <div class="nm">${esc(hm.label)}</div>
+      <div class="nm">${esc(hm.label)}${phoneBadge(id)}</div>
       <div class="top">
-        <span class="name"><span class="dot" style="background:${hm.color}"></span>${esc(hm.label)}${h.name ? ` <small class="htype">${esc(hm.type)}</small>` : ""}${h.alive||h.escaped?"":" ✝"}</span>
+        <span class="name"><span class="dot" style="background:${hm.color}"></span>${esc(hm.label)}${h.name ? ` <small class="htype">${esc(hm.type)}</small>` : ""}${h.alive||h.escaped?"":" ✝"}${phoneBadge(id)}</span>
         <span class="gauges">
           <span class="gauge" title="Body ${h.body}/${h.maxBody}">${pie(h.body, h.maxBody, "#6fae6a")}${h.body}</span>
           <span class="gauge" title="Mind ${h.mind}/${h.maxMind}">${pie(h.mind, h.maxMind, "#6f8fd1")}${h.mind}</span>

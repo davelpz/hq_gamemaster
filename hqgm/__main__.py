@@ -132,13 +132,15 @@ def main() -> None:
     print(f"Save:       {save}" + (f"   (campaign slot {slug}; others in {SAVES / 'campaigns'})" if slug else ""))
     print(f"Board:      {url}   (owner view: {url}#zargon)")
     print(f"MCP:        {url}mcp")
+    join_url = f"http://{_network_address()}:{args.port}/phone" if everywhere else None
     if everywhere:
         print(f"Network:    http://{_network_address()}:{args.port}/   (other computers at home; no password, so"
               " only on a network you trust)")
+        print(f"Phones:     {join_url}   (or scan the QR code: Phones on the board)")
     if args.open:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    uvicorn.run(create_app(args.save, allowed_hosts=_allowed_hosts(args.host, args.allow_host)), host=args.host,
-                port=args.port, log_level="info")
+    uvicorn.run(create_app(args.save, allowed_hosts=_allowed_hosts(args.host, args.allow_host), join_url=join_url),
+                host=args.host, port=args.port, log_level="info")
 
 
 if __name__ == "__main__":

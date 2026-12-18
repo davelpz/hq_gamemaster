@@ -190,6 +190,7 @@ export const ui = {
   lastPhase: null,
   lastRound: null,
   portraits: {},     // hero id or "zargon" -> a picture of its 3D model (view3d.js), for the HUD's rail
+  phones: { heroes: {}, phones: 0 },   // who plays from a phone (table/phones, board/phones.js; issue #106)
   resetArmed: false,
   selected: null,
   title: true,         // the title screen is up (board/title.js): the board draws behind it, but nothing pops up

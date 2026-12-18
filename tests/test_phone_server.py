@@ -3,6 +3,8 @@
 The page itself is tested in a browser in tests/ui/test_phone.py. Here: the server serves it, it loads no 3D (a phone
 on the home network must open fast: no three.js, no models), and every figure with a 3D model has its portrait picture
 (scripts/make_portraits.py), since the phone shows portraits where the board's HUD photographs the models.
+Step 4 (hqgm/phones.py): a phone's hello reaches the boards as table/phones and its leaving takes it off, and the
+join panel gets the phone address with its QR code.
 """
 
 import json
@@ -11,6 +13,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from hqgm import phones
 from hqgm.server import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,3 +73,66 @@ def test_every_figure_with_a_3d_model_has_a_portrait_for_the_phone(tmp_path):
     for fid in ("dwarf", "orc", "zargon"):
         r = c.get(f"/portraits/{fid}.webp")
         assert r.status_code == 200 and r.content[:4] == b"RIFF" and r.content[8:12] == b"WEBP", fid
+
+
+# ---------- presence and joining (step 4: hqgm/phones.py) ----------
+
+def test_hello_names_only_a_short_list_of_hero_ids():
+    assert phones.clean_heroes(["dwarf", "elf", "dwarf"]) == ["dwarf", "elf"]
+    assert phones.clean_heroes([]) == []
+    for bad in (None, "dwarf", [1], ["Dwarf"], ["dwarf; drop"], ["x" * 41], ["h"] * 9):
+        assert phones.clean_heroes(bad) is None, bad
+
+
+def test_presence_counts_phones_per_hero_and_says_when_it_changed():
+    p = phones.Presence()
+    a, b = object(), object()
+    assert p.set(a, ["dwarf"]) and p.set(b, ["dwarf", "elf"])
+    assert p.data() == {"heroes": {"dwarf": 2, "elf": 1}, "phones": 2}
+    assert not p.set(b, ["dwarf", "elf"])            # the same again (a reconnect's hello): nothing to push
+    v = p.doc().version
+    assert p.drop(b) and p.doc().version == v + 1
+    assert p.data() == {"heroes": {"dwarf": 1}, "phones": 1}
+    assert not p.drop(b)                              # a board's socket closing is not a phone leaving
+    assert p.set(a, []) and p.data() == {"heroes": {}, "phones": 1}    # still a phone, choosing a hero
+
+
+def frames_until(ws, pred, limit=10):
+    for _ in range(limit):
+        f = ws.receive_json()
+        if pred(f):
+            return f
+    raise AssertionError("the frame never came")
+
+
+def test_a_phones_hello_reaches_the_boards_and_its_leaving_takes_it_off(tmp_path):
+    """The board subscribes to table/phones; a phone's hello and its socket closing are pushed to it at once."""
+    is_phones = lambda f: f.get("op") == "doc" and f.get("path") == phones.PATH  # noqa: E731
+    with TestClient(create_app(tmp_path / "session.json")) as c, c.websocket_connect("/ws") as board:
+        board.send_json({"op": "sub", "path": phones.PATH})
+        assert frames_until(board, is_phones)["data"] == {"heroes": {}, "phones": 0}
+        with c.websocket_connect("/ws") as phone:
+            phone.send_json({"op": "hello", "id": 1, "heroes": ["dwarf"]})
+            assert phone.receive_json() == {"op": "ok", "id": 1}
+            f = frames_until(board, is_phones)
+            assert f["data"] == {"heroes": {"dwarf": 1}, "phones": 1} and f["exists"]
+            phone.send_json({"op": "hello", "id": 2, "heroes": "dwarf"})
+            assert phone.receive_json()["code"] == "bad-args"
+        assert frames_until(board, is_phones)["data"] == {"heroes": {}, "phones": 0}
+        # Presence is never written to the save: it is not a stored document.
+        assert c.app.state.store.get(phones.PATH) is None
+
+
+def test_the_join_panel_gets_the_phone_address_and_its_qr_code(tmp_path):
+    with TestClient(create_app(tmp_path / "s.json", join_url="http://192.168.1.20:8765/phone")) as c:
+        j = c.get("/api/join").json()
+        assert j["url"] == "http://192.168.1.20:8765/phone" and j["reason"] is None
+        assert j["svg"].startswith("<svg") and "<path" in j["svg"]
+    # Only this computer's server (no --host 0.0.0.0): no address a phone could open, and why.
+    with TestClient(create_app(tmp_path / "t.json"), base_url="http://127.0.0.1:8765") as c:
+        j = c.get("/api/join").json()
+        assert j["url"] is None and j["svg"] is None and "--host 0.0.0.0" in j["reason"]
+    # The board opened by another computer's name: that name works for a phone too.
+    with TestClient(create_app(tmp_path / "u.json", allowed_hosts=["gamepc.local"]),
+                    base_url="http://gamepc.local:8765") as c:
+        assert c.get("/api/join").json()["url"] == "http://gamepc.local:8765/phone"

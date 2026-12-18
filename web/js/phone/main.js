@@ -22,6 +22,9 @@ function loadMine() {
   catch (e) { return []; }
 }
 function saveMine() { try { localStorage.setItem(KEY, JSON.stringify(phone.mine)); } catch (e) { /* not remembered: fine */ } }
+// Tell the server whom this phone plays, so the big screen marks those heroes (hqgm/phones.py). hqdb.js sends it
+// again after every reconnect.
+function sayHello() { if (ui.db) ui.db.hello({ heroes: phone.mine }); }
 
 // The phone's own state. Nothing here goes to the server.
 const phone = {
@@ -147,6 +150,7 @@ document.addEventListener("click", e => {
     phone.cur = phone.mine[0];
     phone.choosing = false;
     saveMine();
+    sayHello();
   } else if (a === "tab") phone.cur = b.dataset.hero;
   else if (a === "menu") phone.menu = true;
   else if (a === "menuclose") phone.menu = false;
@@ -184,6 +188,7 @@ $("cardview").addEventListener("touchend", e => {
 // ---------- boot ----------
 async function boot() {
   ui.db = window.HQDB.connect({ onStatus: t => { setStatus(t); document.body.classList.toggle("offline", t !== "Connected"); } });
+  sayHello();
   try { await loadRoster(); } catch (e) { setStatus("Could not load the heroes: reload the page"); }
   ui.db.doc("game/state").onSnapshot(snap => {
     if (snap.exists && adopt(snap.data(), snap.version)) onState();
