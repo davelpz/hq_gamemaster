@@ -11,6 +11,10 @@ import { effect } from "./anim.js";
 let prevKnown = null, prevQuest = null, prevAll = false;
 let fresh = null;                         // Map "x,y" -> when its veil starts lifting, for this build's new squares
 let fogEdgeCount = 0;
+// Veils made since the page loaded (debug.stats "veils"). The tests wait for it to rise: the veils themselves can come
+// and go within one frame when the 3D view renders slowly, so a test looking for them while they are up may miss
+// them (issue #166).
+let veilsMade = 0;
 
 // The squares explored now but not at the last build: none on the first build, a new quest, "Show whole map"
 // switched, or when the explored set shrank (a restart). The time each starts to clear: a wave from the active
@@ -52,6 +56,7 @@ function liftVeils(cells) {
     v.userData.shared = true;             // unitBox is shared: the effect cleanup must not dispose it
     const delay = t - start, total = delay + dur;
     effect(v, total, k => { const ms = k * total; mat.opacity = ms < delay ? 1 : Math.max(0, 1 - (ms - delay) / dur); });
+    veilsMade++;
   }
 }
 
@@ -83,4 +88,4 @@ function fogEdges(isKnown, isRock) {
   }
 }
 
-export { fogEdgeCount, fogEdges, liftVeils, noteReveal, warmAt };
+export { fogEdgeCount, fogEdges, liftVeils, noteReveal, veilsMade, warmAt };

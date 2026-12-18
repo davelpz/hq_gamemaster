@@ -75,8 +75,8 @@ import { aimShadows, assignedAt, assignLights, dropLights, LIGHTING, lightPool, 
 import { buildDungeon, flames, flickerFlames, loadPainted, painted, updateCutaway } from "./dungeon.js";
 import { addFigures, modelFigs, standees, turnActive, updateModels, updateStandees } from "./figures.js";
 import { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
-import { fogEdgeCount } from "./reveal.js";
-import { aim, anims, applyAnims, burst, checkFalls, effects, figGroups, flash, float, lunge, move, rise, shot, startGlides } from "./anim.js";
+import { fogEdgeCount, veilsMade } from "./reveal.js";
+import { aim, anims, applyAnims, burst, checkFalls, effects, effectsMade, figGroups, flash, float, lunge, move, rise, shot, startGlides } from "./anim.js";
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
 import { portrait } from "./portraits.js";
 import { isGlowing, present } from "./post.js";
@@ -233,8 +233,8 @@ const debug = {
   dressed: () => dungeon.children.filter(o => o.userData.decor).map(o => ({ t: o.userData.decor, x: +o.position.x.toFixed(2), z: +o.position.z.toFixed(2) })),
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ backend, dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
-    reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length,
-    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), looks: lookList(), shadows: shadowStats(), buildMs, fogEdges: fogEdgeCount, panning: !!panAnim, shaking: !!shakeAnim }),
+    reach: reach.size, marks: marks.children.length, anims: anims.size, effects: effects.length, effectsMade,
+    lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), looks: lookList(), shadows: shadowStats(), buildMs, fogEdges: fogEdgeCount, veils: veilsMade, panning: !!panAnim, shaking: !!shakeAnim }),
   target: () => ({ x: +controls.target.x.toFixed(2), z: +controls.target.z.toFixed(2) }),
   screenOf, pickAt, portrait,
   // Slide the camera (no turn, no zoom) so it looks at board point (x, z): the tests click a square there, clear

@@ -15,6 +15,9 @@ const anims = new Map();                  // figure key ("h:barbarian", "m:or1",
 const figGroups = new Map();                // figure key -> its group in the last build
 const lastPos = new Map();                // figure key -> where it was drawn last time (world x, z)
 const effects = [];                       // short-lived meshes: {obj, t0, dur, step(k, obj)}
+// Effects started since the page loaded (debug.stats "effectsMade"). A test waits for it to rise rather than looking
+// for an effect while it plays: one slow frame of software rendering can start and finish a short one (issue #166).
+let effectsMade = 0;
 const falls = new Map();                  // hero id -> when they fell (the topple plays for a while)
 let prevAlive = null;
 
@@ -131,6 +134,7 @@ function applyAnims(now) {
 function effect(obj, dur, step, end) {
   const e = { obj, t0: performance.now(), dur, step, end };
   scene.add(obj); effects.push(e); wake();
+  effectsMade++;
   return e;
 }
 
@@ -260,4 +264,4 @@ function move(e) {
   return dur;
 }
 
-export { aim, anims, applyAnims, burst, checkFalls, effect, effects, figGroups, flash, float, lunge, move, rise, shot, sink, startGlides, toppling, track };
+export { aim, anims, applyAnims, burst, checkFalls, effect, effects, effectsMade, figGroups, flash, float, lunge, move, rise, shot, sink, startGlides, toppling, track };
