@@ -13,17 +13,19 @@ import { models } from "./models.js";
 // board's own.
 // portrait(id) resolves to null when there is no model for id (models.json "figures") or it failed to load.
 const modelWaits = {};                    // id -> [resolve(ok)]: portraits waiting for a model to load
-const portraits = {};                     // id -> Promise of a data URL or null
+const portraits = {};                     // "id wxh" -> Promise of a data URL or null (one per size: the HUD asks for
+                                          // its small ones, scripts/make_portraits.py for the phone's larger ones)
 let shotRenderer = null, shotReady = null, shotTimer = 0;
 function modelReady(id, ok) { for (const res of modelWaits[id] || []) res(ok); delete modelWaits[id]; }
 function portrait(id, w = 200, h = 240) {
-  if (!portraits[id]) portraits[id] = (async () => {
+  const key = `${id} ${w}x${h}`;
+  if (!portraits[key]) portraits[key] = (async () => {
     await ready;
     if (!FIGURE_MODELS[id]) return null;
     if (!models[id] && !(await new Promise(res => (modelWaits[id] = modelWaits[id] || []).push(res)))) return null;
     return await photograph(models[id], FIGURE_MODELS[id].portrait || {}, w, h);
   })();
-  return portraits[id];
+  return portraits[key];
 }
 // The same renderer class as the board (issue #135: one copy of three.js on the page), on its WebGL 2 backend.
 // The picture is read from the canvas in the same task as the drawing, before the browser clears it, so the old

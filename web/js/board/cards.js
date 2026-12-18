@@ -1,35 +1,12 @@
 // board/cards.js: Cards (full-size view, thumbnails, the reveal flip), the quest note scroll and the deck.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, CARD_FILES, esc, HERO_META, S, T } from "./core.js";
+import { $, esc, HERO_META, S, T } from "./core.js";
+import { CARD_ALIAS, CARD_DECKS, CARD_INDEX, cardSlug, cardSrc } from "./cardfiles.js";
 import { say, startReading, stopReading, voiceOn } from "./voice.js";
 import { sfx } from "./sfx.js";
 
 // ---------- Cards ----------
-// Files live beside the page at cards/<deck>/<slug>-<year>[-n].svg. When a card exists in several printings, the earliest year wins.
-// The list of files comes from the server with the roster (CARD_FILES in core.js, /api/roster "cardFiles": the card
-// pictures of the open campaign's sets, issue #66); the index is built from it on first use.
-const CARD_DECKS = ["artifacts", "armory", "treasure", "spells", "dreadSpells"];
-const CARD_INDEX = {};
-let indexedFiles = 0;
-function indexCards() {
-  if (indexedFiles === CARD_FILES.length) return;
-  indexedFiles = CARD_FILES.length;
-  CARD_FILES.forEach(f => {
-    const [deck, file] = f.split("/"), m = file.match(/^(.*)-(\d{4})(?:-(\d+))?$/); if (!m) return;
-    const k = `${deck}/${m[1]}${m[3] ? "#" + m[3] : ""}`, year = +m[2];
-    if (!CARD_INDEX[k] || year < CARD_INDEX[k].year) CARD_INDEX[k] = { src: `cards/${f}.svg`, year };
-  });
-}
-const CARD_ALIAS = { "hazard! (pit)": "treasure/hazard", "hazard! (arrow)": "treasure/hazard#2", "hazard!": "treasure/hazard" };
-function cardSlug(n) { return String(n).toLowerCase().replace(/\(.*?\)/g, "").replace(/[’'!]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
-function cardSrc(name, deck) {
-  if (!name) return null;
-  indexCards();
-  const a = CARD_ALIAS[String(name).toLowerCase().trim()]; if (a && CARD_INDEX[a]) return CARD_INDEX[a].src;
-  const s = cardSlug(name);
-  for (const d of deck ? [deck, ...CARD_DECKS] : CARD_DECKS) if (CARD_INDEX[`${d}/${s}`]) return CARD_INDEX[`${d}/${s}`].src;
-  return null;
-}
+// Which picture shows a card (cardSrc, cardSlug, the deck index) is board/cardfiles.js, shared with the phone page.
 function cardFace(name, deck, stamp) {
   const src = cardSrc(name, deck);
   return (src ? `<img src="${src}" alt="${esc(name)}" draggable="false">` : `<span class="card-ph">${esc(name)}</span>`) + (stamp ? `<span class="stamp">${esc(stamp)}</span>` : "");

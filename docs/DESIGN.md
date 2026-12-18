@@ -78,20 +78,24 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                             effects, turns, traps, allies, intents, combat, spells, items, search, zargon;
                             after_change.py on top (events, settle, ending after every change)
   web/
-    index.html  favicon.svg
-    css/board.css
+    index.html  favicon.svg  phone.html (the phone controller at /phone, section 3.3)
+    css/board.css  css/phone.css
     js/hqdb.js              WebSocket client with the artifact db API shape
     js/board/               the board as ES modules (issue #8), loaded with <script type="module" src="js/board/main.js">:
                               core.js   fixed board, names and colors, shared state (S, ui, options), talking to the server
                               turn.js   moving along the server's paths, doors, attacks, requests, defense
                               view.js   dice tray, the board drawing, the side panel and its buttons
                               cards.js  card images and reveals, the quest note scroll
+                              cardfiles.js  which picture file shows a card (shared with the phone page)
                               voice.js  the voice: story, combat call-outs, Zargon's narration (section 3.2)
                               hero.js   the hero popup (stats, items, spells); armory.js; spells.js (spell picker)
                               fx.js     combat animation, battle panel, toasts
                               main.js   render(), restart, Escape, boot
                               view3d.js the 2D or 3D view over the map and the 3D options (section 3.1)
                             renders, animates, sends intents; draws S.options (no rules)
+    js/phone/               the phone controller (section 3.3): main.js (connection, which heroes, which screen,
+                              alerts), screens.js (the screens as HTML), art.js (portraits, icons, hearts, dice),
+                              alert.js (the flash, synthesised sounds, vibration)
     js/layout.js            the printed board (size, rooms, walls), shared by js/board/ and js/board3d/
     js/board3d/             the 3D view (section 3.1), ES modules (split in issue #77):
                               board3d.js  the entry: init, update(state), build(), the frame loop, debug
@@ -107,7 +111,9 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                             simplified to 3 to 5 MB each; the full-size sources stay in data/ (git-ignored).
                             models.json lists them with their sizes (the 3D view reads it)
     cards/<deck>/*.svg      83 card images
+    portraits/<id>.webp     a portrait of every figure model, for the phone page (scripts/make_portraits.py)
   scripts/  run.ps1  smoke_mcp.py  shrink_model.py (a source model to web/models/ and models.json)
+            make_portraits.py (the phone's portraits, photographed from the models by a running board)
             get_voice.py (download the voice model)  try_voice.py (hear a line in a voice)
   data/     cards.json  heroes.json  monsters.json  quests/questN.json
   tests/    named by topic (test_spells.py, test_search.py, test_hero_actions.py, ...); conftest.py
@@ -385,6 +391,34 @@ fails, the board falls back to the browser's own voice. `data/voices.json` picks
 pitch and echo for each role (Zargon is pitched down with a stone-hall echo) and respells names the voice
 gets wrong. `/api/tts` reads no document: the board sends only text it already shows, so it cannot voice a
 secret.
+
+### 3.3 The phone controller (issue #106)
+
+Each player can play their hero from their own phone or tablet while the big screen keeps the shared board. The
+page is `/phone` (`web/phone.html`, `web/css/phone.css`, modules in `web/js/phone/`); the screens follow the
+mockups approved on 18 Dec (linked from the issue).
+
+- **One more view of the same game.** It uses the board's connection (`js/hqdb.js`), state and intents
+  (`js/board/core.js`: `S`, `S.options`, `act`) and the card pictures (`js/board/cardfiles.js`, split out of
+  cards.js so the phone loads no voice or sound code). It computes no rules; the server refuses a hero acting out
+  of turn as it does for the board. Several phones and the big screen may press the same button: the first wins.
+- **No 3D.** The portraits are pictures, `web/portraits/<id>.webp`, made from the 3D models by the board's own
+  portrait maker (`scripts/make_portraits.py`, run against a running board; `tests/test_phone_server.py` checks
+  every figure in models.json has one and that the page imports nothing from `board3d` or three.js).
+- **Who plays what** stays on the phone (localStorage `hq.phone.heroes`): the join screen ticks one hero or two,
+  the menu changes them. The server does not know which phone plays whom yet (presence comes with the QR code).
+- **Screens (step 1):** Join (the party's portraits), My hero (Body hearts, Mind gems, the four stats, effects,
+  the cards carried and spells, whose turn it is, a short "what happened to you" taken from the log), Attacked
+  (the attacker's portrait, its skulls, "Roll N Defend dice" when `S.pending[0]` is one of mine; the button wakes
+  1.2 s later so the big screen plays the blow first) and the Defend result (from the `defend` event in `S.fx`,
+  up for 7 s). A later attack on one of mine shows a notice. An ally's defense stays on the big screen.
+- **Getting the player's attention** (`js/phone/alert.js`): iPhones ignore vibration, so an attack or the start of
+  my turn flashes the screen's edge (red or gold) and plays a short synthesised sound (Web Audio, so Safari plays
+  it); Android also buzzes. A browser plays sound only after a tap: joining is that tap, and after a reload a
+  "Tap for sound" pill asks for one. The menu turns the sound off.
+- **Later steps** (the issue's plan): the QR code and presence on the big screen, the turn's buttons, a 2D mini
+  map to move and attack from, and keeping the screen awake if it proves a problem at the table (a silent
+  looping video, or HTTPS).
 
 ## 4. Data model
 
@@ -807,9 +841,10 @@ Choosing a card sets the voice before `autoZargon`, so a turn that starts at onc
   DNS rebinding. A page of another site cannot play either: a WebSocket, or a POST/DELETE, whose `Origin` is not
   this server is refused (`server.SameOriginOnly`, close code 4403 / HTTP 403). Requests without an Origin
   (MCP clients, the relay, scripts) pass.
-- Home-network play: `scripts/run.ps1` starts with `--host 0.0.0.0`. There is no token yet: anyone on the home
-  network who can open the board can play, and `/mcp` shows the quest's secrets. A shared token on `/ws` and
-  `/mcp` is the next step before phones as controllers (#106).
+- Home-network play: `scripts/run.ps1` starts with `--host 0.0.0.0`. There is no token: anyone on the home
+  network who can open the board can play, and `/mcp` shows the quest's secrets. Phones as controllers (#106,
+  section 3.3) add no new risk (a phone could already open the board); Dave decided on no token unless the game is
+  ever put on the internet.
 
 ## 12. Testing
 
