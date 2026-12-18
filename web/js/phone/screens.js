@@ -72,8 +72,10 @@ function waitScreen(text) {
   </section>`;
 }
 
-// Pick your hero (or two). ``picks``: the hero ids ticked so far.
-function joinScreen(picks) {
+// Pick your hero (or two). ``picks``: the hero ids ticked so far. ``mine``: the heroes this phone plays now; when it
+// plays some (the picker opened from the menu's "Change heroes"), the screen also offers Cancel and a way to stop
+// playing on this phone altogether (unticking every hero would leave "Play as" with nothing to play).
+function joinScreen(picks, mine = []) {
   const order = (S.order || Object.keys(S.heroes || {})).filter(id => S.heroes[id]);
   const tiles = order.map(id => {
     const h = S.heroes[id], m = HERO_META[id] || {}, on = picks.has(id);
@@ -85,15 +87,18 @@ function joinScreen(picks) {
     </button>`;
   }).join("");
   const names = order.filter(id => picks.has(id)).map(id => (HERO_META[id] || {}).label || id);
-  const label = names.length ? `Play as ${names.join(" and ")}` : "Tap your hero";
+  const changing = mine.length > 0;
+  const label = names.length ? `Play as ${names.join(" and ")}` : changing ? "Tick a hero to play" : "Tap your hero";
   return `<section class="screen join">
     <div class="brand"><div class="logo">HeroQuest</div><div class="orn">The Table</div></div>
     <div class="jhead"><h1>Choose your hero</h1><p>${esc(questTitle())}</p></div>
     <div class="jgrid">${tiles}</div>
-    <p class="hint">Playing two heroes? Tap a second one too.</p>
+    <p class="hint">${changing ? "Tap a hero to tick it or untick it." : "Playing two heroes? Tap a second one too."}</p>
     <div class="grow"></div>
     <button type="button" class="btn blood big" data-act="join" ${names.length ? "" : "disabled"}>${esc(label)}</button>
-    <p class="hint small">${icon("sound", 16)} This also turns on your phone's sounds.</p>
+    ${changing ? `<div class="row2 jchange"><button type="button" class="btn stone" data-act="joincancel">Cancel</button>
+      <button type="button" class="btn stone" data-act="leave">${icon("close", 18)}Stop playing on this phone</button></div>`
+      : `<p class="hint small">${icon("sound", 16)} This also turns on your phone's sounds.</p>`}
   </section>`;
 }
 function questTitle() {
@@ -182,12 +187,12 @@ function cardView(list, i, owner, give = null) {
     ${giveBlock(c, give)}${thumbs}`;
 }
 
-// The menu: change hero, sound.
+// The menu: the map, change heroes, sound.
 function menuSheet(sound) {
   return `<div class="sheetbox" role="dialog" aria-label="Menu">
     <div class="grab"></div>
     <button type="button" class="btn stone" data-act="openmap">${icon("boot", 20)}Map of the dungeon</button>
-    <button type="button" class="btn stone" data-act="change">${icon("swap", 20)}Change hero</button>
+    <button type="button" class="btn stone" data-act="change">${icon("swap", 20)}Change heroes</button>
     <button type="button" class="btn stone" data-act="sound" aria-pressed="${sound}">${icon(sound ? "sound" : "mute", 20)}Sound ${sound ? "on" : "off"}</button>
     <button type="button" class="btn ghost" data-act="menuclose">Close</button>
   </div>`;

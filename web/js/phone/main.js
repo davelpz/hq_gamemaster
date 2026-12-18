@@ -37,7 +37,7 @@ function sayHello() { if (ui.db) ui.db.hello({ heroes: phone.mine }); }
 const phone = {
   mine: loadMine(),             // hero ids this phone plays, in the party's order
   cur: null,                    // the hero on screen (a tab when there are two)
-  choosing: false,              // the join screen is up (no hero yet, or "Change hero")
+  choosing: false,              // the join screen is up (no hero yet, or the menu's "Change heroes")
   picks: new Set(),             // the join screen's ticks
   menu: false,
   card: null,                   // {list, i, owner, giving, msg}: the card viewer (giving: the heroes to give to show)
@@ -88,7 +88,7 @@ function render() {
     if (!S || !S.heroes || !Object.keys(S.heroes).length) html = waitScreen("Waiting for the table to start a quest on the big screen.");
     else if (phone.choosing || !myHeroes().length) {
       if (!phone.choosing) { phone.choosing = true; phone.picks = new Set(myHeroes()); }
-      html = joinScreen(phone.picks);
+      html = joinScreen(phone.picks, myHeroes());
     } else {
       if (!myHeroes().includes(phone.cur)) phone.cur = myHeroes()[0];
       const later = laterMine();
@@ -403,6 +403,12 @@ document.addEventListener("click", e => {
   else if (a === "menu") phone.menu = true;
   else if (a === "menuclose") phone.menu = false;
   else if (a === "change") { phone.menu = false; phone.choosing = true; phone.picks = new Set(phone.mine); }
+  else if (a === "joincancel") { phone.choosing = false; phone.picks = new Set(phone.mine); }
+  else if (a === "leave") {                       // let every hero go: the big screen stops showing them on a phone
+    phone.mine = []; phone.cur = null; phone.picks = new Set(); phone.choosing = true; phone.map = null;
+    saveMine();
+    sayHello();
+  }
   else if (a === "sound") { setSound(!soundOn()); unlock(); }
   else if (a === "card") openCard(b.dataset.group, +b.dataset.i, phone.cur);
   else if (a === "cardto") { phone.card.i = +b.dataset.i; phone.card.giving = false; phone.card.msg = ""; }
