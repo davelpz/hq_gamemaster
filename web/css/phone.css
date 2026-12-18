@@ -372,3 +372,45 @@ h1.sh { font-size: 22px; }
   text-shadow: 0 4px 0 #7a1015, 0 0 30px rgba(224,74,74,.7); }
 #rollfx .total small { display: block; font-family: var(--f-display); font-weight: 700; font-size: 18px; letter-spacing: .18em; color: #f6cfd3; text-transform: uppercase; }
 @keyframes totalpop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* ---- the Map (map.js): the dungeon around the hero; walk, doors, traps, attacks on my turn ---- */
+.screen.map { height: 100vh; height: 100dvh; gap: 8px; }
+.mhead { display: flex; align-items: center; gap: 10px; }
+.mhead .mt { display: flex; flex-direction: column; flex-grow: 1; min-width: 0; }
+.mhead .mt b { font-family: "Cinzel", serif; font-size: 20px; color: var(--brass-l, #f0cf78); letter-spacing: .04em; }
+.mhead .mt small { font-size: 14px; color: #c9bca6; }
+.mhead .mt small b { font-family: inherit; font-size: 15px; color: #fff3c9; letter-spacing: 0; }
+.mhead .dice { display: flex; gap: 5px; }
+.rdie.sm { width: 30px; height: 30px; border-radius: 8px; font-size: 16px; }
+.mapbox { position: relative; flex: 1 1 auto; min-height: 220px; padding: 0; overflow: hidden; border-radius: 16px; background: #09070b; }
+svg.minimap { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+svg.minimap text { font-family: "Alegreya Sans", sans-serif; }
+svg.minimap .hot { cursor: pointer; }
+svg.minimap [data-act="mappick"] { animation: reachIn .25s ease-out both; }
+@keyframes reachIn { from { opacity: 0; } }
+.zoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.zoom button { appearance: none; width: 42px; height: 42px; border-radius: 12px; border: 1px solid #5b4a2c; color: #f0cf78; font-size: 24px; font-weight: 800;
+  background: rgba(23,18,27,.86); display: grid; place-items: center; cursor: pointer; box-shadow: 0 3px 8px rgba(0,0,0,.5); }
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 13px; color: #c9bca6; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .sw { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+.sw.walk { background: rgba(240,200,100,.45); border: 1.5px solid #f0cf78; }
+.sw.door { background: #8b5a2b; border: 2px solid #f0cf78; }
+.sw.foe { border-radius: 50%; border: 2.5px solid #ff5a4f; }
+.sw.trap { border: 2px dashed #e0603a; }
+.panel.pick { display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-height: 66px; }
+.panel.pick.idle { justify-content: center; color: #c9bca6; font-size: 16px; gap: 10px; }
+.pick .num { width: 46px; height: 46px; flex: none; border-radius: 12px; display: grid; place-items: center; font-size: 24px; font-weight: 800;
+  color: #2a1d06; background: linear-gradient(180deg, #f0cf78, #b8892f); }
+.pick .num.jump { background: linear-gradient(180deg, #7fa3ff, #3c5fb8); }
+.pick .num.trap { background: linear-gradient(180deg, #e0603a, #8f2d12); }
+.pick .pt { display: flex; flex-direction: column; flex-grow: 1; min-width: 0; }
+.pick .pt b { font-size: 18px; }
+.pick .pt small { font-size: 13px; color: #c9bca6; }
+.pick .btn.go { min-height: 48px; padding: 0 18px; flex: none; }
+.screen.map .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.screen.map .row2 .btn { min-height: 52px; }
+.btn.walkmap { min-height: 58px; }
+@media (orientation: landscape) and (min-width: 700px) {
+  .screen.map { max-width: 1100px; }
+}
