@@ -1,14 +1,12 @@
 // phone/screens.js: what each screen of the phone page shows (issue #106, step 1): pick your hero, my hero (when it is
-// not my turn), Defend, and the result of a defense; plus the card viewer and the menu.
+// not my turn); plus the card viewer and the menu. The Defend screen draws itself while an attack plays out (defend.js).
 //
 // What it owns: turning game/state (S, read only) and the phone's own choices (which heroes it plays) into markup.
 // What it does not: send anything, keep any state, or decide which screen is up (main.js). It computes no rules:
 // what a hero may do comes from S.options, like everything the big board offers.
-import { esc, FX_BAD, FX_LABEL, HERO_META, heroOpt, OPT, S, theHero } from "../board/core.js";
+import { esc, FX_BAD, FX_LABEL, HERO_META, heroOpt, S, theHero } from "../board/core.js";
 import { cardSrc } from "../board/cardfiles.js";
-import { die, gems, hearts, heroArt, icon, medal, monsterArt, portraitBox, zargonArt } from "./art.js";
-
-const RED = "#e04a4a";
+import { gems, hearts, heroArt, icon, medal, portraitBox, zargonArt } from "./art.js";
 
 // ---------- pieces ----------
 function moveLabel(h) { return h.moveDice === 1 ? "1 die" : "2d6"; }
@@ -158,61 +156,6 @@ function heroScreen(hid, mine, notice) {
   </section>`;
 }
 
-// Attacked: the attacker, its skulls, and one big Defend button. ``ready``: false for the first moment, while the
-// big screen shows the blow land (the button is there but not yet live).
-function defendScreen(hid, p, ready) {
-  const mon = (S.monsters || {})[p.mid], art = monsterArt(mon), h = S.heroes[hid];
-  const n = (OPT().defendDice || {})[p.id] ?? h.defend;
-  const skulls = Array.from({ length: Math.max(p.hits, 0) }, () => die("skull", 70, { mark: RED })).join("");
-  const shields = Array.from({ length: n }, () => '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z" fill="#fff" stroke="#1b1b1b" stroke-width="1.8"/></svg>').join("");
-  const who = mon ? theMonster(mon) : "A monster";
-  return `<section class="screen defend">
-    <header class="mini">${medal(heroArt(hid), 40)}<b>${esc((HERO_META[hid] || {}).label || hid)}</b><span class="row">${hearts(h.body, h.maxBody, 16)}</span></header>
-    <div class="attacker">
-      <div class="kicker">Attacked</div>
-      ${portraitBox(art, "foe")}
-      <h1>${esc(cap(who))} attacks you</h1>
-      <p>${p.hits ? `It rolled ${p.hits} skull${p.hits === 1 ? "" : "s"}` : "It rolled no skulls"}</p>
-    </div>
-    <div class="dice">${skulls}</div>
-    <div class="grow"></div>
-    <button type="button" class="btn brass huge" data-act="defend" data-pid="${esc(p.id)}" ${ready ? "" : "disabled"}>
-      <span>${ready ? `Roll ${n} Defend ${n === 1 ? "die" : "dice"}` : `${esc(cap(who))} strikes…`}</span><span class="shields">${shields}</span></button>
-    <p class="hint">Each white shield blocks one skull.</p>
-  </section>`;
-}
-function theMonster(mon) {
-  if (mon.name) return mon.titled ? `the ${mon.name}` : mon.name;
-  return `the ${monsterArt(mon).name}`;
-}
-const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
-
-// After a defense: the dice, what got through, and the hearts. ``ev``: the server's "defend" event (S.fx).
-function resultScreen(ev) {
-  const hid = ev.d.id, h = S.heroes[hid] || {}, roll = ev.def || [];
-  const mon = ev.a ? { t: ev.a.t, name: ev.a.name, titled: ev.a.titled } : null;
-  let blocks = Math.min(roll.filter(f => f === "white").length, ev.hits);
-  const dice = roll.map(f => f === "white" && blocks-- > 0 ? die(f, 64, { mark: "#f0cf78" }) : die(f, 64, { dim: true })).join("");
-  const blocked = Math.min(roll.filter(f => f === "white").length, ev.hits);
-  const left = ev.left ?? h.body, max = h.maxBody ?? left;
-  const head = ev.dmg ? `You lose ${ev.dmg} Body` : "You take no damage";
-  const sub = ev.fell ? "You have fallen! Only healing magic or a potion can save you now."
-    : `${blocked} of ${ev.hits} skull${ev.hits === 1 ? "" : "s"} blocked`;
-  return `<section class="screen result">
-    <header class="mini">${mon ? medal(monsterArt(mon), 40, { ring: RED }) : ""}<b>${esc(cap(mon ? theMonster(mon) : "The attack"))}'s attack</b><span class="muted">${ev.hits} skull${ev.hits === 1 ? "" : "s"}</span></header>
-    <div class="panel rolled"><div class="orn">You rolled</div><div class="dice">${dice}</div></div>
-    <div class="outcome">
-      <div class="medalwrap">${medal(heroArt(hid), 132, ev.dmg ? { ring: RED, glow: "rgba(224,74,74,.55)" } : {})}${ev.dmg ? `<span class="dmg">-${ev.dmg}</span>` : ""}</div>
-      <h1>${esc(head)}</h1>
-      <div class="row">${hearts(left, max, 26, ev.dmg)}</div>
-      <p>${esc(sub)}</p>
-    </div>
-    <div class="grow"></div>
-    <button type="button" class="btn stone" data-act="back">Back to my hero</button>
-    <p class="hint small">Goes back by itself in a few seconds</p>
-  </section>`;
-}
-
 // The full-size card, over everything. ``list``: the cards it pages through; ``i``: the one shown.
 function cardView(list, i, owner) {
   const c = list[i];
@@ -234,4 +177,4 @@ function menuSheet(sound) {
   </div>`;
 }
 
-export { cardView, defendScreen, heroCards, heroScreen, joinScreen, menuSheet, resultScreen, spellCards, waitScreen };
+export { cardView, heroCards, heroScreen, joinScreen, menuSheet, spellCards, waitScreen };

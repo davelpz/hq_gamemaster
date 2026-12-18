@@ -97,7 +97,8 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                             renders, animates, sends intents; draws S.options (no rules)
     js/phone/               the phone controller (section 3.3): main.js (connection, which heroes, which screen,
                               alerts), screens.js (the screens as HTML), art.js (portraits, icons, hearts, dice),
-                              alert.js (the flash, synthesised sounds, vibration)
+                              alert.js (the flash, synthesised sounds, vibration), defend.js (the Defend screen),
+                              dice3d.js (thrown 3D dice: the tray, the physics, the landing on the server's roll)
     js/layout.js            the printed board (size, rooms, walls), shared by js/board/ and js/board3d/
     js/board3d/             the 3D view (section 3.1), ES modules (split in issue #77):
                               board3d.js  the entry: init, update(state), build(), the frame loop, debug
@@ -420,10 +421,18 @@ mockups approved on 18 Dec (linked from the issue).
   not this computer's own; a server that answers only this computer says how to open it to the home network.
   Presence is shown, never enforced: a hero on a phone can still be played with the mouse.
 - **Screens (step 1):** Join (the party's portraits), My hero (Body hearts, Mind gems, the four stats, effects,
-  the cards carried and spells, whose turn it is, a short "what happened to you" taken from the log), Attacked
-  (the attacker's portrait, its skulls, "Roll N Defend dice" when `S.pending[0]` is one of mine; the button wakes
-  1.2 s later so the big screen plays the blow first) and the Defend result (from the `defend` event in `S.fx`,
-  up for 7 s). A later attack on one of mine shows a notice. An ally's defense stays on the big screen.
+  the cards carried and spells, whose turn it is, a short "what happened to you" taken from the log) and Defend.
+  A later attack on one of mine shows a notice. An ally's defense stays on the big screen.
+- **Defend: thrown dice** (`js/phone/defend.js`, `js/phone/dice3d.js`). When `S.pending[0]` is one of mine, the
+  monster's skulls drop in and the hero's Defend dice wait on a tray; 1.2 s later (the big screen plays the blow
+  first) the player holds them, they rattle, and a flick (or the Roll button) throws them. The `defend` intent goes
+  as they leave the hand; the dice land on the server's roll (the `defend` event in `S.fx`: `def`, `hits`, `dmg`,
+  `left`, `fell`), then each white shield knocks out a skull and the skulls left strike the hearts. A defense
+  rolled on the big screen throws the phone's dice by themselves. The dice are CSS 3D cubes moved by a small
+  physics step, not three.js. The throw is worked out before it is shown (every bounce, each die coming to rest on
+  whatever face its tumble brings up), then each die's face pictures are swapped so that face carries the rolled
+  one, then the worked-out throw plays: what a die tumbles onto is the result all along, never turned at the end.
+  While the screen plays, main.js does not redraw over it.
 - **Getting the player's attention** (`js/phone/alert.js`): iPhones ignore vibration, so an attack or the start of
   my turn flashes the screen's edge (red or gold) and plays a short synthesised sound (Web Audio, so Safari plays
   it); Android also buzzes. A browser plays sound only after a tap: joining is that tap, and after a reload a

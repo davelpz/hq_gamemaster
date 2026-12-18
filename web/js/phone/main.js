@@ -6,15 +6,15 @@
 // would refuse. It loads no 3D: the portraits are pictures (web/portraits/, scripts/make_portraits.py).
 //
 // What it owns: which heroes this phone plays (remembered on the phone, localStorage "hq.phone.heroes"), which screen
-// is up, and when to alert the player (alert.js). Step 1 has the screens Join, My hero, Defend and the Defend result;
-// the turn's buttons, the mini map and the big screen's QR code come in later steps (the issue's plan).
+// is up, and when to alert the player (alert.js). The screens are Join and My hero (screens.js) and Defend, which draws
+// itself while an attack plays out (defend.js: thrown dice); the turn's buttons and the mini map come in later steps.
 import { act, adopt, HERO_META, loadRoster, S, setStatus, ui } from "../board/core.js";
 import { alertPlayer, needsTap, setSound, soundOn, unlock } from "./alert.js";
-import { cardView, defendScreen, heroCards, heroScreen, joinScreen, menuSheet, resultScreen, spellCards, waitScreen } from "./screens.js";
+import { cardView, heroCards, heroScreen, joinScreen, menuSheet, spellCards, waitScreen } from "./screens.js";
+import { DefendThrow } from "./defend.js";
 
 const KEY = "hq.phone.heroes";
-const ARM_MS = 1200;            // the Defend button wakes this long after the attack shows (the big screen plays the blow)
-const RESULT_MS = 7000;         // a defense's result stays up this long, then the hero card comes back
+const ARM_MS = 1200;            // the Defend dice wake this long after the attack shows (the big screen plays the blow)
 
 const $ = id => document.getElementById(id);
 function loadMine() {
@@ -34,7 +34,7 @@ const phone = {
   picks: new Set(),             // the join screen's ticks
   menu: false,
   card: null,                   // {list, i, owner}: the card viewer
-  result: null,                 // {ev, until}: a defense's result on screen
+  throw: null,                  // the Defend screen while an attack plays out (a DefendThrow, defend.js), or null
   seenPending: new Set(),       // attacks already alerted for
   armedAt: {},                  // pending id -> when its Defend button wakes
   lastFx: undefined,            // S.fx.id last looked at (undefined: not yet, so old results are not replayed)
@@ -54,34 +54,49 @@ function laterMine() {
 
 function render() {
   const app = $("app");
-  let html;
-  if (!S || !S.heroes || !Object.keys(S.heroes).length) html = waitScreen("Waiting for the table to start a quest on the big screen.");
-  else if (phone.choosing || !myHeroes().length) {
-    if (!phone.choosing) { phone.choosing = true; phone.picks = new Set(myHeroes()); }
-    html = joinScreen(phone.picks);
-  } else {
+  const live = S && S.heroes && Object.keys(S.heroes).length && !phone.choosing && myHeroes().length;
+  // An attack playing out keeps its screen: a DefendThrow draws itself, and a redraw here would wipe its dice.
+  if (phone.throw && (!live || phone.throw.done)) { phone.throw.destroy(); phone.throw = null; }
+  if (!phone.throw && live) {
     const p = firstMineWaiting();
-    if (p) {
-      phone.cur = p.hero;
-      html = defendScreen(p.hero, p, Date.now() >= (phone.armedAt[p.id] || 0));
-    } else if (phone.result && Date.now() < phone.result.until && S.heroes[phone.result.ev.d.id]) {
-      html = resultScreen(phone.result.ev);
+    if (p) startThrow(p.hero, p, null);
+  }
+  if (phone.throw) {
+    phone.throw.setReady(Date.now() >= (phone.armedAt[phone.throw.pid] || 0));
+    document.body.dataset.screen = "defend";
+  } else {
+    let html;
+    if (!S || !S.heroes || !Object.keys(S.heroes).length) html = waitScreen("Waiting for the table to start a quest on the big screen.");
+    else if (phone.choosing || !myHeroes().length) {
+      if (!phone.choosing) { phone.choosing = true; phone.picks = new Set(myHeroes()); }
+      html = joinScreen(phone.picks);
     } else {
-      phone.result = null;
       if (!myHeroes().includes(phone.cur)) phone.cur = myHeroes()[0];
       const later = laterMine();
       const notice = later ? `${HERO_META[later.hero].label} is attacked next: wait for the first defense.` : "";
       html = heroScreen(phone.cur, myHeroes(), notice);
     }
+    if (app.dataset.html !== html) { app.innerHTML = html; app.dataset.html = html; }
+    document.body.dataset.screen = app.firstElementChild ? app.firstElementChild.classList[1] || "" : "";
   }
-  if (app.dataset.html !== html) { app.innerHTML = html; app.dataset.html = html; }
-  document.body.dataset.screen = app.firstElementChild ? app.firstElementChild.classList[1] || "" : "";
   // The menu and the card viewer sit outside #app, so a new state does not close them.
   $("menu").hidden = !phone.menu;
   if (phone.menu) $("menu").innerHTML = menuSheet(soundOn());
   $("cardview").hidden = !phone.card;
   if (phone.card) $("cardview").innerHTML = cardView(phone.card.list, phone.card.i, phone.card.owner);
   $("tapsound").hidden = !(needsTap() && phone.mine.length && !phone.choosing);
+}
+
+// The Defend screen for an attack on one of my heroes (``att``: the pending attack), or, with ``replay``, for a defense
+// already rolled on the big screen: the dice are thrown by themselves onto that roll.
+function startThrow(hid, att, replay) {
+  phone.cur = hid;
+  $("app").dataset.html = "";                     // the hero screen is drawn afresh afterwards
+  phone.throw = new DefendThrow($("app"), hid, att, {
+    replay,
+    send: sendDefense,
+    onDone: () => { phone.throw = null; render(); },
+  });
 }
 
 // ---------- watching the game: alerts and results ----------
@@ -96,12 +111,17 @@ function onState() {
     setTimeout(render, ARM_MS + 30);
     alertPlayer("attack");
   }
-  // A defense one of my heroes just rolled (here or on the big screen): show its result. The first state after
-  // loading only marks where we are, so an old result is not shown again on a reload.
+  // A defense one of my heroes just rolled, here or on the big screen: its dice land on the server's roll (the
+  // Defend screen's, or a fresh one that throws by itself). The first state after loading only marks where we are, so
+  // an old defense is not played again on a reload.
   const fx = S.fx;
   if (phone.lastFx !== undefined && fx && fx.id !== phone.lastFx) {
     const ev = (fx.ev || []).find(e => e.type === "defend" && e.d && e.d.k === "h" && phone.mine.includes(e.d.id));
-    if (ev) { phone.result = { ev, until: now + RESULT_MS }; setTimeout(render, RESULT_MS + 30); }
+    if (ev && phone.throw && !phone.throw.done && phone.throw.pid === ev.pid) phone.throw.resolve(ev);
+    else if (ev && (!phone.throw || phone.throw.done) && S.heroes[ev.d.id]) {
+      if (phone.throw) phone.throw.destroy();
+      startThrow(ev.d.id, ev, ev);
+    }
   }
   phone.lastFx = fx ? fx.id : null;
   // My turn starts: alert, and bring that hero's tab up.
@@ -115,15 +135,17 @@ function onState() {
 }
 
 // ---------- taps ----------
-async function defend(pid) {
-  if (phone.busy) return;
+// The Defend screen sends the defense as the dice leave the hand. The reply's state goes straight to onState, so the
+// server's roll reaches the dice in the time the reply takes (not when the pushed copy comes).
+async function sendDefense(pid) {
+  if (phone.busy) return false;
   phone.busy = true;
-  const b = document.querySelector('[data-act="defend"]');
-  if (b) b.disabled = true;
+  let ok = false;
   try {
-    const ok = await act("defend", { pid });
+    ok = await act("defend", { pid });
     if (!ok) flashError();
-  } finally { phone.busy = false; onState(); }       // the reply's state: show the result at once
+  } finally { phone.busy = false; onState(); }
+  return ok;
 }
 function flashError() {
   const e = $("err");
@@ -159,8 +181,8 @@ document.addEventListener("click", e => {
   else if (a === "card") openCard(b.dataset.group, +b.dataset.i, phone.cur);
   else if (a === "cardto") phone.card.i = +b.dataset.i;
   else if (a === "cardclose") phone.card = null;
-  else if (a === "back") phone.result = null;
-  else if (a === "defend") { defend(b.dataset.pid); return; }
+  else if (a === "back") { if (phone.throw) phone.throw.finish(); return; }
+  else if (a === "defend") { if (phone.throw) phone.throw.go(); return; }
   render();
 });
 // Any tap unlocks the sound after a reload (the "Tap for sound" pill).

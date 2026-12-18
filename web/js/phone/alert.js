@@ -59,4 +59,10 @@ function alertPlayer(kind) {
   if (a && a.state === "running" && TUNES[kind]) TUNES[kind](a);
 }
 
-export { alertPlayer, needsTap, setSound, soundOn, unlock };
+// The audio context for other sounds (the dice, dice3d.js), or null while the sound is off or not unlocked yet.
+function audio() {
+  const a = on && context();
+  return a && a.state === "running" ? a : null;
+}
+
+export { alertPlayer, audio, needsTap, setSound, soundOn, unlock };
