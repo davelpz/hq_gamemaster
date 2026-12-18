@@ -24,7 +24,7 @@ the board, browser cannot read notes or deck contents or write `zargon/*`. 10 py
 5. Board: banner during phase "zargon" says "Zargon's turn. Type ZT in Claude." and pending requests say
    "Type resolve in Claude".
 6. pytest MCP test using the SDK client against the app (start uvicorn on a free port in a fixture).
-7. Playwright UI smoke test (`tests/test_ui_smoke.py`, skipped when Playwright is not installed).
+7. Playwright UI smoke test (`tests/test_ui_smoke.py`, now `tests/ui/`; skipped when Playwright is not installed).
 
 - Status: 19 pytest tests pass. Verified on Windows 11 with Python 3.11 (3.12 is not installed; the docs
   now allow any 3.11+): `run.ps1` starts the server, the board loads in Edge and Chrome, `smoke_mcp.py`

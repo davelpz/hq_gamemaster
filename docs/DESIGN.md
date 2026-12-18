@@ -827,7 +827,7 @@ Choosing a card sets the voice before `autoZargon`, so a turn that starts at onc
 - Server: TestClient WebSocket tests for access control and push updates.
 - MCP: `scripts/smoke_mcp.py` against a running server; `tests/test_mcp.py` runs the same checks with the SDK
   client against uvicorn on a free port (`live_server` fixture), directly and through the stdio relay.
-- UI smoke (`tests/test_ui_smoke.py`): Playwright headless (own Chromium, else installed Edge or Chrome) plays
+- UI smoke (`tests/ui/`, one file per topic since issue #160): Playwright headless (own Chromium, else installed Edge or Chrome) plays
   round 1: the page cannot read the quest map or write game/state; roll to move, a walk out of the stairway
   and door H:3:18 through server steps, a search request resolved over MCP, four End turns, the ZT banner,
   a Zargon attack written over MCP and defended from the battle panel, round 2 started by the server, and

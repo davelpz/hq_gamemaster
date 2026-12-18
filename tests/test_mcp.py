@@ -105,7 +105,7 @@ async def test_mcp_tools_through_stdio_relay(live_server):
 
 
 async def test_relay_explains_when_game_server_is_down():
-    from conftest import free_port
+    from rigs import free_port
     url = f"http://127.0.0.1:{free_port()}/mcp"   # nothing listens here
     params = StdioServerParameters(command=sys.executable, args=["-m", "hqgm.relay", url])
     async with stdio_client(params) as (read, write):

@@ -35,7 +35,7 @@ version = {attr = "hqgm.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# The browser tests (tests/test_ui_smoke.py) take minutes: `pytest -m "not ui"` is the quick run, and what CI runs.
+# The browser tests (tests/ui/) take minutes: `pytest -m "not ui"` is the quick run, and what CI runs.
 markers = [
     "ui: drives the board in a headless browser (Playwright); slow",
     "smoke: the few browser tests CI runs too (2D only; the rest run locally before a merge)",

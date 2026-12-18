@@ -4,7 +4,6 @@ thread, for tests that need real HTTP (the MCP client, the stdio relay, Playwrig
 from __future__ import annotations
 
 import os
-import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -13,7 +12,7 @@ from pathlib import Path
 
 import pytest
 import uvicorn
-from rigs import Dice
+from rigs import Dice, free_port
 
 from hqgm import dice, server, tts
 from hqgm.mind import KEY_VARIABLE
@@ -40,12 +39,6 @@ class LiveServer:
     mcp_url: str    # http://127.0.0.1:<port>/mcp
     save: Path
     speaker: tts.Speaker   # the server voice: off (no model files) unless a test hands it an engine
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 @pytest.fixture
