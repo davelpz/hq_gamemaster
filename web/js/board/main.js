@@ -17,6 +17,7 @@ import { checkEnding, closeEnding } from "./ending.js";
 import { checkSfx, sfx } from "./sfx.js";
 import { bootTitle, titleEscape, titleGame } from "./title.js";
 import { checkQuestBook } from "./questbook.js";
+import { bootPhones, closePhones, phonesOpen } from "./phones.js";
 
 // No browser menu on a right-click (Dave, 10 Dec 2026): the board is a game screen, and a stray right-click on the
 // action bar or a card opened "Save Page As..." over the game. The 3D canvas already used right-drag to pan
@@ -28,6 +29,7 @@ document.addEventListener("contextmenu", e => {
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (ui.title) { titleEscape(); return; }
+  if (phonesOpen()) { closePhones(); return; }
   if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (!$("askModal").hidden) closeAsk(); else if (!$("endModal").hidden) closeEnding();
   else if (spellPick) closeSpells(); else if (openHeroId) closeHero();
 });
@@ -95,6 +97,7 @@ window.addEventListener("hashchange", render);
   for (;;) {
     try { await loadRoster(); break; } catch (e) { await new Promise(res => setTimeout(res, 2000)); }
   }
+  bootPhones();                    // who plays from a phone, and the Phones button (issue #106)
   try { ui.db.doc("zargon/deck").onSnapshot(s => onDeck(s.exists ? s.data() : null), () => {}); } catch (e) {}
   // The campaign (gold and kit between quests) feeds the armory screen.
   try { ui.db.doc("campaign").onSnapshot(s => { ui.campaignDoc = s.exists ? s.data() : null; if (armoryOpen) renderArmory(); }, () => {}); } catch (e) {}

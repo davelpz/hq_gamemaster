@@ -16,6 +16,7 @@ dependencies = [
   "uvicorn[standard]>=0.30,<1",   # [standard] pulls in websockets; without it /ws returns 404
   "mcp>=2.3,<3",                  # SDK v2: FastMCP is now mcp.server.mcpserver.MCPServer
   "anthropic>=2.22,<3",           # Zargon's voice (hqgm/mind.py); only used when a campaign turns it on
+  "segno>=1.6,<2",                # the QR code phones scan to join (issue #106; pure Python, no dependencies)
 ]
 
 [project.optional-dependencies]

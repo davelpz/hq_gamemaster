@@ -10,10 +10,12 @@
 //   await db.doc("game/state").merge(patch, {ifVersion})  // deep merge (extra, not used by board.js yet)
 //   const off = db.doc("game/state").onSnapshot(cb, errCb);
 //   const res = await db.act("step", {hero, to: [x, y]});   // rules action on the server (M3+), res.data = new game/state
+//   db.hello({heroes: ["dwarf"]});                         // a phone says whom it plays (issue #106), kept and re-sent
 //
 // Wire protocol (JSON text frames, see docs/DESIGN.md section 5):
 //   client -> server  {op:"get"|"set"|"merge"|"sub"|"unsub", id, path, data?, ifVersion?}
 //                     {op:"act", id, action, ...args}          new_game | step | open_door
+//                     {op:"hello", heroes}                     a phone page: the heroes it plays (hqgm/phones.py)
 //   server -> client  {op:"ok", id, exists?, version?, data?}
 //                     {op:"err", id, code, message}           code "illegal" = the rules said no,
 //                                                             "server-error" = a bug on the server (logged there)
@@ -45,6 +47,7 @@
     const outboxIds = new Set();        // request ids of the frames in outbox (not sent yet)
     const subs = new Map();             // path -> Set of {cb, errCb}
     const lastDoc = new Map();          // path -> last snapshot message, replayed to late subscribers
+    let hello = null;                   // the last hello frame: a new socket is a new phone to the server, so re-sent
 
     function send(frame) {
       const text = JSON.stringify(frame);
@@ -63,6 +66,7 @@
       ws = new WebSocket(url);
       ws.onopen = () => {
         open = true; backoff = 500; onStatus("Connected");
+        if (hello) ws.send(JSON.stringify(hello));
         for (const path of subs.keys()) ws.send(JSON.stringify({ op: "sub", path }));
         while (outbox.length) ws.send(outbox.shift());
         outboxIds.clear();
@@ -122,7 +126,13 @@
     // Rules actions run on the server, which holds the private quest map. Rejects with err.code
     // "illegal" (and a readable err.message) when the rules do not allow it.
     function act(action, args) { return request(Object.assign({}, args || {}, { op: "act", action })); }
-    return { doc, act, close: () => { closedByUser = true; if (ws) ws.close(); } };
+    // A phone page tells the server whom it plays (issue #106). Not a request (no reply): the server keeps it per
+    // socket, so it is sent again on every reconnect; a newer hello replaces the old one.
+    function sayHello(info) {
+      hello = Object.assign({}, info || {}, { op: "hello" });
+      if (open) ws.send(JSON.stringify(hello));
+    }
+    return { doc, act, hello: sayHello, close: () => { closedByUser = true; if (ws) ws.close(); } };
   }
 
   window.HQDB = { connect };

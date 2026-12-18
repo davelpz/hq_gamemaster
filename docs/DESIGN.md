@@ -58,6 +58,7 @@ hq_gamemaster/
     dice.py                 combat and red dice (SystemRandom)
     deck.py                 treasure deck
     auto_zargon.py          plays Zargon's turn by itself when the campaign says so (section 10)
+    phones.py               who plays from a phone (presence) and the join address's QR code (section 3.3)
     zargon_voice.py         when Claude is asked for Zargon's words, how long the table waits, his notebook
     mind.py                 the request to the Claude API; the only module that knows the SDK or a model id
     backups.py              round backups in the save's history/, --restore
@@ -87,6 +88,7 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                               view.js   dice tray, the board drawing, the side panel and its buttons
                               cards.js  card images and reveals, the quest note scroll
                               cardfiles.js  which picture file shows a card (shared with the phone page)
+                              phones.js the Phones button, the join panel (QR code), who plays from a phone
                               voice.js  the voice: story, combat call-outs, Zargon's narration (section 3.2)
                               hero.js   the hero popup (stats, items, spells); armory.js; spells.js (spell picker)
                               fx.js     combat animation, battle panel, toasts
@@ -405,8 +407,18 @@ mockups approved on 18 Dec (linked from the issue).
 - **No 3D.** The portraits are pictures, `web/portraits/<id>.webp`, made from the 3D models by the board's own
   portrait maker (`scripts/make_portraits.py`, run against a running board; `tests/test_phone_server.py` checks
   every figure in models.json has one and that the page imports nothing from `board3d` or three.js).
-- **Who plays what** stays on the phone (localStorage `hq.phone.heroes`): the join screen ticks one hero or two,
-  the menu changes them. The server does not know which phone plays whom yet (presence comes with the QR code).
+- **Who plays what** is chosen on the phone (localStorage `hq.phone.heroes`): the join screen ticks one hero or
+  two, the menu changes them. The phone tells the server with a `hello` frame (`db.hello`, re-sent on every
+  reconnect), and the server tells the boards (presence, below).
+- **Presence and joining (step 4, `hqgm/phones.py`, `web/js/board/phones.js`).** The hub keeps each phone socket's
+  heroes in memory (never in the save; a phone whose socket closes is taken off at once) and pushes them to the
+  boards as the document `table/phones`: `{heroes: {id: number of phones}, phones}`. The big screen marks those
+  heroes' cards (a phone and, past one, how many) and counts the phones on its Phones button. The button opens
+  "Join with your phone": the phone page's address and a QR code (`/api/join`, drawn on the server with segno),
+  and the party with who plays from a phone. The address is the home-network one `--host 0.0.0.0` found
+  (`create_app(join_url=...)`, printed at start as "Phones:"), else the name the board was opened with when it is
+  not this computer's own; a server that answers only this computer says how to open it to the home network.
+  Presence is shown, never enforced: a hero on a phone can still be played with the mouse.
 - **Screens (step 1):** Join (the party's portraits), My hero (Body hearts, Mind gems, the four stats, effects,
   the cards carried and spells, whose turn it is, a short "what happened to you" taken from the log), Attacked
   (the attacker's portrait, its skulls, "Roll N Defend dice" when `S.pending[0]` is one of mine; the button wakes
@@ -552,6 +564,7 @@ client -> server   {"op":"sub",   "path":"game/state"}
                    {"op":"set",   "id":8, "path":"game/state", "data":{...}, "ifVersion":12}
                    {"op":"merge", "id":9, "path":"game/state", "data":{...}, "ifVersion":12}
                    {"op":"act",   "id":10, "action":"step", "hero":"elf", "to":[4,15]}      M3: new_game | step | open_door
+                   {"op":"hello", "heroes":["dwarf"]}                        a phone page: whom it plays (section 3.3)
 
 server -> client   {"op":"doc", "path":"game/state", "exists":true, "version":13, "data":{...}}   pushed
                    {"op":"ok",  "id":8, "version":13}                       act replies also carry "data": the new public game/state
@@ -580,6 +593,7 @@ Access rules (`server.py: browser_view`, `browser_may_read`; a browser's `set` o
 | `game/state` | read + write | read + write, plus `act` for new game, hero steps and doors | read only; every change is an `act` intent |
 | `zargon/questN` | read without `notes` | no access | no access |
 | `zargon/deck` | read `quest` + `drawn` | read `quest` + `drawn` (the board flips new draws) | same (open question: reveals could come only from `game/state`) |
+| `table/phones` | | | read only: who plays from a phone (not stored; hqgm/phones.py, section 3.3) |
 | anything else | denied | denied | denied |
 
 `act` intents (`hqgm/actions.py: REGISTRY`, one handler and one help line per action): `new_game`, `roll_move`, `step` (one square; `last: true` on the final square of a

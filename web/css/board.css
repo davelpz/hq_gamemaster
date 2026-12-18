@@ -723,3 +723,51 @@ body.is3d.has-ally .dice { left: 238px; }
 .dthrow .dtotal .n { font-family: var(--f-display); font-weight: 800; font-size: 70px; line-height: 1; color: var(--brass);
   text-shadow: 3px 0px 0 #8a6a12, -3px 0px 0 #8a6a12, 0px 3px 0 #8a6a12, 0px -3px 0 #8a6a12, 2px 2px 0 #8a6a12, -2px 2px 0 #8a6a12, 2px -2px 0 #8a6a12, -2px -2px 0 #8a6a12, 0 0 16px #000; }
 @media (prefers-reduced-motion: reduce) { .dthrow .dtotal { transition: none !important; } }
+
+/* ---- Phones (issue #106, board/phones.js): the view bar's Phones button, the mark on a hero played from a phone,
+   and the "Join with your phone" panel with its QR code, in the look of the approved mockup. ---- */
+.viewbar .phones-btn { display: inline-flex; align-items: center; gap: 5px; }
+.phones-btn svg { width: 14px; height: 14px; }
+.phones-btn .pcount { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--brass); color: #231a08; font-size: 12px; line-height: 18px; text-align: center; }
+.onphone { display: inline-flex; align-items: center; gap: 1px; margin-left: 6px; vertical-align: -2px; color: #f0cf78; }
+.onphone svg { width: 14px; height: 14px; }
+.onphone b { font-size: 11px; }
+.phones-panel { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgba(8,6,10,.72); }
+.phones-panel[hidden] { display: none; }
+.pj-box { width: min(850px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box; padding: 26px 30px; border-radius: 20px; display: flex; flex-direction: column; gap: 18px;
+  color: #f2ebdb; font-family: "Alegreya Sans", system-ui, sans-serif; background: linear-gradient(180deg, #2b2532, #1d1823); border: 1px solid #5b4a2c;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,236,190,.09), 0 20px 50px rgba(0,0,0,.6); }
+.pj-head { display: flex; align-items: center; gap: 14px; }
+.pj-title { flex-grow: 1; min-width: 0; font-size: 15px; color: #c9bca6; }
+.pj-title h2 { margin: 0; font: 800 27px var(--f-display); color: #f0cf78; letter-spacing: .02em; }
+.pj-close { width: 44px; height: 44px; padding: 0; flex: none; border-radius: 12px; display: grid; place-items: center; color: #d8ccb6;
+  background: linear-gradient(180deg, #3b3444, #28222f); border: 1px solid #5a4d69; }
+.pj-close svg { width: 20px; height: 20px; }
+.pj-medal { --c: var(--hc, #8a6d1f); width: 50px; height: 50px; flex: none; position: relative; overflow: hidden; border-radius: 50%; border: 2px solid #5a4d69;
+  background: radial-gradient(circle at 50% 38%, var(--c), color-mix(in srgb, var(--c) 22%, #000) 72%); box-shadow: 0 0 0 2px #17121b, 0 4px 12px rgba(0,0,0,.6); }
+.pj-medal img { position: absolute; left: -8%; top: 2%; width: 116%; height: auto; display: block; }
+.pj-medal.zargon { --c: #6a1f2c; width: 52px; height: 52px; border-color: #9b3b4a; }
+.pj-body { display: flex; gap: 30px; align-items: flex-start; }
+.pj-left { flex: none; width: 250px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.pj-qr { width: 250px; height: 250px; box-sizing: border-box; padding: 10px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 3px #8a6d2f, 0 10px 24px rgba(0,0,0,.5); display: grid; place-items: center; }
+.pj-qr svg { width: 100%; height: 100%; display: block; }
+.pj-qr.wait { color: #555; font-size: 15px; }
+.pj-qr.none { background: #1b1620; color: #5a4d69; }
+.pj-qr.none svg { width: 90px; height: 90px; }
+.pj-scan { font-size: 15px; color: #c9bca6; }
+.pj-scan.bad { color: #ffb3ab; line-height: 1.35; }
+.pj-url { font-weight: 800; font-size: 19px; word-break: break-all; }
+.pj-right { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.pj-orn { display: flex; align-items: center; gap: 10px; font: 600 13px var(--f-display); letter-spacing: .16em; color: #d9b25a; text-transform: uppercase; }
+.pj-orn::before, .pj-orn::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(138,109,47,0), #8a6d2f 70%); }
+.pj-orn::after { background: linear-gradient(270deg, rgba(138,109,47,0), #8a6d2f 70%); }
+.pj-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: #17121b; border: 1px solid #3a3045; }
+.pj-row.on .pj-medal { border-color: #f0cf78; }
+.pj-who { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; }
+.pj-who b { font: 800 17px var(--f-display); }
+.pj-who small { font-size: 13px; color: #c9bca6; }
+.pj-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #b9ae9c; white-space: nowrap; }
+.pj-tag.on { font-weight: 700; color: #f0cf78; }
+.pj-tag svg { width: 15px; height: 15px; }
+.pj-note { font-size: 14px; color: #b9ae9c; }
+@media (max-width: 720px) { .pj-body { flex-direction: column; align-items: stretch; } .pj-left { width: auto; } }

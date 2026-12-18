@@ -53,7 +53,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
@@ -61,7 +61,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
-from . import actions, migrations, roster, sets, tts
+from . import actions, migrations, phones, roster, sets, tts
 from . import cards as cardmod
 from . import deck as deckmod
 from .auto_zargon import AutoZargon
@@ -113,7 +113,8 @@ WEB = ROOT / "web"
 DATA = ROOT / "data"
 SAVES = ROOT / "saves"
 
-BROWSER_READABLE = {"game/state", "zargon/deck", "campaign"}   # campaign: gold and kit, nothing secret
+BROWSER_READABLE = {"game/state", "zargon/deck", "campaign",   # campaign: gold and kit, nothing secret
+                    phones.PATH}                                # who plays from a phone (hqgm.phones, not stored)
 
 # The names this server answers to on this computer. hqgm.__main__ adds the bind address and, for --host 0.0.0.0,
 # the computer's home-network names and addresses (issue #116).
@@ -175,6 +176,8 @@ def browser_view(path: str, doc: Doc | None) -> dict[str, Any] | None:
     if path == "zargon/deck":
         # The board flips up new draws itself; what is left in the deck stays secret.
         return {"quest": doc.data.get("quest"), "drawn": doc.data.get("drawn", [])} if doc else None
+    if path == phones.PATH:
+        return doc.data if doc else None
     return None
 
 
@@ -308,11 +311,13 @@ def enabled_sets(store: DocStore) -> list[str]:
 
 
 def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None,
-               saves_dir: Path | None = None, allowed_hosts: Iterable[str] = (), mind: Mind | None = None) -> FastAPI:
+               saves_dir: Path | None = None, allowed_hosts: Iterable[str] = (), mind: Mind | None = None,
+               join_url: str | None = None) -> FastAPI:
     """The app. ``save_file``: play that one save (``--save``, tests). Without it the campaign save slots under
     ``saves_dir`` (default saves/) are used and the slot played last is opened. ``allowed_hosts``: host names
     the server answers to besides LOCAL_HOSTS (hqgm.__main__: the bind address, the home-network names). ``mind``:
-    who speaks for Zargon when a campaign wants a voice (default Claude; tests pass a fake)."""
+    who speaks for Zargon when a campaign wants a voice (default Claude; tests pass a fake). ``join_url``: the phone
+    page's address on the home network, for the board's QR code (hqgm.__main__ with --host 0.0.0.0; issue #106)."""
     slots = None if save_file else Slots(saves_dir or SAVES)
     store = DocStore(save_file)
     store.writer = build_label()
@@ -323,6 +328,7 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     voice = speaker or tts.Speaker()
     hub = Hub()
     store.add_listener(hub.broadcast)
+    presence = phones.Presence()            # which heroes are on a phone right now (issue #106; memory only)
     mcp = build_mcp(store, DATA / "cards.json")
     # The SDK builds a tiny Starlette app with one route at /mcp. We lift that route into our own
     # router (a Mount would answer only /mcp/ and send a bare /mcp to the static files).
@@ -404,6 +410,17 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         """The phone controller (issue #106): each player plays their hero from their own phone or tablet, while
         this page's board stays on the big screen. Same socket, same game/state, same intents as the board."""
         return FileResponse(WEB / "phone.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/join")
+    async def join(request: Request) -> JSONResponse:
+        """What the board's "Join with your phone" panel shows: the phone page's address and its QR code
+        (hqgm.phones.join_info). The address a phone can open: the one --host 0.0.0.0 found, or failing that the
+        name this board was opened with when it is not this computer's own (another computer at home is showing
+        the board, so its address works for a phone too)."""
+        url = join_url
+        if not url and request.url.hostname not in LOCAL_HOSTS:
+            url = f"{str(request.base_url).rstrip('/')}/phone"
+        return JSONResponse(phones.join_info(url), headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/armory")
     async def armory() -> JSONResponse:
@@ -618,10 +635,16 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
                     log.info("dropped a board connection: %s", type(e).__name__)
         finally:
             hub.clients.pop(ws, None)
+            if presence.drop(client):           # a phone went away: the boards take its mark off at once
+                await hub.broadcast(phones.PATH, presence.doc())
             for task in (reader, sender):
                 task.cancel()
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(ws.close(), timeout=1)
+
+    def read(path: str) -> Doc | None:
+        """A document a board may read: from the store, or the presence the hub keeps (not stored)."""
+        return presence.doc() if path == phones.PATH else store.get(path)
 
     async def handle(client: Client, msg: dict[str, Any]) -> None:
         reply = client.reply
@@ -632,17 +655,29 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             return
         if op == "sub":
             client.paths.add(path)
-            client.push(path, store.get(path))
+            client.push(path, read(path))
         elif op == "unsub":
             client.paths.discard(path)
         elif op == "get":
-            w = wire(path, store.get(path))
+            w = wire(path, read(path))
             reply({"op": "ok", "id": rid, "exists": w["exists"], "version": w["version"], "data": w["data"]})
         elif op in ("set", "merge"):
             # Browsers write nothing since M4. The ops are still answered by name, so an old board (or a
             # stray script) is told what to send instead rather than getting "unknown op".
             reply({"op": "err", "id": rid, "code": "permission-denied",
                    "message": f"cannot write {path}: browsers send intents (op \"act\") since M4"})
+        elif op == "hello":
+            # A phone page says which heroes it plays (issue #106), on connecting and again after each reconnect.
+            heroes = phones.clean_heroes(msg.get("heroes"))
+            if heroes is None:
+                if rid is not None:
+                    reply({"op": "err", "id": rid, "code": "bad-args",
+                           "message": "hello takes heroes: a list of hero ids, such as [\"dwarf\"]"})
+                return
+            if presence.set(client, heroes):
+                await hub.broadcast(phones.PATH, presence.doc())
+            if rid is not None:
+                reply({"op": "ok", "id": rid})
         elif op == "act":
             try:
                 doc = await actions.act(store, str(msg.get("action")), msg)
