@@ -40,7 +40,7 @@ const phone = {
   choosing: false,              // the join screen is up (no hero yet, or "Change hero")
   picks: new Set(),             // the join screen's ticks
   menu: false,
-  card: null,                   // {list, i, owner}: the card viewer
+  card: null,                   // {list, i, owner, giving, msg}: the card viewer (giving: the heroes to give to show)
   throw: null,                  // the dice screen while it plays out (a DefendThrow or an AttackThrow), or null
   sheet: null,                  // the sheet over My turn: {kind: attack|spells|items|search|ask, ..., msg}
   moveFaces: null,              // {hero, round, faces}: the red dice of the move roll seen this turn
@@ -121,8 +121,14 @@ function render() {
   $("menu").hidden = !phone.menu;
   if (phone.menu) $("menu").innerHTML = menuSheet(soundOn());
   $("cardview").hidden = !phone.card;
-  if (phone.card) $("cardview").innerHTML = cardView(phone.card.list, phone.card.i, phone.card.owner);
+  if (phone.card) {
+    // On the owner's own turn a weapon or an item can be given (options turn.giveTo).
+    const c = phone.card, to = myTurn() && c.owner === S.active ? ((TOPT() || {}).giveTo || []) : [];
+    $("cardview").innerHTML = cardView(c.list, c.i, c.owner, to.length ? { to, open: !!c.giving, busy: phone.busy, msg: c.msg || "" } : null);
+  }
   $("tapsound").hidden = !(needsTap() && phone.mine.length && !phone.choosing);
+  // The page moves down while the pill shows, so it covers no header (the hero's name, the map's back button).
+  document.body.classList.toggle("tapsound", !$("tapsound").hidden);
 }
 
 // ---------- the map ----------
@@ -364,6 +370,15 @@ function flashError() {
   e.hidden = false;
   setTimeout(() => { e.hidden = true; }, 4000);
 }
+// Hand the card on show to another hero; the viewer closes when the server took it (the list of cards has changed).
+async function giveCard(to) {
+  const c = phone.card, card = c && c.list[c.i];
+  if (!card) return;
+  const ok = await sendIntent("give_item", { hero: c.owner, item: card.name, to });
+  if (ok) phone.card = null;
+  else if (phone.card) phone.card.msg = lastActError;
+  render();
+}
 function openCard(group, i, owner) {
   const list = group === "spells" ? spellCards(owner) : heroCards(owner);
   if (list[i]) { phone.card = { list, i, owner }; render(); }
@@ -390,7 +405,9 @@ document.addEventListener("click", e => {
   else if (a === "change") { phone.menu = false; phone.choosing = true; phone.picks = new Set(phone.mine); }
   else if (a === "sound") { setSound(!soundOn()); unlock(); }
   else if (a === "card") openCard(b.dataset.group, +b.dataset.i, phone.cur);
-  else if (a === "cardto") phone.card.i = +b.dataset.i;
+  else if (a === "cardto") { phone.card.i = +b.dataset.i; phone.card.giving = false; phone.card.msg = ""; }
+  else if (a === "giveopen") phone.card.giving = true;
+  else if (a === "giveto") { giveCard(b.dataset.hero); return; }
   else if (a === "cardclose") phone.card = null;
   else if (a === "back") { if (phone.throw) phone.throw.finish(); return; }
   else if (a === "throw") { if (phone.throw) phone.throw.go(); return; }

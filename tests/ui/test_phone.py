@@ -443,3 +443,29 @@ def test_the_map_opens_a_door_and_picks_a_monster_to_attack(page, live_server):
     ph.locator('[data-act="maptarget"][data-mid="or9"]').tap()
     expect(ph.locator("#sheet .foehead h1")).to_have_text("Attack the Orc")
     assert not errors, errors
+
+
+def test_the_phone_gives_a_card_to_another_hero_on_its_turn(page, live_server):
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    dwarf_turn(live_server, page, monster=False)
+    weapon = page.evaluate("S.heroes.dwarf.weapon")
+    assert weapon, "the Dwarf carries no weapon"
+    # The weapon's card, full size: on his turn it can be given; the other heroes show as portraits.
+    ph.locator(f'.screen.turn .cardbtn[aria-label^="{weapon}"]').tap()
+    expect(ph.locator("#cardview")).to_be_visible()
+    ph.locator('[data-act="giveopen"]').tap()
+    expect(ph.locator('[data-act="giveto"]')).to_have_count(3)
+    ph.locator('[data-act="giveto"][data-hero="barbarian"]').tap()
+    page.wait_for_function(f"(S.heroes.barbarian.weapons || []).includes({weapon!r})")
+    expect(ph.locator("#cardview")).to_be_hidden()
+    # Not his turn any more: the cards show, with nothing to give.
+    page.evaluate("db.act('end_turn', {hero: 'dwarf'})")
+    page.wait_for_function("S.active !== 'dwarf'")
+    expect(ph.locator(".screen.hero")).to_be_visible()
+    cards = ph.locator(".screen.hero .cardbtn")
+    if cards.count():
+        cards.first.tap()
+        expect(ph.locator("#cardview")).to_be_visible()
+        expect(ph.locator('[data-act="giveopen"]')).to_have_count(0)
+    assert not errors, errors
