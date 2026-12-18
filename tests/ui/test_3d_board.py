@@ -337,10 +337,10 @@ def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):
     assert page.evaluate("b3d.stats().fogEdges") == 0                # room O is closed all round
     mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 17}}, "turn": {"moveRoll": 6, "moveLeft": 6}})
     page.wait_for_function("S.heroes.barbarian.y === 17")
-    # Noted by a timer: without a graphics card a frame can take longer than the veils last, so looking once a frame
-    # (what wait_for_function does) can miss them.
-    page.evaluate("() => { setInterval(() => { if (b3d.stats().effects > 0) window.veiled = true; }, 10); }")
+    # Counted, not caught: without a graphics card one frame can take longer than the veils last, so a test that
+    # looks for them while they are up (once a frame, or on a timer) can miss them (issue #166).
+    veils = page.evaluate("b3d.stats().veils")
     page.evaluate("async () => { await openDoor('H:3:18'); }")
-    page.wait_for_function("window.veiled === true")                # the veils over the new squares
+    page.wait_for_function(f"b3d.stats().veils > {veils}")          # the veils over the new squares
     page.wait_for_function("b3d.stats().effects === 0")
     assert page.evaluate("b3d.stats().fogEdges") > 0                 # the corridor runs on into the dark

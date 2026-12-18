@@ -169,13 +169,12 @@ def test_a_spell_that_lasts_shows_on_the_figure_until_it_ends(page, live_server)
                    "dwarf": {"effects": [{"kind": "attackDice", "src": "Courage", "n": 2, "breakNoLos": True}]},
                    "elf": {"effects": [{"kind": "attackDice", "src": "Potion of Strength", "n": 2}]}}})
     page.wait_for_function(f"{looks} === '[\"m:wm1 sleep\",\"m:wm1 tempest\",\"h:barbarian rockSkin\",\"h:dwarf courage\"]'")
-    running = page.evaluate("b3d.stats().effects")
-    # The stone bursts off the Barbarian when the spell breaks.
-    page.evaluate("""() => { window.most = 0;
-        setInterval(() => { window.most = Math.max(window.most, b3d.stats().effects); }, 10); }""")
+    # The stone bursts off the Barbarian when the spell breaks. Counted, not caught while it plays: one slow frame of
+    # software rendering can start and finish it (issue #166).
+    made = page.evaluate("b3d.stats().effectsMade")
     mcp_merge(live_server.mcp_url, {"monsters": {"wm1": {"skipRound": 0, "effects": []}},
                                     "heroes": {"barbarian": {"effects": []}, "dwarf": {"effects": []}}})
-    page.wait_for_function(f"{looks} === '[]' && window.most > {running}")
+    page.wait_for_function(f"{looks} === '[]' && b3d.stats().effectsMade > {made}")
 
 
 def test_a_heros_lasting_spell_waits_for_its_animation(page, live_server):
