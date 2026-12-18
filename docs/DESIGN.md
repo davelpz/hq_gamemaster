@@ -469,6 +469,10 @@ mockups approved on 18 Dec (linked from the issue).
   `turn.jumps` offer Jump; a monster in `turn.near` opens the attack sheet on it. Drag pans, pinch or the buttons
   zoom (`ZOOMS`, squares across), and the walking hero is followed near the edge. Off turn (the menu's "Map of the
   dungeon") it is a map to look at. main.js owns the walking and the panning; map.js only draws.
+- **Giving a card.** On my hero's own turn the full-size card of a weapon or an unused item has "Give to another
+  hero": the heroes in `turn.giveTo` (each other living hero still on the board, the ones
+  `hqgm.rules.items.give_item` takes) show as portraits, and a tap sends `give_item`. The end of a quest and the
+  shop between quests stay on the big screen (Dave: one person does those for the table).
 - **Later** (the issue's plan): keeping the screen awake if it proves a problem at the table (a silent looping
   video, or HTTPS).
 

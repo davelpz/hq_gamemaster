@@ -363,3 +363,12 @@ def test_quest_10_offers_the_door_to_go_through_and_the_mine_gold():
     assert t["throughDoor"] == "H:4:14" and t["takeGold"] is False and t["dropGold"] is False
     s["mine"] = {"room": "O", "gold": 5000}
     assert op.turn_options(s)["takeGold"] is True
+
+
+def test_the_turn_says_who_the_hero_may_hand_things_to():
+    """giveTo: every other living hero still on the board, the ones give_item takes (the phone's Give button)."""
+    s = turn_of("barbarian")
+    s["heroes"]["elf"]["alive"] = False
+    s["heroes"]["wizard"]["escaped"] = True
+    t = op.turn_options(s)
+    assert t is not None and t["giveTo"] == ["dwarf"]

@@ -163,14 +163,23 @@ function heroScreen(hid, mine, notice) {
 }
 
 // The full-size card, over everything. ``list``: the cards it pages through; ``i``: the one shown.
-function cardView(list, i, owner) {
+// ``give``: on the owner's own turn, a weapon or an unused item can be handed over (S.options.turn.giveTo, the heroes
+// hqgm.rules.items.give_item takes): {to: [hero ids], open: the heroes are showing, busy, msg}, or null.
+function giveBlock(c, give) {
+  if (!give || !give.to.length || !(c.cap === "Weapon" || c.cap === "Item")) return "";
+  if (!give.open) return `<button type="button" class="btn stone givebtn" data-act="giveopen" ${give.busy ? "disabled" : ""}>${icon("swap", 20)}Give to another hero</button>`;
+  return `<div class="give"><b>Give the ${esc(c.name)} to</b><div class="givewho">${give.to.map(id =>
+    `<button type="button" class="givehero" data-act="giveto" data-hero="${esc(id)}" ${give.busy ? "disabled" : ""}>${medal(heroArt(id), 58)}<span>${esc(HERO_META[id] ? HERO_META[id].label : id)}</span></button>`).join("")}</div>
+    ${give.msg ? `<div class="sheetmsg">${esc(give.msg)}</div>` : ""}</div>`;
+}
+function cardView(list, i, owner, give = null) {
   const c = list[i];
   if (!c) return "";
   const thumbs = list.length > 1 ? `<div class="thumbs">${list.map((x, k) => `<button type="button" class="thumb${k === i ? " on" : ""}" data-act="cardto" data-i="${k}" aria-label="${esc(x.name)}">${cardImg(x)}</button>`).join("")}</div>` : "";
   return `<div class="cvhead">${owner ? medal(heroArt(owner), 40) : ""}<span class="cvwho">${esc(owner ? `${theHero(owner, true)} carries` : "")}</span>
       <button type="button" class="iconbtn" data-act="cardclose" aria-label="Close">${icon("close", 20)}</button></div>
     <div class="cvcard">${cardImg(c, "big")}${c.stamp ? `<span class="stamp">${esc(c.stamp)}</span>` : ""}</div>
-    ${thumbs}`;
+    ${giveBlock(c, give)}${thumbs}`;
 }
 
 // The menu: change hero, sound.

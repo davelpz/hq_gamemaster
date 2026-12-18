@@ -33,7 +33,8 @@ Shape (``None`` parts are left out by the board)::
          "attacks": {mid: [{"weapon": name | "fists", "how": "melee" | "shoot" | "throw" | "fists",
                             "dice": Attack dice it rolls}]},
          "canCast": bool, "searchTreasure": bool,
-         "freeVines": [hero ids], "pickUp": [furniture ids]},
+         "freeVines": [hero ids], "pickUp": [furniture ids],
+         "giveTo": [hero ids this hero may hand an item or a weapon to]},
      "dying": [{"hero": hid, "choices": [{"label", "action", "args"}]}]}   # see death_saves
 
 What it does not own: whether an action is legal (the intents), and how anything is drawn (web/js/board.js).
@@ -345,6 +346,9 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
     mine = state.get("mine")
     out["takeGold"] = bool(mine and reg(h["x"], h["y"]) == mine.get("room") and not h.get("mineGold"))
     out["dropGold"] = bool(h.get("mineGold"))
+    # Who this hero may hand an item or a weapon to now (hqgm.rules.items.give_item: another living hero; it does not
+    # use the action). A hero who has left by the stairs is not offered: they are off the board.
+    out["giveTo"] = [vid for vid, v in state["heroes"].items() if vid != hid and v.get("alive") and not v.get("escaped")]
     return out
 
 
