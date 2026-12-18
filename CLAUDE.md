@@ -22,6 +22,7 @@ py -3.12 -m venv .venv          # Windows (any 3.11+, e.g. py -3.11); python3 -m
 .venv\Scripts\python -m hqgm --open        # board at http://127.0.0.1:8765/  MCP at /mcp
 .venv\Scripts\python -m pytest -m "not ui"  # the quick run (seconds): everything but the browser tests
 .venv\Scripts\python -m pytest             # everything, with the browser tests (minutes; Playwright)
+.venv\Scripts\python -m pytest tests\ui\test_spell_fx.py   # one topic of browser tests
 .venv\Scripts\ruff check hqgm tests scripts  # lint (config in pyproject.toml)
 .venv\Scripts\mypy                           # type check the whole package (pyproject.toml)
 npm ci; .venv\Scripts\python scripts\check_js.py   # ESLint + TypeScript checker on web/js (needs Node.js)
@@ -89,6 +90,10 @@ code. `hqgm/version.py` builds that label.
   Compare card names with `cards.norm` (curly or straight apostrophes).
 - Tests are named by topic (`test_spells.py`, `test_search.py`), not by milestone. Shared helpers for the
   rules tests are in `tests/rigs.py`; the `rig` fixture (scripted dice) is in `tests/conftest.py`.
+- The browser tests are in `tests/ui/` (issue #160), one file per topic: `test_gameplay.py`, `test_3d_board.py`,
+  `test_spell_fx.py`, `test_screens.py`, `test_voice_and_audio.py`. `tests/ui/conftest.py` has the `page` fixture and
+  marks every test there `ui`; their shared helpers are in `tests/ui/ui_helpers.py`. To wait on the board's module
+  state use `wait_until` there: `page.wait_for_function` takes a promise for true and does not wait (issue #163).
 - Never send `notes`, deck `remaining` or (from M3) the quest map to a browser. Add a test for every new path.
 - The board computes no rules. What it highlights and enables comes from `S.options` (`hqgm/rules/options.py`,
   built from game/state alone and added on the way to the browser). A new action or card that the board
@@ -141,5 +146,5 @@ The floor and wall textures are seamless square pictures in `web/models/textures
 
 Tests green (the full suite, browser tests included; CI green on the PR), `ruff check` and `mypy` clean,
 smoke test passes, the board still plays a full hero turn and a Zargon turn in both views (2D and 3D;
-`tests/test_ui_smoke.py` covers both), docs updated
+`tests/ui/` covers both), docs updated
 (MILESTONES.md status line, DESIGN.md if the design changed, ZARGON_PROJECT_INSTRUCTIONS.md if tools changed).

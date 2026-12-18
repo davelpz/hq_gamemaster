@@ -1,9 +1,11 @@
 """Shared test helpers for the rules tests: Quest 1, scripted dice, a hero's or Zargon's turn with given
-monsters. The ``rig`` fixture that installs scripted dice is in conftest.py."""
+monsters. The ``rig`` fixture that installs scripted dice is in conftest.py. Also ``free_port`` for the servers the tests
+start (here, not in conftest.py: tests/ui/ has a conftest.py too, so ``from conftest import`` may find the wrong one)."""
 
 from __future__ import annotations
 
 import json
+import socket
 from pathlib import Path
 
 from hqgm.rules.intents import new_game
@@ -66,3 +68,10 @@ def ranged_state(hero: str, hx: int, hy: int, *monsters, weapons=None) -> dict:
     if weapons is not None:
         s["heroes"][hero]["weapons"] = weapons
     return s
+
+
+def free_port() -> int:
+    """A TCP port nobody listens on now, for a test server."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]

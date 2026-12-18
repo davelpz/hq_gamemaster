@@ -1,5 +1,5 @@
 # CI (issue #75): lint, type check and the quick tests on every pull request and every push to main.
-# Most browser tests (pytest marker "ui", tests/test_ui_smoke.py) are left out: they need Playwright's Chromium
+# Most browser tests (pytest marker "ui", tests/ui/) are left out: they need Playwright's Chromium
 # with a WebGL fallback and take minutes, so they run locally before a merge (CLAUDE.md, Definition of done).
 # The board's JavaScript is checked here (issue #123): ESLint and the TypeScript checker (scripts/check_js.py),
 # and the few 2D browser tests marked "smoke" play a hero turn and a Zargon turn in headless Chromium.
