@@ -70,21 +70,28 @@ def test_a_phone_joins_as_the_dwarf_and_defends_while_the_big_screen_follows(pag
     ph.locator('[data-act="cardclose"]').tap()
     expect(ph.locator("#cardview")).to_be_hidden()
 
-    # An orc attacks the Dwarf: the phone flashes red and shows the attacker, its skulls and the Defend button,
-    # which wakes a moment later (the big screen plays the blow first).
+    # An orc attacks the Dwarf: the phone flashes red, the Orc's two skulls drop in, and the Dwarf's two Defend dice
+    # wait on the tray; they wake a moment later (the big screen plays the blow first).
     previous = dice.set_rng(AllSkulls())
     try:
         attack(live_server, page, "dwarf", hits=2)
-        expect(ph.locator(".screen.defend h1")).to_have_text("The Orc attacks you")
+        expect(ph.locator(".defend .foe .who b")).to_have_text("The Orc attacks you")
         expect(ph.locator("#flash")).to_have_class("on attack")
-        expect(ph.locator(".screen.defend .dice .die")).to_have_count(2)
-        button = ph.locator('[data-act="defend"]')
-        expect(button).to_contain_text("Roll 2 Defend dice")
-        expect(button).to_be_enabled()
-        button.tap()
-        # The result: no shields (every die a skull), 2 Body lost, hearts cracked.
-        expect(ph.locator(".screen.result h1")).to_have_text("You lose 2 Body")
-        expect(ph.locator(".outcome .heart.lost")).to_have_count(2)
+        expect(ph.locator(".foedice .die")).to_have_count(2)
+        expect(ph.locator(".tray .d3")).to_have_count(2)
+        expect(ph.locator(".trayhint")).to_contain_text("Hold your 2 Defend dice")
+        # Hold the dice, then flick them up the tray: the defense goes to the server as they leave the hand.
+        box = ph.locator(".tray").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.7
+        ph.mouse.move(x, y)
+        ph.mouse.down()
+        for i in range(1, 5):
+            ph.mouse.move(x + i * 5, y - i * 40)
+        ph.mouse.up()
+        # The dice land on the server's roll (every die a skull, so no shield), then both skulls strike: 2 Body.
+        expect(ph.locator(".tray .d3.landed.skull")).to_have_count(2)
+        expect(ph.locator(".tray .pop.on")).to_contain_text("-2")
+        expect(ph.locator(".defend .me .heart.lost")).to_have_count(2)
     finally:
         dice.set_rng(previous)
     # The big screen follows: the defense happened on the server, the attack is gone.
@@ -93,13 +100,35 @@ def test_a_phone_joins_as_the_dwarf_and_defends_while_the_big_screen_follows(pag
     expect(ph.locator(".pips .body")).to_have_text("5")
     expect(ph.locator(".feed")).to_contain_text("loses 2 Body")
 
-    # A reload goes straight back to the hero (remembered on the phone), and does not replay the old result.
+    # A reload goes straight back to the hero (remembered on the phone), and does not replay the old defense.
     ph.reload()
     expect(ph.locator(".screen.hero")).to_be_visible()
-    expect(ph.locator(".screen.result")).to_have_count(0)
+    expect(ph.locator(".screen.defend")).to_have_count(0)
     expect(ph.locator("#tapsound")).to_be_visible()          # a reload needs a tap before the phone can sound
     # The phone loaded no 3D: no three.js, no models.
     assert not [u for u in seen if u.endswith(".glb") or "/vendor/three/" in u or "/board3d/" in u], seen
+    assert not errors, errors
+
+
+def test_a_defense_rolled_on_the_big_screen_is_thrown_on_the_phone_too(page, live_server):
+    """The mouse defends for the Dwarf on the big screen: the phone's dice throw themselves onto that roll, with the
+    Roll button (the way to throw without a flick) gone, and the outcome plays."""
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    expect(ph.locator(".hhead .name")).to_have_text("Dwarf")
+    previous = dice.set_rng(AllSkulls())
+    try:
+        attack(live_server, page, "dwarf", hits=1)
+        expect(ph.locator(".rollbtn")).to_be_enabled()
+        page.evaluate("import('/js/board/core.js').then(m => m.act('defend', {pid: 'p9'}))")
+        expect(ph.locator(".tray .d3.landed.skull")).to_have_count(2)
+        expect(ph.locator(".rollbtn")).to_be_hidden()
+        expect(ph.locator(".tray .pop.on")).to_contain_text("-1")
+    finally:
+        dice.set_rng(previous)
+    # Back to the hero by the Back button (it also goes back by itself after a few seconds).
+    ph.locator('[data-act="back"]').tap()
+    expect(ph.locator(".pips .body")).to_have_text("6")
     assert not errors, errors
 
 

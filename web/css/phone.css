@@ -204,7 +204,7 @@ h1 { margin: 0; font-family: var(--f-display); font-weight: 800; }
 #flash.attack { box-shadow: inset 0 0 0 14px rgba(224,74,74,.95), inset 0 0 120px rgba(224,74,74,.55); }
 #flash.turn { box-shadow: inset 0 0 0 12px rgba(240,207,120,.95), inset 0 0 120px rgba(240,207,120,.45); }
 @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
-.pill { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30; min-height: 44px;
+.pill { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 30; min-height: 44px;
   padding: 0 18px; border-radius: 22px; font-weight: 800; color: #2a1d06; background: linear-gradient(180deg, #f0cf78, #c8962f); border: 1px solid #f6dc95;
   box-shadow: 0 8px 20px rgba(0,0,0,.5); }
 .err { position: fixed; left: 16px; right: 16px; top: max(16px, env(safe-area-inset-top)); z-index: 30; padding: 12px 14px; border-radius: 12px;
@@ -229,3 +229,62 @@ body.offline .conn { display: block; }
   .join .btn.big { width: 420px; align-self: center; }
   .result, .join { max-width: 900px; }
 }
+
+/* ---- thrown dice (dice3d.js): CSS 3D cubes on a tray, moved by its physics step ---- */
+.tray { position: relative; overflow: hidden; perspective: 900px; touch-action: none; user-select: none; -webkit-user-select: none;
+  border-radius: 22px; border: 1px solid #5b4a2c;
+  background: radial-gradient(120% 80% at 50% 45%, rgba(84,44,30,.55), rgba(0,0,0,0) 70%),
+    linear-gradient(180deg, rgba(25,12,12,.55), rgba(10,6,8,.75)), url(../models/textures/room_floor.jpg) center/220px;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.6), inset 0 18px 40px rgba(0,0,0,.6), inset 0 -10px 30px rgba(0,0,0,.5); }
+.d3 { --s: 74px; position: absolute; left: 0; top: 0; width: var(--s); height: var(--s); transform-style: preserve-3d; pointer-events: none; will-change: transform; }
+.d3lift { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
+.d3cube { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
+/* Each face a hair larger than the cube (inset -0.5px), so neighbours overlap at the edges and no dark gap shows
+   between them; no dark border on the faces either, which drew a line along a face seen edge-on. */
+.d3f, .d3core { position: absolute; backface-visibility: hidden; }
+.d3f { inset: -0.5px; border-radius: 16%; display: grid; place-items: center; background: radial-gradient(120% 120% at 30% 25%, #fffdf6, #efe5cf 55%, #d6c8aa);
+  box-shadow: inset 0 -3px 7px rgba(150,120,80,.16), inset 0 3px 5px rgba(255,255,255,.65); }
+.d3f.back, .d3f.bottom { background: radial-gradient(120% 120% at 30% 25%, #efe6d2, #d9ccb0 60%, #bfae8c); }
+.d3f.left, .d3f.right { background: radial-gradient(120% 120% at 30% 25%, #f7efdd, #e2d6bb 60%, #c8b897); }
+.d3core { inset: 6%; background: #d9ccae; }   /* 88% of the die each way, at 44% from its middle: inside the rounded corners */
+.d3shadow { position: absolute; left: 8%; top: 14%; width: 84%; height: 84%; border-radius: 30%; background: radial-gradient(closest-side, rgba(0,0,0,.75), rgba(0,0,0,0));
+  filter: blur(3px); will-change: transform, opacity; }
+/* After landing (the die is still then, so a filter flattening its 3D changes nothing): a shield that blocks glows
+   gold, a skull that strikes glows red, a die that does nothing fades. */
+.d3 .d3lift { transition: filter .3s; }
+.d3.glow-shield .d3lift { filter: drop-shadow(0 0 4px #f0cf78) drop-shadow(0 0 16px rgba(240,207,120,.9)); }
+.d3.glow-skull .d3lift { filter: drop-shadow(0 0 4px #ff6a5a) drop-shadow(0 0 16px rgba(224,74,74,.9)); }
+.d3.dim { opacity: .4; transition: opacity .4s; }
+
+/* ---- the Defend screen while an attack plays out (defend.js): the monster and its skulls, the tray, the hero ---- */
+.defend.live { height: 100vh; height: 100dvh; gap: 10px; }
+.defend .foe, .defend .me { display: flex; align-items: center; gap: 10px; }
+.defend .foe .who, .defend .me .who { flex-grow: 1; min-width: 0; }
+.defend .foe .who b { display: block; font-family: var(--f-display); font-weight: 800; font-size: 19px; line-height: 1.15; }
+.defend .foe .who small { color: #f0c4c0; font-size: 14px; }
+.defend .me .who b { display: block; font-family: var(--f-display); font-weight: 800; font-size: 18px; }
+.defend .foe { flex-wrap: wrap; row-gap: 8px; }
+.foedice { display: flex; gap: 6px; flex-wrap: wrap; flex-basis: 100%; padding-left: 62px; min-height: 38px; }
+.foedice .die { --sz: 38px; border-radius: 8px; transition: transform .35s, opacity .35s, filter .35s, box-shadow .35s; }
+.foedice .die.in { animation: dropin .45s cubic-bezier(.2,1.6,.4,1) both; }
+.foedice .die.broken { animation: none; transform: scale(.55) rotate(-18deg); opacity: .25; filter: grayscale(1); }
+.foedice .die.strike { box-shadow: 0 0 0 3px #ff6a5a, 0 0 18px rgba(255,90,80,.9); }
+@keyframes dropin { from { transform: translateY(-40px) scale(1.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.defend .tray { flex: 1 1 auto; min-height: 260px; }
+.tray.shake { animation: trayshake .35s; }
+@keyframes trayshake { 20% { transform: translate(-6px, 2px); } 40% { transform: translate(5px, -3px); } 60% { transform: translate(-4px, 1px); } 80% { transform: translate(3px, 0); } }
+.trayhint { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-size: 16px; font-weight: 700; color: #f0c4c0;
+  text-shadow: 0 1px 3px #000; pointer-events: none; transition: opacity .3s; }
+.tray .pop { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%) scale(.4); opacity: 0; pointer-events: none; text-align: center; white-space: nowrap;
+  font-family: var(--f-display); font-weight: 800; transition: transform .45s cubic-bezier(.2,1.6,.4,1), opacity .3s; z-index: 5; }
+.tray .pop.on { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+.tray .pop .big { font-size: 60px; line-height: 1; text-shadow: 0 4px 0 rgba(0,0,0,.5), 0 0 30px currentColor; }
+.tray .pop .small { font-size: 16px; color: #f2ebdb; margin-top: 8px; letter-spacing: .06em; white-space: normal; }
+.tray .pop.hurt .big { color: #ff6a5a; } .tray .pop.safe .big { color: #f0cf78; }
+.defend .me .heart.lost { animation: heartcrack .5s; }
+@keyframes heartcrack { 30% { transform: scale(1.5); } }
+.defend .rollbtn, .defend .backbtn { min-height: 48px; font-size: 16px; padding: 0 18px; border-radius: 13px; flex: none; }
+#fly { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
+#fly .tok { position: absolute; left: 0; top: 0; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; }
+#fly .tok.shield { background: radial-gradient(circle, #fff7dc, #f0cf78); box-shadow: 0 0 18px rgba(240,207,120,.9); }
+#fly .tok.skull { background: radial-gradient(circle, #ffd2cc, #e04a4a); box-shadow: 0 0 18px rgba(224,74,74,.9); }
