@@ -660,7 +660,7 @@ recorded by running the original board.js code in Node on every square of Quest 
 | `rules/traps.py` (M7) | traps on the map: springing on a step, jump and disarm intents, one fewer die in a pit. `spring_square` is what a trap does to any figure (heroes and Sir Ragnar share it); `spring` adds the hero's turn rules. `game/state.traps` holds only the traps the heroes know (found or sprung), `trapsGone` the spent squares; hidden traps stay in the quest |
 | `rules/effects.py` (M6, done) | the effects list, break rolls, start-of-turn effects, damage and healing helpers |
 | `rules/items.py` (M6, done) | potions, usable artifacts, giving an item. One handler per card in `ITEMS` (`@item`); passive cards are marked in cards.json |
-| `rules/spells.py` (M6, done) | all 12 hero spells and 16 Dread spells, one handler per card in `HERO_SPELLS` / `DREAD_SPELLS` (Summon Specters, and Escape without `escapeTo`, return needs_ruling) |
+| `rules/spells.py` (M6, done) | all 12 hero spells and 16 Dread spells, one handler per card in `HERO_SPELLS` / `DREAD_SPELLS` (Summon Specters, and Escape without `escapeTo`, return needs_ruling). A card not in the campaign's game sets is refused first (`in_play_check`, issue #155: the 2023 and 2024 printings belong to no set yet); every caller with a store passes `sets.enabled(campaign)`, and None (the rules tests) checks nothing |
 
 Migration of the browser (done in M4): board.js keeps rendering, but its mutating functions (`moveHero`,
 `openDoor`, `attack`, `defend`, `request`, `endTurn`, `rollMove`, `undoMove`, `adjustBody`) are now `act`

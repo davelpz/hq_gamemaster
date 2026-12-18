@@ -303,7 +303,7 @@ def plays_alone(state: GameState) -> bool:
 # ----- acting -----
 
 def zargon_turn(state: GameState, quest: Quest, actions: list[dict[str, Any]],
-                narration: str, fx: dict[str, Any]) -> dict[str, Any]:
+                narration: str, fx: dict[str, Any], set_ids: list[str] | None = None) -> dict[str, Any]:
     """Run Zargon's whole turn. ``actions`` = [{"monster", "to"?: [x, y], "attack"?: hero}], in order.
 
     Monsters not listed stay put and do not attack. Raises Illegal (naming the action) on the first
@@ -313,7 +313,7 @@ def zargon_turn(state: GameState, quest: Quest, actions: list[dict[str, Any]],
     _check_turn(state)
     if not isinstance(actions, list):
         raise Illegal('actions must be a list like [{"monster": "or2", "to": [8, 9], "attack": "elf"}].')
-    turn = begin_turn(state, quest, fx)
+    turn = begin_turn(state, quest, fx, set_ids)
     for a in actions:
         turn.act(a)
     return turn.finish(narration)
@@ -327,12 +327,13 @@ def _check_turn(state: GameState) -> None:
         raise Illegal("Zargon's turn is already done this round.")
 
 
-def begin_turn(state: GameState, quest: Quest, fx: dict[str, Any]) -> TurnInPlay:
+def begin_turn(state: GameState, quest: Quest, fx: dict[str, Any], set_ids: list[str] | None = None) -> TurnInPlay:
     """Start Zargon's turn: the sleeping monsters try to wake before anything moves (M6 effects). Then call
-    ``act`` once per monster that does something, and ``finish``. Raises Illegal when it is not his turn."""
+    ``act`` once per monster that does something, and ``finish``. Raises Illegal when it is not his turn.
+    ``set_ids``: the campaign's game sets, for the spells cast in the turn (issue #155)."""
     _check_turn(state)
     asleep = {mid for mid, m in (state.get("monsters") or {}).items() if not fx_.monster_wakes(state, m)}
-    return TurnInPlay(state, quest, fx, blocked_squares(state, quest), asleep)
+    return TurnInPlay(state, quest, fx, blocked_squares(state, quest), asleep, set_ids=set_ids)
 
 
 @dataclass
@@ -349,6 +350,7 @@ class TurnInPlay:
     pending: list[dict[str, Any]] = field(default_factory=list)   # defenses the heroes roll
     results: list[dict[str, Any]] = field(default_factory=list)   # the summary for Claude
     last_roll: list[str] | None = None
+    set_ids: list[str] | None = None                              # the campaign's game sets (issue #155)
 
     def can_act(self, mid: str) -> bool:
         """May this monster do anything this turn (awake, not missing the turn, not still a statue)? The same
@@ -411,7 +413,7 @@ class TurnInPlay:
             raise Illegal(f'{where}: "cast" must be like {{"spell": "Fear", "target": "elf"}}.')
         out = cast_dread_spell(self.state, self.quest, mid, spell["spell"], spell.get("target"), self.fx,
                                direction=spell.get("direction"), adjacent_casters=int(spell.get("adjacent_casters") or 0),
-                               item=spell.get("item"), in_turn=True)
+                               item=spell.get("item"), in_turn=True, set_ids=self.set_ids)
         if out.get("needs_ruling"):
             raise Illegal(f"{where}: {out['needs_ruling']}")
         if out.get("questMonsters") is not None:

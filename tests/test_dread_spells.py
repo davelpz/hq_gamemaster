@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from rigs import FX, QUEST, orc, zturn
+from rigs import FX, QUEST, orc, turn_of, zturn
 
 from hqgm.actions import apply_action
 from hqgm.rules import Illegal, effects
 from hqgm.rules import zargon as rz
 from hqgm.rules.reveal import add_monster
-from hqgm.rules.spells import cast_dread_spell
+from hqgm.rules.spells import cast_dread_spell, cast_hero_spell
 
 
 def test_dread_fear_sleep_and_turn_start_breaks(rig):
@@ -307,3 +307,33 @@ def test_cloud_of_dread_sends_its_room_and_who_it_held(rig):
     assert ev["area"] == out["area"] and all(h["dmg"] == 0 and h["d"]["k"] == "h" for h in ev["hits"])
     assert {h["d"]["id"]: h["took"] for h in ev["hits"]} == {v["hero"]: not v["brokenAtOnce"] for v in out["victims"]}
     assert len(ev["hits"]) == 4
+
+
+def test_spells_from_sets_the_campaign_does_not_play_are_refused(rig):
+    """Issue #155: Dreadlights (2023), Creeping Grasp and Channel Dread (2024) belong to no set yet, so a base-game
+    campaign refuses them, by cast_spell and in a turn, and says which spells are in play. A 2021 spell is cast as
+    before. A hero spell is checked the same way."""
+    base = ["base"]
+    for spell in ("Dreadlights", "Creeping Grasp", "Channel Dread"):
+        s = zturn(orc("or9", 4, 17))
+        with pytest.raises(Illegal, match=f"{spell} .a 20\\d\\d card. is not in the game sets") as e:
+            cast_dread_spell(s, QUEST, "or9", spell, "wizard", FX, set_ids=base)
+        assert "Fear" in str(e.value) and "Dreadlights" not in str(e.value).split("in play:")[1]
+        assert s["monsters"]["or9"].get("castRound") is None      # nothing happened
+    s = zturn(orc("or9", 4, 17))
+    with pytest.raises(Illegal, match="not in the game sets"):
+        rz.zargon_turn(s, QUEST, [{"monster": "or9", "cast": {"spell": "Dreadlights", "target": "wizard"}}], "", FX,
+                       set_ids=base)
+    rig(reds=(1,))
+    s = zturn(orc("or9", 4, 17))
+    cast_dread_spell(s, QUEST, "or9", "Fear", "wizard", FX, set_ids=base)
+    assert effects.has(s["heroes"]["wizard"], "fear")
+    # A quest monster's own spell list is no way round it.
+    s = zturn(dict(orc("or9", 4, 17), spells={"Dreadlights": 1}))
+    with pytest.raises(Illegal, match="not in the game sets"):
+        cast_dread_spell(s, QUEST, "or9", "Dreadlights", "wizard", FX, set_ids=base)
+    # The hero side: no 2021 hero knows a spell from another set today, so play a campaign without the base set.
+    s = turn_of("wizard", orc("or9", 4, 17))
+    with pytest.raises(Illegal, match="Courage .a 2021 card. is not in the game sets"):
+        cast_hero_spell(s, QUEST, "wizard", "Courage", "barbarian", FX, set_ids=["another"])
+    cast_hero_spell(s, QUEST, "wizard", "Courage", "barbarian", FX, set_ids=base)

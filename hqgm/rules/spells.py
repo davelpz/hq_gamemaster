@@ -35,7 +35,7 @@ Dave's rulings (23 Nov 2026):
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from itertools import takewhile
 from typing import Any
@@ -53,6 +53,25 @@ from .schema import GameState, Hero, Monster, Quest
 from .turns import end_turn, finish_action
 
 DIRECTIONS = {"N": (0, -1), "S": (0, 1), "E": (1, 0), "W": (-1, 0), "NE": (1, -1), "NW": (-1, -1), "SE": (1, 1), "SW": (-1, 1)}
+
+
+def in_play_check(spell: str, deck: str, set_ids: Iterable[str] | None) -> None:
+    """Refuse a spell whose card is not in the game sets being played (issue #155): ``set_ids`` is the campaign's
+    (hqgm.sets.enabled). Every caller with a store passes it (Claude's tools, the board's actions, Zargon's turn by
+    Claude or by the table). None checks nothing: the rules tests cast the expansion spells that way, to keep their
+    effects tested for when an expansion brings them. The expansion printings already in cards.json (Dreadlights
+    2023, Creeping Grasp and Channel Dread 2024) belong to no set yet, so a campaign refuses them for now; the deck
+    and the board's card pictures leave them out the same way. A name that is no card is left to the caller."""
+    card = cards.find(spell, deck)
+    if set_ids is None or card is None:
+        return
+    ids = list(set_ids)
+    if cards.in_play(card, ids):
+        return
+    have = [c["name"] for c in cards.all_cards().get(deck, []) if cards.in_play(c, ids)]
+    kind = "Dread spells" if deck == "dreadSpells" else "Spells"
+    raise Illegal(f"{card['name']} (a {card.get('year')} card) is not in the game sets this campaign plays. "
+                  f"{kind} in play: {', '.join(dict.fromkeys(have))}.")
 
 
 def school_of(spell: str) -> str | None:
@@ -248,10 +267,12 @@ def hero_spell(*names: str) -> Callable[[HeroHandler], HeroHandler]:
 
 
 def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, target: str | None,
-                    fx: dict[str, Any], *, door: str | None = None, at_death: bool = False) -> dict[str, Any]:
+                    fx: dict[str, Any], *, door: str | None = None, at_death: bool = False,
+                    set_ids: Iterable[str] | None = None) -> dict[str, Any]:
     """Cast ``spell`` by hero ``caster`` on ``target`` (a hero id, a monster id, or None for Genie's door).
 
-    ``fx`` = {"id", "ts"}; the reveal id is "r" + the number in fx["id"]. Returns what happened.
+    ``fx`` = {"id", "ts"}; the reveal id is "r" + the number in fx["id"]. Returns what happened. ``set_ids``: the
+    campaign's game sets (:func:`in_play_check`; None checks nothing).
 
     The checks come first, each in its own function (issue #128): may this hero cast this spell at all
     (:func:`_may_know`), has it been cast this quest (:func:`_once_per_quest`), and may it be cast now
@@ -260,6 +281,7 @@ def cast_hero_spell(state: GameState, quest: Quest, caster: str, spell: str, tar
     h = state["heroes"].get(caster)
     if h is None:
         raise Illegal(f"No hero {caster!r}.")
+    in_play_check(spell, "spells", set_ids)
     _may_know(state, h, caster, spell)
     ring_second = _once_per_quest(state, h, caster, spell)
     if at_death:
@@ -519,19 +541,24 @@ def dread_spell(*names: str) -> Callable[[DreadHandler], DreadHandler]:
 
 def cast_dread_spell(state: GameState, quest: Quest, caster: str, spell: str, target: str | None,
                      fx: dict[str, Any], *, direction: str | None = None, adjacent_casters: int = 0,
-                     item: str | None = None, in_turn: bool = False) -> dict[str, Any]:
+                     item: str | None = None, in_turn: bool = False,
+                     set_ids: Iterable[str] | None = None) -> dict[str, Any]:
     """Cast a Dread spell by monster ``caster``. ``target`` is a hero id for targeted spells.
 
     ``item`` picks what Rust destroys ("sword" or "helmet"; by default the sword if the hero has one).
     ``in_turn`` is set by zargon_turn (move, then cast): the turn checks there are already done.
     Escape changes the quest map too: the result then holds ``questMonsters`` for the caller to store.
+    ``set_ids``: the campaign's game sets; a spell from another set is refused (issue #155, :func:`in_play_check`),
+    a quest monster's own spell list included.
     """
     m = (state.get("monsters") or {}).get(caster)
     if not m:
         raise Illegal(f"No monster {caster!r} on the board casts spells here.")
     card = cards.find(spell, "dreadSpells")
     if not card:
-        raise Illegal(f"{spell!r} is not a Dread spell. Dread spells: {', '.join(cards.names('dreadSpells'))}.")
+        listed = [c["name"] for c in cards.all_cards()["dreadSpells"] if set_ids is None or cards.in_play(c, set_ids)]
+        raise Illegal(f"{spell!r} is not a Dread spell. Dread spells: {', '.join(dict.fromkeys(listed))}.")
+    in_play_check(spell, "dreadSpells", set_ids)
     if not in_turn and (state.get("phase") != "zargon" or state.get("zargonDone")):
         raise Illegal("Dread spells are cast on Zargon's turn, before zargon_turn ends it.")
     if fx_.has(m, "sleep") or m.get("skipRound") == state.get("round"):
