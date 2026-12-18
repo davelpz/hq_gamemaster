@@ -155,7 +155,7 @@ def test_only_the_spirit_blade_harms_him_but_the_rod_of_telekinesis_holds_him(ri
 def test_the_board_offers_only_the_weapon_that_can_harm_him():
     s = turn_of("barbarian", witch_lord(3, 15))
     s["heroes"]["barbarian"].update(x=3, y=14, weapons=["Broadsword", "Spirit Blade"])
-    assert turn_options(s)["attacks"]["wl"] == [{"weapon": "Spirit Blade", "how": "melee"}]
+    assert turn_options(s)["attacks"]["wl"] == [{"weapon": "Spirit Blade", "how": "melee", "dice": 3}]
     s["heroes"]["barbarian"]["weapons"] = ["Broadsword"]
     assert "wl" not in turn_options(s)["attacks"]
 

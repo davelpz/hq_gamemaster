@@ -1,6 +1,7 @@
 """Browser tests of the phone controller (issue #106, step 1): a phone joins as a hero, shows that hero, defends from
 the phone when a monster attacks, and the big screen (the ``page`` fixture's board) follows on the same server. Step 4:
-the big screen marks the heroes played from a phone and opens the join panel.
+the big screen marks the heroes played from a phone and opens the join panel. Step 2: the hero's turn from the phone
+(roll to move, attack with thrown dice, the Potion of Battle, search, ask Zargon, end the turn).
 
 The phone is a second browser context in the same browser: a phone-sized window with touch, as Playwright's mobile
 emulation gives it. The server side (the page is served, loads no 3D, every figure has a portrait) is
@@ -18,6 +19,19 @@ sync_api = pytest.importorskip("playwright.sync_api")
 from ui_helpers import ACTION_TIMEOUT, AllSkulls, end_turn_and_expect, mcp_merge  # noqa: E402
 
 PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "has_touch": True, "is_mobile": True}
+_OPEN: list = []                # the phone contexts a test opened, closed after it (close_phones)
+
+
+@pytest.fixture(autouse=True)
+def close_phones():
+    """Close every phone a test opened. Left open, the earlier tests' phones kept running (and animating) in the same
+    browser, and now and then a later test's dice never landed."""
+    yield
+    while _OPEN:
+        try:
+            _OPEN.pop().close()
+        except Exception:      # already gone with the browser
+            pass
 
 
 def open_phone(page, live_server, heroes=None, **ctx):
@@ -25,6 +39,7 @@ def open_phone(page, live_server, heroes=None, **ctx):
     (remembered on the phone, as after a reload), else it opens on the join screen. ``ctx``: another device than a
     phone (a tablet). Returns (phone page, the URLs it asked for, its script errors)."""
     c = page.context.browser.new_context(**(ctx or PHONE))
+    _OPEN.append(c)
     if heroes:
         c.add_init_script(f"localStorage.setItem('hq.phone.heroes', JSON.stringify({heroes!r}))")
     ph = c.new_page()
@@ -139,7 +154,7 @@ def test_a_phone_only_offers_its_own_heroes_defense(page, live_server):
     expect(ph.locator(".hhead .name")).to_have_text("Elf")
     attack(live_server, page, "dwarf")
     expect(ph.locator(".banner")).to_contain_text("Zargon's turn")
-    expect(ph.locator('[data-act="defend"]')).to_have_count(0)
+    expect(ph.locator(".screen.defend")).to_have_count(0)
     expect(ph.locator("#flash")).not_to_have_class("on attack")
     assert not errors, errors
 
@@ -155,10 +170,10 @@ def test_one_phone_plays_two_heroes_and_is_called_when_one_of_them_starts(page, 
     ph.locator('.tab[data-hero="elf"]').tap()
     expect(ph.locator(".hhead .name")).to_have_text("Elf")
     expect(ph.locator(".orn", has_text="Spells")).to_be_visible()     # the Elf casts: her spell cards show
-    # The Barbarian ends his turn on the big screen: the Dwarf starts, so the phone flashes gold and shows him.
+    # The Barbarian ends his turn on the big screen: the Dwarf starts, so the phone flashes gold and shows his turn.
     end_turn_and_expect(page, "Dwarf's turn")
-    expect(ph.locator(".banner.mine")).to_contain_text("Your turn")
-    expect(ph.locator(".hhead .name")).to_have_text("Dwarf")
+    expect(ph.locator(".screen.turn .banner.mine")).to_contain_text("Your turn")
+    expect(ph.locator('.tab.on[data-hero="dwarf"]')).to_be_visible()
     expect(ph.locator("#flash")).to_have_class("on turn")
     expect(ph.locator('.tab[data-hero="dwarf"] .dot')).to_be_visible()
     # Change hero from the menu: back to the join screen with both still ticked.
@@ -207,4 +222,141 @@ def test_the_big_screen_shows_who_plays_from_a_phone_and_how_to_join(page, live_
     ph.context.close()
     expect(page.locator("#heroes .onphone")).to_have_count(0)
     expect(page.locator("#phonesBtn .pcount")).to_have_count(0)
+    assert not errors, errors
+
+
+# ---------- step 2: the hero's turn from the phone ----------
+
+def dwarf_turn(live_server, page, monster: bool = True, **extra) -> None:
+    """The Dwarf's turn, nothing done yet; with ``monster``, an orc right beside him (east)."""
+    h = page.evaluate("S.heroes.dwarf")
+    st = {"phase": "heroes", "active": "dwarf", "pending": [],
+          "turn": {"hero": "dwarf", "moveRoll": None, "moveLeft": 0, "actionDone": False, "moved": False}, **extra}
+    if monster:
+        st["monsters"] = {"or9": {"id": "or9", "t": "orc", "x": h["x"] + 1, "y": h["y"], "body": 1, "maxBody": 1,
+                                  "attack": 3, "defend": 2, "move": 8, "mind": 2}}
+        st["seenM"] = ["or9"]
+    mcp_merge(live_server.mcp_url, st)
+
+
+def throw_dice(ph) -> None:
+    """Hold the dice on the tray and flick them up, as a player does."""
+    box = ph.locator(".tray").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.7
+    ph.mouse.move(x, y)
+    ph.mouse.down()
+    for i in range(1, 5):
+        ph.mouse.move(x + i * 5, y - i * 40)
+    ph.mouse.up()
+
+
+def test_my_turn_on_the_phone_rolls_to_move_attacks_with_thrown_dice_and_ends(page, live_server):
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    expect(ph.locator(".hhead .name")).to_have_text("Dwarf")
+    previous = dice.set_rng(AllSkulls())                  # red dice all 1s; combat dice all skulls
+    try:
+        dwarf_turn(live_server, page)
+        # My turn: the banner, Roll to move, and only what the Dwarf can do now (an orc beside him: Attack; a monster
+        # in the room: no Search, with the server's reason).
+        expect(ph.locator(".screen.turn .banner.mine")).to_contain_text("Your turn")
+        expect(ph.locator('.tile[data-act="attack"]')).to_contain_text("The Orc beside you")
+        expect(ph.locator('.tile[data-act="search"]')).to_have_count(0)
+        expect(ph.locator(".why")).not_to_be_empty()
+        ph.locator('[data-act="roll"]').tap()
+        # The red dice roll across the whole screen, land on the server's roll (two 1s), and the total pops up; then the
+        # turn shows the squares to walk.
+        expect(ph.locator("#rollfx .d3.red")).to_have_count(2)
+        expect(ph.locator('#rollfx .d3.red.landed[data-face="1"]')).to_have_count(2)
+        expect(ph.locator("#rollfx .total b")).to_have_text("2")
+        expect(ph.locator("#rollfx")).to_be_hidden()
+        expect(ph.locator(".panel.moved")).to_contain_text("2 squares left")
+        expect(ph.locator(".panel.moved .rdie")).to_have_text(["1", "1"])
+        page.wait_for_function("S.turn.moveRoll === 2")              # the big screen has the roll too
+        # Attack: the sheet names the orc and the weapon with its dice; Roll opens the Attack screen with 2 dice.
+        ph.locator('.tile[data-act="attack"]').tap()
+        expect(ph.locator("#sheet .foehead h1")).to_have_text("Attack the Orc")
+        expect(ph.locator("#sheet .wpn.on")).to_contain_text("2 Attack dice")
+        ph.locator('[data-act="attackgo"]').tap()
+        expect(ph.locator("#sheet")).to_be_hidden()
+        expect(ph.locator(".attack.live .tray .d3")).to_have_count(2)
+        expect(ph.locator(".trayhint")).to_contain_text("flick them at the Orc")
+        throw_dice(ph)
+        # Both dice land on skulls; the orc's Defend dice (skulls too) block nothing; it falls.
+        expect(ph.locator(".tray .d3.landed.skull")).to_have_count(2)
+        expect(ph.locator(".attack .foedice .die")).to_have_count(2)
+        expect(ph.locator(".tray .pop.on")).to_contain_text("Slain!")
+    finally:
+        dice.set_rng(previous)
+    page.wait_for_function("!(S.monsters || {}).or9 && S.turn.actionDone")
+    # Back at the turn: the action is taken, so only Ask Zargon is left; End turn passes to the Elf.
+    ph.locator('[data-act="back"]').tap()
+    expect(ph.locator(".screen.turn .banner.mine")).to_contain_text("Action taken")
+    expect(ph.locator('.tile[data-act="attack"]')).to_have_count(0)
+    ph.locator('[data-act="end"]').tap()
+    page.wait_for_function("S.active === 'elf'")
+    expect(ph.locator(".screen.hero .banner")).to_contain_text("Elf's turn")
+    assert not errors, errors
+
+
+def test_an_attack_made_on_the_big_screen_is_thrown_on_the_phone_too(page, live_server):
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    expect(ph.locator(".hhead .name")).to_have_text("Dwarf")
+    previous = dice.set_rng(AllSkulls())
+    try:
+        dwarf_turn(live_server, page)
+        expect(ph.locator(".screen.turn")).to_be_visible()
+        page.evaluate("import('/js/board/core.js').then(m => m.act('attack', {hero: 'dwarf', monster: 'or9'}))")
+        expect(ph.locator(".attack.live .tray .d3.landed.skull")).to_have_count(2)
+        expect(ph.locator(".rollbtn")).to_be_hidden()
+        expect(ph.locator(".tray .pop.on")).to_contain_text("Slain!")
+    finally:
+        dice.set_rng(previous)
+    assert not errors, errors
+
+
+def test_the_potion_of_battle_lets_the_phone_keep_or_reroll_the_attack(page, live_server):
+    """With a Potion of Battle the attack stops after the roll: the dice land and wait, the player keeps them (or
+    rerolls), and only then does the monster defend."""
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    expect(ph.locator(".hhead .name")).to_have_text("Dwarf")
+    previous = dice.set_rng(AllSkulls())
+    try:
+        dwarf_turn(live_server, page, items={"dwarf": ["Potion of Battle"]})
+        ph.locator('.tile[data-act="attack"]').tap()
+        ph.locator('[data-act="attackgo"]').tap()
+        ph.locator(".attack .rollbtn").tap()                         # the Roll button throws without a flick
+        expect(ph.locator(".attack .me .choose")).to_be_visible()
+        expect(ph.locator('[data-act="keep"]')).to_have_text("Keep 2")
+        page.wait_for_function("!!S.turn.attackRoll && !!(S.monsters || {}).or9")      # the orc has not defended
+        ph.locator('[data-act="keep"]').tap()
+        expect(ph.locator(".tray .pop.on")).to_contain_text("Slain!")
+    finally:
+        dice.set_rng(previous)
+    page.wait_for_function("!(S.monsters || {}).or9 && !S.turn.attackRoll")
+    assert page.evaluate("S.items.dwarf") == ["Potion of Battle"]    # kept, not drunk
+    assert not errors, errors
+
+
+def test_the_phone_searches_and_asks_zargon(page, live_server):
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["dwarf"])
+    expect(ph.locator(".hhead .name")).to_have_text("Dwarf")
+    dwarf_turn(live_server, page, monster=False)
+    # Ask Zargon: the question goes to the server as the "other" request and waits for him.
+    ph.locator('.tile[data-act="ask"]').tap()
+    ph.locator("#askText").fill("Can I jump over the table?")
+    ph.locator('[data-act="asksend"]').tap()
+    expect(ph.locator("#sheet")).to_be_hidden()
+    page.wait_for_function("(S.requests || []).some(r => r.hero === 'dwarf' && r.kind === 'other')")
+    expect(ph.locator(".waitz")).to_contain_text("Can I jump over the table?")
+    # Search: the sheet offers the three searches; the server takes one as the action.
+    ph.locator('.tile[data-act="search"]').tap()
+    expect(ph.locator("#sheet .srow")).to_have_count(3)
+    ph.locator('#sheet [data-kind="traps"]').tap()
+    expect(ph.locator("#sheet")).to_be_hidden()
+    page.wait_for_function("S.turn.actionDone || (S.requests || []).some(r => r.hero === 'dwarf' && r.kind === 'traps')")
+    expect(ph.locator('.tile[data-act="search"]')).to_have_count(0)
     assert not errors, errors

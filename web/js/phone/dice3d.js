@@ -1,6 +1,6 @@
-// phone/dice3d.js: combat dice the player throws on the phone (issue #106): held in the hand and rattled, flicked
-// (or tapped) away, they fly up the screen, tumble, bounce off the edges and each other, and land showing the faces
-// the server rolled. Then the outcome plays: each shield knocks out a skull, the skulls left over strike.
+// phone/dice3d.js: the dice thrown on the phone (issue #106): combat dice held in the hand and rattled, flicked (or
+// tapped) away; and the red movement dice, tossed across the whole screen when the hero rolls to move. They fly,
+// tumble, bounce off the edges and each other, and land showing the faces the server rolled.
 //
 // The dice are CSS 3D cubes moved by a small physics step in JavaScript (position, height, spin; walls and other dice),
 // not three.js: the phone page loads no 3D library, works on any phone over plain HTTP, and stays light. The server has
@@ -16,6 +16,7 @@ import { audio } from "./alert.js";
 // ---------------- the die ----------------
 // A combat die: three skulls, two white shields, one black shield. Which face sits where on the cube, and the turn
 // (rotateX, rotateY) that brings each place to the front. Cube faces are placed with rotateY/rotateX + translateZ.
+// A red movement die (``kind`` "red") uses the same places with the numbers 1 to 6, opposite faces adding up to 7.
 const PLACES = {
   front: { face: "white", show: [0, 0], put: "rotateY(0deg)" },
   back: { face: "skull", show: [0, 180], put: "rotateY(180deg)" },
@@ -24,6 +25,21 @@ const PLACES = {
   top: { face: "skull", show: [-90, 0], put: "rotateX(90deg)" },
   bottom: { face: "white", show: [90, 0], put: "rotateX(-90deg)" },
 };
+const RED = { front: 1, back: 6, right: 3, left: 4, top: 2, bottom: 5 };
+// Pips on a 24 x 24 face, for the red dice.
+const PIPS = {
+  1: [[12, 12]], 2: [[7, 7], [17, 17]], 3: [[7, 7], [12, 12], [17, 17]], 4: [[7, 7], [17, 7], [7, 17], [17, 17]],
+  5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]], 6: [[7, 6.5], [17, 6.5], [7, 12], [17, 12], [7, 17.5], [17, 17.5]],
+};
+function pipSvg(n, size) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" role="img" aria-label="${n}">`
+    + (PIPS[n] || []).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.4" fill="#fff6ea"/>`).join("") + "</svg>";
+}
+// The picture on one face: a combat face, or a red die's pips.
+const faceArt = (kind, face, px) => kind === "red" ? pipSvg(face, px) : faceSvg(face, px);
+// What sits on each place of a new die.
+const startLayout = kind => kind === "red" ? { ...RED } : Object.fromEntries(Object.entries(PLACES).map(([pl, v]) => [pl, v.face]));
+
 // Each place's outward direction on the cube before it turns (CSS axes: x right, y down, z toward the viewer).
 const NORMAL = { front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], top: [0, -1, 0], bottom: [0, 1, 0] };
 // Which place faces the viewer when the cube is turned rotateZ(rz) rotateX(rx) rotateY(ry): rotateY acts first, then
@@ -43,12 +59,12 @@ function frontPlace(rx, ry) {
 const flatNearest = cur => 90 * Math.round(cur / 90);
 const rand = (a, b) => a + Math.random() * (b - a);       // only for how the dice tumble, never for what they show
 
-function makeDie(size) {
+function makeDie(size, kind, layout) {
   const el = document.createElement("div");
-  el.className = "d3";
+  el.className = kind === "red" ? "d3 red" : "d3";
   el.style.setProperty("--s", `${size}px`);
   const faces = Object.entries(PLACES).map(([p, v]) =>
-    `<div class="d3f ${p}" data-place="${p}" style="transform:${v.put} translateZ(${size / 2}px)">${faceSvg(v.face, Math.round(size * 0.62))}</div>`).join("");
+    `<div class="d3f ${p}" data-place="${p}" style="transform:${v.put} translateZ(${size / 2}px)">${faceArt(kind, layout[p], Math.round(size * 0.62))}</div>`).join("");
   // A smaller solid cube inside fills the rounded corners, so the die never shows hollow. Its faces only meet at edges:
   // planes that cross each other (the first try) get split by the browser and drew seams across the faces.
   const core = Object.values(PLACES).map(v => `<div class="d3core" style="transform:${v.put} translateZ(${size * 0.44}px)"></div>`).join("");
@@ -84,6 +100,18 @@ const SND = {
 function play(name, ...args) { const a = audio(); if (a) SND[name](a, ...args); }
 function buzz(ms) { if (navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) { /* fine */ } } }
 
+// The next frame: an animation frame, or, when the browser holds those back (a page it thinks nobody can see: the
+// phone locked mid-throw, or another window over it), a timer a little later. The throw plays by the clock, so a frame
+// that comes late only skips ahead; without the timer a throw could wait for ever and its outcome never come (the
+// browser tests caught it: a phone's dice sat in the air while the big screen was being driven).
+function nextFrame(cb) {
+  let done = false, raf = 0, timer = 0;
+  const run = () => { if (done) return; done = true; cancelAnimationFrame(raf); clearTimeout(timer); cb(performance.now()); };
+  raf = requestAnimationFrame(run);
+  timer = setTimeout(run, 100);
+  return { cancel() { done = true; cancelAnimationFrame(raf); clearTimeout(timer); } };
+}
+
 // ---------------- the tray ----------------
 const G = 2600;           // px/s^2: how fast a die falls back to the table
 const FRICTION = 3.0;     // per second, on the table
@@ -91,19 +119,21 @@ const STEP = 1 / 120;     // the physics step (s); drawing happens once per anim
 const ROLL = 0.9;         // degrees of tumble per px a die rolls across the table (a 74 px die turns 90 per ~100 px)
 
 class DiceTray {
-  // stage: an element the dice move in (position: relative). size: a die's edge in px.
-  constructor(stage, size = 74) {
+  // stage: an element the dice move in (position: relative or fixed). size: a die's edge in px. kind: "combat" (skulls
+  // and shields) or "red" (the movement dice, 1 to 6).
+  constructor(stage, size = 74, kind = "combat") {
     this.stage = stage;
     this.size = size;
+    this.kind = kind;
     this.r = size * 0.62;               // a die's footprint for bouncing (a little more than half its edge)
     this.dice = [];
     this.holding = null;
-    this.raf = 0;
+    this.raf = null;          // the next frame (nextFrame), or null
   }
 
   clear() {
-    cancelAnimationFrame(this.raf);
-    this.raf = 0;
+    if (this.raf) this.raf.cancel();
+    this.raf = null;
     if (this.holding) clearTimeout(this.holding.rattle);
     this.holding = null;
     for (const d of this.dice) d.el.remove();
@@ -124,11 +154,12 @@ class DiceTray {
   }
 
   add(x, y) {
-    const el = makeDie(this.size);
+    const layout = startLayout(this.kind);
+    const el = makeDie(this.size, this.kind, layout);
     this.stage.appendChild(el);
     const d = { el, lift: el.querySelector(".d3lift"), cube: el.querySelector(".d3cube"), shadow: el.querySelector(".d3shadow"),
       x, y, z: 0, vx: 0, vy: 0, vz: 0, rx: rand(0, 360), ry: rand(0, 360), rz: rand(0, 360), wx: 0, wy: 0, wz: 0,
-      state: "hand", face: null, layout: Object.fromEntries(Object.entries(PLACES).map(([pl, v]) => [pl, v.face])) };
+      state: "hand", face: null, layout };
     this.dice.push(d);
     this.draw(d);
     return d;
@@ -167,7 +198,7 @@ class DiceTray {
         d.ry = ry + Math.cos(t * 17 + i * 3) * d.wobble;
         this.draw(d);
       });
-      this.raf = requestAnimationFrame(tick);
+      this.raf = nextFrame(tick);
     };
     tick();
   }
@@ -201,6 +232,14 @@ class DiceTray {
     return { vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt };
   }
 
+  // The red movement dice: no hand and no flick (Dave, 18 Dec 2026: tap Roll, and the dice roll around the screen).
+  // They start at ``from`` (near the Roll button) and are thrown up and across the stage, landing on ``faces``.
+  toss(faces, from) {
+    this.clear();
+    this.hand = from;
+    return this.throw(faces, { vx: rand(-700, 700), vy: rand(-2100, -1700) });
+  }
+
   // Throw the dice in the hand so they land showing ``faces`` (one per die, as the server rolled them: "skull",
   // "white", "black"). ``flick``: the finger's speed as it let go; a tap or a flick down still throws up the tray.
   // Resolves once every die has settled, with each die's resting place {x, y, face, el} in the tray.
@@ -212,7 +251,7 @@ class DiceTray {
   // when it can be helped. Then the worked-out throw plays. So the face a die tumbles onto is the result all along.
   throw(faces, flick = { vx: 0, vy: 0 }) {
     if (this.holding) { clearTimeout(this.holding.rattle); this.holding = null; }
-    cancelAnimationFrame(this.raf);
+    if (this.raf) this.raf.cancel();
     while (this.dice.length < faces.length) this.add(this.hand.x, this.hand.y);
     while (this.dice.length > faces.length) this.dice.pop().el.remove();
     const up = Math.min(-900, Math.max(-2100, flick.vy < -300 ? flick.vy * 1.1 : -1250));
@@ -234,19 +273,25 @@ class DiceTray {
         while (next < events.length && events[next].k <= k) {
           const e = events[next++];
           if (e.kind === "clack") play("clack", e.hard);
-          if (e.kind === "rest") { play("clack", 0.8); buzz(15); this.dice[e.i].el.classList.add("landed", this.dice[e.i].face); }
+          if (e.kind === "rest") {
+            const d = this.dice[e.i];
+            play("clack", 0.8); buzz(15);
+            d.el.classList.add("landed");
+            d.el.dataset.face = String(d.face);
+            if (this.kind !== "red") d.el.classList.add(d.face);
+          }
           if (e.buzz) buzz(e.buzz);
         }
         this.dice.forEach((d, i) => { Object.assign(d, frames[k][i]); this.draw(d); });
         if (k >= frames.length - 1) {
-          this.raf = 0;
+          this.raf = null;
           for (const d of this.dice) d.state = "rest";
           resolve(this.dice.map(d => ({ x: d.x, y: d.y, face: d.face, el: d.el })));
           return;
         }
-        this.raf = requestAnimationFrame(frame);
+        this.raf = nextFrame(frame);
       };
-      this.raf = requestAnimationFrame(frame);
+      this.raf = nextFrame(frame);
     });
   }
 
@@ -259,7 +304,7 @@ class DiceTray {
     [d.layout[final], d.layout[swap]] = [d.layout[swap], d.layout[final]];
     for (const pl of [final, swap]) {
       const f = d.el.querySelector(`.d3f[data-place="${pl}"]`);
-      if (f) f.innerHTML = faceSvg(d.layout[pl], Math.round(this.size * 0.62));
+      if (f) f.innerHTML = faceArt(this.kind, d.layout[pl], Math.round(this.size * 0.62));
     }
   }
 

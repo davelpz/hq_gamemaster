@@ -30,7 +30,8 @@ Shape (``None`` parts are left out by the board)::
          "jumps": [{"trap": [x, y], "to": [x, y]}],
          "disarm": [{"x", "y", "kind"}],
          "near": [monster ids the hero can attack now, with any weapon carried: the keys of attacks],
-         "attacks": {mid: [{"weapon": name | "fists", "how": "melee" | "shoot" | "throw" | "fists"}]},
+         "attacks": {mid: [{"weapon": name | "fists", "how": "melee" | "shoot" | "throw" | "fists",
+                            "dice": Attack dice it rolls}]},
          "canCast": bool, "searchTreasure": bool,
          "freeVines": [hero ids], "pickUp": [furniture ids]},
      "dying": [{"hero": hid, "choices": [{"label", "action", "args"}]}]}   # see death_saves
@@ -47,7 +48,7 @@ from .. import cards, roster
 from ..board import cell_key, in_bounds, reg
 from . import effects as fx_
 from . import ending, equipment
-from .combat import FISTS, defend_dice, hero_weapons
+from .combat import FISTS, attack_dice, defend_dice, hero_weapons
 from .figures import (
     ORTHOGONAL,
     The,
@@ -197,7 +198,7 @@ def _public_sight(state: GameState, a: tuple[int, int], b: tuple[int, int]) -> b
     return los(state.get("doors") or {}, blocked, a[0], a[1], b[0], b[1], figures)
 
 
-def attacks(state: GameState, h: Hero, m: Monster) -> list[dict[str, str]]:
+def attacks(state: GameState, h: Hero, m: Monster) -> list[dict[str, Any]]:
     """Every way the hero can attack monster ``m`` now: any weapon they carry next to it (long weapons
     diagonally too), a crossbow from a distance (not the 8 squares around), a dagger or handaxe thrown at a
     monster in sight, or bare hands when nothing else reaches next to it. The weapon in hand comes first."""
@@ -221,7 +222,8 @@ def attacks(state: GameState, h: Hero, m: Monster) -> list[dict[str, str]]:
     if beside and not any(o["how"] == "melee" for o in out) and not fx_.immune(m, weapon=FISTS):
         out.append({"weapon": FISTS, "how": "fists"})
     out.sort(key=lambda o: o["weapon"] != h.get("weapon"))
-    return out
+    # How many dice each way rolls (the phone holds that many before the throw: web/js/phone/attack.js).
+    return [o | {"dice": attack_dice(state, h, m, o["weapon"])} for o in out]
 
 
 # ----- the cards each hero holds -----

@@ -97,8 +97,10 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                             renders, animates, sends intents; draws S.options (no rules)
     js/phone/               the phone controller (section 3.3): main.js (connection, which heroes, which screen,
                               alerts), screens.js (the screens as HTML), art.js (portraits, icons, hearts, dice),
-                              alert.js (the flash, synthesised sounds, vibration), defend.js (the Defend screen),
-                              dice3d.js (thrown 3D dice: the tray, the physics, the landing on the server's roll)
+                              alert.js (the flash, synthesised sounds, vibration), turn.js (My turn and its sheets),
+                              throw.js (what the dice screens share), defend.js (the Defend screen), attack.js
+                              (the Attack screen), dice3d.js (thrown 3D dice, combat and red: the tray, the
+                              physics, the landing on the server's roll)
     js/layout.js            the printed board (size, rooms, walls), shared by js/board/ and js/board3d/
     js/board3d/             the 3D view (section 3.1), ES modules (split in issue #77):
                               board3d.js  the entry: init, update(state), build(), the frame loop, debug
@@ -432,14 +434,32 @@ mockups approved on 18 Dec (linked from the issue).
   physics step, not three.js. The throw is worked out before it is shown (every bounce, each die coming to rest on
   whatever face its tumble brings up), then each die's face pictures are swapped so that face carries the rolled
   one, then the worked-out throw plays: what a die tumbles onto is the result all along, never turned at the end.
-  While the screen plays, main.js does not redraw over it.
+  While the screen plays, main.js does not redraw over it. Each frame also has a timer behind it (`nextFrame`): a
+  browser holds animation frames back from a page it thinks nobody sees, and a throw must still finish. The holding, throwing, flying tokens and result are
+  `js/phone/throw.js`, shared with the Attack screen.
+- **My turn (step 2, `js/phone/turn.js`).** When one of mine is the active hero and no defense waits, the phone
+  shows the turn: Roll to move (a tap, no flick: the red dice tumble across the whole screen, land on the server's
+  roll and the total pops up, `#rollfx`; a roll made with the mouse rolls on the phone too), then the squares left
+  (walking is still done on the big screen until the mini map), Take back, then a tile for each thing the hero can do now, all from `S.options.turn` (the same
+  list as the big screen's buttons): Attack, Cast a spell, Search, Disarm, Use an item, Ask Zargon, and the quest
+  extras (break free, pick up the chest, through the door, the mine's gold). Search held back by the rules shows
+  the server's reason instead. Each tile opens a sheet over the turn: the monster and the weapon (each way to
+  attack carries the `dice` it rolls, `hqgm.rules.combat.attack_dice`, the count the attack itself uses), the
+  spell and its target, the item, the three searches, a question for Zargon. A fallen hero of mine gets the moment
+  of death's choices (`S.options.dying`) as a sheet too. The move roll's red dice are kept on the phone, since
+  `S.dice` only holds the latest roll.
+- **Attack: thrown dice** (`js/phone/attack.js`). The player holds the weapon's Attack dice and flicks them at the
+  monster; the `attack` intent goes as they leave the hand and they land on the server's roll (the `attack` event:
+  `atk`, `def`, `hits`, `dmg`, `kill`, `left`). The monster's Defend dice drop in, each black shield knocks out one
+  of the hero's skulls, and the skulls left strike its hearts: "-N Body", "Slain!", "Blocked!" or "Missed!". With
+  a Potion of Battle the attack stops after the roll (`turn.attackRoll`): the dice land and wait for Reroll or Keep
+  (`finish_attack`), and a reroll throws them again. An attack made with the mouse is thrown on the phone too.
 - **Getting the player's attention** (`js/phone/alert.js`): iPhones ignore vibration, so an attack or the start of
   my turn flashes the screen's edge (red or gold) and plays a short synthesised sound (Web Audio, so Safari plays
   it); Android also buzzes. A browser plays sound only after a tap: joining is that tap, and after a reload a
   "Tap for sound" pill asks for one. The menu turns the sound off.
-- **Later steps** (the issue's plan): the QR code and presence on the big screen, the turn's buttons, a 2D mini
-  map to move and attack from, and keeping the screen awake if it proves a problem at the table (a silent
-  looping video, or HTTPS).
+- **Later steps** (the issue's plan): a 2D mini map to move, open doors and attack from, and keeping the screen
+  awake if it proves a problem at the table (a silent looping video, or HTTPS).
 
 ## 4. Data model
 

@@ -1,5 +1,6 @@
-// phone/screens.js: what each screen of the phone page shows (issue #106, step 1): pick your hero, my hero (when it is
-// not my turn); plus the card viewer and the menu. The Defend screen draws itself while an attack plays out (defend.js).
+// phone/screens.js: what each screen of the phone page shows (issue #106): pick your hero, my hero (when it is not my
+// turn); plus the card viewer and the menu. My turn is turn.js; the Defend and Attack screens draw themselves while
+// the dice play out (defend.js, attack.js).
 //
 // What it owns: turning game/state (S, read only) and the phone's own choices (which heroes it plays) into markup.
 // What it does not: send anything, keep any state, or decide which screen is up (main.js). It computes no rules:
@@ -105,7 +106,7 @@ function turnBanner(hid) {
   const round = `<span class="round">${icon("hourglass", 18, "#d9b25a")}Round ${S.round || 1}</span>`;
   if (S.phase === "heroes" && S.active === hid) {
     return `<div class="banner mine brass">${medal(heroArt(hid), 84, { ring: "#fff3c9", cls: "pop" })}
-      <div><div class="bt">Your turn</div><div class="bs">Round ${S.round || 1} · play it on the big screen for now</div></div></div>`;
+      <div><div class="bt">Your turn</div><div class="bs">Round ${S.round || 1}</div></div></div>`;
   }
   if (S.phase === "heroes" && S.active && HERO_META[S.active]) {
     const order = (S.order || []).filter(id => S.heroes[id] && S.heroes[id].alive);
@@ -123,12 +124,17 @@ function turnBanner(hid) {
 
 // My hero: the card, whose turn it is, what they carry, what happened to them. ``mine``: every hero this phone
 // plays (tabs when there are two); ``notice``: a line to show above the card (an attack waiting its turn).
-function heroScreen(hid, mine, notice) {
-  const h = S.heroes[hid], m = HERO_META[hid] || {};
-  const tabs = mine.length > 1 ? `<div class="tabs" role="tablist">${mine.filter(id => S.heroes[id]).map(id => {
+// One tab per hero this phone plays (none for one hero); a dot marks the one whose turn it is.
+function heroTabs(hid, mine) {
+  return mine.length > 1 ? `<div class="tabs" role="tablist">${mine.filter(id => S.heroes[id]).map(id => {
     const on = id === hid, act = S.phase === "heroes" && S.active === id;
     return `<button type="button" role="tab" aria-selected="${on}" class="tab${on ? " on" : ""}" data-act="tab" data-hero="${id}">${medal(heroArt(id), 30)}${esc(HERO_META[id].label)}${act ? '<span class="dot"></span>' : ""}</button>`;
   }).join("")}</div>` : "";
+}
+
+function heroScreen(hid, mine, notice) {
+  const h = S.heroes[hid], m = HERO_META[hid] || {};
+  const tabs = heroTabs(hid, mine);
   const spells = spellCards(hid), left = spells.filter(c => !c.stamp).length;
   const feed = heroFeed(hid);
   return `<section class="screen hero">
@@ -177,4 +183,4 @@ function menuSheet(sound) {
   </div>`;
 }
 
-export { cardView, heroCards, heroScreen, joinScreen, menuSheet, spellCards, waitScreen };
+export { cardImg, cardStrip, cardView, fxChips, heroCards, heroScreen, heroTabs, joinScreen, menuSheet, spellCards, waitScreen };

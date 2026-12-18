@@ -150,6 +150,24 @@ def _attack_vs(weapon: str | None, m: Monster) -> int:
     return 0
 
 
+def attack_dice(state: GameState, h: Hero, m: Monster, weapon: str) -> int:
+    """How many Attack dice hero ``h`` rolls at monster ``m`` with ``weapon`` (one they carry, or FISTS): the
+    weapon's dice, more against a kind it is made for, then Courage and potions, one fewer in a pit, and only 1
+    when afraid. For the options (hqgm/rules/options.py: the phone holds this many dice before the throw); an
+    attack counts with :func:`_dice_total` too, so the two never disagree."""
+    base = 1 if weapon == FISTS else int(_weapon_card(weapon).get("attack") or 1)
+    return _dice_total(state, h, base + _attack_vs(weapon, m))
+
+
+def _dice_total(state: GameState, h: Hero, base: int) -> int:
+    """The dice an attack rolls from its weapon's ``base`` (vs bonus included): plus Courage (bonusAttack) and
+    the attackDice effects, one fewer in a pit (never below 1), and 1 die for a hero in Fear."""
+    if fx_.has(h, "fear"):
+        return 1                                             # Fear: only 1 Attack die
+    extra = sum(e.get("n", 0) for e in fx_.get(h, "attackDice"))
+    return hero_dice(state, h, base + (h.get("bonusAttack") or 0) + extra)
+
+
 def _a(word: str) -> str:
     """"an orc", "a goblin": a monster tag in a sentence."""
     return ("an " if word[:1] in "aeiou" else "a ") + word.replace("_", " ")
@@ -180,9 +198,7 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
     extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)
     extra = sum(e.get("n", 0) for e in extra_fx)
-    n_dice = hero_dice(state, h, base + bonus + extra)       # one fewer in a pit, never below 1
-    if fx_.has(h, "fear"):
-        n_dice = 1                                           # Fear: only 1 Attack die
+    n_dice = _dice_total(state, h, base)                     # the same count the options show (attack_dice)
     atk = dice.roll_combat(n_dice)
     if again:
         del turn["again"]
