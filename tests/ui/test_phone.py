@@ -225,6 +225,42 @@ def test_the_big_screen_shows_who_plays_from_a_phone_and_how_to_join(page, live_
     assert not errors, errors
 
 
+def test_a_phone_lets_its_heroes_go(page, live_server):
+    """A phone playing several heroes unticks some in "Change heroes", Cancel changes nothing, and "Stop playing on
+    this phone" frees every hero: the big screen stops marking them and the phone is back on Choose your hero."""
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["barbarian", "dwarf", "elf", "wizard"])
+    expect(page.locator("#heroes .hero:has(.onphone)")).to_have_count(4)
+    # Untick two, keep two.
+    ph.locator('[data-act="menu"]').tap()
+    ph.locator('[data-act="change"]').tap()
+    expect(ph.locator(".jtile.on")).to_have_count(4)
+    ph.locator('.jtile[data-hero="elf"]').tap()
+    ph.locator('.jtile[data-hero="wizard"]').tap()
+    expect(ph.locator('[data-act="join"]')).to_have_text("Play as Barbarian and Dwarf")
+    ph.locator('[data-act="join"]').tap()
+    expect(page.locator("#heroes .hero:has(.onphone)")).to_have_count(2)
+    expect(page.locator('#heroes .hero[data-hero="elf"] .onphone')).to_have_count(0)
+    # Cancel leaves things as they were, even after unticking.
+    ph.locator('[data-act="menu"]').tap()
+    ph.locator('[data-act="change"]').tap()
+    ph.locator('.jtile[data-hero="dwarf"]').tap()
+    ph.locator('[data-act="joincancel"]').tap()
+    expect(ph.locator(".tabs, .hhead").first).to_be_visible()
+    expect(page.locator("#heroes .hero:has(.onphone)")).to_have_count(2)
+    # Stop playing on this phone: every hero goes, and the phone forgets them (a reload would not bring them back; not
+    # reloaded here, because open_phone's setup script would put the four heroes back on every load).
+    ph.locator('[data-act="menu"]').tap()
+    ph.locator('[data-act="change"]').tap()
+    ph.locator('[data-act="leave"]').tap()
+    expect(ph.locator(".screen.join")).to_be_visible()
+    expect(ph.locator(".jtile.on")).to_have_count(0)
+    expect(ph.locator('[data-act="leave"]')).to_have_count(0)        # nothing left to stop playing
+    expect(page.locator("#heroes .hero:has(.onphone)")).to_have_count(0)
+    assert ph.evaluate("localStorage.getItem('hq.phone.heroes')") == "[]"
+    assert not errors, errors
+
+
 # ---------- step 2: the hero's turn from the phone ----------
 
 def dwarf_turn(live_server, page, monster: bool = True, **extra) -> None:
@@ -350,7 +386,8 @@ def test_the_phone_searches_and_asks_zargon(page, live_server):
     expect(ph.locator(".hhead .name")).to_have_text("Dwarf")
     dwarf_turn(live_server, page, monster=False)
     # Ask Zargon: the question goes to the server as the "other" request and waits for him.
-    ph.locator('.tile[data-act="ask"]').tap()
+    expect(ph.locator('.tile[data-act="ask"]')).to_have_count(0)     # not a tile: a small button under the cards
+    ph.locator('.askz[data-act="ask"]').tap()
     ph.locator("#askText").fill("Can I jump over the table?")
     ph.locator('[data-act="asksend"]').tap()
     expect(ph.locator("#sheet")).to_be_hidden()

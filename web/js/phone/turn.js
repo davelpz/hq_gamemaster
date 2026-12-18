@@ -92,7 +92,6 @@ function actionTiles(hid, t, busy) {
   }
   const usable = (heroOpt(hid).items || []).filter(o => o.use || o.wear);
   if (usable.length) out.push(tile("items", iconLead("flask", "#8fd19a"), "Use an item", usable.map(o => o.name).slice(0, 2).join(", "), busy));
-  out.push(tile("ask", medal(zargonArt(), 40, { ring: "#9b3b4a" }), "Ask Zargon", "A rules question", busy));
   const wide = [];
   for (const vid of to.freeVines || []) wide.push(`<button type="button" class="btn stone" data-act="free" data-hero="${vid}" ${busy || !canAct ? "disabled" : ""}>${vid === hid ? "Break free of the vines" : `Free ${esc(theHero(vid))}`}</button>`);
   for (const fid of to.pickUp || []) wide.push(`<button type="button" class="btn stone" data-act="pickup" data-f="${esc(fid)}" ${busy ? "disabled" : ""}>Pick up the chest</button>`);
@@ -102,6 +101,12 @@ function actionTiles(hid, t, busy) {
   let note = "";
   if (canAct && !open.length) note = why.treasure || why.secret || why.traps || "";
   return `<div class="acts">${out.join("")}</div>${wide.join("")}${note ? `<p class="hint small why">${esc(note)}</p>` : ""}`;
+}
+
+// Ask Zargon: a small, quiet button under the hero's cards, away from the action tiles. A question is rare, and as a
+// big tile beside Attack and Search it was easy to tap by mistake.
+function askButton(busy) {
+  return `<button type="button" class="btn ghost askz" data-act="ask" ${busy ? "disabled" : ""}>${medal(zargonArt(), 24, { ring: "#9b3b4a" })}Ask Zargon a question</button>`;
 }
 
 // The Potion of Battle's choice, when the attack waits on it and no Attack screen is up (a reload, or the big screen).
@@ -146,6 +151,7 @@ function turnScreen(hid, mine, notice, busy, faces, rolling) {
     <div class="col">
       <div class="orn">Carrying</div>
       ${cardStrip(heroCards(hid), "kit")}
+      ${askButton(busy)}
       <div class="grow"></div>
       <button type="button" class="btn blood big endturn" data-act="end" ${busy || t.leaveBlock || t.attackRoll ? "disabled" : ""}>${icon("hourglass", 20)}End turn</button>
     </div>

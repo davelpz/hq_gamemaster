@@ -441,9 +441,11 @@ mockups approved on 18 Dec (linked from the issue).
   shows the turn: Roll to move (a tap, no flick: the red dice tumble across the whole screen, land on the server's
   roll and the total pops up, `#rollfx`; a roll made with the mouse rolls on the phone too; rolled on the phone,
   the map opens to walk), then the squares left with "Walk on the map", Take back, then a tile for each thing the hero can do now, all from `S.options.turn` (the same
-  list as the big screen's buttons): Attack, Cast a spell, Search, Disarm, Use an item, Ask Zargon, and the quest
+  list as the big screen's buttons): Attack, Cast a spell, Search, Disarm, Use an item, and the quest
   extras (break free, pick up the chest, through the door, the mine's gold). Search held back by the rules shows
-  the server's reason instead. Each tile opens a sheet over the turn: the monster and the weapon (each way to
+  the server's reason instead. Ask Zargon is a small button under the hero's cards, not a tile, so it is not tapped
+  by mistake beside Attack. The menu's "Change heroes" reopens the picker with Cancel and "Stop playing on this
+  phone", which frees every hero (an empty `hello`). Each tile opens a sheet over the turn: the monster and the weapon (each way to
   attack carries the `dice` it rolls, `hqgm.rules.combat.attack_dice`, the count the attack itself uses), the
   spell and its target, the item, the three searches, a question for Zargon. A fallen hero of mine gets the moment
   of death's choices (`S.options.dying`) as a sheet too. The move roll's red dice are kept on the phone, since

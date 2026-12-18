@@ -416,6 +416,9 @@ svg.minimap [data-act="mappick"] { animation: reachIn .25s ease-out both; }
 }
 
 /* ---- giving a card to another hero (the card viewer, on my turn) ---- */
+.btn.askz { min-height: 40px; font-size: 14px; font-weight: 700; gap: 8px; align-self: center; padding: 0 12px; margin-top: 4px; }
+.row2.jchange { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+.row2.jchange .btn { min-height: 48px; font-size: 15px; }
 .btn.givebtn { min-height: 52px; width: min(320px, 100%); margin: 0 auto; }
 .give { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
 .give > b { font-family: "Cinzel", serif; color: #f0cf78; font-size: 17px; letter-spacing: .03em; }
