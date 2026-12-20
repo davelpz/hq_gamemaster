@@ -8,12 +8,18 @@ the helpers the tests share are in ui_helpers.py.
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
 from ui_helpers import ACTION_TIMEOUT, ON_WEBGL
 
 HERE = Path(__file__).resolve().parent
+# What draws the 3D view in the headless browser: SwiftShader, on the processor, works everywhere (CI too) and is slow.
+# scripts/run_tests.py sets HQGM_TEST_GPU=1 for the graphics card instead, several times faster.
+SOFTWARE = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]
+GPU = ["--enable-gpu", "--enable-unsafe-swiftshader", *(["--use-angle=d3d11"] if sys.platform == "win32" else [])]
 
 
 @pytest.hookimpl(tryfirst=True)       # before -m picks the tests to run
@@ -31,8 +37,7 @@ def page(live_server):
         browser = None
         for kw in ({}, {"channel": "msedge"}, {"channel": "chrome"}):
             try:
-                # SwiftShader gives headless Chromium WebGL, for the 3D view.
-                browser = p.chromium.launch(args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"], **kw)
+                browser = p.chromium.launch(args=GPU if os.environ.get("HQGM_TEST_GPU") == "1" else SOFTWARE, **kw)
                 break
             except Exception:
                 continue

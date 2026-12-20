@@ -21,7 +21,9 @@ py -3.12 -m venv .venv          # Windows (any 3.11+, e.g. py -3.11); python3 -m
 .venv\Scripts\pip install -e ".[voice]"; .venv\Scripts\python scripts\get_voice.py   # optional server voice
 .venv\Scripts\python -m hqgm --open        # board at http://127.0.0.1:8765/  MCP at /mcp
 .venv\Scripts\python -m pytest -m "not ui"  # the quick run (seconds): everything but the browser tests
-.venv\Scripts\python -m pytest             # everything, with the browser tests (minutes; Playwright)
+.venv\Scripts\python scripts\run_tests.py   # every check and test side by side on the graphics card (about 3 minutes)
+.venv\Scripts\python scripts\run_tests.py phone gameplay   # the same with only these files of tests/ui/
+.venv\Scripts\python -m pytest             # everything, one at a time, 3D drawn by the processor (half an hour)
 .venv\Scripts\python -m pytest tests\ui\test_spell_fx.py   # one topic of browser tests
 .venv\Scripts\ruff check hqgm tests scripts  # lint (config in pyproject.toml)
 .venv\Scripts\mypy                           # type check the whole package (pyproject.toml)
@@ -49,8 +51,8 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
   pull request, and the JavaScript checks (`scripts/check_js.py`) with the few browser tests marked `smoke`. The
   other browser tests are not in CI.
 - What to run for a change (Dave, 19 Dec 2026: waiting half an hour for every fix slowed the work down): ruff, mypy,
-  `check_js.py`, `pytest -m "not ui"` and the files in `tests/ui/` for what the change touches. The full suite runs
-  once a day, not per change or per PR: on `main` or the branch in progress, when Dave is not playing. Say in the PR
+  `check_js.py`, `pytest -m "not ui"` and the files in `tests/ui/` for what the change touches (`run_tests.py <topics>`
+  does all of it). The full suite (`run_tests.py`) runs once a day, not per change or per PR: on `main` or the branch in progress, when Dave is not playing. Say in the PR
   which tests ran. A failure in the daily run is fixed before new work.
 - Refactoring work is tracked as GitHub issues labelled `refactor`.
 
