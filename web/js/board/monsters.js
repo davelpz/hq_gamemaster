@@ -11,21 +11,17 @@
 //
 // The larger card leaves out what the players should find out by playing (Dave, 19 Dec 2026): the Dread spells a
 // monster knows, what it is immune to, and the one weapon that harms it.
-import { $, esc, FX_LABEL, MON_META, requestRender, S, shownMonsters, ui } from "./core.js";
-import { statHtml } from "./hud.js";
+import { $, esc, monsterFacts, requestRender, S, shownMonsters, ui } from "./core.js";
+import { statHtml } from "./stats.js";
 import { monsterArt } from "../phone/art.js";
 
 const STATS = [["atk", "Attack", "attack"], ["def", "Defend", "defend"], ["body", "Body", "maxBody"], ["mind", "Mind", "mind"], ["move", "Move", "move"]];
-// Where the face is in the portraits that do not have it near the top (the rest use board.css's 18%): the cards are
-// wider than the pictures, so only a band of each shows.
-const FACE_AT = { abomination: "100%", gargoyle: "100%", ulag: "72%", verag: "100%" };
 
 let hoverKey = null;          // the card under the mouse
 let openKey = null;           // the group whose larger card is open
 let attacker = null;          // the monster whose attack or spell is playing (fx.js, setAttacker)
 
-const typeName = m => (MON_META[m.t] || [m.t])[0];
-const about = m => (MON_META[m.t] || [])[2] || [];            // what its kind means for the rules: [{label, note}]
+const typeName = m => monsterFacts(m).type;
 const groupKey = m => [m.t, m.name || "", m.attack, m.defend, m.maxBody, m.mind, m.move].join("|");
 
 // The monsters as the cards show them: as the board does (core.js shownMonsters), and a monster a hero is attacking
@@ -58,15 +54,17 @@ function pointedIds() {
 // ---------- The cards ----------
 const heart = full => `<i class="ht${full ? "" : " lost"}"></i>`;
 const hearts = m => `<span class="hts">${Array.from({ length: m.maxBody }, (_, i) => heart(i < m.body)).join("")}</span>`;
-function picture(m, letter = true) {
-  const art = monsterArt(m), id = (art.src.match(/([^/]+)\.webp$/) || [])[1];
-  return `<img alt="" src="${esc(art.src)}"${art.alt ? ` data-alt="${esc(art.alt)}"` : ""}${letter && FACE_AT[id] ? ` style="object-position:50% ${FACE_AT[id]}"` : ""} data-letter="${esc(art.letter)}" draggable="false">`;
+// ``band``: the cards are wider than the pictures, so only a band of each shows: where the face is (art.face), when that
+// is not near the top (board.css's 18%).
+function picture(m, band = true) {
+  const art = monsterArt(m);
+  return `<img alt="" src="${esc(art.src)}"${art.alt ? ` data-alt="${esc(art.alt)}"` : ""}${band && art.face ? ` style="object-position:50% ${art.face * 100}%"` : ""} data-letter="${esc(art.letter)}" draggable="false">`;
 }
 // A portrait that is not there: the type's own (a named monster without one), else the first letter.
 function pictureFailed(e) {
   const img = e.target;
   if (!(img instanceof HTMLImageElement)) return;
-  if (img.dataset.alt) { img.src = img.dataset.alt; delete img.dataset.alt; img.style.objectPosition = ""; return; }
+  if (img.dataset.alt) { img.src = img.dataset.alt; delete img.dataset.alt; return; }
   const s = document.createElement("span");
   s.className = "init"; s.textContent = img.dataset.letter || "?";
   img.replaceWith(s);
@@ -125,19 +123,13 @@ function setAttacker(id) {
 
 // ---------- The larger card ----------
 const COUNT = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
-const an = word => `${/^[aeiou]/i.test(word) ? "An" : "A"} ${word.toLowerCase()}`;
-function effectsOf(m) {
-  const out = (m.effects || []).map(e => (FX_LABEL[e.kind] || (() => e.kind))(e));
-  if (m.skipRound != null && m.skipRound === S.round) out.push("Misses its next turn");
-  return [...new Set(out)].join(", ");
-}
 let detailHtml = "";
 function drawDetail(g) {
   if (!g) { closeMonster(); return; }                  // the last of them has gone
-  const m = g.list[0], n = g.list.length, tags = about(m);
-  const kind = [g.named ? an(typeName(m)) : n > 1 ? `${COUNT[n] || n} on the board` : "", ...tags.map(t => t.label)].filter(Boolean).join(" · ");
+  const m = g.list[0], n = g.list.length, facts = monsterFacts(m), tags = facts.about;
+  const kind = [g.named ? facts.kind : n > 1 ? `${COUNT[n] || n} on the board` : "", ...tags.map(t => t.label)].filter(Boolean).join(" · ");
   const row = (x, i) => {
-    const name = n > 1 ? `${g.name} ${i + 1}` : "Body left", fx = effectsOf(x);
+    const name = n > 1 ? `${g.name} ${i + 1}` : "Body left", fx = monsterFacts(x).effects.join(", ");
     return `<div class="md-row"><span class="md-who">${esc(name)}${fx ? `<span class="md-fx"> · ${esc(fx)}</span>` : ""}</span>${hearts(x)}<b>${x.body} of ${x.maxBody}</b>${
       n > 1 ? `<button type="button" class="brass" data-select="${esc(x.id)}" aria-label="Select ${esc(name)} on the board">Select</button>` : ""}</div>`;
   };

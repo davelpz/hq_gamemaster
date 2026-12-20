@@ -42,7 +42,8 @@ const phone = {
   menu: false,
   card: null,                   // {list, i, owner, giving, msg}: the card viewer (giving: the heroes to give to show)
   throw: null,                  // the dice screen while it plays out (a DefendThrow or an AttackThrow), or null
-  sheet: null,                  // the sheet over My turn: {kind: attack|spells|items|search|ask, ..., msg}
+  sheet: null,                  // the sheet over My turn: {kind: attack|spells|items|search|ask, ..., msg},
+                                // or a monster's card over the map, on any turn: {kind: monster, mid}
   moveFaces: null,              // {hero, round, faces}: the red dice of the move roll seen this turn
   lastMove: undefined,          // "round|hero|total" of the move roll in the last state, so a new roll is rolled on screen once
   rolling: false,               // the red dice are rolling across the screen
@@ -94,10 +95,11 @@ function render() {
       const later = laterMine();
       const notice = later ? `${HERO_META[later.hero].label} is attacked next: wait for the first defense.` : "";
       const mf = phone.moveFaces, faces = mf && mf.hero === S.active && mf.round === S.round ? mf.faces : null;
+      if (!sheetFits()) phone.sheet = null;                  // before the map rings the sheet's monster
       if (phone.map) {
         const mine = !!myTurn(), hid = mine ? S.active : phone.cur;
         checkPick(mine);
-        html = mapScreen(hid, phone.map.view, mapAspect(), phone.map.pick, mine, phone.busy || phone.walking, faces);
+        html = mapScreen(hid, phone.map.view, mapAspect(), phone.map.pick, mine, phone.busy || phone.walking, faces, sheetFoe());
       } else html = myTurn() && phone.cur === S.active ? turnScreen(phone.cur, myHeroes(), notice, phone.busy, faces, phone.rolling)
         : heroScreen(phone.cur, myHeroes(), notice);
     }
@@ -109,7 +111,7 @@ function render() {
   }
   // The sheet over My turn (or a fallen hero's last chance, which wins). Redrawn only when it changes, so a question
   // being typed survives a new state.
-  if (phone.sheet && !(myTurn() && (phone.cur === S.active || phone.map) && !phone.throw)) phone.sheet = null;
+  if (!sheetFits()) phone.sheet = null;
   const dying = live && !phone.throw ? myDying() : null;
   const sheet = dying ? dyingSheet(dying) : phone.sheet ? sheetHtml(S.active, phone.sheet) : "";
   const sh = $("sheet");
@@ -117,6 +119,7 @@ function render() {
   if (typed && phone.sheet && phone.sheet.kind === "ask") phone.sheet.text = typed.value;     // kept through a redraw
   sh.hidden = !sheet;
   if (sh.dataset.html !== sheet) { sh.innerHTML = sheet; sh.dataset.html = sheet; if (phone.sheet && phone.sheet.kind === "ask") setTimeout(() => { const t = $("askText"); if (t) t.focus(); }, 50); }
+  liftMap();
   // The menu and the card viewer sit outside #app, so a new state does not close them.
   $("menu").hidden = !phone.menu;
   if (phone.menu) $("menu").innerHTML = menuSheet(soundOn());
@@ -131,7 +134,37 @@ function render() {
   document.body.classList.toggle("tapsound", !$("tapsound").hidden);
 }
 
+// Whether the sheet that is up still has its place: a monster's card while the map and that monster are there, the
+// others on my turn.
+function sheetFits() {
+  const s = phone.sheet;
+  if (!s) return true;
+  if (phone.throw) return false;
+  if (s.kind === "monster") return !!(phone.map && S && (S.monsters || {})[s.mid]);
+  return !!myTurn() && (phone.cur === S.active || !!phone.map);
+}
+
 // ---------- the map ----------
+// The monster whose sheet is up over the map (its card, or the attack on it): ringed in gold, and kept in sight.
+const sheetFoe = () => phone.map && phone.sheet && ["monster", "attack"].includes(phone.sheet.kind) ? phone.sheet.mid : null;
+// Slide the map up just as far as it takes for that monster to show above the sheet; back when the sheet is gone.
+function liftMap() {
+  const m = phone.map, svg = m && document.querySelector("svg.minimap");
+  if (!m || !svg) return;
+  const foe = sheetFoe(), box = $("sheet").querySelector(".sheetbox");
+  const tok = foe && box && [...svg.querySelectorAll("[data-mid]")].find(g => g instanceof SVGElement && g.dataset.mid === foe);
+  const was = m.view.lift || 0;
+  let lift = 0;
+  if (tok && box) {
+    const sq = svg.getBoundingClientRect().width / ZOOMS[m.view.zoom];
+    const under = tok.getBoundingClientRect().bottom + 12 - box.getBoundingClientRect().top;
+    lift = Math.max(0, was + under / sq);
+  }
+  if (Math.abs(lift - was) < 0.01) return;
+  m.view.lift = lift;
+  const v = viewBox(m.view, mapAspect());
+  svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`);
+}
 // The map box's height over its width (the SVG's viewBox is made to that shape); before it is drawn, a guess from the
 // window. render() draws again once when the guess was off.
 function mapAspect() {
@@ -205,6 +238,8 @@ function mapClick(a, b) {
     const ally = to && to.ally && to.ally.ends && to.ally.ends.length ? (S.allies || {})[to.ally.id] : null;
     m.view = viewOn(ally || S.heroes[myTurn() ? hid : phone.cur], m.view.zoom); render(); return true;
   }
+  if (a === "mapfoe") { phone.sheet = { kind: "monster", mid: d.mid }; render(); return true; }
+  if (a === "sheetclose" && phone.sheet && phone.sheet.kind === "monster") { phone.sheet = null; render(); return true; }
   if (!myTurn() || phone.walking || phone.busy) return ["mappick", "mapjump", "mapdoor", "maptarget", "maptrap", "mapwalk", "mapgo"].includes(a);
   const to = TOPT() || {};
   if (a === "mappick") {
@@ -220,7 +255,7 @@ function mapClick(a, b) {
   } else if (a === "mapgo" && m.pick && m.pick.kind === "trap") {
     sendIntent("disarm", { hero: hid, trap: m.pick.k.split(",").map(Number) }); return true;
   } else if (a === "mapdoor") { m.pick = null; sendIntent("open_door", { hero: hid, key: d.key }); return true; }
-  else if (a === "maptarget") { m.pick = { kind: "monster", mid: d.mid }; phone.sheet = { kind: "attack", mid: d.mid, weapon: null }; }
+  else if (a === "maptarget") { m.pick = null; phone.sheet = { kind: "attack", mid: d.mid, weapon: null }; }
   else return false;
   render();
   return true;

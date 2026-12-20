@@ -2,7 +2,7 @@
 // mockup: the part of the dungeon around the hero, drawn from game/state, with the floors painted like the 3D board's
 // (web/models/textures), the walls in blood red, and every figure as its portrait. On my turn it is where the hero
 // walks (gold squares, the path dotted to the one picked), opens doors, jumps or disarms a trap, moves an escorted
-// ally, and picks a monster to attack. Off turn it is a map to look at.
+// ally, and picks a monster to attack. Off turn it is a map to look at. Any other monster shows its card (foe.js).
 //
 // What it owns: the map's markup (an SVG, built as a string like the other screens) and the view's arithmetic (which
 // squares show, zoom steps, keeping the hero in view). What it does not: send anything or keep state (main.js walks,
@@ -11,7 +11,7 @@
 // what game/state holds, so the fog hides what the heroes have not seen (the quest map never reaches a browser).
 import { CS, esc, exploredSet, FURN_LABEL, HERO_META, K, knownTraps, parseDoor, reg, S, TOPT, TRAP_NAME, W, H } from "../board/core.js";
 import { isWallEdge } from "../layout.js";
-import { heroArt, icon, monsterArt, portraitId } from "./art.js";
+import { heroArt, icon, monsterArt, portraitId, TALL } from "./art.js";
 
 
 const ZOOMS = [6, 8, 10, 13, 18, 26];            // how many squares wide the view is, closest first
@@ -36,13 +36,14 @@ function knownBox() {
   return { x0: (x0 - 1) * CS, y0: (y0 - 1) * CS, x1: (x1 + 1) * CS, y1: (y1 + 1) * CS };
 }
 // The view: {cx, cy} its middle in squares, ``zoom`` an index in ZOOMS. Returns the SVG viewBox for a box of ``aspect``
-// (height over width), kept over what the heroes have seen (centred on it when the view is bigger).
+// (height over width), kept over what the heroes have seen (centred on it when the view is bigger). ``lift``: how many
+// squares the map is slid up past that, so a monster whose sheet is up shows above the sheet (main.js liftMap).
 function viewBox(view, aspect) {
   const w = ZOOMS[view.zoom] * CS, h = w * aspect, k = knownBox();
   let x = view.cx * CS - w / 2, y = view.cy * CS - h / 2;
   x = w >= k.x1 - k.x0 ? (k.x0 + k.x1 - w) / 2 : Math.max(k.x0, Math.min(k.x1 - w, x));
   y = h >= k.y1 - k.y0 ? (k.y0 + k.y1 - h) / 2 : Math.max(k.y0, Math.min(k.y1 - h, y));
-  return { x, y, w, h };
+  return { x, y: y + (view.lift || 0) * CS, w, h };
 }
 // A view that shows the hero, a little above the middle (the turn's panel sits under the map).
 function viewOn(fig, zoom = 1) { return { cx: fig.x + 0.5, cy: fig.y + 0.5, zoom }; }
@@ -135,11 +136,13 @@ function doors(to, hot) {
   }).join("");
 }
 
-// A figure as its portrait in a ring. ``ring``: the ring's color; ``glow``: the active hero; ``body``: a Body bar.
+// A figure as its portrait in a ring. ``ring``: the ring's color; ``glow``: the active hero, or the monster whose sheet is up; ``body``: a Body bar.
 let clipN = 0;
 function token(fig, art, ring, { glow = false, body = null, gone = false, act = "" } = {}) {
   const cx = (fig.x + 0.5) * CS, cy = (fig.y + 0.5) * CS, r = CS * 0.43, id = `mc${clipN++}`;
-  const img = art.src ? `<image href="${esc(art.src)}"${art.alt ? ` data-alt="${esc(art.alt)}"` : ""} x="${cx - r * 1.16}" y="${cy - r + r * 0.04}" width="${r * 2.32}" height="${r * 2.32}" preserveAspectRatio="xMidYMin slice" clip-path="url(#${id})"${gone ? ' filter="url(#mGrey)"' : ""}/>` : "";
+  // the whole picture, its face inside the circle (the clip cuts the rest)
+  const top = art.face ? cy - r - art.face * r * (2.32 * TALL - 2) : cy - r * 0.96;
+  const img = art.src ? `<image href="${esc(art.src)}"${art.alt ? ` data-alt="${esc(art.alt)}"` : ""} x="${cx - r * 1.16}" y="${top}" width="${r * 2.32}" height="${r * 2.32 * TALL}" preserveAspectRatio="xMidYMin slice" clip-path="url(#${id})"${gone ? ' filter="url(#mGrey)"' : ""}/>` : "";
   const bar = body ? `<rect x="${cx - 10}" y="${cy + r - 3}" width="20" height="6" rx="3" fill="#0b0806"/>`
     + `<rect x="${cx - 9}" y="${cy + r - 2}" width="${18 * Math.max(0, body[0]) / Math.max(1, body[1])}" height="4" rx="2" fill="#6fae6a"/>` : "";
   return `<g${act}${gone ? ' opacity=".6"' : ""}><clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>`
@@ -154,7 +157,7 @@ function figures(to, picked) {
   for (const m of Object.values(S.monsters || {})) {
     const hot = to && strike && near.has(m.id);
     const ring = picked === m.id ? "#f0cf78" : hot ? "#ff5a4f" : "#7a2a2a";
-    out.push(token(m, monsterArt(m), ring, { body: m.maxBody > 1 ? [m.body, m.maxBody] : [m.body ?? 1, m.maxBody || 1], act: hot ? ` data-act="maptarget" data-mid="${esc(m.id)}" class="hot"` : "" }));
+    out.push(token(m, monsterArt(m), ring, { glow: picked === m.id, body: m.maxBody > 1 ? [m.body, m.maxBody] : [m.body ?? 1, m.maxBody || 1], act: ` data-act="${hot ? "maptarget" : "mapfoe"}" data-mid="${esc(m.id)}" class="hot"` }));
   }
   for (const a of Object.values(S.allies || {})) {
     const art = { src: `portraits/${portraitId(a.id)}.webp`, color: a.color || "#8a6d1f", name: a.name || a.id };
@@ -195,9 +198,9 @@ function reach(to, pick) {
   return out.join("");
 }
 
-// The map's SVG for the view. ``pick``: the square or thing picked ({kind: walk|ally|jump, k} or {kind: door|trap|
-// monster, ...}); ``mine``: it is my turn (the gold squares and targets show).
-function mapSvg(view, aspect, pick, mine) {
+// The map's SVG for the view. ``pick``: the square or thing picked ({kind: walk|ally|jump|trap, k}); ``mine``: it is my
+// turn (the gold squares and targets show); ``foe``: the monster whose sheet is up, ringed in gold.
+function mapSvg(view, aspect, pick, mine, foe) {
   clipN = 0;
   const known = exploredSet(), to = mine ? TOPT() : null;
   const b = viewBox(view, aspect);
@@ -210,7 +213,7 @@ function mapSvg(view, aspect, pick, mine) {
     <rect x="${-CS}" y="${-CS}" width="${(W + 2) * CS}" height="${(H + 2) * CS}" fill="#09070b"/>
     ${floors(known)}${stairs()}${furniture()}${blocked()}${traps(to)}
     ${reach(to, pick && ["walk", "ally", "jump"].includes(pick.kind) ? pick : null)}
-    ${walls(known)}${doors(to, false)}${figures(to, pick && pick.kind === "monster" ? pick.mid : null)}${doors(to, true)}
+    ${walls(known)}${doors(to, false)}${figures(to, foe)}${doors(to, true)}
   </svg>`;
 }
 
@@ -244,8 +247,8 @@ function pickPanel(pick, busy) {
 }
 
 // The Map screen. ``view``: main.js's view {cx, cy, zoom}; ``aspect``: the map box's height over width; ``pick``: what
-// is picked; ``mine``: my turn (else just a map); ``faces``: the move's red dice.
-function mapScreen(hid, view, aspect, pick, mine, busy, faces) {
+// is picked; ``mine``: my turn (else just a map); ``faces``: the move's red dice; ``foe``: the monster whose sheet is up.
+function mapScreen(hid, view, aspect, pick, mine, busy, faces, foe) {
   const t = S.turn || {}, hm = HERO_META[hid] || {};
   const dice = mine && t.moveRoll ? (faces || [t.moveRoll]).map(v => `<span class="rdie sm">${v}</span>`).join("") : "";
   const sub = !mine ? (S.phase === "heroes" && S.active && HERO_META[S.active] ? `${HERO_META[S.active].label}'s turn` : "Watching the dungeon")
@@ -255,9 +258,10 @@ function mapScreen(hid, view, aspect, pick, mine, busy, faces) {
     <header class="mhead"><button type="button" class="iconbtn" data-act="mapclose" aria-label="Back">${icon("back", 22)}</button>
       <span class="medal" style="--sz:46px;--c:${hm.color || "#8a6d1f"}" data-letter="${esc(hm.init || "?")}"><img src="${esc(heroArt(hid).src)}" alt="" draggable="false"></span>
       <div class="mt"><b>${mine ? "Move" : "Map"}</b><small>${sub}</small></div><span class="dice">${dice}</span></header>
-    <div class="panel mapbox" id="mapbox">${mapSvg(view, aspect, pick, mine)}
+    <div class="panel mapbox" id="mapbox">${mapSvg(view, aspect, pick, mine, foe)}
       <div class="zoom"><button type="button" data-act="zoomin" aria-label="Zoom in">+</button><button type="button" data-act="zoomout" aria-label="Zoom out">\u2212</button>
-        <button type="button" data-act="mapcenter" aria-label="Back to your hero">${icon("boot", 20)}</button></div></div>
+        <button type="button" data-act="mapcenter" aria-label="Back to your hero">${icon("boot", 20)}</button></div>
+      ${!mine && Object.keys(S.monsters || {}).length ? `<div class="foehint">Tap a monster to see its card</div>` : ""}</div>
     ${mine ? `<div class="legend"><span><i class="sw walk"></i>Walk there</span><span><i class="sw door"></i>Open the door</span>
       <span><i class="sw foe"></i>Attack</span><span><i class="sw trap"></i>Trap</span></div>${pickPanel(pick, busy)}` : ""}
     ${mine ? `<div class="row2"><button type="button" class="btn stone" data-act="mapclose">${icon("menu", 20)}Actions</button>

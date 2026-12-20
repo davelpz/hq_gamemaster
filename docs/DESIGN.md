@@ -480,7 +480,10 @@ mockups approved on 18 Dec (linked from the issue).
   A door in `turn.doors` opens on a tap; a trap in `turn.disarm` offers Disarm, and the blue squares of
   `turn.jumps` offer Jump; a monster in `turn.near` opens the attack sheet on it. Drag pans, pinch or the buttons
   zoom (`ZOOMS`, squares across), and the walking hero is followed near the edge. Off turn (the menu's "Map of the
-  dungeon") it is a map to look at. main.js owns the walking and the panning; map.js only draws.
+  dungeon") it is a map to look at. Any monster that cannot be attacked now shows its card on a tap, on any turn
+  (issue #175, `js/phone/foe.js`): the five stats, the Body it has left, its effects and what its kind means for the
+  rules, as the big screen's larger card (`monsterFacts` in board/core.js serves both); the attack sheet shows the same
+  stats. The monster is ringed in gold, and the map slides up until it shows above the sheet (`liftMap`). main.js owns the walking and the panning; map.js only draws.
 - **Giving a card.** On my hero's own turn the full-size card of a weapon or an unused item has "Give to another
   hero": the heroes in `turn.giveTo` (each other living hero still on the board, the ones
   `hqgm.rules.items.give_item` takes) show as portraits, and a tap sends `give_item`. The end of a quest and the

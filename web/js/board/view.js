@@ -9,7 +9,8 @@ import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rol
 import { openHero, openHeroId } from "./hero.js";
 import { openSpells } from "./spells.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
-import { actionIcon, renderZargonCard, statHtml, sweepBanner } from "./hud.js";
+import { actionIcon, renderZargonCard, sweepBanner } from "./hud.js";
+import { statHtml } from "./stats.js";
 import { pointedIds, renderMonsters } from "./monsters.js";
 import { phoneBadge } from "./phones.js";
 import { throwDice } from "./diceroll.js";
