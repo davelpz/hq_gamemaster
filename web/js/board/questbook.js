@@ -54,7 +54,7 @@ function draw() {
   if (!book || !book.ok) { $("tsQbBody").innerHTML = `<p class="qb-wait">The quest book could not be read.</p>`; return; }
   $("tsQbTitle").textContent = book.title;
   const playing = !book.between && book.playing;
-  $("tsQbSub").textContent = book.between ? "Between quests: choose the next one." : `Quest ${book.playing} is in progress.`;
+  $("tsQbSub").textContent = book.between ? (book.next || !book.replay.length ? "Between quests: choose the next one." : "The quest was not won: play it again to go on.") : `Quest ${book.playing} is in progress.`;
   const rows = book.quests.map(q => {
     const here = playing && q.n === book.playing;
     const can = book.between && (q.n === book.next || book.replay.includes(q.n));

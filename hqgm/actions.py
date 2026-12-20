@@ -294,7 +294,7 @@ REGISTRY: dict[str, Action] = {
     "zargon_voice": Action('"model": who speaks for Zargon when he plays by itself ("opus", "sonnet", "haiku"), "" for nobody',
                            _zargon_voice),
     "buy": Action('"hero" and "item" (an armory card), between quests', None),
-    "start_quest": Action('"quest": the next quest of the book, or one the party lost, between quests', None),
+    "start_quest": Action('"quest": the next quest of the book, or the one the party has to win again, between quests', None),
     "equip": Action('"hero" and "item" (a weapon they own, or armor they carry), between quests', None),
     "rename_hero": Action('"hero" and "name" (up to 20 letters; empty for none), between quests', None),
 }

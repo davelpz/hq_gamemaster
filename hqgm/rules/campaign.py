@@ -228,23 +228,25 @@ def quest_book_status(campaign: Campaign | None, size: int, ready: list[int]) ->
     """Where the party stands in its quest book (issue #69): each quest's status, the next quest and the lost
     ones that may be played again. ``size``: the quests in the printed book; ``ready``: those transcribed.
 
-    Dave (9 Dec 2026): only the next quest in the book can be started, plus a replay of a quest the party lost.
-    The next quest follows the highest quest played, won or lost, so a party that loses Quest 3 may go on to
-    Quest 4 or try 3 again. Statuses: "done" (won), "next", "lost" (may be replayed), "locked", and "missing"
-    (not transcribed yet: it cannot be played, whatever else it would be)."""
+    Dave (19 Dec 2026): a quest must be won before the next one opens. The party's place in the book is the quest
+    after the highest one won; a party that lost it (or turned back) plays it again, and nothing later opens until
+    it is won. (From 9 Dec a lost quest could be skipped: a campaign that skipped one and won a later quest keeps
+    its place, and may still replay the skipped one.) Statuses: "done" (won), "next", "lost" (to be played again),
+    "locked", and "missing" (not transcribed yet: it cannot be played, whatever else it would be). ``next`` is None
+    while the party's place is a lost quest: that one is in ``replay``."""
     c = campaign or {}
     done = set(c.get("completed") or [])
     history = list(c.get("history") or [])
-    played = done | {int(h["quest"]) for h in history if h.get("quest") is not None}
     lost = {int(h["quest"]) for h in history if h.get("outcome") != "won" and h.get("quest") is not None} - done
-    nxt = max(played, default=0) + 1
+    nxt = max(done, default=0) + 1
+    lost = {n for n in lost if n <= nxt}             # a later one lost under the old rule waits its turn again
     quests = []
     for n in range(1, size + 1):
-        status = "done" if n in done else "next" if n == nxt else "lost" if n in lost else "locked"
+        status = "done" if n in done else "lost" if n in lost else "next" if n == nxt else "locked"
         if n not in ready and status != "done":
             status = "missing"
         quests.append({"n": n, "status": status})
-    return {"quests": quests, "next": nxt if nxt in ready else None,
+    return {"quests": quests, "next": nxt if nxt in ready and nxt not in lost else None,
             "replay": sorted(n for n in lost if n in ready), "finished": nxt > size}
 
 

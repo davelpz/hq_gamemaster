@@ -403,8 +403,8 @@ between quests, #70 settings.
   `.type`) and `theHero()` writes the sentence form.
 - #69 quest book between quests (`web/js/board/questbook.js`): opens by itself once the ending scroll is read, from
   the sidebar between quests and from the title menu. Each quest's status from `rules/campaign.quest_book_status`
-  (done, next, lost and replayable, locked, not transcribed); the next quest follows the highest one played, won or
-  lost. Start is the board's `start_quest` action (refused unless between quests and offered; Claude's load_quest
+  (done, next, lost and replayable, locked, not transcribed); the next quest follows the highest one won: a lost
+  one has to be won first (changed 19 Dec 2026). Start is the board's `start_quest` action (refused unless between quests and offered; Claude's load_quest
   is not held to it). The party's gold and kit, and the armory, are on the same screen. `data/sets.json` gives the
   book's size (14).
 - #70 Settings screen (`web/js/board/settings.js`, a panel of the title screen; also from the in-game 3D panel's

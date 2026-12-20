@@ -89,7 +89,7 @@ function renderMenu() {
   $("tsBook").hidden = !S;
   $("tsBook").classList.toggle("primary", between());
   $("tsArmoryBtn").hidden = !between();
-  $("tsBookSub").textContent = between() ? "Start the next quest" : "";
+  $("tsBookSub").textContent = between() ? "Choose the quest to play" : "";
   $("tsRestart").hidden = !S || between() || !S.board;
   $("tsContinueSub").textContent = line;
   // Enter plays on: Continue (or between quests the Quest book) takes the focus once it is there, unless the
