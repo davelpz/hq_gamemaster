@@ -128,6 +128,18 @@ def has_tag(kind: str | None, tag: str) -> bool:
     return m is not None and tag in (m.get("tags") or [])
 
 
+@lru_cache(maxsize=1)
+def _tags() -> dict[str, dict[str, str]]:
+    data = json.loads((DATA / "monsters.json").read_text(encoding="utf-8"))
+    return dict(data["tags"])
+
+
+def monster_about(kind: str) -> list[dict[str, str]]:
+    """What a monster type's tags mean for the players, for its card on the board: [{label, note}] (data/monsters.json
+    ``tags``). A tag without an entry there (``orc``) is for the rules only and says nothing."""
+    return [dict(_tags()[t]) for t in _monsters()[kind].get("tags") or [] if t in _tags()]
+
+
 # ----- for the board -----
 
 def public_catalog() -> dict[str, Any]:
@@ -136,5 +148,5 @@ def public_catalog() -> dict[str, Any]:
     return {
         "heroes": {hid: {k: h.get(k) for k in ("label", "init", "color", "role", "spellSchools", "abilities")}
                    for hid, h in _heroes().items()},
-        "monsters": {mid: {"name": m["name"], "abbr": m["abbr"]} for mid, m in _monsters().items()},
+        "monsters": {mid: {"name": m["name"], "abbr": m["abbr"], "about": monster_about(mid)} for mid, m in _monsters().items()},
     }

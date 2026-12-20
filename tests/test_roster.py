@@ -91,8 +91,16 @@ def test_board_gets_display_data_but_no_stat_numbers(tmp_path):
     with TestClient(create_app(tmp_path / "session.json")) as c:
         r = c.get("/api/roster").json()
     assert r["heroes"]["dwarf"]["abilities"] == ["disarm"] and r["heroes"]["elf"]["color"]
-    assert r["monsters"]["dread_warrior"] == {"name": "Dread Warrior", "abbr": "DW"}
+    assert r["monsters"]["dread_warrior"] == {"name": "Dread Warrior", "abbr": "DW", "about": []}
     assert "body" not in r["heroes"]["wizard"] and "move" not in str(r["monsters"])
+
+
+def test_the_board_hears_what_undead_means_and_nothing_of_the_other_tags():
+    """Issue #175: a monster's card on the board says Undead, and what that means, from data/monsters.json."""
+    undead = [t for t in roster.monster_types() if roster.has_tag(t, "undead")]
+    assert undead and all([a["label"] for a in roster.monster_about(t)] == ["Undead"] for t in undead)
+    assert "Holy Water" in roster.monster_about("mummy")[0]["note"]
+    assert roster.monster_about("orc") == [] and roster.monster_about("goblin") == []      # "orc" is for the rules
 
 
 # ----- a monster in a sentence -----

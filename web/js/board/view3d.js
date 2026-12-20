@@ -16,6 +16,7 @@
 import { armoryOpen, renderArmory } from "./armory.js";
 import { $, HERO_META, requestRender, S, send, setStatus, shownState, T, TOPT, ui } from "./core.js";
 import { held, toast } from "./fx.js";
+import { pointedIds } from "./monsters.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
 
 const MODE_KEY = "hq.boardView", CAMERA_KEY = "hq.camera3d", SETTINGS_KEY = "hq.settings3d";
@@ -96,8 +97,8 @@ function setMode(m, remember = true) {
 }
 
 // What the 3D view may offer now: the same test as the 2D board's highlights (the heroes' phase, a turn in
-// progress, nothing moving), and the monster selected for the attack buttons.
-const context = () => ({ interactive: !!(S && S.phase === "heroes" && S.turn && !ui.busy), selected: ui.selected, held });
+// progress, nothing moving), the monster selected for the attack buttons, and those whose card is pointed at.
+const context = () => ({ interactive: !!(S && S.phase === "heroes" && S.turn && !ui.busy), selected: ui.selected, pointed: pointedIds(), held });
 
 // Called by render() with every new game/state; only the 3D view on screen is kept up to date.
 function render3d() { if (view && mode === "3d" && S) { view.update(shownState(), context()); takePortraits(); } }

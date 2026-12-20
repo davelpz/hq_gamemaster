@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { K } from "../layout.js";
-import { camera, canvas, ctx, MON, opt, S, scene, wake, WALL_FULL, WALL_LOW } from "./core.js";
+import { camera, canvas, ctx, FIGURE_MODELS, MON, opt, S, scene, wake, WALL_FULL, WALL_LOW } from "./core.js";
 import { clear, unitBox } from "./materials.js";
 import { models } from "./models.js";
 import { figureKey } from "./figures.js";
@@ -28,7 +28,10 @@ const MK = {
   door: new THREE.MeshBasicMaterial({ color: "#ffcf5a", transparent: true, opacity: .35, depthWrite: false }),
   near: new THREE.MeshBasicMaterial({ color: "#e0483f", transparent: true, opacity: .95, depthWrite: false }),
   sel: new THREE.MeshBasicMaterial({ color: "#e8c25a", transparent: true, opacity: .95, depthWrite: false }),
+  // over a monster whose card is pointed at: drawn through walls and figures, as finding it is the point
+  point: new THREE.MeshBasicMaterial({ color: "#f3cf6a", transparent: true, depthTest: false, depthWrite: false }),
 };
+const pointGeo = new THREE.ConeGeometry(.15, .26, 4).rotateX(Math.PI);
 // A ring on the floor just outside a figure's base (the active hero, a monster in reach or selected, the ally
 // being moved): sized from the model's base (models[key].userData.baseR), at least the old .36, so it shows round
 // a broad base too. One geometry per size, shared.
@@ -79,6 +82,14 @@ function buildMarks() {
   const to = ctx.interactive && S && S.options && S.options.turn;
   const near = new Set(to && (!(S.turn || {}).actionDone || to.again) ? to.near || [] : []);   // to.again: Orc's Bane
   for (const m of Object.values((S && S.monsters) || {})) {
+    if (ctx.pointed.includes(m.id)) {
+      const key = figureKey(m), p = new THREE.Mesh(pointGeo, MK.point);
+      p.position.set(m.x + .5, (opt.fig === "model" && models[key] ? FIGURE_MODELS[key].height : .9) + (m.name ? .55 : .35), m.y + .5);
+      p.renderOrder = 20;
+      p.userData.shared = true;
+      p.userData.point = m.id;
+      marks.add(p);
+    }
     const mat = ctx.selected === m.id ? MK.sel : near.has(m.id) ? MK.near : null;
     if (!mat) continue;
     const r = new THREE.Mesh(ringFor(figureKey(m)), mat);

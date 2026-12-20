@@ -10,6 +10,7 @@ import { openHero, openHeroId } from "./hero.js";
 import { openSpells } from "./spells.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
 import { actionIcon, renderZargonCard, statHtml, sweepBanner } from "./hud.js";
+import { pointedIds, renderMonsters } from "./monsters.js";
 import { phoneBadge } from "./phones.js";
 import { throwDice } from "./diceroll.js";
 
@@ -244,7 +245,7 @@ function renderBoard() {
   // monsters
   const mons = Object.values(shownMonsters());
   const hidM = [];
-  const near = new Set((to && to.near) || []);
+  const near = new Set((to && to.near) || []), pointed = new Set(pointedIds());
   const canStrike = S.turn && (!S.turn.actionDone || (to && to.again));   // a second attack (Orc's Bane) rings too
   for (const [list, ghost] of [[mons,false],[hidM,true]]) for (const m of list) {
     const adj = !ghost && near.has(m.id);
@@ -259,6 +260,7 @@ function renderBoard() {
     if (m.name) el("text", { x:cx, y:cy-19, "text-anchor":"middle", "font-size":11, "font-weight":700, fill:"#1f4d2c" }, gg, m.name);
     const asleep = hasFx(m, "sleep"), skips = m.skipRound != null && m.skipRound === S.round;
     if (asleep || skips) el("text", { x:cx+14, y:cy-10, "text-anchor":"middle", "font-size":12, "font-weight":800, fill:"#86a3e0" }, gg, asleep ? "Zz" : "~");
+    if (pointed.has(m.id)) el("path", { d:`M${cx-9} ${cy-31}h18l-9 13z`, fill:"#e7c573", stroke:"#000", "stroke-width":1.5, class:"mon-mark" }, gg);
     if (!ghost) gg.addEventListener("click", () => { ui.selected = ui.selected===m.id ? null : m.id; requestRender(); });
     el("title", {}, gg, `${m.name || MON_META[m.t][0]}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}${asleep ? " · ASLEEP" : ""}${skips ? " · misses its next turn" : ""}`);
   }
@@ -487,6 +489,7 @@ function renderHeroCards() {
   }).join("");
   $("heroes").querySelectorAll("[data-hero]").forEach(b => b.addEventListener("click", () => openHero(b.dataset.hero)));
   renderZargonCard(S);
+  renderMonsters();
   document.body.classList.toggle("has-ally", Object.values(S.allies || {}).some(x => x.escort));   // the dice step aside
   if (openHeroId) openHero(openHeroId);
   // log

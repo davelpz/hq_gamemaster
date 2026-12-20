@@ -135,6 +135,19 @@ def test_sound_effects_button_and_clips(page, live_server):
     assert bad == []
 
 
+def test_an_escorted_companion_walks_with_footsteps(page, live_server):
+    """Dave's playtest of Quest 2 (19 Dec 2026): Sir Ragnar walked in silence; only the heroes' steps were heard."""
+    ragnar = {"id": "ragnar", "name": "Sir Ragnar", "x": 4, "y": 17, "body": 2, "maxBody": 2, "mind": 3,
+              "attack": 0, "defend": 2, "alive": True}
+    mcp_merge(live_server.mcp_url, {"allies": {"ragnar": ragnar}})
+    page.wait_for_function("S.allies && S.allies.ragnar")
+    page.locator("#banner").click()                                   # sound starts after a click on the page
+    page.evaluate("""() => { window.__sounds = 0; const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...a) { window.__sounds++; return start.apply(this, a); }; }""")
+    mcp_merge(live_server.mcp_url, {"allies": {"ragnar": {"y": 16}}})
+    page.wait_for_function("window.__sounds === 1")
+
+
 def test_the_server_voice_reads_the_story_and_speaks_for_zargon(page, live_server):
     """Dave, 7 Dec 2026: the voice comes from the server (hqgm.tts, here a fake engine) when it can speak. The
     story goes a sentence or two at a time in the story voice; Claude's narration is spoken in Zargon's voice,

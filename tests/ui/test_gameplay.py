@@ -425,3 +425,94 @@ def test_enter_or_space_closes_a_scroll_without_also_ending_the_turn(page, live_
         expect(page.locator("#qnote")).to_be_hidden()
         expect(page.locator("#banner")).to_contain_text("Barbarian's turn")   # no turn ended, no move rolled
         assert page.evaluate("S.turn.moveRoll || 0") == 0
+
+
+def monsters_on_board(live_server, page) -> None:
+    """Verag (hurt), two Dread Warriors (one hurt, one asleep) and an orc near the Barbarian, for the monster cards."""
+    h = page.evaluate("S.heroes.barbarian")
+    def mon(i, t, dx, dy, body, full, atk, dfn, mind, move, **kw):
+        return {"id": i, "t": t, "x": h["x"] + dx, "y": h["y"] + dy, "body": body, "maxBody": full, "attack": atk,
+                "defend": dfn, "mind": mind, "move": move, **kw}
+    mcp_merge(live_server.mcp_url, {"monsters": {
+        "dw1": mon("dw1", "dread_warrior", 2, 0, 2, 3, 4, 4, 3, 7),
+        "dw2": mon("dw2", "dread_warrior", 2, 1, 3, 3, 4, 4, 3, 7, effects=[{"kind": "sleep", "src": "Sleep"}]),
+        "or8": mon("or8", "orc", 1, 0, 1, 1, 3, 2, 2, 8),
+        "ga8": mon("ga8", "gargoyle", 3, 2, 2, 3, 4, 5, 4, 6, name="Verag", immune=["Fire"], spells={"Fear": 1})}})
+
+
+def test_monster_cards_show_who_is_on_the_board(page, live_server):
+    """Issue #175: a card per kind with its numbers, named monsters first, hearts for each monster with more than 1
+    Body; pointing marks them on the board; the last one gone takes its card away."""
+    expect = sync_api.expect
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    rail = page.locator("#monRail")
+    expect(rail.locator(".mon")).to_have_count(0)
+    expect(rail).to_be_hidden()
+    monsters_on_board(live_server, page)
+    expect(rail.locator(".mon .name")).to_have_text(["Verag", "Orc", "Dread Warrior ×2"])
+    warriors = rail.locator(".mon").nth(2)
+    assert warriors.locator(".stat").all_inner_texts() == ["4", "4", "3", "3", "7"]
+    expect(warriors.locator(".top .ht")).to_have_count(6)
+    expect(warriors.locator(".top .ht.lost")).to_have_count(1)
+    expect(rail.locator(".mon").nth(1).locator(".ht")).to_have_count(0)                  # 1 Body: no hearts
+    warriors.hover()
+    expect(page.locator("#board .mon-mark")).to_have_count(2)
+    page.locator("#status").hover()
+    expect(page.locator("#board .mon-mark")).to_have_count(0)
+    mcp_merge(live_server.mcp_url, {"monsters": {"ga8": {"__delete__": True}}})
+    expect(rail.locator(".mon .name")).to_have_text(["Orc", "Dread Warrior ×2"])
+    assert not errors, errors
+
+
+def test_a_monster_card_opens_and_selects_one_on_the_board(page, live_server):
+    """Issue #175: the larger card names the stats and gives each monster its Body and effects; Select picks that one
+    on the board. What the players should find out by playing (spells, immunity) is not on it."""
+    expect = sync_api.expect
+    monsters_on_board(live_server, page)
+    box = page.locator("#monModal")
+    page.locator("#monRail .mon", has_text="Dread Warrior").click()
+    expect(box.locator("h2")).to_have_text("Dread Warrior")
+    expect(box.locator(".md-head p")).to_have_text("Two on the board")
+    expect(box.locator(".md-row")).to_have_count(2)
+    expect(box.locator(".md-row").nth(0)).to_contain_text("2 of 3")
+    expect(box.locator(".md-row").nth(1)).to_contain_text("Asleep")
+    box.locator('[data-select="dw2"]').click()
+    expect(box).to_be_hidden()
+    expect(page.locator("#monRail .mon.sel .name")).to_have_text("Dread Warrior ×2")
+    page.locator("#monRail .mon", has_text="Verag").click()
+    expect(box.locator(".md-head p")).to_have_text("A gargoyle")
+    text = box.inner_text()
+    assert "Fire" not in text and "Fear" not in text and "immune" not in text.lower(), text
+    page.keyboard.press("Escape")
+    expect(box).to_be_hidden()
+    # An undead monster says so, and the card closes by itself when its monster has gone.
+    h = page.evaluate("S.heroes.barbarian")
+    mcp_merge(live_server.mcp_url, {"monsters": {"mu8": {"id": "mu8", "t": "mummy", "x": h["x"] + 1, "y": h["y"] + 1,
+              "body": 2, "maxBody": 2, "attack": 3, "defend": 4, "mind": 0, "move": 4}}})
+    page.locator("#monRail .mon", has_text="Mummy").click()
+    expect(box.locator(".md-head p")).to_have_text("Undead")
+    expect(box.locator(".md-note")).to_contain_text("Holy Water")
+    mcp_merge(live_server.mcp_url, {"monsters": {"mu8": {"__delete__": True}}})
+    expect(box).to_be_hidden()
+
+
+def test_a_monster_card_waits_for_the_blow(page, live_server):
+    """Issue #175: the card loses Body, or goes, when the battle panel shows the result, not while the dice roll."""
+    expect = sync_api.expect
+    h = page.evaluate("S.heroes.barbarian")
+    mcp_merge(live_server.mcp_url, {"monsters": {"go8": {"id": "go8", "t": "goblin", "x": h["x"] + 1, "y": h["y"],
+              "name": None, "body": 1, "maxBody": 1, "attack": 2, "defend": 1, "mind": 1, "move": 10}}})
+    card = page.locator("#monRail .mon", has_text="Goblin")
+    expect(card).to_be_visible()
+    # Note, in the page, whether the card was still there once the server had already removed the goblin.
+    page.evaluate("""() => { window.__waited = false; const t = setInterval(() => {
+        if (!S.monsters.go8) { if (!document.querySelector('#monRail .mon')) clearInterval(t);
+        else window.__waited = true; } }, 20); }""")
+    previous = dice.set_rng(AllSkulls())
+    try:
+        page.locator("#actions button", has_text="Attack").first.click()
+        expect(card).to_have_count(0)
+    finally:
+        dice.set_rng(previous)
+    assert page.evaluate("S.monsters.go8 === undefined && window.__waited") is True
