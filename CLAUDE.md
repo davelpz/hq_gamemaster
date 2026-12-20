@@ -47,7 +47,11 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 - Dave merges pull requests. Do not merge one unless he asks.
 - CI (`.github/workflows/ci.yml`) runs ruff, mypy and `pytest -m "not ui"` on Python 3.11 and 3.12 for every
   pull request, and the JavaScript checks (`scripts/check_js.py`) with the few browser tests marked `smoke`. The
-  other browser tests are not in CI: run the full suite locally before saying a PR is ready.
+  other browser tests are not in CI.
+- What to run for a change (Dave, 19 Dec 2026: waiting half an hour for every fix slowed the work down): ruff, mypy,
+  `check_js.py`, `pytest -m "not ui"` and the files in `tests/ui/` for what the change touches. The full suite runs
+  once a day, not per change or per PR: on `main` or the branch in progress, when Dave is not playing. Say in the PR
+  which tests ran. A failure in the daily run is fixed before new work.
 - Refactoring work is tracked as GitHub issues labelled `refactor`.
 
 ## Versioning
@@ -135,7 +139,7 @@ draws a lettered stand-in or a box.
    (`witch_lord`). It writes `web/models/...` (aim for 3 to 5 MB; `--ratio` keeps more or fewer triangles)
    and adds or updates the line in `models.json`, whose `_comment` explains the fields.
 3. Ctrl+F5 and look at it in 3D next to the others; adjust `height` in `models.json` by eye.
-4. A figure also needs its portrait for the phone page: with the server running,
+4. A figure also needs its portrait for the phone page and the monster cards: with the server running,
    `.venv\Scripts\python scripts\make_portraits.py <id>` writes `web/portraits/<id>.webp` (no id: all of them).
 5. A new board piece also needs its drawing code in `web/js/board3d/` (look for `pieces.`). A new `decor` piece
    (room dressing: `--wall` for a hanging, otherwise a heap for a corner) needs nothing more; the board picks
@@ -146,7 +150,7 @@ The floor and wall textures are seamless square pictures in `web/models/textures
 
 ## Definition of done for a milestone
 
-Tests green (the full suite, browser tests included; CI green on the PR), `ruff check` and `mypy` clean,
+Tests green (a full suite run on the finished milestone, browser tests included; CI green on the PR), `ruff check` and `mypy` clean,
 smoke test passes, the board still plays a full hero turn and a Zargon turn in both views (2D and 3D;
 `tests/ui/` covers both), docs updated
 (MILESTONES.md status line, DESIGN.md if the design changed, ZARGON_PROJECT_INSTRUCTIONS.md if tools changed).
