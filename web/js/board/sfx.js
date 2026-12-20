@@ -76,17 +76,18 @@ function steps(n, every, gain = 0.7) {
 }
 
 // ---------- Changes in game/state that make a sound ----------
-// A hero who moved one square since the last update took a step (the board walks a path a square at a time);
+// A hero, or a companion they escort (Sir Ragnar), who moved one square since the last update took a step (the board
+// walks a path a square at a time);
 // a door that is open now and was not before creaked open. The first state seen makes no sound.
 let seen = null;
 function checkSfx() {
   if (!S) return;
-  const now = { heroes: {}, doors: {} };
-  for (const [id, h] of Object.entries(S.heroes || {})) now.heroes[id] = [h.x, h.y];
+  const now = { walkers: {}, doors: {} };
+  for (const [id, f] of Object.entries({ ...S.heroes, ...S.allies })) now.walkers[id] = [f.x, f.y];
   for (const [k, v] of Object.entries(shownState().doors || {})) now.doors[k] = v;
   if (seen) {
-    for (const [id, [x, y]] of Object.entries(now.heroes)) {
-      const p = seen.heroes[id];
+    for (const [id, [x, y]] of Object.entries(now.walkers)) {
+      const p = seen.walkers[id];
       if (p && Math.max(Math.abs(p[0] - x), Math.abs(p[1] - y)) === 1) sfx("step" + (1 + Math.floor(Math.random() * 3)), { gain: 0.75, gap: 60 });
     }
     if (Object.entries(now.doors).some(([k, v]) => v === "open" && seen.doors[k] !== "open")) sfx("door", { gap: 400 });
