@@ -13,7 +13,8 @@ const T = ms => Math.round(ms * SLOW);
 
 // Heroes and monster types come from the server (/api/roster, hqgm/roster.py: data/heroes.json and
 // data/monsters.json), loaded once at boot before the first render (loadRoster).
-// HERO_META[id] = {label, type, init, color, role, spellSchools, abilities}; MON_META[type] = [name, abbr].
+// HERO_META[id] = {label, type, init, color, role, spellSchools, abilities}; MON_META[type] = [name, abbr, about]
+// (about: what its kind means for the rules, [{label, note}], for the monster cards).
 // Hero names (issue #98): ``type`` is the character card's name ("Dwarf"); ``label`` reads the name the players
 // gave the hero in this game (S.heroes[id].name, "Borin") and falls back to the type, so every place that shows
 // a hero shows their name without knowing about names. Where a sentence puts "the" before a hero, use
@@ -31,7 +32,7 @@ async function loadRoster() {
     m.type = m.label;
     Object.defineProperty(m, "label", { get: () => heroName(id) || m.type, enumerable: true, configurable: true });
   }
-  for (const [t, m] of Object.entries(r.monsters)) MON_META[t] = [m.name, m.abbr];
+  for (const [t, m] of Object.entries(r.monsters)) MON_META[t] = [m.name, m.abbr, m.about || []];
   CARD_FILES.splice(0, CARD_FILES.length, ...(r.cardFiles || []));
 }
 // Allies (playtest, 28 Nov 2026): figures on the heroes' side that are not heroes, in S.allies. Quest 2's Sir
@@ -202,6 +203,9 @@ export const ui = {
   // was still flying). heldMonsters: id -> the target as it last stood (a slain one is gone from S). heldLog: the "casts" lines whose
   // result is not shown yet. heldDice: the dice tray keeps the last roll until the resist dice have been thrown.
   heldMonsters: {},
+  // A monster a hero attacks, as it was before the blow, until the battle panel shows the result: the monster cards
+  // only (monsters.js), for the same reason as heldHeroes. id -> the monster.
+  heldCards: {},
   heldLog: [],
   // The whole map as it was (the last state before a Genie opened a door), until he has struck it: the 3D board only.
   heldBoard: null,

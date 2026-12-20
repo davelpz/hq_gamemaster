@@ -161,6 +161,16 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     draws `THREE.Points` one pixel wide, so points of any size are an instanced sprite with `PointsNodeMaterial`
     (the title's embers). Portraits are read from the canvas in the same task as the drawing (no
     `preserveDrawingBuffer`), and the portrait renderer gives its WebGL context back when it is freed.
+  - Monster cards (issue #175, `js/board/monsters.js`): in 3D a rail down the right side that faces the heroes', in 2D
+    small cards under the heroes in the sidebar. One card per kind (same type, name and numbers) with a count and, for
+    more than 1 Body, hearts for each monster; named monsters first, then the kinds nearest to where the active
+    hero's turn began. Pointing at a card marks its monsters on the board (`pointedIds`, drawn by view.js and
+    board3d/pick.js), a selected monster lights its card, and the card glows red while that monster attacks or casts
+    (fx.js `setAttacker`). A card keeps a monster's Body until the battle panel shows the blow (`ui.heldCards`). A
+    click opens a larger card: the stats in words, each monster's Body and effects, and Select, which picks that one
+    on the board. What a kind means for the rules (Undead) comes from data/monsters.json `tags` through /api/roster.
+    The card never mentions Dread spells, immunities or the one weapon that harms a monster: the players find out by
+    playing. The pictures are the phone's (`web/portraits/`), so the 2D board loads no 3D for them.
   - Game HUD (issue #57): in 3D the canvas fills the window and the sidebar's parts float over it (board.css,
     "Game HUD"; `js/board/hud.js`): the heroes as a portrait rail on the left with Zargon's card under them
     (lit on his turn), the dice beside the rail, the turn banner at the top centre (it sweeps in when the

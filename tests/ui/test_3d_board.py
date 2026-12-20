@@ -344,3 +344,44 @@ def test_a_reveal_lifts_the_dark_in_the_3d_view(page, live_server):
     page.wait_for_function(f"b3d.stats().veils > {veils}")          # the veils over the new squares
     page.wait_for_function("b3d.stats().effects === 0")
     assert page.evaluate("b3d.stats().fogEdges") > 0                 # the corridor runs on into the dark
+
+
+def test_the_monster_rail_marks_attacks_and_fits(page, live_server):
+    """Issue #175: the cards down the right side of the 3D view. Pointing at one marks its monsters, the card of a
+    monster that attacks glows, and a crowd of kinds still ends above the log."""
+    expect = sync_api.expect
+    go_3d(page)
+    def mon(i, t, x, y, body=1, **kw):
+        return {"id": i, "t": t, "x": x, "y": y, "name": None, "body": body, "maxBody": body, "attack": 3, "defend": 2,
+                "move": 8, "mind": 2, **kw}
+    mcp_merge(live_server.mcp_url, {"monsters": {"or1": mon("or1", "orc", 3, 15), "or2": mon("or2", "orc", 4, 17),
+                                                 "dw1": mon("dw1", "dread_warrior", 4, 18, 3)}})
+    rail = page.locator("#monRail")
+    expect(rail.locator(".mon")).to_have_count(2)
+    expect(rail.locator(".mon .count")).to_have_text(["×2"])
+    rail.locator(".mon", has_text="Orc").hover()
+    page.wait_for_function("b3d.stats().pointed.sort().join() === 'or1,or2'")
+    page.mouse.move(5, 5)
+    page.wait_for_function("b3d.stats().pointed.length === 0")
+    # The orc attacks: its card glows until the Defend roll is done.
+    for nxt in ("Dwarf's turn", "Elf's turn", "Wizard's turn", "Type go in Claude"):
+        end_turn_and_expect(page, nxt)
+    previous = dice.set_rng(AllSkulls())
+    try:
+        res = mcp_call(live_server.mcp_url, "zargon_turn", {"actions": [{"monster": "or1", "attack": "wizard"}],
+                                                            "narration": "The orc swings."})
+        assert res["ok"], res
+        expect(rail.locator(".mon.striking .nm")).to_have_text("Orc")
+        page.locator("#cbx button.cbbtn").click()
+        expect(page.locator("#round")).to_have_text("Round 2")
+        expect(rail.locator(".mon.striking")).to_have_count(0)
+    finally:
+        dice.set_rng(previous)
+    # Every kind at once: two columns, all of them above the log.
+    kinds = ["goblin", "skeleton", "zombie", "abomination", "mummy", "gargoyle", "dread_sorcerer"]
+    mcp_merge(live_server.mcp_url, {"monsters": {f"x{i}": mon(f"x{i}", t, 10 + i, 1) for i, t in enumerate(kinds)}})
+    expect(rail.locator(".mon")).to_have_count(9)
+    log = page.locator("#hudLog").bounding_box()
+    for c in rail.locator(".mon").all():
+        box = c.bounding_box()
+        assert box and log and box["y"] + box["height"] <= log["y"], (box, log)

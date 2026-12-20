@@ -7,6 +7,7 @@ import { combatLine, narrationDone, prefetch, say, who } from "./voice.js";
 import { fx3d } from "./view3d.js";
 import { sfx, steps } from "./sfx.js";
 import { throwDice } from "./diceroll.js";
+import { setAttacker } from "./monsters.js";
 
 // ---------- Combat FX ----------
 // state.fx = { id, ts, ev: [event...] }. Every open board plays a new id once. Events:
@@ -82,7 +83,7 @@ function releaseSpell(e) {
   if (i >= 0) ui.heldLog.splice(i, 1);
   requestRender();
 }
-function letGo() { ui.heldBoard = null; ui.heldHeroes = {}; ui.heldMonsters = {}; ui.heldLog = []; ui.heldDice = false; }
+function letGo() { ui.heldBoard = null; ui.heldHeroes = {}; ui.heldMonsters = {}; ui.heldCards = {}; ui.heldLog = []; ui.heldDice = false; }
 function checkFx() {
   const before = lastSeen();
   const f = S && S.fx; if (!f || !f.id) return;
@@ -99,6 +100,9 @@ function checkFx() {
     if (e.type === "spell") for (const { d } of struck(e)) if (d.k === "h" && before && before[d.id] && !(d.id in ui.heldHeroes))
       ui.heldHeroes[d.id] = before[d.id];
     if (e.type === "spell") holdSpell(e);
+    // A hero's attack: the monster's card keeps its Body until the panel shows the blow (playFx).
+    if (e.type === "attack") for (const { d } of struck(e)) if (d.k === "m" && beforeMonsters[d.id] && !(d.id in ui.heldCards))
+      ui.heldCards[d.id] = beforeMonsters[d.id];
     // A hero's Defend roll: hold them as they were before this update until its result shows (releaseHero).
     if (e.type === "defend" && e.d && e.d.k === "h" && before && before[e.d.id] && !(e.d.id in ui.heldHeroes))
       ui.heldHeroes[e.d.id] = before[e.d.id];
@@ -179,6 +183,7 @@ function nextFx() {
   }
   fxBusy = true;
   const after = () => {
+    setAttacker(null);
     if (e.pid) { fxUnplayed.delete(e.pid); if (S) renderSide(); }
     setTimeout(nextFx, 120);
   };
@@ -377,6 +382,8 @@ async function playSpell(e) {
   await fxWait(T(700));
 }
 async function playFx(e) {
+  // the card of a monster that attacks or casts glows while it does (monsters.js)
+  setAttacker((e.type === "mattack" || e.type === "spell") && e.a && e.a.k === "m" ? e.a.id : null);
   if (e.type === "spell") return playSpell(e);
   // Zargon's turn in 3D: the camera first glides to where it happens (a monster's walk: the middle of its route;
   // an attack or a Defend roll: the hero), when that is off to one side. The heroes' own attacks happen where the
@@ -440,6 +447,7 @@ async function playFx(e) {
   R.textContent = res; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
   try { boardFx(); } catch (err) {}
   if (e.type === "defend" && e.d) releaseHero(e.d.id);
+  if (e.type === "attack") { for (const { d } of struck(e)) delete ui.heldCards[d.id]; requestRender(); }
   if (e.kill || e.fell || (e.type !== "mattack" && e.dmg >= 2)) setTimeout(() => fx3d.shake(e.kill || e.fell ? 1.5 : 1), T(220));
   if (!e.resume) say(combatLine(e.type, e, e.type === "mattack" ? mHits : e, `${e.fxId}:${e.pid || ""}:${e.type}`));
   if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {

@@ -55,13 +55,13 @@ const TORCH_GAP = 5;                      // corridor torches are at least this 
 
 // The current game/state and the roster (heroes and monster types from /api/roster), set by board3d.js.
 let S = null, HERO = {}, MON = {};
-let ctx = { interactive: false, selected: null };   // from the page with every update (see board3d.js update)
+let ctx = { interactive: false, selected: null, pointed: [] };   // from the page with every update (see board3d.js update)
 let report = () => {};                    // where load errors go (init's onStatus)
 let pace = ms => ms;                      // the page's pace (init: core.js T, which follows SLOW)
 let ready = null;                         // init's promise: the roster and the models list are in
 function setState(state, context = {}) {
   S = state;
-  ctx = { interactive: !!context.interactive, selected: context.selected || null, held: context.held || null };
+  ctx = { interactive: !!context.interactive, selected: context.selected || null, pointed: context.pointed || [], held: context.held || null };
 }
 function setRoster(heroes, monsters) { HERO = heroes; MON = monsters; }
 function setReport(f) { report = f; }

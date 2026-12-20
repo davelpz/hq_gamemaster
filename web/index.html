@@ -56,6 +56,8 @@
       <div class="heroes" id="heroes"></div>
       <div class="zcard" id="zcard" aria-label="Zargon"><div class="pt"></div><div class="nm">Zargon</div></div>
     </div>
+    <!-- The monster cards (board/monsters.js, issue #175): a rail on the right in 3D, under the heroes in 2D. -->
+    <div class="mon-rail" id="monRail" role="group" aria-label="Monsters"></div>
     <div class="hud-log" id="hudLog">
       <button type="button" class="log-toggle" id="logToggle" aria-expanded="false" aria-controls="log" title="Show the whole log (L)">Log</button>
       <div class="log" id="log" aria-live="polite"></div>
@@ -72,6 +74,7 @@
 <div class="modal-back" id="dyingModal" hidden><div class="modal dying" role="alertdialog" aria-modal="true" aria-labelledby="dyingTitle" id="dyingModalBody"></div></div>
 <div class="modal-back" id="askModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="askTitle" id="askModalBody"></div></div>
 <div class="modal-back" id="endModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="endTitle" id="endModalBody"></div></div>
+<div class="modal-back" id="monModal" hidden><div class="modal mondetail" role="dialog" aria-modal="true" aria-labelledby="monModalTitle" id="monModalBody"></div></div>
 <div class="modal-back" id="heroModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="heroModalTitle" id="heroModalBody"></div></div>
 <div class="qnote" id="qnote" hidden role="dialog" aria-modal="true" aria-label="Quest note">
   <div class="scroll"><div class="rod"></div><div class="paper"><div class="eyebrow" id="qnEye"></div><h3 id="qnTitle"></h3><div class="txt" id="qnText"></div><ul class="lines" id="qnLines"></ul><div class="gold" id="qnGold"></div><div class="hint">Click, or press Enter, to close</div></div><div class="rod"></div></div>
