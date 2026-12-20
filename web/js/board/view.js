@@ -334,7 +334,7 @@ function renderSide() {
       : `<div class="eyebrow">Waiting for Claude</div><div class="who">Zargon's turn</div><div class="what">Zargon's turn. Type go in Claude. The board updates when the monsters move.</div>`;
   } else if (S.phase === "armory") {
     b.className = "banner";
-    b.innerHTML = `<div class="eyebrow">Between quests</div><div class="who">The armory is open</div><div class="what">Spend your gold in the armory, then start the next quest from the quest book (both in the Menu).</div>`;
+    b.innerHTML = `<div class="eyebrow">Between quests</div><div class="who">The armory is open</div><div class="what">Spend your gold in the armory, then choose a quest from the quest book (both in the Menu).</div>`;
   } else {
     b.className = "banner zargon";
     b.innerHTML = `<div class="who">Quest over</div><div class="what">Type go in Claude to end the quest, or restart it from the Menu.</div>`;

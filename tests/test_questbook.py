@@ -32,14 +32,31 @@ def test_a_new_campaign_starts_at_quest_1_and_the_rest_are_locked():
     assert statuses(camp.new_campaign())[:9] == ["next"] + ["locked"] * 7 + ["missing"]
 
 
-def test_a_lost_quest_may_be_played_again_or_the_party_goes_on():
-    """Dave (9 Dec 2026): only the next quest, plus a replay of a quest the party lost."""
-    c = played([1, 2], [(1, "won"), (2, "won"), (3, "failed")])
-    s = camp.quest_book_status(c, 14, READY)
-    assert s["next"] == 4 and s["replay"] == [3]
-    assert statuses(c)[:5] == ["done", "done", "lost", "next", "locked"]
+def test_a_lost_quest_must_be_won_before_the_next_one_opens():
+    """Dave (19 Dec 2026): a party that failed a quest (or turned back) plays it again; it may not go on."""
+    for outcome in ("failed", "abandoned"):
+        c = played([1, 2], [(1, "won"), (2, "won"), (3, outcome)])
+        s = camp.quest_book_status(c, 14, READY)
+        assert s["next"] is None and s["replay"] == [3] and not s["finished"]
+        assert statuses(c)[:5] == ["done", "done", "lost", "locked", "locked"]
     c = played([1, 2, 3], [(1, "won"), (2, "won"), (3, "abandoned"), (3, "won")])      # won on the second try
-    assert camp.quest_book_status(c, 14, READY)["replay"] == []
+    s = camp.quest_book_status(c, 14, READY)
+    assert s["next"] == 4 and s["replay"] == []
+
+
+def test_a_campaign_that_skipped_a_lost_quest_under_the_old_rule_keeps_its_place():
+    c = played([1, 3], [(1, "won"), (2, "failed"), (3, "won")])                        # lost 2, went on and won 3
+    s = camp.quest_book_status(c, 14, READY)
+    assert s["next"] == 4 and s["replay"] == [2]
+    c = played([1], [(1, "won"), (2, "failed"), (3, "failed")])                        # lost both: back to 2
+    s = camp.quest_book_status(c, 14, READY)
+    assert s["next"] is None and s["replay"] == [2] and statuses(c)[:4] == ["done", "lost", "locked", "locked"]
+
+
+def test_losing_the_last_quest_does_not_finish_the_book():
+    c = played([1], [(1, "won"), (2, "failed")])
+    s = camp.quest_book_status(c, 2, [1, 2])
+    assert not s["finished"] and s["replay"] == [2]
 
 
 def test_the_next_quest_must_be_transcribed_and_the_book_ends():
@@ -52,11 +69,10 @@ def test_the_next_quest_must_be_transcribed_and_the_book_ends():
 
 def test_only_the_offered_quests_start_and_only_between_quests():
     c = played([1], [(1, "won"), (2, "failed")])
-    assert camp.quest_start_refusal(c, "armory", 3, 14, READY) is None
     assert camp.quest_start_refusal(c, "armory", 2, 14, READY) is None
-    assert "offers quest 3, 2" in camp.quest_start_refusal(c, "armory", 4, 14, READY)
-    assert "offers" in camp.quest_start_refusal(c, "armory", "3", 14, READY)          # a number, not text
-    assert "in progress" in camp.quest_start_refusal(c, "heroes", 3, 14, READY)
+    assert "offers quest 2." in camp.quest_start_refusal(c, "armory", 3, 14, READY)   # Quest 2 was not won
+    assert "offers" in camp.quest_start_refusal(c, "armory", "2", 14, READY)          # a number, not text
+    assert "in progress" in camp.quest_start_refusal(c, "heroes", 2, 14, READY)
 
 
 def test_the_base_book_has_fourteen_quests():

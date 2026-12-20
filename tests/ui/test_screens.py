@@ -80,6 +80,24 @@ def test_armory_between_quests(page, live_server):
     assert campaign["heroes"]["barbarian"]["armor"] == ["Helmet"] and campaign["completed"] == [1]
 
 
+def test_a_failed_quest_must_be_played_again(page, live_server):
+    """Dave (19 Dec 2026): after a failed quest the book offers only that quest again; the next stays locked."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    assert mcp_call(live_server.mcp_url, "end_quest", {"outcome": "failed"})["ok"]
+    expect(page.locator("#qnote.ending")).to_be_visible()
+    page.locator("#qnote").click()
+    book = page.locator("#tsBookPanel")
+    expect(book).to_be_visible()
+    expect(page.locator("#tsQbSub")).to_have_text("The quest was not won: play it again to go on.")
+    expect(book.locator(".qb-q").nth(1)).to_contain_text("Locked")
+    expect(book.locator("[data-start]")).to_have_count(1)
+    expect(book.locator('[data-start="1"]')).to_have_text("Play again")
+    book.locator('[data-start="1"]').click()
+    expect(page.locator("#title")).to_be_hidden()
+    page.wait_for_function("S.quest === 1 && S.phase === 'heroes'")
+
+
 def test_the_quest_book_starts_the_next_quest_between_quests(page, live_server):
     """Issue #69: when a quest ends, the quest book opens once its scroll is read: Quest 1 done, Quest 2 next with
     Start, later quests locked, the party's gold at a glance. Start sets up Quest 2 with the campaign's heroes.

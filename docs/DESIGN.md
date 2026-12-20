@@ -790,7 +790,8 @@ Requests (`Search treasure`, `Ask Zargon`) show "Ask Claude: type resolve". Clau
 - The title screen (`web/js/board/title.js`, issue #67) is the board's front door: Continue, New campaign
   (`web/js/board/newcampaign.js`, issue #68: quest book, party and turn order, name; it offers only what
   `GET /api/campaigns/new` lists, from `rules/campaign.new_campaign_options`), Quest book (`web/js/board/questbook.js`,
-  issue #69: between quests the players start the next quest or replay a lost one with the `start_quest` action;
+  issue #69: between quests the players start the next quest with the `start_quest` action; a quest not won has to be played
+  again before the next one opens;
   `GET /api/questbook` lists the quests with their status, `rules/campaign.quest_book_status`), Armory
   (`web/js/board/armory.js`), Restart quest (two clicks; the `new_game` action), Settings
   (`web/js/board/settings.js`, issue #70: per browser, in localStorage, as before; the only place the view and the
