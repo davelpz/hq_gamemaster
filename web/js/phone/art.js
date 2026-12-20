@@ -18,20 +18,26 @@ function heroArt(id) {
   const m = HERO_META[id] || {};
   return { src: `portraits/${portraitId(id)}.webp`, color: m.color || "#8a6d1f", letter: m.init || "?", name: m.label || id };
 }
+// Where the face is in the monster portraits that do not have it near the top: how far down the part of the picture that
+// a frame cuts off has to move up (0 the top, 1 the bottom). Verag showed only his horns on the map (19 Dec 2026).
+const FACE_AT = { abomination: 1, gargoyle: 1, ulag: .72, verag: 1 };
+const TALL = 1.2;               // the portraits' height over their width (scripts/make_portraits.py)
+
 function monsterArt(mon) {
   const t = (mon && mon.t) || "";
   const name = (mon && mon.name) || (MON_META[t] ? MON_META[t][0] : t);
   const own = mon && mon.name ? portraitId(mon.name) : null;
   return { src: `portraits/${own || portraitId(t)}.webp`, alt: own ? `portraits/${portraitId(t)}.webp` : "",
-           color: MONSTER_COLOR, letter: (name || "?")[0].toUpperCase(), name };
+           color: MONSTER_COLOR, letter: (name || "?")[0].toUpperCase(), name, face: FACE_AT[own] ?? FACE_AT[portraitId(t)] ?? 0 };
 }
 const zargonArt = () => ({ src: "portraits/zargon.webp", color: ZARGON_COLOR, letter: "Z", name: "Zargon" });
 
 // A round portrait. ``ring``: the frame's color (brass by default, red for an enemy); ``glow``: a colored halo.
 function medal(art, size, { ring = "", glow = "", cls = "" } = {}) {
   const style = [`--sz:${size}px`, `--c:${art.color}`, ring ? `--ring:${ring}` : "", glow ? `--glow:${glow}` : ""].filter(Boolean).join(";");
+  const up = art.face ? ` style="top:${(-art.face * (116 * TALL - 100)).toFixed(1)}%"` : "";       // 116%: phone.css .medal img
   return `<span class="medal ${cls}" style="${style}" data-letter="${esc(art.letter)}">`
-    + `<img src="${esc(art.src)}"${art.alt ? ` data-alt="${esc(art.alt)}"` : ""} alt="" draggable="false"></span>`;
+    + `<img src="${esc(art.src)}"${art.alt ? ` data-alt="${esc(art.alt)}"` : ""}${up} alt="" draggable="false"></span>`;
 }
 // A tall framed portrait (the join tiles, the attacker on the Defend screen).
 function portraitBox(art, cls = "") {
@@ -105,4 +111,4 @@ function die(face, size = 68, { mark = "", dim = false } = {}) {
   return `<span class="die${dim ? " dim" : ""}" style="--sz:${size}px${mark ? `;--mark:${mark}` : ""}">${faceSvg(face, Math.round(size * 0.58))}</span>`;
 }
 
-export { die, faceSvg, gems, hearts, heroArt, icon, medal, monsterArt, portraitBox, portraitId, zargonArt };
+export { die, faceSvg, gems, hearts, heroArt, icon, medal, monsterArt, portraitBox, portraitId, TALL, zargonArt };

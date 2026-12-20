@@ -11,6 +11,7 @@ import { esc, HERO_META, heroOpt, MON_META, S, theHero, TOPT, TRAP_NAME } from "
 import { gems, hearts, heroArt, icon, medal, monsterArt, zargonArt } from "./art.js";
 import { attackTitle } from "./attack.js";
 import { theMonster } from "./defend.js";
+import { bodyLeft, monsterSheet, statRow } from "./foe.js";
 import { cardImg, cardStrip, fxChips, heroCards, heroTabs } from "./screens.js";
 
 const RED = "#e04a4a";
@@ -181,8 +182,8 @@ function attackSheet(hid, sheet) {
     ${pick}
     <div class="foehead">${medal(monsterArt(m), 76, { ring: RED, glow: "rgba(224,74,74,.4)" })}
       <div><h1>${esc(attackTitle(way ? way.how : "melee", way && way.weapon, m).replace(/^./, c => c.toUpperCase()))}</h1>
-      <div class="foestats"><span>${hearts(m.body, m.maxBody || m.body, 15)}${plural(m.body, "Body", "Body")}</span>
-        <span>${icon("shield", 15, "#e8dbbd")}${plural(m.defend, "Defend die", "Defend dice")}</span></div></div></div>
+      ${bodyLeft(m)}</div></div>
+    ${statRow(m)}
     <div class="orn">With</div>
     ${rows}
     ${sheetMsg(sheet)}
@@ -290,6 +291,7 @@ function closedSheet(text) {
 
 // The sheet up now. ``sheet``: {kind, ...} (main.js phone.sheet).
 function sheetHtml(hid, sheet) {
+  if (sheet.kind === "monster") return monsterSheet(S.monsters[sheet.mid]);
   if (sheet.kind === "attack") return attackSheet(hid, sheet);
   if (sheet.kind === "spells") return spellSheet(hid, sheet);
   if (sheet.kind === "items") return itemSheet(hid, sheet);

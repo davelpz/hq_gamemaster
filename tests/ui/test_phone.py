@@ -479,6 +479,53 @@ def test_the_map_opens_a_door_and_picks_a_monster_to_attack(page, live_server):
         raise AssertionError("no square beside the Dwarf for the orc")
     ph.locator('[data-act="maptarget"][data-mid="or9"]').tap()
     expect(ph.locator("#sheet .foehead h1")).to_have_text("Attack the Orc")
+    assert ph.locator("#sheet .fstats .stat").all_inner_texts() == ["3", "2", "1", "2", "8"]       # its stats, issue #175
+    ph.locator('[data-act="sheetclose"]').tap()
+    expect(ph.locator(".panel.pick.idle")).to_be_visible()
+    assert not errors, errors
+
+
+def test_a_tap_on_a_monster_shows_its_card_on_any_turn(page, live_server):
+    """Issue #175: the map's monsters open their card, off turn too: the stats, the Body left, what is on it and what its
+    kind means; never its spells or immunities. The map slides up so the monster shows above the sheet."""
+    expect = sync_api.expect
+    ph, _, errors = open_phone(page, live_server, heroes=["elf"])
+    # Two squares of the start room with nobody on them: the highest and the lowest.
+    free = page.evaluate("""import('/js/board/core.js').then(m => { const on = Object.values(S.heroes).map(h => h.x + ',' + h.y);
+        return [...m.exploredSet()].filter(k => !on.includes(k)).map(k => k.split(',').map(Number))
+            .sort((a, b) => a[1] - b[1]); })""")
+    def mon(i, t, at, body, full, **kw):
+        return {"id": i, "t": t, "x": at[0], "y": at[1], "body": body, "maxBody": full, "attack": 4, "defend": 5,
+                "mind": 4, "move": 6, **kw}
+    mcp_merge(live_server.mcp_url, {"phase": "heroes", "active": "barbarian", "monsters": {
+        "ga8": mon("ga8", "gargoyle", free[0], 2, 3, name="Verag", immune=["Fire"], spells={"Fear": 1},
+                   effects=[{"kind": "sleep", "src": "Sleep"}]),
+        "mu8": mon("mu8", "mummy", free[-1], 2, 2)}})
+    ph.locator('[data-act="menu"]').first.tap()
+    ph.locator('[data-act="openmap"]').tap()
+    expect(ph.locator(".foehint")).to_be_visible()
+    ph.locator('[data-mid="ga8"]').tap()
+    sheet = ph.locator("#sheet .sheetbox.foe")
+    expect(sheet.locator("h1")).to_have_text("Verag")
+    expect(sheet.locator(".ftop p")).to_have_text("A gargoyle · Asleep")
+    expect(sheet.locator(".fbody")).to_have_text("2 of 3 Body left")
+    expect(sheet.locator(".heart.full")).to_have_count(2)
+    assert sheet.locator(".fstats .stat").all_inner_texts() == ["4", "5", "3", "4", "6"]
+    text = sheet.inner_text()
+    assert "Fire" not in text and "Fear" not in text and "mmun" not in text, text
+    expect(ph.locator('[data-mid="ga8"] circle[stroke="#f0cf78"]')).to_have_count(1)
+    ph.locator('[data-act="sheetclose"]').tap()
+    expect(ph.locator("#sheet")).to_be_hidden()
+    # The undead one, and its place above the sheet on a small phone.
+    ph.set_viewport_size({"width": 360, "height": 640})
+    ph.locator('[data-mid="mu8"]').tap()
+    expect(sheet.locator(".ftop p")).to_have_text("Undead")
+    expect(sheet.locator(".fnote")).to_contain_text("Holy Water")
+    tok, box = ph.locator('[data-mid="mu8"]').bounding_box(), sheet.bounding_box()
+    assert tok and box and tok["y"] + tok["height"] <= box["y"], (tok, box)
+    # It goes when the monster does.
+    mcp_merge(live_server.mcp_url, {"monsters": {"mu8": {"__delete__": True}}})
+    expect(ph.locator("#sheet")).to_be_hidden()
     assert not errors, errors
 
 

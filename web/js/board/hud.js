@@ -43,18 +43,6 @@ function actionIcon(label) {
   return hit ? svg(hit[1]) : "";
 }
 
-// The stats on a rail card: Body (heart), Mind (a star), Attack (sword), Defend (shield), and a monster's Move (a boot).
-const STAT = {
-  body: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z"/></svg>`,
-  mind: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 2 2.6 6.9L22 9.3l-5.8 4.6 2 7.1L12 17l-6.2 4 2-7.1L2 9.3l7.4-.4z"/></svg>`,
-  atk: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14.5 3.5h6v6L10 20l-3.5-3.5z"/><path d="m5 13 6 6M3 21l3-3"/></svg>`,
-  def: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5z"/></svg>`,
-  move: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 3h7v9l5 3c1.5.8 2 2 2 4v1H7zM3 6h3v2H3zM2 10h4v2H2zM3 14h3v2H3z"/></svg>`,
-};
-function statHtml(kind, value, title, max) {
-  return `<span class="stat ${kind}" title="${title}">${STAT[kind]}<span>${value}${max != null ? `<small>/${max}</small>` : ""}</span></span>`;
-}
-
 // Zargon's card until there is a Zargon model to photograph: a hooded shape with two red eyes, drawn here.
 const ZARGON_SVG = `<svg viewBox="0 0 120 104" aria-hidden="true">
   <path d="M60 10c-22 0-34 20-36 46-1 16-6 30-14 48h100c-8-18-13-32-14-48C94 30 82 10 60 10z" fill="#140809" stroke="#3a1015" stroke-width="2"/>
@@ -101,4 +89,4 @@ document.addEventListener("keydown", e => {
   toggleLog();
 });
 
-export { actionIcon, renderZargonCard, statHtml, sweepBanner };
+export { actionIcon, renderZargonCard, sweepBanner };

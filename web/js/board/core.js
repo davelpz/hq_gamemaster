@@ -111,6 +111,15 @@ const FX_LABEL = {
   commanded: () => "Commanded", missTurn: () => "Misses a turn", dreadlights: () => "Dreadlights", restrained: () => "Vines",
   stone: e => e.turns > 0 ? `Stone (${e.turns} turn${e.turns === 1 ? "" : "s"})` : "Stone (wakes next turn)" };
 const FX_BAD = new Set(["fear", "sleep", "paralyzed", "commanded", "missTurn", "dreadlights", "restrained", "stone"]);
+// What a monster's card says about it beside its numbers, on the big screen (monsters.js) and the phone (phone/foe.js):
+// {type: its type's name, kind: "A gargoyle" for one with a name of its own, about: what its kind means for the rules
+// [{label, note}] (/api/roster), effects: what is on it now, in words}.
+function monsterFacts(m) {
+  const [type, , about] = MON_META[m.t] || [m.t, "", []];
+  const effects = (m.effects || []).map(e => (FX_LABEL[e.kind] || (() => e.kind))(e));
+  if (m.skipRound != null && m.skipRound === S.round) effects.push("Misses its next turn");
+  return { type, kind: m.name ? `${/^[aeiou]/i.test(type) ? "An" : "A"} ${type.toLowerCase()}` : "", about: about || [], effects: [...new Set(effects)] };
+}
 function fxChips(fig) {
   const list = (fig && fig.effects) || [];
   if (!list.length) return "";
@@ -243,4 +252,4 @@ function shownState() {
   return { ...S, ...map, heroes, monsters: shownMonsters() };
 }
 
-export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, onRender, OPT, PAD, parseDoor, peek, reg, REGION, requestRender, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownLog, shownMonsters, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };
+export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, monsterFacts, onRender, OPT, PAD, parseDoor, peek, reg, REGION, requestRender, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownLog, shownMonsters, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };
