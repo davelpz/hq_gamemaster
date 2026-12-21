@@ -91,6 +91,8 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                               phones.js the Phones button, the join panel (QR code), who plays from a phone
                               voice.js  the voice: story, combat call-outs, Zargon's narration (section 3.2)
                               hero.js   the hero popup (stats, items, spells); armory.js; spells.js (spell picker)
+                              aim.js    who a spell or an item can be used on: the list, the words and the marks on
+                                        a flat map (shared with the phone); target.js the big screen's bar for it
                               fx.js     combat animation, battle panel, toasts
                               main.js   render(), restart, Escape, boot
                               view3d.js the 2D or 3D view over the map and the 3D options (section 3.1)
@@ -110,6 +112,7 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                               lights.js   the torch light pool; reveal.js veils and fog edges
                               figures.js  models, standees, facing; anim.js glides and combat effects
                               camera.js   orbit, follow, shake; pick.js marks, picking, hover; portraits.js
+                              aim.js      the targets of a spell: their rings and the dark round them
     vendor/three/           three.js r187 and the add-ons it needs, stored in the repo (README.md there)
     models/                 3D models (.glb): heroes, monster types and named characters; furniture/ and
                             board/ (doors, stairway, traps, wall torch). Made by Dave (image to 3D), then
@@ -171,6 +174,19 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     on the board. What a kind means for the rules (Undead) comes from data/monsters.json `tags` through /api/roster.
     The card never mentions Dread spells, immunities or the one weapon that harms a monster: the players find out by
     playing. The pictures are the phone's (`web/portraits/`), so the 2D board loads no 3D for them.
+  - Numbers and targets (issue #180). Monsters of a kind are numbered left to right once there are two ("Goblin 2",
+    monster `n`: `hqgm.rules.figures.number_monsters`, after every change). A monster keeps its number when others die, a
+    newcomer gets the next one, and they start over when none of the kind is left. The number is on the figure all the
+    time (3D, 2D and the phone's map) and in its name everywhere: `roster.monster_name` on the server, `monsterName` in
+    board/core.js, so the cards, the log, the call-outs and Zargon all say "Goblin 2".
+    Casting a spell takes two steps, so nobody burns the wrong goblin. Picking the card closes the picker and lights up
+    who it can be used on; everything else goes dark and takes no clicks. A click chooses one (gold), and the bar in
+    place of the action buttons asks "Ball of Flame on Goblin 2?". Nothing is spent until Cast it (or Enter); Cancel or
+    Escape goes back, and a refusal shows in the bar. Who is offered is `targets` on each spell and item in `S.options`
+    (`options.card_targets`: {monsters, heroes, doors}, by line of sight for a card with `lineOfSight`, and by the card's
+    `vs`, `notVs` and `beside` in cards.json). An immune monster lights up like any other: the players find that out by
+    playing. Heroes can share a square, so they are buttons in the bar too. Holy Water and the Rod of Telekinesis are
+    aimed the same way. A normal attack stays one click on the monster.
   - Game HUD (issue #57): in 3D the canvas fills the window and the sidebar's parts float over it (board.css,
     "Game HUD"; `js/board/hud.js`): the heroes as a portrait rail on the left with Zargon's card under them
     (lit on his turn), the dice beside the rail, the turn banner at the top centre (it sweeps in when the
@@ -457,7 +473,9 @@ mockups approved on 18 Dec (linked from the issue).
   by mistake beside Attack. The menu's "Change heroes" reopens the picker with Cancel and "Stop playing on this
   phone", which frees every hero (an empty `hello`). Each tile opens a sheet over the turn: the monster and the weapon (each way to
   attack carries the `dice` it rolls, `hqgm.rules.combat.attack_dice`, the count the attack itself uses), the
-  spell and its target, the item, the three searches, a question for Zargon. A fallen hero of mine gets the moment
+  spell, the item, the three searches, a question for Zargon. A spell's target (or Holy Water's) is then chosen on the
+  map (issue #180): the same marks as the 2D board (`board/aim.js`), with Cancel and Cast it under it; the map closes
+  after, unless it was open before. A fallen hero of mine gets the moment
   of death's choices (`S.options.dying`) as a sheet too. The move roll's red dice are kept on the phone, since
   `S.dice` only holds the latest roll.
 - **Attack: thrown dice** (`js/phone/attack.js`). The player holds the weapon's Attack dice and flicks them at the
@@ -573,6 +591,7 @@ Without `when`, Claude plays it with `trigger_event`. The module docstring is th
 | monster `statue` | `"asleep"` (cannot act or be harmed until woken), `"awake"` (unharmed until it moves or attacks) | 5, 11 |
 | monster `immune`, `harmedOnlyBy` | spell schools or "spells" / "weapons"; the one weapon that harms it (every spell blocked, non-weapon artifacts still work) | 8, 12, 14 |
 | monster `spells` | `{"Fear": 2, ...}`: the Dread spells it knows and how often | 6, 8, 12, 14 |
+| monster `n` | its number among its kind, set by the server once there are two (issue #180); never in a quest file | |
 | monster `titled` | `true`: its `name` is a title, so messages say "the Witch Lord"; without it a name stands alone ("Balur") | 1, 12, 14 |
 | door `false` | it never opens | 12 |
 | secret door `search: false` | a secret door search never finds it; only a note's `revealSecretDoor` does | 5 |

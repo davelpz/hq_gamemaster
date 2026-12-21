@@ -11,7 +11,7 @@
 //
 // The larger card leaves out what the players should find out by playing (Dave, 19 Dec 2026): the Dread spells a
 // monster knows, what it is immune to, and the one weapon that harms it.
-import { $, esc, monsterFacts, requestRender, S, shownMonsters, ui } from "./core.js";
+import { $, esc, monsterFacts, monsterName, requestRender, S, shownMonsters, ui } from "./core.js";
 import { statHtml } from "./stats.js";
 import { monsterArt } from "../phone/art.js";
 
@@ -40,6 +40,10 @@ function groups() {
   const h = S.heroes && S.heroes[S.active], t = S.turn;
   const at = h ? [(t && t.sx) ?? h.x, (t && t.sy) ?? h.y] : null;
   const far = g => at ? Math.min(...g.list.map(m => Math.abs(m.x - at[0]) + Math.abs(m.y - at[1]))) : 0;
+  for (const g of by.values()) {
+    if (g.list.length === 1) g.name = monsterName(g.list[0]);             // the last one standing is still "Goblin 2"
+    g.list.sort((a, b) => (a.n || 0) - (b.n || 0));
+  }
   return [...by.values()].map(g => ({ ...g, named: !!g.list[0].name, far: far(g) }))
     .sort((a, b) => Number(b.named) - Number(a.named) || a.far - b.far || a.name.localeCompare(b.name));
 }
@@ -128,8 +132,8 @@ function drawDetail(g) {
   if (!g) { closeMonster(); return; }                  // the last of them has gone
   const m = g.list[0], n = g.list.length, facts = monsterFacts(m), tags = facts.about;
   const kind = [g.named ? facts.kind : n > 1 ? `${COUNT[n] || n} on the board` : "", ...tags.map(t => t.label)].filter(Boolean).join(" · ");
-  const row = (x, i) => {
-    const name = n > 1 ? `${g.name} ${i + 1}` : "Body left", fx = monsterFacts(x).effects.join(", ");
+  const row = x => {
+    const name = n > 1 ? monsterName(x) : "Body left", fx = monsterFacts(x).effects.join(", ");
     return `<div class="md-row"><span class="md-who">${esc(name)}${fx ? `<span class="md-fx"> · ${esc(fx)}</span>` : ""}</span>${hearts(x)}<b>${x.body} of ${x.maxBody}</b>${
       n > 1 ? `<button type="button" class="brass" data-select="${esc(x.id)}" aria-label="Select ${esc(name)} on the board">Select</button>` : ""}</div>`;
   };

@@ -1,7 +1,8 @@
 // board/hero.js: The hero popup: stats, equipment, items (use and give) and spell cards.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, esc, fxChips, HERO_META, heroOpt, lastActError, MON_META, S, send, spellSchoolsOf, theHero } from "./core.js";
+import { $, esc, fxChips, HERO_META, heroOpt, lastActError, S, send, spellSchoolsOf, theHero } from "./core.js";
 import { cardFace, cardThumb, showCard } from "./cards.js";
+import { startAim } from "./target.js";
 
 let openHeroId = null;
 // A hero's spell cards (name, school, target, text, used) come with the options: heroOpt(id).spells.
@@ -116,7 +117,6 @@ function itemCells(id, items, worn) {
     if (itemPick && itemPick.hero === id && itemPick.idx === i) {
       let opts = [];
       if (itemPick.mode === "give") opts = others.map(o => [o, HERO_META[o].label]);
-      else if (opt.target === "monster") opts = Object.values(S.monsters || {}).map(m => [m.id, `${m.name || MON_META[m.t][0]} (${m.id})`]);
       else if (opt.target === "fallen") opts = S.order.filter(o => !S.heroes[o].alive && !S.heroes[o].escaped).map(o => [o, HERO_META[o].label]);
       pick = `<div class="itempick">${opts.map(([v, l]) => `<button type="button" class="tgt" data-pick="${esc(v)}">${esc(l)}</button>`).join("") || '<span class="muted">No one to choose.</span>'}</div>`;
     }
@@ -127,7 +127,14 @@ async function itemClick(id, b) {
   const items = (S.items || {})[id] || [];
   if (b.dataset.use !== undefined) {
     const i = +b.dataset.use, it = items[i];
-    if ((heroOpt(id).items[i] || {}).target) { itemPick = { hero: id, idx: i, mode: "use" }; itemMsg = ""; openHero(id); return; }
+    const target = (heroOpt(id).items[i] || {}).target;
+    if (target === "monster") {             // chosen on the board (target.js), so the popup makes way
+      itemPick = null;
+      itemMsg = startAim(id, "item", it);
+      if (itemMsg) openHero(id); else closeHero();
+      return;
+    }
+    if (target) { itemPick = { hero: id, idx: i, mode: "use" }; itemMsg = ""; openHero(id); return; }
     itemMsg = (await send("use_item", { hero: id, item: it })) ? "" : lastActError;
   } else if (b.dataset.wear !== undefined) {
     itemMsg = (await send("wear_armor", { hero: id, item: items[+b.dataset.wear] })) ? "" : lastActError;

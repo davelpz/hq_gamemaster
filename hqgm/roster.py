@@ -97,14 +97,20 @@ def monster_type_name(kind: str) -> str:
 
 
 def monster_name(m: Mapping[str, Any]) -> str:
-    """A monster on the board: its own name if the quest gave it one (Verag), else its type's name."""
-    return m.get("name") or monster_type_name(m.get("t") or "monster")
+    """A monster on the board: its own name if the quest gave it one (Verag), else its type's name, with its number
+    when there are more of its kind ("Goblin 2", issue #180: hqgm.rules.figures.number_monsters)."""
+    if m.get("name"):
+        return str(m["name"])
+    kind = monster_type_name(m.get("t") or "monster")
+    return f"{kind} {m['n']}" if m.get("n") else kind
 
 
 def the_monster(m: Mapping[str, Any]) -> str:
     """A monster in the middle of a sentence: "Balur" for one with a name of its own, "the Orc" for one without,
-    and "the Witch Lord" for one whose name is a title (``titled`` in the quest file)."""
+    "Goblin 2" for a numbered one, and "the Witch Lord" for one whose name is a title (``titled`` in the quest file)."""
     name = monster_name(m)
+    if m.get("n") and not m.get("name"):
+        return name
     return name if m.get("name") and not m.get("titled") else f"the {name}"
 
 

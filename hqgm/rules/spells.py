@@ -113,7 +113,7 @@ def _spell_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any]
                  result: dict[str, Any], line: str) -> dict[str, Any]:
     """The fx event for a cast spell, from the caster and target as they stood before it (``src``, ``tgt``),
     the handler's ``result`` and the "casts" log line."""
-    keep = ("k", "id", "t", "name", "x", "y")
+    keep = ("k", "id", "t", "n", "name", "x", "y")
     ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line,
                           "a": {k: src[k] for k in keep if k in src}, "d": {k: tgt[k] for k in keep if k in tgt}}
     for k in ("damage", "healed", "resist"):
@@ -148,7 +148,7 @@ def _area_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any],
     """The fx event of a spell that strikes everybody in its way. ``stood``: every figure as it was before the spell;
     ``result["victims"]``: the handler's list. A bolt's path goes to the board only as far as the heroes have explored:
     where it ends beyond that would tell them of a wall they have not seen."""
-    keep = ("k", "id", "t", "name", "x", "y")
+    keep = ("k", "id", "t", "n", "name", "x", "y")
     hits = []
     for v in result["victims"]:
         tgt = stood[v.get("hero") or v["monster"]]

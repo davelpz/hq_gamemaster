@@ -158,7 +158,8 @@ def test_cards_each_hero_holds():
     assert o["barbarian"]["spells"] == []
     assert o["elf"]["items"] == [{"name": "Potion of Healing", "use": True, "target": None, "worn": False, "wear": False},
                                  {"name": "Wizard’s Cloak", "use": False, "target": None, "worn": False, "wear": False},
-                                 {"name": "Holy Water", "use": True, "target": "monster", "worn": False, "wear": False},
+                                 {"name": "Holy Water", "use": True, "target": "monster", "worn": False, "wear": False,
+                                  "targets": {"monsters": [], "heroes": [], "doors": []}},
                                  {"name": "Mystery Brew", "use": False, "target": None, "worn": False, "wear": False}]
 
 
@@ -372,3 +373,29 @@ def test_the_turn_says_who_the_hero_may_hand_things_to():
     s["heroes"]["wizard"]["escaped"] = True
     t = op.turn_options(s)
     assert t is not None and t["giveTo"] == ["dwarf"]
+
+
+def test_a_spell_offers_only_the_targets_its_caster_can_see():
+    """Issue #180: the board lights these up. The room's monsters are in sight of the Wizard, one past a wall is not; Sleep
+    leaves the undead out, as its card says; an immune monster is offered, as its immunity is not told."""
+    s = turn_of("wizard", orc("o1", 3, 16), orc("zo", 2, 17, t="zombie"), orc("far", 20, 3), orc("im", 4, 14, immune=["Fire"]),
+                orc("st", 1, 17, t="gargoyle", statue="asleep"))
+    s["spells"] = {"wizard": ["Earth", "Fire", "Water"]}
+    s["spellsUsed"] = {"wizard": ["Tempest"]}
+    book = {c["name"]: c for c in op.spellbook(s, "wizard")}
+    assert sorted(book["Ball of Flame"]["targets"]["monsters"]) == ["im", "o1", "zo"]
+    assert sorted(book["Sleep"]["targets"]["monsters"]) == ["im", "o1"]
+    s["heroes"]["elf"].update(x=20, y=4)
+    s["heroes"]["dwarf"]["alive"] = False
+    heal = {c["name"]: c for c in op.spellbook(s, "wizard")}["Water of Healing"]["targets"]
+    assert sorted(heal["heroes"]) == ["barbarian", "wizard"] and heal["monsters"] == []
+
+
+def test_holy_water_offers_the_undead_beside_the_hero():
+    s = turn_of("barbarian", orc("z1", 2, 14, t="zombie"), orc("z2", 4, 17, t="zombie"), orc("o1", 1, 13))
+    s["heroes"]["barbarian"].update(x=1, y=14)
+    s["heroes"]["dwarf"].update(x=3, y=17)
+    s["items"] = {"barbarian": ["Holy Water", "Rod of Telekinesis", "Potion of Healing"]}
+    water, rod, potion = op.item_options(s, "barbarian")
+    assert water["targets"]["monsters"] == ["z1"] and sorted(rod["targets"]["monsters"]) == ["o1", "z1", "z2"]
+    assert "targets" not in potion

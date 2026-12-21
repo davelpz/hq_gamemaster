@@ -10,6 +10,7 @@
 // sheets (turn.js), the Map (map.js: walking, doors, traps and attacks on my turn, a map to look at otherwise; this
 // module walks the path square by square and pans the view), and Defend and Attack, which draw themselves while the
 // dice play out (defend.js, attack.js: thrown dice).
+import { aimIntent, aimList, aimNobody, chooseAim, newAim } from "../board/aim.js";
 import { act, adopt, CS, HERO_META, K, lastActError, loadRoster, OPT, S, setStatus, TOPT, ui } from "../board/core.js";
 import { alertPlayer, needsTap, setSound, soundOn, unlock } from "./alert.js";
 import { cardView, heroCards, heroScreen, joinScreen, menuSheet, spellCards, waitScreen } from "./screens.js";
@@ -17,7 +18,7 @@ import { dyingSheet, sheetHtml, targets, turnScreen, waysToAttack } from "./turn
 import { AttackThrow } from "./attack.js";
 import { DefendThrow } from "./defend.js";
 import { DiceTray } from "./dice3d.js";
-import { inView, mapScreen, pathTo, viewBox, viewOn, ZOOMS } from "./map.js";
+import { inView, mapScreen, pathTo, viewBox, viewOn, viewOver, ZOOMS } from "./map.js";
 
 const KEY = "hq.phone.heroes";
 const ARM_MS = 1200;            // the Defend dice wake this long after the attack shows (the big screen plays the blow)
@@ -54,6 +55,8 @@ const phone = {
   lastActive: undefined,        // S.active / phase last seen, to alert once when a turn starts
   busy: false,
   map: null,                    // the Map screen: {view: {cx, cy, zoom}, pick: what is picked on it, or null}
+  aim: null,                    // a spell's or an item's target is being chosen on the map: board/aim.js's aim, with back:
+                                // the Map screen as it was before (null: the map was opened for this, and closes after)
   mapAfterRoll: false,          // open the map once the red dice this phone rolled have landed
   walking: false,               // a walk is going square by square
 };
@@ -96,10 +99,11 @@ function render() {
       const notice = later ? `${HERO_META[later.hero].label} is attacked next: wait for the first defense.` : "";
       const mf = phone.moveFaces, faces = mf && mf.hero === S.active && mf.round === S.round ? mf.faces : null;
       if (!sheetFits()) phone.sheet = null;                  // before the map rings the sheet's monster
+      checkAim();
       if (phone.map) {
         const mine = !!myTurn(), hid = mine ? S.active : phone.cur;
         checkPick(mine);
-        html = mapScreen(hid, phone.map.view, mapAspect(), phone.map.pick, mine, phone.busy || phone.walking, faces, sheetFoe());
+        html = mapScreen(hid, phone.map.view, mapAspect(), phone.map.pick, mine, phone.busy || phone.walking, faces, sheetFoe(), phone.aim);
       } else html = myTurn() && phone.cur === S.active ? turnScreen(phone.cur, myHeroes(), notice, phone.busy, faces, phone.rolling)
         : heroScreen(phone.cur, myHeroes(), notice);
     }
@@ -182,6 +186,37 @@ function openMap() {
   phone.sheet = null;
   $("app").dataset.html = "";
 }
+// ---------- choosing a target (issue #180) ----------
+// A spell or an item was picked on its sheet: the map lights up who it can be used on. With nobody, the sheet says so.
+function startAim(kind, name) {
+  const aim = newAim(S.active, kind, name), list = aimList(aim);
+  if (!list || !list.length) { if (phone.sheet) phone.sheet.msg = aimNobody(aim); return; }
+  const back = phone.map;
+  openMap();
+  phone.map.view = viewOver([...list, { x: S.heroes[aim.hero].x + 0.5, y: S.heroes[aim.hero].y + 0.5 }], mapAspect());
+  phone.aim = { ...aim, back };
+}
+// Done or cancelled: back to the screen it was picked from.
+function endAim() {
+  if (!phone.aim) return;
+  phone.map = phone.aim.back;
+  phone.aim = null;
+}
+// With every redraw: stop when the card can no longer be used (the turn ended on the big screen, say), and forget a chosen
+// target that has gone.
+function checkAim() {
+  if (!phone.aim) return;
+  const list = myTurn() ? aimList(phone.aim) : null;
+  if (!list || !list.length || !phone.map) endAim();
+  else if (phone.aim.chosen && !list.some(t => t.key === phone.aim.chosen)) phone.aim.chosen = null;
+}
+async function castAim() {
+  const aim = phone.aim;
+  if (!aim || !aim.chosen || phone.busy) return;
+  aim.msg = "";
+  if (await sendIntent(...aimIntent(aim)) && phone.aim === aim) { endAim(); render(); }
+}
+
 // Drop a pick the new state no longer allows (the square was walked to, the door opened, the trap disarmed).
 function checkPick(mine) {
   const m = phone.map, pk = m && m.pick, to = mine ? TOPT() : null;
@@ -228,6 +263,9 @@ function mapClick(a, b) {
   const m = phone.map, d = b.dataset, hid = S && S.active;
   if (a === "openmap") { openMap(); render(); return true; }
   if (!m) return false;
+  if (phone.aim && (a === "mapclose" || a === "aimcancel")) { endAim(); render(); return true; }
+  if (phone.aim && a === "aimpick") { if (!phone.busy) chooseAim(phone.aim, d.aim); render(); return true; }
+  if (phone.aim && a === "aimcast") { castAim(); return true; }
   if (a === "mapclose") { phone.map = null; render(); return true; }
   if (a === "zoomin" || a === "zoomout") {
     m.view.zoom = Math.max(0, Math.min(ZOOMS.length - 1, m.view.zoom + (a === "zoomin" ? -1 : 1)));
@@ -390,6 +428,7 @@ async function sendIntent(action, args) {
     ok = await act(action, args);
     if (!ok) {
       if (phone.sheet) phone.sheet.msg = lastActError;
+      else if (phone.aim) phone.aim.msg = lastActError;
       else flashError();
     }
   } finally { phone.busy = false; onState(); }
@@ -489,11 +528,11 @@ function turnClick(a, b) {
     if (way) startAttack(hid, { mid: d.mid, weapon: way.weapon, how: way.how, dice: way.dice }, null);
   }
   else if (a === "spells" || a === "items" || a === "search" || a === "ask") phone.sheet = { kind: a };
-  else if (a === "spell" && sheet) { sheet.spell = d.name; sheet.msg = ""; }
-  else if (a === "cast" && sheet) { turnAct("cast_spell", { hero: hid, spell: sheet.spell, ...(d.door ? { door: d.door } : { target: d.target }) }); return true; }
+  else if (a === "spell" && sheet) startAim("spell", d.name);
   else if (a === "use" && sheet) {
     const item = ((S.items || {})[hid] || [])[+d.i], o = (OPT().heroes[hid].items || [])[+d.i] || {};
-    if (o.target) { sheet.idx = +d.i; sheet.msg = ""; } else { turnAct("use_item", { hero: hid, item }); return true; }
+    if (o.target === "monster") startAim("item", item);
+    else if (o.target) { sheet.idx = +d.i; sheet.msg = ""; } else { turnAct("use_item", { hero: hid, item }); return true; }
   }
   else if (a === "usetarget") { turnAct("use_item", { hero: hid, item: ((S.items || {})[hid] || [])[+d.i], target: d.target }); return true; }
   else if (a === "wear") { turnAct("wear_armor", { hero: hid, item: ((S.items || {})[hid] || [])[+d.i] }); return true; }

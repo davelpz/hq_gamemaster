@@ -12,6 +12,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 
 from ui_helpers import (  # noqa: E402
     LOAD_3D,
+    cast_on,
     choose_view,
     dismiss_card,
     end_turn_and_expect,
@@ -46,11 +47,7 @@ def test_spells_and_items_from_the_board(page, live_server):
     end_turn_and_expect(page, "Wizard's turn")
 
     # Spell picker: Tempest on the orc.
-    page.locator("#actions button", has_text="Cast spell").click()
-    expect(page.locator("#spellModal")).to_be_visible()
-    page.locator('#spellModal [data-spell="Tempest"]').click()
-    page.locator("#spellModal button.tgt", has_text="wm2").click()
-    expect(page.locator("#spellModal")).to_be_hidden()
+    cast_on(page, "Tempest", "m:wm2")
     dismiss_card(page, "Tempest")
     assert page.evaluate("S.monsters.wm2.skipRound") == 1
     assert page.evaluate("S.spellsUsed.wizard") == ["Tempest"]
@@ -97,9 +94,7 @@ def test_a_spell_plays_after_its_card_is_closed(page, live_server, rig):
     page.wait_for_function("window.b3d && b3d.stats().figures > 0", timeout=LOAD_3D)
     page.evaluate("""import('/js/board3d/board3d.js').then(m => { const play = m.fx.spell; window.played = [];
         m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms }); return ms; }; })""")
-    page.locator("#actions button", has_text="Cast spell").click()
-    page.locator('#spellModal [data-spell="Fire of Wrath"]').click()
-    page.locator("#spellModal button.tgt", has_text="wm1").click()
+    cast_on(page, "Fire of Wrath", "m:wm1")
     expect(page.locator("#cardView")).to_be_visible()
     page.wait_for_function("S.fx && S.fx.ev && S.fx.ev[0].type === 'spell'")
     ev = page.evaluate("S.fx.ev[0]")
@@ -141,9 +136,7 @@ def test_a_wounded_monster_keeps_its_body_until_the_spell_lands(page, live_serve
     full = r["monster"]["maxBody"]
     for who in ("Dwarf", "Elf", "Wizard"):
         end_turn_and_expect(page, f"{who}'s turn")
-    page.locator("#actions button", has_text="Cast spell").click()
-    page.locator('#spellModal [data-spell="Fire of Wrath"]').click()
-    page.locator("#spellModal button.tgt", has_text="wm1").click()
+    cast_on(page, "Fire of Wrath", "m:wm1")
     expect(page.locator("#cardView")).to_be_visible()
     page.wait_for_function(f"S.monsters.wm1.body === {full - 1}")          # the server has the wound
     shown = "import('/js/board/core.js').then(m => m.shownState().monsters.wm1.body)"
@@ -189,9 +182,7 @@ def test_a_heros_lasting_spell_waits_for_its_animation(page, live_server):
     mcp_merge(live_server.mcp_url, {"spells": {"wizard": ["Earth", "Fire", "Water"]}})
     page.evaluate("""import('/js/board3d/board3d.js').then(m => { const play = m.fx.spell; window.played = [];
         m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms, looks: b3d.stats().looks }); return ms; }; })""")
-    page.locator("#actions button", has_text="Cast spell").click()
-    page.locator('#spellModal [data-spell="Courage"]').click()
-    page.locator("#spellModal button.tgt", has_text="Barbarian").click()
+    cast_on(page, "Courage", "h:barbarian")
     expect(page.locator("#cardView")).to_be_visible()
     page.wait_for_function("S.heroes.barbarian.effects && S.heroes.barbarian.effects.length === 1")
     page.wait_for_timeout(500)

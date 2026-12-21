@@ -844,3 +844,35 @@ body.is3d .hud-log.open { z-index: 12; }                       /* the whole log 
 .pj-tag svg { width: 15px; height: 15px; }
 .pj-note { font-size: 14px; color: #b9ae9c; }
 @media (max-width: 720px) { .pj-body { flex-direction: column; align-items: stretch; } .pj-left { width: auto; } }
+
+/* ---- Choosing a target on the board (board/target.js, issue #180) ----
+   The bar at the bottom of the map, in place of the action buttons: the card, what to do (or who was chosen), Cancel and
+   Cast it. The same in 2D and 3D. .aim-dark: the 3D board's shade over everyone else (board3d/aim.js cuts the holes). */
+.aim-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 12; width: min(796px, 94%); box-sizing: border-box; display: flex; align-items: center; gap: 18px;
+  padding: 10px 18px 10px 12px; border-radius: 16px; background: #1d1722; border: 1px solid #8a6d36; box-shadow: 0 10px 30px rgba(0,0,0,.6); color: #f2ebdb; font-variant-numeric: lining-nums; }
+.aim-bar[hidden] { display: none; }
+body.is3d .aim-bar { width: min(796px, calc(100vw - 330px)); }
+.ab-card { position: relative; width: 70px; height: 98px; flex: none; border-radius: 6px; overflow: hidden; background: #2b2118; }
+.ab-card img { width: 100%; height: 100%; display: block; }
+.ab-card .card-ph { inset: 4px; padding: 3px; font-size: 11px; }
+.ab-pt { position: relative; flex: none; }
+.ab-pt img { display: block; width: 74px; height: 88px; object-fit: cover; object-position: 50% 12%; border-radius: 10px; border: 1px solid #a83243; background: radial-gradient(#7a242e, #160a0b 75%); }
+.ab-pt b { position: absolute; right: -9px; top: -9px; width: 27px; height: 27px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; background: #ffd76a; color: #231a08; border: 2px solid #fff3cf; font-size: 17px; font-weight: 800; line-height: 1; }
+.ab-text { flex: 1; min-width: 0; }
+.ab-title { font: 800 22px/1.2 var(--f-display); color: #ffd76a; text-wrap: balance; }
+.ab-sub { margin-top: 5px; font-size: 17px; line-height: 1.3; color: #d6cbb8; }
+.ab-msg { margin-top: 6px; padding: 5px 10px; border-radius: 8px; font-size: 16px; font-weight: 700; line-height: 1.25; background: #3b1d22; border: 1px solid #e0483f; }
+.ab-heroes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ab-hero { display: flex; align-items: center; gap: 8px; padding: 3px 12px 3px 4px; border-radius: 20px; font-size: 15px; background: #2b2532; border: 1px solid #4c8f5e; }
+.ab-hero img { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; object-position: 50% 8%; background: #12100e; }
+.ab-hero.on { border-color: #ffd76a; box-shadow: 0 0 0 1px #ffd76a; background: #3a2f17; }
+.ab-btns { display: flex; gap: 10px; flex: none; }
+.ab-btns button { height: 52px; padding: 0 20px; border-radius: 12px; font-size: 18px; font-weight: 700; white-space: nowrap; color: #f2ebdb; background: #332d3c; border: 1px solid #5d5369; }
+.ab-btns .ab-cast { padding: 0 28px; font-size: 19px; color: #fff; background: linear-gradient(#b02c3c, #7c1522); border-color: #e0606c; }
+.ab-btns button:hover:not(:disabled) { filter: brightness(1.15); }
+#board .aimpick { cursor: pointer; }
+.aim-dark { position: absolute; inset: 0; pointer-events: none; background: rgba(5,3,8,.76); mask-composite: intersect; z-index: 2; }
+.aim-dark[hidden] { display: none; }
+/* where the bar would lie over the log */
+@media (max-width: 1580px) { body.is3d.aiming .hud-log, body.is3d.aiming .footer { visibility: hidden; } }
+@media (max-width: 1100px) { .aim-bar { flex-wrap: wrap; gap: 10px 14px; } .ab-card { width: 50px; height: 70px; } .ab-btns { margin-left: auto; } }

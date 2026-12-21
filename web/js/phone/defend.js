@@ -11,19 +11,13 @@
 // dice show comes from the server's "defend" event in S.fx (ev.def, ev.hits, ev.dmg, ev.left, ev.fell), which main.js
 // hands over with resolve(). When the defense was rolled on the big screen instead, the same event throws the dice by
 // itself, so the player still sees their roll.
-import { esc, HERO_META, OPT, S } from "../board/core.js";
+import { esc, HERO_META, OPT, S, theMonster } from "../board/core.js";
 import { die, hearts, heroArt, medal, monsterArt } from "./art.js";
 import { diceSound } from "./dice3d.js";
 import { buzz, cap, ThrowScreen, wait } from "./throw.js";
 
 const RED = "#e04a4a";
 const ARRIVE_MS = 260;          // between the monster's skulls dropping in
-
-function theMonster(m) {
-  if (!m) return "a monster";
-  if (m.name) return m.titled ? `the ${m.name}` : m.name;
-  return `the ${monsterArt(m).name}`;
-}
 
 class DefendThrow extends ThrowScreen {
   // hid: the hero attacked; att: the pending attack {id, mid, hits} (or, replaying a defense rolled elsewhere, the
@@ -33,7 +27,7 @@ class DefendThrow extends ThrowScreen {
     this.hid = hid; this.pid = att.id || att.pid; this.send = send;
     this.diceWord = "Defend";
     const mon = replay ? replay.a : (S.monsters || {})[att.mid];
-    this.mon = mon ? { t: mon.t, name: mon.name, titled: mon.titled } : null;
+    this.mon = mon ? { t: mon.t, n: mon.n, name: mon.name, titled: mon.titled } : null;
     this.hits = replay ? replay.hits : att.hits;
     const h = S.heroes[hid];
     this.n = replay ? (replay.def || []).length : ((OPT().defendDice || {})[this.pid] ?? h.defend);
@@ -134,4 +128,4 @@ class DefendThrow extends ThrowScreen {
   }
 }
 
-export { DefendThrow, theMonster };
+export { DefendThrow };

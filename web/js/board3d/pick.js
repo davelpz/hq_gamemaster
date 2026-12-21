@@ -9,6 +9,7 @@ import { camera, canvas, ctx, FIGURE_MODELS, MON, opt, S, scene, wake, WALL_FULL
 import { clear, unitBox } from "./materials.js";
 import { models } from "./models.js";
 import { figureKey } from "./figures.js";
+import { buildAim } from "./aim.js";
 
 const marks = new THREE.Group();
 scene.add(marks);
@@ -54,7 +55,7 @@ function pickProxy(g, height, info) {
 }
 function monsterProxy(g, m, height) {
   if (!(S.monsters || {})[m.id]) return;  // a killed one still standing for its burst: nothing to select
-  const name = m.name || (MON[m.t] || {}).name || m.t;
+  const name = m.name || `${(MON[m.t] || {}).name || m.t}${m.n ? ` ${m.n}` : ""}`;
   const body = m.body ?? m.maxBody;
   pickProxy(g, height, { kind: "monster", id: m.id,
     label: `${name}: Move ${m.move}, Attack ${m.attack}, Defend ${m.defend}, Body ${body}` });
@@ -74,10 +75,14 @@ function tile(mat, x, y, info, lift = .025, edgeMat = MK.edge) {
 }
 const pathTo = (prev, from, to) => { const out = []; let k = to; while (k && k !== from) { out.unshift(k); k = prev[k]; } return out; };
 
-// What the active hero can do, from S.options.turn (the server's list); nothing unless the page says it is the
-// player's turn to click (ctx.interactive).
 function buildMarks() {
   clear(marks);
+  buildTurnMarks();
+  buildAim();                             // a spell's targets, while one is chosen (aim.js): only they can be clicked then
+}
+// What the active hero can do, from S.options.turn (the server's list); nothing unless the page says it is the
+// player's turn to click (ctx.interactive).
+function buildTurnMarks() {
   reach = new Map(); reachInfo = null; pathGroup = null;
   const to = ctx.interactive && S && S.options && S.options.turn;
   const near = new Set(to && (!(S.turn || {}).actionDone || to.again) ? to.near || [] : []);   // to.again: Orc's Bane
@@ -149,7 +154,7 @@ function pickAt(clientX, clientY) {
   }
   return null;
 }
-const ACTS = new Set(["move", "ally", "jump", "door", "monster"]);
+const ACTS = new Set(["move", "ally", "jump", "door", "monster", "aim"]);
 
 // Hover: a label by the pointer, a pointer cursor over what can be clicked, the path to a hovered move tile.
 const hoverEl = document.createElement("div");

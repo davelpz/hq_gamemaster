@@ -11,6 +11,7 @@ import { closeSpells, spellPick } from "./spells.js";
 import { checkFx, checkHeroFx, fxBusy, fxQ, maybeResume, toast } from "./fx.js";
 import { moveHero, openDoor } from "./turn.js";
 import { openSpells } from "./spells.js";
+import { cancelAim, checkAim } from "./target.js";
 import { render3d } from "./view3d.js";
 import { checkDying } from "./dying.js";
 import { closeAsk } from "./ask.js";
@@ -32,12 +33,13 @@ document.addEventListener("keydown", e => {
   if (ui.title) { titleEscape(); return; }
   if (phonesOpen()) { closePhones(); return; }
   if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (!$("askModal").hidden) closeAsk(); else if (!$("endModal").hidden) closeEnding();
-  else if (spellPick) closeSpells(); else if (monsterOpen()) closeMonster(); else if (openHeroId) closeHero();
+  else if (spellPick) closeSpells(); else if (monsterOpen()) closeMonster(); else if (ui.aim) cancelAim(); else if (openHeroId) closeHero();
 });
 
 function render() {
   if (!S) return;
   titleGame();
+  checkAim();
   // Behind the title screen the board draws, but nothing pops up, plays or speaks; the first render after
   // Continue does it all, as if the page had just been opened (old notes, cards and lines are not replayed).
   if (ui.title) { renderBoard(); render3d(); renderSide(); renderDice(); return; }

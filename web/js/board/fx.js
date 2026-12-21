@@ -1,6 +1,6 @@
 // board/fx.js: Combat animation (state.fx), the battle panel, toasts and hero fall / rise effects.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, CS, esc, figMeta, H, HERO_META, MON_META, parseDoor, requestRender, S, shownHero, T, ui } from "./core.js";
+import { $, CS, esc, figMeta, H, HERO_META, MON_META, monsterName, parseDoor, requestRender, S, shownHero, T, ui } from "./core.js";
 import { defend } from "./turn.js";
 import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
 import { combatLine, narrationDone, prefetch, say, who } from "./voice.js";
@@ -31,7 +31,7 @@ function fxWho(w) {
   if (!w) return { label: "Unknown", color: "#555", init: "?" };
   if (w.k === "h") { const hm = HERO_META[w.id]; return { label: hm.label, color: hm.color, init: hm.init }; }
   if (w.k === "a") { const am = figMeta(w.id); return { label: am.label, color: am.color, init: am.init }; }
-  const mm = MON_META[w.t] || ["Monster", "?"]; return { label: w.name || mm[0], color: w.name ? "#1f4d2c" : "#2f6a3c", init: mm[1] };
+  const mm = MON_META[w.t] || ["Monster", "?"]; return { label: monsterName(w), color: w.name ? "#1f4d2c" : "#2f6a3c", init: mm[1] };
 }
 // Each hero's Body, life and lasting effects as of the last update, for holding them as they were (below).
 let seenHeroes = null;
@@ -156,7 +156,7 @@ function maybeResume() {
   resumedPids.add(p.id);
   const m = (S.monsters || {})[p.mid], h = S.heroes[p.hero] || ally;
   fxQ.push({ type: "mattack", resume: true, pid: p.id, hits: p.hits,
-    a: m ? { k: "m", id: m.id, t: m.t, name: m.name || null, titled: m.titled, x: m.x, y: m.y } : null, d: { k: ally ? "a" : "h", id: p.hero, x: h.x, y: h.y } });
+    a: m ? { k: "m", id: m.id, t: m.t, n: m.n, name: m.name || null, titled: m.titled, x: m.x, y: m.y } : null, d: { k: ally ? "a" : "h", id: p.hero, x: h.x, y: h.y } });
   nextFx();
 }
 // pending ids whose attack animation has not finished yet: their Defend button stays locked

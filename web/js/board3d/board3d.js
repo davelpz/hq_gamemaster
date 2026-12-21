@@ -61,7 +61,7 @@
 // Modules (split out of the one board3d.js, issue #77; like js/board/ split board.js in #8): this file is the entry
 // and holds what the page calls, build() and the frame loop. core.js has the shared state and the scene;
 // materials.js, models.js, lights.js, dungeon.js, furniture.js, dressing.js, figures.js, camera.js, reveal.js,
-// anim.js, pick.js and portraits.js hold the sections their names say. Modules import each other in a circle
+// anim.js, pick.js, aim.js and portraits.js hold the sections their names say. Modules import each other in a circle
 // (a loaded model asks for build, build calls every layer), which ES modules allow because the names used across
 // it are functions called later; code that runs at load time uses only three.js, layout.js, core.js and
 // materials.js, which import nothing of the rest.
@@ -78,6 +78,7 @@ import { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, resto
 import { fogEdgeCount, veilsMade } from "./reveal.js";
 import { aim, anims, applyAnims, burst, checkFalls, effects, effectsMade, figGroups, flash, float, lunge, move, rise, shot, startGlides } from "./anim.js";
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
+import { stepAimDark } from "./aim.js";
 import { portrait } from "./portraits.js";
 import { isGlowing, present } from "./post.js";
 import { genie, strike } from "./genie.js";
@@ -175,6 +176,7 @@ function drawFrame(now) {
   if (moving || wasMoving || walls || turned) staleShadows();
   wasMoving = moving;
   hover();
+  stepAimDark();                           // the dark round a spell's targets follows the camera (aim.js)
   const jolt = shakeOffset(now);
   if (jolt) { camera.position.add(jolt); wake(60); }
   present();                               // bloom and vignette in full graphics (post.js)
