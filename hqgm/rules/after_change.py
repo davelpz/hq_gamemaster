@@ -6,7 +6,7 @@ ran a different subset of these, so a quest note could stay unplayed or a won qu
 on who made the change.
 
 What it owns: the order of the checks. What it does not own: the checks themselves (``traps.drop_behind``,
-``events.check``, ``turns.settle``, ``ending.check``), or storing the result (hqgm.changes).
+``events.check``, ``turns.settle``, ``ending.check``, ``figures.number_monsters``), or storing the result (hqgm.changes).
 
 It sits at the top of the rules: no other rules module imports it.
 """
@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import ending, events, fx_rev, traps, turns
+from .figures import number_monsters
 from .schema import GameState, Quest
 
 
@@ -26,7 +27,8 @@ def after_change(state: GameState, quest: Quest, fx: dict[str, Any]) -> list[dic
     2. quest notes whose ``when`` came true play (an event can move figures or reveal rooms, which the
        next two checks must see);
     3. the next round starts if Zargon is done and every defense is rolled;
-    4. ``questOver`` is set or cleared (won, or every hero fallen).
+    4. ``questOver`` is set or cleared (won, or every hero fallen);
+    5. monsters of a kind get their numbers ("Goblin 2"), last, as any of the above can put one on the board.
 
     ``fx`` = {"id", "ts"} of the change, for any animation an event writes. Returns the events played.
     Between quests (the armory) nothing runs: there is no dungeon to check.
@@ -37,4 +39,5 @@ def after_change(state: GameState, quest: Quest, fx: dict[str, Any]) -> list[dic
     played = events.check(state, quest, fx, fx_rev(fx), int(fx["ts"]))
     turns.settle(state)
     ending.check(state, quest)
+    number_monsters(state)
     return played

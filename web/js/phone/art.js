@@ -6,7 +6,7 @@
 // Portraits are web/portraits/<id>.webp, photographed from the 3D models by scripts/make_portraits.py, so the phone
 // loads no 3D at all. A figure without one shows its letter on its color instead (see the error handler in main.js:
 // an <img data-alt="..."> tries that file next, and a medal whose picture fails gets the class "noimg").
-import { esc, HERO_META, MON_META } from "../board/core.js";
+import { esc, HERO_META, monsterName } from "../board/core.js";
 
 // The file id of a figure's portrait: a hero or ally id, a named monster's name ("witch_lord"), or a monster type.
 const portraitId = name => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -25,7 +25,7 @@ const TALL = 1.2;               // the portraits' height over their width (scrip
 
 function monsterArt(mon) {
   const t = (mon && mon.t) || "";
-  const name = (mon && mon.name) || (MON_META[t] ? MON_META[t][0] : t);
+  const name = mon ? monsterName(mon) : "";
   const own = mon && mon.name ? portraitId(mon.name) : null;
   return { src: `portraits/${own || portraitId(t)}.webp`, alt: own ? `portraits/${portraitId(t)}.webp` : "",
            color: MONSTER_COLOR, letter: (name || "?")[0].toUpperCase(), name, face: FACE_AT[own] ?? FACE_AT[portraitId(t)] ?? 0 };

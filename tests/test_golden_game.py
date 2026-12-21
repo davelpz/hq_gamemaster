@@ -31,7 +31,7 @@ import pytest
 
 from hqgm import dice
 from hqgm.actions import apply_action
-from hqgm.rules import ending, events, intents, turns
+from hqgm.rules import after_change, ending, events, intents, turns
 from hqgm.store import deep_merge
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,7 +115,9 @@ def stream():
     dice.set_rng(previous)
 
 
-def test_golden_game_replays_exactly(stream):
+def test_golden_game_replays_exactly(stream, monkeypatch):
+    # The numbers of monsters of a kind ("Goblin 2", issue #180) are new since the recording, in its log lines too.
+    monkeypatch.setattr(after_change, "number_monsters", lambda state: None)
     state = intents.new_game(QUEST)
     assert normalize(state) == normalize(GAME["initial"]), "starting state differs"
 

@@ -11,10 +11,9 @@
 // choice, sent through ``act``) and checks everything; the dice land on the server's "attack" event in S.fx (ev.atk,
 // ev.def, ev.hits, ev.dmg, ev.kill, ev.left), or on turn.attackRoll.atk while the potion's choice waits. An attack
 // rolled with the mouse on the big screen throws these dice by themselves, so the player still sees their roll.
-import { esc, HERO_META, S } from "../board/core.js";
+import { esc, HERO_META, S, theMonster } from "../board/core.js";
 import { die, hearts, heroArt, icon, medal, monsterArt } from "./art.js";
 import { diceSound } from "./dice3d.js";
-import { theMonster } from "./defend.js";
 import { buzz, cap, ThrowScreen, wait } from "./throw.js";
 
 const RED = "#e04a4a";
@@ -40,7 +39,7 @@ class AttackThrow extends ThrowScreen {
     this.weapon = att.weapon || null; this.how = att.how || "melee";
     const m = (S.monsters || {})[this.mid];
     const ref = replay ? replay.d : m;
-    this.mon = ref ? { t: ref.t, name: ref.name, titled: ref.titled } : null;
+    this.mon = ref ? { t: ref.t, n: ref.n, name: ref.name, titled: ref.titled } : null;
     this.n = replay ? (replay.atk || []).length : att.dice;
     this.maxBody = (m && (m.maxBody || m.body)) || 1;
     this.body = replay ? Math.min(this.maxBody, (replay.left ?? 0) + (replay.dmg || 0)) : (m ? m.body : 1);

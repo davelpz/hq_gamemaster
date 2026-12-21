@@ -229,6 +229,36 @@ def _click_3d_once(page, x: float, z: float, y: float) -> None:
     page.mouse.click(pt["x"], pt["y"])
 
 
+def pick_spell(page, spell: str) -> None:
+    """Cast spell, then the spell's card: the picker closes and the board lights up the targets (issue #180)."""
+    page.locator("#actions button", has_text="Cast spell").click()
+    page.locator(f'#spellModal [data-spell="{spell}"]').click()
+    sync_api.expect(page.locator("#spellModal")).to_be_hidden()
+    sync_api.expect(page.locator("#aimBar .ab-title")).to_have_text(f"{spell}: choose a target")
+
+
+def aim_at(page, key: str) -> None:
+    """Choose a target, as a player does: ``key`` "m:wm1" is a click on that monster, on the 2D board or in 3D;
+    "h:elf" the hero's picture in the bar."""
+    kind, ident = key.split(":", 1)
+    if kind == "h":
+        page.locator(f'#aimBar [data-aim="{key}"]').click()
+    elif page.evaluate("document.body.classList.contains('is3d')"):
+        m = page.evaluate(f"S.monsters[{ident!r}]")
+        click_3d(page, m["x"] + .5, m["y"] + .5, .4, until=f"ui.aim && ui.aim.chosen === {key!r}")
+    else:
+        page.locator(f'#board [data-aim="{key}"]').click()
+    sync_api.expect(page.locator("#aimBar .ab-cast")).to_be_visible()
+
+
+def cast_on(page, spell: str, key: str) -> None:
+    """The whole of it: the spell, its target, Cast it."""
+    pick_spell(page, spell)
+    aim_at(page, key)
+    page.locator("#aimBar .ab-cast").click()
+    sync_api.expect(page.locator("#aimBar")).to_be_hidden()
+
+
 SETTINGS_NOW = "[b3d.opt.gfx, b3d.opt.walls, b3d.opt.torches, b3d.controls.rotateSpeed, b3d.opt.tex]"
 
 def post_json(base: str, path: str, body: dict | None = None, method: str = "POST") -> dict:

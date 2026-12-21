@@ -8,7 +8,8 @@ which had drifted apart in small ways. Everything here is a pure read of ``state
 What it owns:
 * :func:`label`: a hero's display name, the name the players gave them ("Borin", issue #98) or else their type
   ("Dwarf"); :func:`the` / :func:`The` for a sentence ("Borin", "the Dwarf"), :func:`full_label` for Claude
-  ("Borin (Dwarf)"); and :func:`mref`, the monster reference the combat animations use.
+  ("Borin (Dwarf)"); :func:`number_monsters`, which tells monsters of a kind apart ("Goblin 2"); and :func:`mref`,
+  the monster reference the combat animations use.
 * Occupancy: :func:`hero_squares`, :func:`monster_squares`, :func:`ally_squares`, :func:`occupied`,
   :func:`hero_at`, :func:`ally_at`, :func:`living_allies`, :func:`on_stairs`.
 * Squares nobody may enter: :func:`known_traps`, :func:`rubble`, :func:`in_pit`, :func:`furniture_in_place`,
@@ -88,7 +89,29 @@ def mref(m: Monster) -> dict[str, Any]:
     """The reference to a monster that combat animations (game/state.fx) carry. ``titled`` is only there for a
     monster whose name is a title: the call-outs say "the Witch Lord" but "Balur" (who() in voice.js)."""
     ref: dict[str, Any] = {"k": "m", "id": m["id"], "t": m["t"], "name": m.get("name"), "x": m["x"], "y": m["y"]}
+    if m.get("n"):
+        ref["n"] = m["n"]
     return ref | {"titled": True} if m.get("titled") else ref
+
+
+def number_monsters(state: GameState) -> None:
+    """Number the monsters of a kind once there are two of them, left to right, so the players can say which goblin
+    they mean (Dave, 20 Dec 2026, issue #180: nothing told three goblins apart when the Wizard picked a target).
+
+    A monster keeps its number while it stands, also when the others have fallen; one that joins them gets the next
+    number. When none of a kind is left the numbers start over. A lone monster has none, and neither has one with a
+    name of its own. Runs after every change (hqgm.rules.after_change), whatever put the monster on the board."""
+    kinds: dict[str, list[Monster]] = {}
+    for m in (state.get("monsters") or {}).values():
+        if not m.get("name"):
+            kinds.setdefault(m["t"], []).append(m)
+    for group in kinds.values():
+        if len(group) < 2:
+            continue
+        top = max(m.get("n") or 0 for m in group)
+        for m in sorted((m for m in group if not m.get("n")), key=lambda m: (m["x"], m["y"])):
+            top += 1
+            m["n"] = top
 
 
 # ----- who stands where -----

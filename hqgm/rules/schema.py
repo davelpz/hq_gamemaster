@@ -62,6 +62,7 @@ class Monster(TypedDict, total=False):
     x: int
     y: int
     name: str | None          # a named monster (Verag)
+    n: int                    # its number among its kind ("Goblin 2"), once there are two (figures.number_monsters)
     body: int
     maxBody: int
     attack: int

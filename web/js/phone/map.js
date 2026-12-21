@@ -2,7 +2,8 @@
 // mockup: the part of the dungeon around the hero, drawn from game/state, with the floors painted like the 3D board's
 // (web/models/textures), the walls in blood red, and every figure as its portrait. On my turn it is where the hero
 // walks (gold squares, the path dotted to the one picked), opens doors, jumps or disarms a trap, moves an escorted
-// ally, and picks a monster to attack. Off turn it is a map to look at. Any other monster shows its card (foe.js).
+// ally, and picks a monster to attack. Off turn it is a map to look at. Any other monster shows its card (foe.js). With a
+// spell or an item picked, it is where its target is chosen (issue #180: board/aim.js has the marks and the words).
 //
 // What it owns: the map's markup (an SVG, built as a string like the other screens) and the view's arithmetic (which
 // squares show, zoom steps, keeping the hero in view). What it does not: send anything or keep state (main.js walks,
@@ -11,7 +12,9 @@
 // what game/state holds, so the fog hides what the heroes have not seen (the quest map never reaches a browser).
 import { CS, esc, exploredSet, FURN_LABEL, HERO_META, K, knownTraps, parseDoor, reg, S, TOPT, TRAP_NAME, W, H } from "../board/core.js";
 import { isWallEdge } from "../layout.js";
-import { heroArt, icon, monsterArt, portraitId, TALL } from "./art.js";
+import { aimLayer, aimList, aimWords, numberBadge } from "../board/aim.js";
+import { heroArt, icon, medal, monsterArt, portraitBox, portraitId, TALL } from "./art.js";
+import { cardImg } from "./screens.js";
 
 
 const ZOOMS = [6, 8, 10, 13, 18, 26];            // how many squares wide the view is, closest first
@@ -158,6 +161,7 @@ function figures(to, picked) {
     const hot = to && strike && near.has(m.id);
     const ring = picked === m.id ? "#f0cf78" : hot ? "#ff5a4f" : "#7a2a2a";
     out.push(token(m, monsterArt(m), ring, { glow: picked === m.id, body: m.maxBody > 1 ? [m.body, m.maxBody] : [m.body ?? 1, m.maxBody || 1], act: ` data-act="${hot ? "maptarget" : "mapfoe"}" data-mid="${esc(m.id)}" class="hot"` }));
+    if (m.n) out.push(numberBadge((m.x + 0.5) * CS, (m.y + 0.5) * CS, m.n));       // "Goblin 2"
   }
   for (const a of Object.values(S.allies || {})) {
     const art = { src: `portraits/${portraitId(a.id)}.webp`, color: a.color || "#8a6d1f", name: a.name || a.id };
@@ -199,10 +203,11 @@ function reach(to, pick) {
 }
 
 // The map's SVG for the view. ``pick``: the square or thing picked ({kind: walk|ally|jump|trap, k}); ``mine``: it is my
-// turn (the gold squares and targets show); ``foe``: the monster whose sheet is up, ringed in gold.
-function mapSvg(view, aspect, pick, mine, foe) {
+// turn (the gold squares and targets show); ``foe``: the monster whose sheet is up, ringed in gold. ``aim``: the spell or
+// item whose target is being chosen (main.js phone.aim): everyone else goes dark, and only its targets can be tapped.
+function mapSvg(view, aspect, pick, mine, foe, aim = null) {
   clipN = 0;
-  const known = exploredSet(), to = mine ? TOPT() : null;
+  const known = exploredSet(), to = mine && !aim ? TOPT() : null;
   const b = viewBox(view, aspect);
   return `<svg class="minimap" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The dungeon around your hero">
     <defs>
@@ -214,6 +219,7 @@ function mapSvg(view, aspect, pick, mine, foe) {
     ${floors(known)}${stairs()}${furniture()}${blocked()}${traps(to)}
     ${reach(to, pick && ["walk", "ally", "jump"].includes(pick.kind) ? pick : null)}
     ${walls(known)}${doors(to, false)}${figures(to, foe)}${doors(to, true)}
+    ${aim ? aimLayer(aimList(aim) || [], aim.chosen, [W * CS, H * CS], 'data-act="aimpick"') : ""}
   </svg>`;
 }
 
@@ -246,27 +252,49 @@ function pickPanel(pick, busy) {
   return "";
 }
 
+// The view that shows every target and the hero, as close as that allows.
+function viewOver(figs, aspect) {
+  const xs = figs.map(f => f.x), ys = figs.map(f => f.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const fits = ZOOMS.findIndex(w => w >= x1 - x0 + 2.5 && w * aspect >= y1 - y0 + 2.5);
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, zoom: fits < 0 ? ZOOMS.length - 1 : fits };
+}
+// Under the map while a target is chosen: the card with what to tap, then who was tapped, and Cancel and Cast it. Heroes
+// can share a square (the stairs), so they can be picked here too.
+function aimPanel(aim, busy) {
+  const list = aimList(aim) || [], w = aimWords(aim, list, "Tap"), t = list.find(x => x.key === aim.chosen);
+  const heroes = list.filter(x => x.kind === "hero");
+  const line = t && t.m ? `${t.m.body} of ${t.m.maxBody} Body left. ${w.sub}` : t ? w.sub : w.count ? `You can see ${w.count.n} of them.` : "";
+  const pic = t && t.m ? `<span class="aimpic">${portraitBox(monsterArt(t.m))}${t.n ? `<b>${t.n}</b>` : ""}</span>` : t && t.kind === "hero" ? medal(heroArt(t.id), 56) : "";
+  const chips = heroes.length ? `<div class="targets">${heroes.map(x => `<button type="button" class="tgt${x === t ? " on" : ""}" data-act="aimpick" data-aim="${esc(x.key)}">${medal(heroArt(x.id), 38)}<span>${esc(x.name)}</span></button>`).join("")}</div>` : "";
+  return `${chips}<div class="panel aim"><span class="aimcard">${cardImg({ name: aim.name, deck: aim.kind === "spell" ? "spells" : null })}</span>${pic}
+      <div class="pt"><b>${esc(t ? t.kind === "door" ? "Open this door?" : t.name : w.sub)}</b>${aim.msg ? `<div class="sheetmsg" role="alert">${esc(aim.msg)}</div>` : line ? `<small>${esc(line)}</small>` : ""}</div></div>
+    <div class="row2 aimgo"><button type="button" class="btn stone" data-act="aimcancel">Cancel</button>
+      ${t ? `<button type="button" class="btn blood" data-act="aimcast" ${busy ? "disabled" : ""}>${aim.kind === "spell" ? "Cast it" : "Use it"}</button>` : ""}</div>`;
+}
+
 // The Map screen. ``view``: main.js's view {cx, cy, zoom}; ``aspect``: the map box's height over width; ``pick``: what
-// is picked; ``mine``: my turn (else just a map); ``faces``: the move's red dice; ``foe``: the monster whose sheet is up.
-function mapScreen(hid, view, aspect, pick, mine, busy, faces, foe) {
+// is picked; ``mine``: my turn (else just a map); ``faces``: the move's red dice; ``foe``: the monster whose sheet is up;
+// ``aim``: the spell or item whose target is being chosen, which takes the screen over.
+function mapScreen(hid, view, aspect, pick, mine, busy, faces, foe, aim = null) {
   const t = S.turn || {}, hm = HERO_META[hid] || {};
-  const dice = mine && t.moveRoll ? (faces || [t.moveRoll]).map(v => `<span class="rdie sm">${v}</span>`).join("") : "";
-  const sub = !mine ? (S.phase === "heroes" && S.active && HERO_META[S.active] ? `${HERO_META[S.active].label}'s turn` : "Watching the dungeon")
+  const dice = mine && !aim && t.moveRoll ? (faces || [t.moveRoll]).map(v => `<span class="rdie sm">${v}</span>`).join("") : "";
+  const sub = aim ? esc(aim.name) : !mine ? (S.phase === "heroes" && S.active && HERO_META[S.active] ? `${HERO_META[S.active].label}'s turn` : "Watching the dungeon")
     : t.allyRoll != null ? `Your companion: ${t.allyLeft || 0} square${t.allyLeft === 1 ? "" : "s"} left`
     : t.moveRoll ? `<b>${t.moveLeft || 0}</b> of ${t.moveRoll} squares left` : "Not rolled yet";
   return `<section class="screen map${mine ? " mine" : ""}">
     <header class="mhead"><button type="button" class="iconbtn" data-act="mapclose" aria-label="Back">${icon("back", 22)}</button>
       <span class="medal" style="--sz:46px;--c:${hm.color || "#8a6d1f"}" data-letter="${esc(hm.init || "?")}"><img src="${esc(heroArt(hid).src)}" alt="" draggable="false"></span>
-      <div class="mt"><b>${mine ? "Move" : "Map"}</b><small>${sub}</small></div><span class="dice">${dice}</span></header>
-    <div class="panel mapbox" id="mapbox">${mapSvg(view, aspect, pick, mine, foe)}
+      <div class="mt"><b>${aim ? (aim.chosen ? (aim.kind === "spell" ? "Cast it?" : "Use it?") : "Choose a target") : mine ? "Move" : "Map"}</b><small>${sub}</small></div><span class="dice">${dice}</span></header>
+    <div class="panel mapbox" id="mapbox">${mapSvg(view, aspect, pick, mine, foe, aim)}
       <div class="zoom"><button type="button" data-act="zoomin" aria-label="Zoom in">+</button><button type="button" data-act="zoomout" aria-label="Zoom out">\u2212</button>
         <button type="button" data-act="mapcenter" aria-label="Back to your hero">${icon("boot", 20)}</button></div>
       ${!mine && Object.keys(S.monsters || {}).length ? `<div class="foehint">Tap a monster to see its card</div>` : ""}</div>
-    ${mine ? `<div class="legend"><span><i class="sw walk"></i>Walk there</span><span><i class="sw door"></i>Open the door</span>
+    ${aim ? aimPanel(aim, busy) : mine ? `<div class="legend"><span><i class="sw walk"></i>Walk there</span><span><i class="sw door"></i>Open the door</span>
       <span><i class="sw foe"></i>Attack</span><span><i class="sw trap"></i>Trap</span></div>${pickPanel(pick, busy)}` : ""}
-    ${mine ? `<div class="row2"><button type="button" class="btn stone" data-act="mapclose">${icon("menu", 20)}Actions</button>
+    ${mine && !aim ? `<div class="row2"><button type="button" class="btn stone" data-act="mapclose">${icon("menu", 20)}Actions</button>
       <button type="button" class="btn blood" data-act="end" ${busy || t.leaveBlock || t.attackRoll ? "disabled" : ""}>${icon("hourglass", 20)}End turn</button></div>` : ""}
   </section>`;
 }
 
-export { inView, mapScreen, mapSvg, pathTo, viewBox, viewOn, ZOOMS };
+export { inView, mapScreen, mapSvg, pathTo, viewBox, viewOn, viewOver, ZOOMS };

@@ -3,14 +3,13 @@
 // ask Zargon, end the turn. Walking is still done on the big screen (the phone's map is step 3).
 //
 // What it owns: the markup of the turn screen and of the sheets that slide up over it (pick a monster and a weapon,
-// a spell and its target, an item, a search, a question for Zargon, a fallen hero's last chance). What it does not:
+// a spell or an item, whose target is then picked on the map, a search, a question for Zargon, a fallen hero's last chance). What it does not:
 // send anything or keep any state (main.js does both, from data-act on the buttons), or decide what is allowed. Every
 // button comes from S.options (hqgm/rules/options.py: turn, heroes, dying), the same list the big screen draws its
 // buttons from; the server checks again when the intent arrives.
-import { esc, HERO_META, heroOpt, MON_META, S, theHero, TOPT, TRAP_NAME } from "../board/core.js";
+import { esc, HERO_META, heroOpt, monsterName, S, theHero, theMonster, TOPT, TRAP_NAME } from "../board/core.js";
 import { gems, hearts, heroArt, icon, medal, monsterArt, zargonArt } from "./art.js";
 import { attackTitle } from "./attack.js";
-import { theMonster } from "./defend.js";
 import { bodyLeft, monsterSheet, statRow } from "./foe.js";
 import { cardImg, cardStrip, fxChips, heroCards, heroTabs } from "./screens.js";
 
@@ -21,7 +20,6 @@ const SEARCH = [
   { kind: "secret", label: "Search for secret doors", ic: "door", col: "#c9bca6" },
   { kind: "traps", label: "Search for traps", ic: "tool", col: "#8fd19a" },
 ];
-const monName = m => m.name || (MON_META[m.t] ? MON_META[m.t][0] : m.t);
 const tOpt = () => TOPT() || {};
 
 // The weapons a hero can use on a monster now, from the options: [{weapon, how, dice}], the one in hand first.
@@ -168,7 +166,7 @@ function attackSheet(hid, sheet) {
   const ways = waysToAttack(m.id);
   const way = ways.find(w => w.weapon === sheet.weapon) || ways[0];
   const pick = near.length > 1 ? `<div class="targets">${near.map(x => `<button type="button" class="tgt${x.id === m.id ? " on" : ""}" data-act="target" data-mid="${esc(x.id)}">
-      ${medal(monsterArt(x), 44, { ring: RED })}<span>${esc(monName(x))}</span></button>`).join("")}</div>` : "";
+      ${medal(monsterArt(x), 44, { ring: RED })}<span>${esc(monsterName(x))}</span></button>`).join("")}</div>` : "";
   const rows = ways.map(w => {
     const on = w === way, fists = w.weapon === "fists";
     const pic = fists ? `<span class="fist">${icon("sword", 26, "#c9bca6")}</span>` : cardImg({ name: w.weapon, deck: "armory" });
@@ -192,37 +190,22 @@ function attackSheet(hid, sheet) {
   </div>`;
 }
 
-// The spells this hero still has, then the picked spell's targets (as the big screen's spell picker).
+// The spells this hero still has. Picking one closes the sheet and lights up its targets on the map (main.js startAim).
 function spellSheet(hid, sheet) {
   const book = heroOpt(hid).spells || [];
   const grid = `<div class="cards spellgrid">${book.map(c => `<button type="button" class="cardbtn${c.used ? " spent" : ""}${sheet.spell === c.name ? " picked" : ""}" data-act="spell" data-name="${esc(c.name)}" ${c.used ? "disabled" : ""} aria-label="${esc(c.name)}">
       ${cardImg({ name: c.name, deck: "spells" })}${c.used ? '<span class="stamp">Cast</span>' : ""}<span class="cap">${esc(c.name)}</span></button>`).join("")}</div>`;
-  let tg = "";
-  const card = book.find(c => c.name === sheet.spell);
-  if (card) {
-    const kind = card.target, opts = [];
-    if (kind === "hero") for (const id of S.order || []) if (S.heroes[id] && S.heroes[id].alive) {
-      opts.push(`<button type="button" class="tgt" data-act="cast" data-target="${id}">${medal(heroArt(id), 44)}<span>${esc(HERO_META[id].label)}${id === hid ? " (you)" : ""}</span></button>`);
-    }
-    if (kind === "monster" || kind === "any") for (const m of Object.values(S.monsters || {})) {
-      opts.push(`<button type="button" class="tgt" data-act="cast" data-target="${esc(m.id)}">${medal(monsterArt(m), 44, { ring: RED })}<span>${esc(monName(m))}</span></button>`);
-    }
-    if (kind === "any") for (const [k, v] of Object.entries(S.doors || {})) if (v === "closed") {
-      opts.push(`<button type="button" class="tgt door" data-act="cast" data-door="${esc(k)}"><span class="lead">${icon("door", 22)}</span><span>A closed door</span></button>`);
-    }
-    tg = `<div class="panel spelltext"><b>${esc(card.name)}</b><small>${esc(card.text || "")}</small></div>
-      <div class="orn">Cast it on</div><div class="targets">${opts.join("") || '<span class="muted">Nothing to cast it on right now.</span>'}</div>`;
-  }
   return `<div class="sheetbox spells" role="dialog" aria-label="Cast a spell">
     <div class="grab"></div><h1 class="sh">Cast a spell</h1>
-    ${tg}${sheetMsg(sheet)}
-    ${card ? "" : '<p class="hint small">Pick a spell. You must be able to see its target.</p>'}
+    ${sheetMsg(sheet)}
+    <p class="hint small">Pick a spell, then tap its target on the map. You must be able to see it.</p>
     ${grid}
     <button type="button" class="btn ghost" data-act="sheetclose">Close</button>
   </div>`;
 }
 
-// The items this hero can use (or put on) now; one that needs a target asks for it.
+// The items this hero can use (or put on) now. One used on a monster is aimed on the map like a spell (main.js startAim);
+// one for a fallen hero asks here, as the fallen are not tokens to tap.
 function itemSheet(hid, sheet) {
   const io = heroOpt(hid).items || [], items = (S.items || {})[hid] || [];
   const rows = items.map((name, i) => {
@@ -233,9 +216,8 @@ function itemSheet(hid, sheet) {
     if (o.wear) acts.push(`<button type="button" class="btn stone" data-act="wear" data-i="${i}">Put on</button>`);
     let pick = "";
     if (sheet.idx === i && o.target) {
-      const opts = o.target === "monster" ? Object.values(S.monsters || {}).map(m => [m.id, monName(m), monsterArt(m), RED])
-        : (S.order || []).filter(id => S.heroes[id] && !S.heroes[id].alive && !S.heroes[id].escaped).map(id => [id, HERO_META[id].label, heroArt(id), ""]);
-      pick = `<div class="targets">${opts.map(([v, l, art, ring]) => `<button type="button" class="tgt" data-act="usetarget" data-i="${i}" data-target="${esc(v)}">${medal(art, 44, ring ? { ring } : {})}<span>${esc(l)}</span></button>`).join("") || '<span class="muted">No one to choose.</span>'}</div>`;
+      const opts = (S.order || []).filter(id => S.heroes[id] && !S.heroes[id].alive && !S.heroes[id].escaped);
+      pick = `<div class="targets">${opts.map(id => `<button type="button" class="tgt" data-act="usetarget" data-i="${i}" data-target="${esc(id)}">${medal(heroArt(id), 44)}<span>${esc(HERO_META[id].label)}</span></button>`).join("") || '<span class="muted">No one to choose.</span>'}</div>`;
     }
     return `<div class="item">${cardImg({ name, deck: null })}<div class="it"><b>${esc(name)}</b><div class="row">${acts.join("")}</div></div></div>${pick}`;
   }).join("");

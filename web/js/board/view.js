@@ -3,11 +3,13 @@
 // Split out of the single board.js (issue #8); the modules share state through core.js.
 import { openAsk } from "./ask.js";
 import { endQuest } from "./ending.js";
-import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, parseDoor, peek, reg, requestRender, rockSet, S, send, shownHero, shownLog, shownMonsters, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
+import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, monsterName, parseDoor, peek, reg, requestRender, rockSet, S, send, shownHero, shownLog, shownMonsters, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
 import { KEYS, markKey } from "./keys.js";
 import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
 import { openHero, openHeroId } from "./hero.js";
 import { openSpells } from "./spells.js";
+import { aimLayer, aimList, aimWords, chooseAim, numberBadge } from "./aim.js";
+import { renderAimBar } from "./target.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
 import { actionIcon, renderZargonCard, sweepBanner } from "./hud.js";
 import { statHtml } from "./stats.js";
@@ -90,7 +92,7 @@ function renderBoard() {
   svg.setAttribute("viewBox", `0 0 ${W*CS} ${H*CS}`);
   const g = el("g", {}, svg);
   const rock = rockSet();
-  const myTurn = S && S.phase === "heroes" && S.turn && !ui.busy;
+  const myTurn = S && S.phase === "heroes" && S.turn && !ui.busy && !ui.aim;     // choosing a target: no moves
   // floor
   for (let y=0; y<H; y++) for (let x=0; x<W; x++) {
     const r = reg(x,y);
@@ -260,10 +262,11 @@ function renderBoard() {
       el("rect", { x:cx-(m.maxBody*7)/2+i*7, y:cy+12, width:5, height:5, fill: i < m.body ? "#6fae6a" : "#4b3f3f" }, gg);
     if (m.name) el("text", { x:cx, y:cy-19, "text-anchor":"middle", "font-size":11, "font-weight":700, fill:"#1f4d2c" }, gg, m.name);
     const asleep = hasFx(m, "sleep"), skips = m.skipRound != null && m.skipRound === S.round;
-    if (asleep || skips) el("text", { x:cx+14, y:cy-10, "text-anchor":"middle", "font-size":12, "font-weight":800, fill:"#86a3e0" }, gg, asleep ? "Zz" : "~");
+    if (!ghost && m.n) gg.insertAdjacentHTML("beforeend", numberBadge(cx, cy, m.n));      // "Goblin 2"
+    if (asleep || skips) el("text", { x:m.n ? cx-14 : cx+14, y:cy-10, "text-anchor":"middle", "font-size":12, "font-weight":800, fill:"#86a3e0" }, gg, asleep ? "Zz" : "~");
     if (pointed.has(m.id)) el("path", { d:`M${cx-9} ${cy-31}h18l-9 13z`, fill:"#e7c573", stroke:"#000", "stroke-width":1.5, class:"mon-mark" }, gg);
     if (!ghost) gg.addEventListener("click", () => { ui.selected = ui.selected===m.id ? null : m.id; requestRender(); });
-    el("title", {}, gg, `${m.name || MON_META[m.t][0]}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}${asleep ? " · ASLEEP" : ""}${skips ? " · misses its next turn" : ""}`);
+    el("title", {}, gg, `${monsterName(m)}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}${asleep ? " · ASLEEP" : ""}${skips ? " · misses its next turn" : ""}`);
   }
   // allies (Sir Ragnar): a knight's token with Body pips; a fallen ally lies with a skull badge
   for (const a of Object.values(S.allies || {})) {
@@ -287,12 +290,13 @@ function renderBoard() {
     el("title", {}, gg, `${am.label}  Body ${a.body}/${a.maxBody} · Defend ${a.defend} · cannot attack${esc_}${a.safe ? " · on the stairway" : ""}`);
   }
   // heroes (offset when sharing the stairs)
-  const placed = {};
+  const placed = {}, at = {};          // at: where each is drawn, for the target rings
   for (const id of S.order) {
     const hh = shownHero(id); if (!hh.alive) continue;
     const k = K(hh.x,hh.y); const n = placed[k] = (placed[k]||0) + 1;
     const off = n > 1 ? [[0,0],[8,-8],[-8,8],[8,8]][n-1] : [0,0];
     const cx = (hh.x+.5)*CS + off[0], cy = (hh.y+.5)*CS + off[1];
+    at["h:" + id] = [cx, cy];
     const active = S.active === id;
     const lu = lungeOf("h:" + id);
     const hg = el("g", lu ? { class: "lunge", style: `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms` } : {}, g);
@@ -303,6 +307,12 @@ function renderBoard() {
     // A stone statue (Quest 7's purple flask): the token turns grey until the hero comes back to life.
     el("circle", { cx, cy, r:15, fill: hasFx(hh, "stone") ? "#8d8b86" : HERO_META[id].color, stroke:"#f2ebdb", "stroke-width":2 }, tok);
     el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff" }, tok, HERO_META[id].init);
+  }
+  // choosing a spell's target (issue #180): the rest goes dark, and only the targets answer
+  const list = ui.aim && aimList(ui.aim);
+  if (list) {
+    g.insertAdjacentHTML("beforeend", aimLayer(list, ui.aim.chosen, [W*CS, H*CS], "", at));
+    g.querySelectorAll("[data-aim]").forEach(x => x.addEventListener("click", () => { chooseAim(ui.aim, x.getAttribute("data-aim")); requestRender(); }));
   }
 }
 
@@ -325,6 +335,7 @@ function renderSide() {
       !S.turn.moveRoll && !S.turn.actionDone ? "Roll to move, or act first." :
       S.turn.moveLeft > 0 ? `${S.turn.moveLeft} square${S.turn.moveLeft===1?"":"s"} of movement left. Click a gold square.` :
       S.turn.actionDone ? "Action taken. End the turn when ready." : "Movement done. Take an action or end the turn.";
+    if (ui.aim) what = ui.aim.kind === "spell" ? `Casting ${ui.aim.name}` : `Using the ${ui.aim.name}`;
     const fresh = (S.round||1) > 1 && S.active === aliveOrder()[0] && !S.turn.moveRoll && !S.turn.actionDone && !S.turn.moved;
     b.innerHTML = `${fresh ? `<div class="eyebrow">Zargon's turn is over · Round ${S.round}</div>` : ""}<div class="who" style="color:${hm.color}">${esc(hm.label)}'s turn</div><div class="what">${esc(what)}</div>`;
   } else if (S.phase === "zargon") {
@@ -346,7 +357,7 @@ function renderSide() {
   // pending defends
   const pend = S.pending || [];
   $("pending").innerHTML = pend.slice(0, 1).map(p => {
-    const m = S.monsters[p.mid]; const mn = m ? (m.name || MON_META[m.t][0]) : (p.mname || "A monster");
+    const m = S.monsters[p.mid]; const mn = m ? monsterName(m) : (p.mname || "A monster");
     const hm = { label: theFig(p.hero).replace(/^the /, "") }, ready = pendingReady(p.id), who = theFig(p.hero);
     const more = pend.length > 1 ? `<div class="t" style="opacity:.7;font-size:12px">${pend.length - 1} more attack${pend.length === 2 ? "" : "s"} to come</div>` : "";
     return ready ? `<div class="pending"><div class="t">${esc(mn)} attacks ${esc(who)}: ${p.hits} skull${p.hits===1?"":"s"}.</div>
@@ -368,6 +379,12 @@ function renderSide() {
   // and while an action is on its way (ui.busy) the bar keeps its buttons, greyed, instead of redrawing them all
   // disabled, which would empty it for a moment on every click.
   const is3d = document.body.classList.contains("is3d"), live = $("actions");
+  renderAimBar();
+  if (ui.aim) {                  // its bar stands in for the buttons; the hint is for the 2D sidebar, away from the bar
+    live.innerHTML = "";
+    $("hint").textContent = is3d ? "" : aimWords(ui.aim, aimList(ui.aim) || [], "Click").sub;
+    return renderHeroCards();
+  }
   const freeze = is3d && ui.busy && live.children.length;
   if (freeze) live.querySelectorAll("button").forEach(x => { x.disabled = true; });
   const a = freeze ? document.createElement("div") : live; if (!freeze) a.innerHTML = ""; let hint = "";
@@ -414,7 +431,7 @@ function renderSide() {
     // reaches. The server checks line of sight and range (hqgm/rules/combat.py).
     const target = (ui.selected && S.monsters[ui.selected]) || sel;
     const opts = target ? attackLabels(hh, target, (to.attacks || {})[target.id] || []) : [];
-    if (!opts.length) btn(adj ? `Attack ${sel.name || MON_META[sel.t][0]}` : "Attack", () => attack(sel.id), true, "primary");
+    if (!opts.length) btn(adj ? `Attack ${monsterName(sel)}` : "Attack", () => attack(sel.id), true, "primary");
     // to.again: the action is taken but the weapon allows one more attack (Orc's Bane against an orc); the
     // options then list only those attacks (hqgm/rules/options.py).
     opts.forEach((o, i) => btn(o.label, () => send("attack", { hero: S.active, monster: target.id, weapon: o.weapon }),
@@ -532,15 +549,15 @@ function pie(v, max, color) {
 // Button labels for S.options.turn.attacks[monster]: [{weapon, how: melee | shoot | throw | fists}], the weapon
 // in hand first (the server orders them).
 function attackLabels(h, m, opts) {
-  const name = m.name || MON_META[m.t][0], several = (h.weapons || [h.weapon]).filter(Boolean).length > 1;
+  const name = monsterName(m), several = (h.weapons || [h.weapon]).filter(Boolean).length > 1;
   return opts.map(o => ({ weapon: o.weapon, label:
     o.how === "shoot" ? `Shoot ${name} (${o.weapon})` : o.how === "throw" ? `Throw ${o.weapon} at ${name}` :
     o.how === "fists" ? `Attack ${name} (1 die)` : several ? `Attack ${name} (${o.weapon})` : `Attack ${name}` }));
 }
 
 // ---------- Spell picker (M6) ----------
-// "Cast spell" opens this: the caster's spell cards (cast ones are stamped), then the targets for the chosen
-// spell. The server checks school, once per quest, line of sight and the turn, rolls and applies the card
-// (hqgm/rules/spells.py); a refusal shows here in words.
+// "Cast spell" opens this: the caster's spell cards (cast ones are stamped); the target is then chosen on the board
+// (target.js). The server checks school, once per quest, line of sight and the turn, rolls and applies the card
+// (hqgm/rules/spells.py); a refusal shows in the target bar in words.
 
 export { attackLabels, el, faceHtml, faceInner, FACES, lastDiceSig, pie, reduceMotion, renderBoard, renderDice, renderHeroCards, renderSide, shieldSvg, svgNS };

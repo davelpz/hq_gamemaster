@@ -12,9 +12,13 @@ import json
 from pathlib import Path
 
 import pytest
+from rigs import FX, QUEST, orc, turn_of
 
+from hqgm.actions import apply_action
+from hqgm.roster import The_monster, monster_name, the_monster
 from hqgm.rules import Illegal
 from hqgm.rules import figures as fg
+from hqgm.rules.figures import mref, number_monsters
 from hqgm.rules.intents import new_game
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -111,3 +115,30 @@ def test_sir_ragnar_blocks_line_of_sight_like_a_hero():
     assert not fg.can_see(s, Q1, (12, 12), (15, 12))
     s["allies"]["ragnar"]["alive"] = False          # a fallen ally does not
     assert fg.can_see(s, Q1, (12, 12), (15, 12))
+
+
+# ----- telling monsters of a kind apart (issue #180) -----
+
+def test_monsters_of_a_kind_are_numbered_left_to_right_and_keep_their_number():
+    s = turn_of("wizard", orc("a", 6, 4), orc("b", 4, 4), orc("z", 5, 5, t="zombie"), orc("v", 9, 9, name="Ulag"))
+    number_monsters(s)
+    n = {mid: m.get("n") for mid, m in s["monsters"].items()}
+    assert n == {"a": 2, "b": 1, "z": None, "v": None}                   # a lone kind and a named one have none
+    assert [monster_name(s["monsters"][i]) for i in "abzv"] == ["Orc 2", "Orc 1", "Zombie", "Ulag"]
+    assert the_monster(s["monsters"]["a"]) == The_monster(s["monsters"]["a"]) == "Orc 2"
+    assert mref(s["monsters"]["a"])["n"] == 2 and "n" not in mref(s["monsters"]["z"])
+    del s["monsters"]["b"]                                               # the other dies: the number stays
+    number_monsters(s)
+    assert s["monsters"]["a"]["n"] == 2
+    s["monsters"]["c"] = orc("c", 1, 1)                                  # one more comes: the next number
+    number_monsters(s)
+    assert (s["monsters"]["a"]["n"], s["monsters"]["c"]["n"]) == (2, 3)
+    s["monsters"] = {"d": orc("d", 1, 1)}                                # all gone: the numbers start over
+    number_monsters(s)
+    assert "n" not in s["monsters"]["d"]
+
+
+def test_every_change_numbers_the_monsters():
+    s = turn_of("barbarian", orc("a", 6, 4), orc("b", 4, 4))
+    apply_action(s, QUEST, "roll_move", {}, FX)
+    assert [s["monsters"][i]["n"] for i in "ab"] == [2, 1]

@@ -55,6 +55,27 @@ function labelSprite(name, pips) {
   return s;
 }
 
+// A monster's number over its head ("Goblin 2", issue #180), drawn through walls and figures so it can always be read;
+// in gold while that monster is the target chosen. The pictures are kept: there are only a few.
+const numberMats = {};
+function numberBadge(g, m, height) {
+  if (!m.n) return;
+  const on = (ctx.aim || []).some(t => t.chosen && t.key === "m:" + m.id), key = `${m.n}${on}`;
+  if (!numberMats[key]) numberMats[key] = new THREE.SpriteMaterial({ depthTest: false, depthWrite: false, map: canvasTex(64, 64, c => {
+    c.fillStyle = on ? "#a2863f" : "#1b131c"; c.strokeStyle = on ? "#a09880" : "#e8d3a0";      // gold once brightened (aim.js) c.lineWidth = 5;
+    c.beginPath(); c.arc(32, 32, 28, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = on ? "#231a08" : "#ffffff"; c.font = "800 38px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText(String(m.n), 32, 34);
+  }) });
+  const s = new THREE.Sprite(numberMats[key]);
+  s.name = "number";
+  s.position.y = height + (m.maxBody > 1 ? .42 : .24);            // over the Body marks, when it has them
+  s.scale.setScalar(on ? .34 : .28);
+  s.renderOrder = 15;
+  s.userData.shared = true;
+  g.add(s);
+}
+
 // A standee: a picture on an upright plane whose bottom edge stands on the floor, plus a dark base disc. The
 // plane turns about y to face the camera every frame (in animate). Shadows follow the picture's outline.
 function standee(x, z, tex, height, aspect, extra) {
@@ -107,6 +128,7 @@ function addFigures() {
         const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null);
         l.position.y = FIGURE_MODELS[key].height + .2; g.add(l);
       }
+      numberBadge(g, m, FIGURE_MODELS[key].height);
       monsterProxy(g, m, FIGURE_MODELS[key].height);
       continue;
     }
@@ -115,6 +137,7 @@ function addFigures() {
     track("m:" + m.id, g);
     if (m.ghost) continue;
     if (m.name || m.maxBody > 1) { const l = labelSprite(m.name, m.maxBody > 1 ? [m.body, m.maxBody] : null); l.position.y = 1.0; g.add(l); }
+    numberBadge(g, m, .9);
     monsterProxy(g, m, .9);
   }
   for (const a of Object.values(S.allies || {})) {

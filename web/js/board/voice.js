@@ -243,9 +243,9 @@ function pick(lines, seed) {
 function say(text) { enqueue("callout", "callout", text); }
 const NUM = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
 const num = n => NUM[n] || String(n);
-// "the Orc", "the Barbarian", but "Sir Ragnar", "Verag" and a hero the players named ("Borin", issue #98)
+// "the Orc", "the Barbarian", but "Sir Ragnar", "Verag", "Goblin 2" and a hero the players named ("Borin", issue #98)
 // without "the". A monster whose name is a title (titled, from the quest file) keeps it: "the Witch Lord".
-function who(w, f) { return w && (w.k === "a" || (w.name && !w.titled) || (w.k === "h" && heroName(w.id))) ? f.label : `the ${f.label}`; }
+function who(w, f) { return w && (w.k === "a" || w.n || (w.name && !w.titled) || (w.k === "h" && heroName(w.id))) ? f.label : `the ${f.label}`; }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // The line for a combat result, when its dice have landed. stage: "attack" (hero attack), "mattack"
 // (monster's attack roll), "defend" (the defender's roll that settles it).

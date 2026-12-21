@@ -15,6 +15,7 @@
 // Menu > Settings); the game screen keeps only the camera buttons (orbit, Focus), which are play, not settings.
 import { armoryOpen, renderArmory } from "./armory.js";
 import { $, HERO_META, requestRender, S, send, setStatus, shownState, T, TOPT, ui } from "./core.js";
+import { aimList, chooseAim } from "./aim.js";
 import { held, toast } from "./fx.js";
 import { pointedIds } from "./monsters.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
@@ -98,10 +99,29 @@ function setMode(m, remember = true) {
 
 // What the 3D view may offer now: the same test as the 2D board's highlights (the heroes' phase, a turn in
 // progress, nothing moving), the monster selected for the attack buttons, and those whose card is pointed at.
-const context = () => ({ interactive: !!(S && S.phase === "heroes" && S.turn && !ui.busy), selected: ui.selected, pointed: pointedIds(), held });
+// While a spell's target is chosen (ui.aim, issue #180) nothing else can be clicked; aim: who it can be.
+const context = () => {
+  const list = ui.aim && S ? aimList(ui.aim) : null;
+  return { interactive: !!(S && S.phase === "heroes" && S.turn && !ui.busy && !list), selected: list ? null : ui.selected, pointed: pointedIds(), held,
+    aim: list && list.map(({ key, kind, id, x, y, name, vert }) => ({ key, kind, id, x, y, name, vert, chosen: key === ui.aim.chosen })) };
+};
+// A spell was just picked: glide to the middle of its targets if they are off to one side, once.
+let aimedAt = null;
+function lookAtTargets(aim) {
+  if (ui.aim === aimedAt) return;
+  aimedAt = ui.aim;
+  const figs = (aim || []).filter(t => t.kind !== "door"), to = figs.length ? figs : aim || [];       // the Genie opens far doors too
+  if (to.length) view.fx.watch(...["x", "y"].map(k => to.reduce((sum, t) => sum + t[k], 0) / to.length));
+}
 
 // Called by render() with every new game/state; only the 3D view on screen is kept up to date.
-function render3d() { if (view && mode === "3d" && S) { view.update(shownState(), context()); takePortraits(); } }
+function render3d() {
+  if (!view || mode !== "3d" || !S) return;
+  const c = context();
+  view.update(shownState(), c);
+  lookAtTargets(c.aim);
+  takePortraits();
+}
 
 // The board effects of js/board/fx.js, played in 3D too when 3D is on screen (phase 5, issue #26). move resolves
 // when the monster has walked its route, so fx.js plays Zargon's turn one monster at a time.
@@ -141,6 +161,7 @@ const fx3d = {
 
 // A click in the 3D view: run what the 2D board runs for the same click. The server checks every intent.
 function picked(p) {
+  if (p.kind === "aim") { chooseAim(ui.aim, p.key); requestRender(); return; }
   if (p.kind === "monster") { ui.selected = ui.selected === p.id ? null : p.id; requestRender(); return; }
   if (ui.busy) return;
   if (p.kind === "move") moveHero(p.key);

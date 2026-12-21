@@ -58,7 +58,7 @@ def test_the_phone_page_loads_no_3d_and_none_of_the_board_screen():
     mods = {p.relative_to(WEB).as_posix() for p in phone_modules()}
     assert not [m for m in mods if "board3d" in m or "vendor" in m or "three" in m], mods
     board = {m for m in mods if m.startswith("js/board/")}
-    assert board <= {"js/board/core.js", "js/board/cardfiles.js", "js/board/stats.js", "js/layout.js"}, board
+    assert board <= {"js/board/aim.js", "js/board/core.js", "js/board/cardfiles.js", "js/board/stats.js", "js/layout.js"}, board
     html = (WEB / "phone.html").read_text(encoding="utf-8")
     assert "importmap" not in html and "three" not in html and "board3d" not in html
 

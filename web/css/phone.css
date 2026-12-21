@@ -448,3 +448,20 @@ svg.minimap [data-act="mappick"] { animation: reachIn .25s ease-out both; }
 
 /* While "Tap for sound" shows, the screen starts below it (it covered the header after a reload). */
 body.tapsound .screen { padding-top: calc(max(16px, env(safe-area-inset-top)) + 58px); }
+
+/* ---- Choosing a spell's target on the map (issue #180; map.js aimPanel) ---- */
+svg.minimap .aimpick { cursor: pointer; }
+.panel.aim { display: flex; align-items: center; gap: 14px; padding: 8px 12px 8px 8px; min-height: 92px; }
+.aimcard { width: 54px; flex: none; }
+.aimcard .cardimg { border-radius: 5px; }
+.aimpic { position: relative; flex: none; }
+.aimpic .pbox { display: block; width: 56px; height: 66px; min-height: 0; border-radius: 10px; }
+.aimpic b { position: absolute; right: -8px; top: -8px; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; background: #ffd76a; color: #231a08; border: 2px solid #fff3cf; font-size: 15px; line-height: 1; }
+.panel.aim .pt { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.panel.aim .pt > b { font-size: 19px; line-height: 1.2; }
+.panel.aim .pt small { font-size: 16px; line-height: 1.25; color: #d6cbb8; }
+.screen.map .row2.aimgo { grid-template-columns: 1fr 1.6fr; }
+.screen.map .row2.aimgo .btn { min-height: 56px; }
+.screen.map .row2.aimgo .btn:only-child { grid-column: 1 / -1; }
+.screen.map > .targets { flex-wrap: nowrap; overflow-x: auto; }
+.screen.map > .targets .tgt { min-width: 76px; padding: 6px 8px; }

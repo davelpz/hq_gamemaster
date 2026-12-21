@@ -19,7 +19,8 @@ a Pass Through Rock move (allowed, and fatal).
 
 Shape (``None`` parts are left out by the board)::
 
-    {"heroes": {hid: {"spells": [{name, school, target, text, used}], "items": [{name, use, target}],
+    {"heroes": {hid: {"spells": [{name, school, target, text, used, targets}], "items": [{name, use, target, targets}],
+                      # targets: {"monsters": [ids], "heroes": [ids], "doors": [keys]}, see card_targets
                       "taken": bool}},                       # equipment taken (Quest 6): no spells, no items
      "turn": None | {
          "hero": hid,
@@ -229,12 +230,42 @@ def attacks(state: GameState, h: Hero, m: Monster) -> list[dict[str, Any]]:
 
 # ----- the cards each hero holds -----
 
+def card_targets(state: GameState, hid: str, card: dict[str, Any], kind: str | None) -> dict[str, list[str]]:
+    """What the hero could use this card on now, for the board to light up (issue #180): ``kind`` is the card's target
+    (hero, monster, or any: a monster or a closed door). A card that needs sight (``lineOfSight``) lists only who the
+    hero can see; ``vs`` / ``notVs`` name the monster tag it works or does not work on, and ``beside`` means the
+    square next to the hero (data/cards.json). As with the attacks, from what the heroes know: the full map may still
+    refuse it. An immune monster is listed: that the spell does nothing is for the players to find out."""
+    h = state["heroes"][hid]
+    me = (h["x"], h["y"])
+    out: dict[str, list[str]] = {"monsters": [], "heroes": [], "doors": []}
+    if not h.get("alive") or h.get("escaped"):
+        return out
+    sight, vs, not_vs = card.get("lineOfSight"), card.get("vs"), card.get("notVs")
+
+    def sees(f: Any) -> bool:
+        return not sight or me == (f["x"], f["y"]) or _public_sight(state, me, (f["x"], f["y"]))
+
+    if kind in ("monster", "any"):
+        for mid, m in (state.get("monsters") or {}).items():
+            wrong = (vs and not roster.has_tag(m["t"], vs)) or (not_vs and roster.has_tag(m["t"], not_vs))
+            if wrong or m.get("statue") == "asleep" or not sees(m):      # a sleeping statue is stone to the heroes
+                continue
+            if card.get("beside") and not can_melee(state.get("doors") or {}, *me, m["x"], m["y"]):
+                continue
+            out["monsters"].append(mid)
+    if kind == "hero":
+        out["heroes"] = [o for o, t in state["heroes"].items() if t.get("alive") and not t.get("escaped") and sees(t)]
+    if kind == "any":
+        out["doors"] = [k for k, v in (state.get("doors") or {}).items() if v == "closed"]
+    return out
+
 def spellbook(state: GameState, hid: str) -> list[dict[str, Any]]:
     """The hero's spell cards (every school on their character card), with ``used`` once cast this quest."""
     used = (state.get("spellsUsed") or {}).get(hid, [])
     schools = roster.spell_schools(hid)
     return [{"name": c["name"], "school": c["school"], "target": c.get("target"), "text": c.get("text", ""),
-             "used": c["name"] in used}
+             "used": c["name"] in used, "targets": card_targets(state, hid, c, c.get("target"))}
             for school in schools for c in cards.all_cards().get("spells", [])
             if c.get("school") == school and cards.in_play(c)]
 
@@ -255,9 +286,12 @@ def item_options(state: GameState, hid: str) -> list[dict[str, Any]]:
         card = cards.find(it, "artifacts") or {}
         wears = bool(cards.flag(it, "passive")) and card.get("slot") == "misc" and hid not in (card.get("notFor") or [])
         quest_thing = it in (state.get("questItems") or [])  # a quest item: usable, its effect unknown
-        out.append({"name": it, "use": (bool(handler) or quest_thing) and not worn and not robbed,
-                    "target": handler.target if handler else None, "worn": wears and not robbed,
+        kind = handler.target if handler else None
+        out.append({"name": it, "use": (bool(handler) or quest_thing) and not worn and not robbed, "target": kind,
+                    "worn": wears and not robbed,
                     "wear": equipment.wear_refusal(state, hid, it) is None})
+        if kind == "monster":
+            out[-1]["targets"] = card_targets(state, hid, cards.find(it) or {}, kind)
     return out
 
 

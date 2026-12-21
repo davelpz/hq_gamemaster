@@ -111,6 +111,11 @@ const FX_LABEL = {
   commanded: () => "Commanded", missTurn: () => "Misses a turn", dreadlights: () => "Dreadlights", restrained: () => "Vines",
   stone: e => e.turns > 0 ? `Stone (${e.turns} turn${e.turns === 1 ? "" : "s"})` : "Stone (wakes next turn)" };
 const FX_BAD = new Set(["fear", "sleep", "paralyzed", "commanded", "missTurn", "dreadlights", "restrained", "stone"]);
+// A monster's name: its own if the quest gave it one (Verag), else its type's, with its number when there are more of
+// its kind ("Goblin 2": hqgm/rules/figures.py number_monsters). Takes a monster or its reference in a battle event.
+// theMonster: the same in a sentence ("the Orc", "Goblin 2", "Verag", "the Witch Lord").
+const monsterName = m => m.name || `${MON_META[m.t] ? MON_META[m.t][0] : m.t || "Monster"}${m.n ? ` ${m.n}` : ""}`;
+const theMonster = m => !m ? "a monster" : (m.name ? !m.titled : m.n) ? monsterName(m) : `the ${monsterName(m)}`;
 // What a monster's card says about it beside its numbers, on the big screen (monsters.js) and the phone (phone/foe.js):
 // {type: its type's name, kind: "A gargoyle" for one with a name of its own, about: what its kind means for the rules
 // [{label, note}] (/api/roster), effects: what is on it now, in words}.
@@ -193,6 +198,7 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&
 
 // State more than one module changes (a module cannot assign another module's exported let).
 export const ui = {
+  aim: null,         // a spell's or an item's target is being chosen on the board (target.js; aim.js says what is in it)
   Sver: 0,
   busy: false,
   campaignDoc: null,
@@ -252,4 +258,4 @@ function shownState() {
   return { ...S, ...map, heroes, monsters: shownMonsters() };
 }
 
-export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, monsterFacts, onRender, OPT, PAD, parseDoor, peek, reg, REGION, requestRender, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownLog, shownMonsters, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, TOPT, TRAP_NAME, W };
+export { $, act, acting, adopt, allyMeta, busyWhile, CARD_FILES, CS, edgeKey, esc, escortedBy, exploredSet, figMeta, FURN_LABEL, FX_BAD, FX_LABEL, fxChips, H, hasFx, HERO_META, heroName, heroOpt, isWallEdge, K, knownTraps, lastActError, livingAllies, loadRoster, MON_META, monsterFacts, monsterName, onRender, OPT, PAD, parseDoor, peek, reg, REGION, requestRender, rockSet, ROOMS, S, safeRender, send, setStatus, showMsg, shownHero, shownLog, shownMonsters, shownState, SLOW, spellSchoolsOf, T, theFig, theHero, theMonster, TOPT, TRAP_NAME, W };
