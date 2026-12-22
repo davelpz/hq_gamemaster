@@ -34,6 +34,10 @@ Access rules for browsers (from milestone M4):
   once it is open. Claude has no tool for it: Claude cannot switch or delete campaigns (Dave, 9 Dec 2026).
   Anyone who can open the board can use it (scripts/run.ps1 opens it to the home network with no password).
 
+* The quest editor (issue #183, hqgm.editor): ``/editor`` and ``/api/editor/...`` send whole quest files, notes and
+  map included: the one exception to the rules above. They answer only requests from this computer (hqgm.editor.
+  is_local), never the phones or another computer at home.
+
 Who may connect (issue #116): only requests that name this server in their Host header (``allowed_hosts``: this
 computer's names and addresses, TrustedHostMiddleware), so a page on another site cannot reach it by pointing a
 name of its own at 127.0.0.1 (DNS rebinding). And a browser page from another site may not play: a WebSocket, or a
@@ -61,7 +65,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
-from . import actions, migrations, phones, roster, sets, tts
+from . import actions, editor, migrations, phones, roster, sets, tts
 from . import cards as cardmod
 from . import deck as deckmod
 from .auto_zargon import AutoZargon
@@ -568,6 +572,35 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         return JSONResponse({"ok": True, "title": sets.quest_book_title(book), **status,
                              "between": phase in ("armory", "over"), "playing": sdoc.data.get("quest") if sdoc else None},
                             headers={"Cache-Control": "no-cache"})
+
+    def editor_refused(request: Request) -> JSONResponse | None:
+        """The quest editor shows every secret of a quest, so it answers only this computer (hqgm.editor.is_local)."""
+        if editor.is_local(request.client.host if request.client else None):
+            return None
+        return JSONResponse({"ok": False, "error": "not-local",
+                             "message": "The quest editor opens only on the computer the server runs on."}, status_code=403)
+
+    @app.get("/editor", response_model=None)
+    async def editor_page(request: Request) -> Response:
+        """The quest editor (issue #183): a page of its own, for the computer the server runs on."""
+        return editor_refused(request) or FileResponse(WEB / "editor.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/editor/quests")
+    async def editor_quests(request: Request) -> JSONResponse:
+        """Every quest the editor can open (hqgm.editor.library): the Quest Book's, read-only, and the custom ones."""
+        return editor_refused(request) or JSONResponse({"ok": True, **editor.library()}, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/editor/quest/{book}/{n}")
+    async def editor_quest(request: Request, book: str, n: int) -> JSONResponse:
+        """One quest file whole, notes and map included, with the checker's findings (hqgm.editor.read_quest)."""
+        refused = editor_refused(request)
+        if refused:
+            return refused
+        found = editor.read_quest(book, n)
+        if found is None:
+            return JSONResponse({"ok": False, "error": "no-quest", "message": f"There is no quest {n} in {book!r}."},
+                                status_code=404)
+        return JSONResponse({"ok": True, **found}, headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/tts/status")
     async def tts_status() -> JSONResponse:
