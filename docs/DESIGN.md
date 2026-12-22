@@ -59,6 +59,7 @@ hq_gamemaster/
     deck.py                 treasure deck
     auto_zargon.py          plays Zargon's turn by itself when the campaign says so (section 10)
     phones.py               who plays from a phone (presence) and the join address's QR code (section 3.3)
+    editor.py               the quest editor's quest list and quest files, and who may open it (section 3.4)
     zargon_voice.py         when Claude is asked for Zargon's words, how long the table waits, his notebook
     mind.py                 the request to the Claude API; the only module that knows the SDK or a model id
     backups.py              round backups in the save's history/, --restore
@@ -80,7 +81,10 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                             after_change.py on top (events, settle, ending after every change)
   web/
     index.html  favicon.svg  phone.html (the phone controller at /phone, section 3.3)
-    css/board.css  css/phone.css
+    editor.html (the quest editor at /editor, section 3.4)
+    css/board.css  css/phone.css  css/editor.css
+    js/editor/              the quest editor (section 3.4): main.js (the screens, the selection's panel), map.js
+                            (a whole quest as one SVG)
     js/hqdb.js              WebSocket client with the artifact db API shape
     js/board/               the board as ES modules (issue #8), loaded with <script type="module" src="js/board/main.js">:
                               core.js   fixed board, names and colors, shared state (S, ui, options), talking to the server
@@ -509,6 +513,25 @@ mockups approved on 18 Dec (linked from the issue).
 - **Later** (the issue's plan): keeping the screen awake if it proves a problem at the table (a silent looping
   video, or HTTPS).
 
+### 3.4 The quest editor (issue #183)
+
+A page of its own, `/editor` (`web/editor.html`, `web/css/editor.css`, `web/js/editor/`), for looking at quests and
+(later) making new ones. Mockup approved 22 Dec 2026 (the claude.ai canvas linked from the issue). It is the one page
+that shows a quest's secrets, its whole map and its notes, so the server answers it and its API
+(`/api/editor/quests`, `/api/editor/quest/<book>/<n>`) only for the computer it runs on (`hqgm.editor.is_local`):
+the phones, and any other computer at home, get a 403. No other page imports its modules (tests/test_editor.py).
+
+- **The Quest Book is read-only.** Dave's transcriptions of the printed quests are viewed, and copied, never changed
+  in the editor.
+- **Custom quests** live in `data/quests/custom/questN.json`, kept in git like the Quest Book's. They will play as a
+  "Custom quests" book a campaign can choose, and "Try it" will play one in a scratch game (Dave, 22 Dec 2026).
+- **Notes** support what the 14 quests use (section 4.2: the note kinds, `when`, the `do` effects); anything more is
+  new rules code.
+
+The phases, one PR each: 1 the viewer (done: the list, a quest drawn whole with every piece, a click on a piece says
+what it is, the parchment, rules, notes and the checker's findings beside it), 2 custom quests and saving, 3 the map
+tools, 4 text and quest rules, 5 notes and events, 6 playing a custom quest.
+
 ## 4. Data model
 
 The M1 data model is exactly the artifact's, documented in `docs/reference/heroquest-gm-reference.md`
@@ -928,6 +951,8 @@ Choosing a card sets the voice before `autoZargon`, so a turn that starts at onc
 - Bind 127.0.0.1. The MCP SDK's DNS-rebinding protection stays on (host defaults to 127.0.0.1).
 - Browsers cannot write `zargon/*` and never see notes, deck contents or (since M3) the quest map.
 - `/api/tts` speaks only the text it is sent and reads no document (section 3.2).
+- The quest editor (`/editor`, `/api/editor/...`, section 3.4) sends whole quest files, notes included: it answers
+  only requests from this computer's own address (127.0.0.1, ::1), never the phones.
 - Only this computer's names reach the server (issue #116): a request whose Host header is not one of them is
   refused (`TrustedHostMiddleware`; `server.LOCAL_HOSTS`, plus the bind address, and for `--host 0.0.0.0` the
   home-network address and computer name, `__main__._allowed_hosts`; `--allow-host NAME` adds one). That stops
