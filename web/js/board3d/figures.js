@@ -62,7 +62,7 @@ function numberBadge(g, m, height) {
   if (!m.n) return;
   const on = (ctx.aim || []).some(t => t.chosen && t.key === "m:" + m.id), key = `${m.n}${on}`;
   if (!numberMats[key]) numberMats[key] = new THREE.SpriteMaterial({ depthTest: false, depthWrite: false, map: canvasTex(64, 64, c => {
-    c.fillStyle = on ? "#a2863f" : "#1b131c"; c.strokeStyle = on ? "#a09880" : "#e8d3a0";      // gold once brightened (aim.js) c.lineWidth = 5;
+    c.fillStyle = on ? "#a2863f" : "#1b131c"; c.strokeStyle = on ? "#a09880" : "#e8d3a0"; c.lineWidth = 5;   // gold once brightened (aim.js)
     c.beginPath(); c.arc(32, 32, 28, 0, Math.PI * 2); c.fill(); c.stroke();
     c.fillStyle = on ? "#231a08" : "#ffffff"; c.font = "800 38px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
     c.fillText(String(m.n), 32, 34);
