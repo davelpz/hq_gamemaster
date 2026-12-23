@@ -196,6 +196,7 @@ class GameState(TypedDict, total=False):
     flags: dict[str, int]     # a custom quest's own memory (hqgm.rules.conditions); server only, as its names may
                               # give a puzzle away: hqgm.server.browser_view strips it
     unlocked: list[str]       # keys of locked doors now unlocked (a key used, or a note's unlockDoor)
+    placed: dict[str, str]    # what lies on each place (furniture id -> item; hqgm.rules.places), public
     tripped: list[dict[str, str]]   # tripwires tripped during this action ({"at", "hero"}), played and emptied by
                                     # hqgm.rules.events.check before the state is saved
     reveal: dict[str, Any] | None    # the card being shown
@@ -254,6 +255,13 @@ class Campaign(TypedDict, total=False):
 QuestEffect = dict[str, Any]
 
 
+class Place(TypedDict, total=False):
+    """A place for an item on a piece of furniture (custom quests, hqgm.rules.places)."""
+    name: str                 # what the heroes see: "the east altar"
+    wants: str                # the item that is right there (server only)
+    hidden: bool              # found by a treasure search in the room, not seen with the room
+
+
 class DoorLock(TypedDict, total=False):
     """A locked door: ``item`` the key a hero must carry (none: only a note's unlockDoor opens it), ``keep``
     true when the key is not used up."""
@@ -280,6 +288,7 @@ class QuestFurniture(TypedDict, total=False):
     w: int                    # default 1
     h: int                    # default 1
     note: str                 # the letter of the note about this piece
+    place: Place              # a place for an item on it (custom quests, hqgm.rules.places)
 
 
 class Blocked(TypedDict, total=False):
@@ -341,6 +350,11 @@ class Condition(TypedDict, total=False):
     atLeast: int
     notFlag: str              # in onlyIf: a flag still 0
     carrying: str             # in onlyIf: a hero still in the game carries this item
+    on: str                   # in onlyIf: the place on that furniture holds its wanted item (or ``item``)
+    item: str
+    notOn: str                # in onlyIf: it does not
+    allPlaced: bool           # in onlyIf: every place holds its wanted item
+    placed: str               # in when: something lies on the place on that furniture
 
 
 class Note(TypedDict, total=False):

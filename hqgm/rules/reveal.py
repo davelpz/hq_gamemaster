@@ -156,6 +156,9 @@ def reveal_room(state: GameState, quest: Quest, room: str | None) -> list[QuestM
             pub: dict[str, Any] = {k: v for k, v in f.items() if k in PUBLIC_FURNITURE_KEYS}
             if ((quest.get("notes") or {}).get(f.get("note") or "") or {}).get("kind") == "carry":
                 pub["carry"] = True        # a chest the heroes can pick up (Quest 4); not a secret once seen
+            place = f.get("place")
+            if isinstance(place, dict) and not place.get("hidden"):
+                pub["place"] = place.get("name") or "a place"   # a custom quest's place (hqgm.rules.places): its name only
             furniture[f["id"]] = pub
     for b in quest.get("blocked", []):
         if in_room(b["x"], b["y"]) and b["id"] not in blocked:

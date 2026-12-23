@@ -68,6 +68,7 @@ from .figures import (
 )
 from .geometry import can_melee, can_melee_diagonal, los
 from .items import ITEMS, WORN_SLOTS
+from .places import offers as place_offers
 from .reveal import explored
 from .schema import GameState, Hero, Monster
 from .teleport import through_door_refusal
@@ -375,6 +376,8 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
                         and (vid == hid or abs(v["x"] - h["x"]) + abs(v["y"] - h["y"]) == 1)]
     out["pickUp"] = [fid for fid, f in (state.get("furniture") or {}).items()
                      if f.get("carry") and not h.get("carrying") and can_melee(doors, h["x"], h["y"], f["x"], f["y"])]
+    # A custom quest's places (hqgm.rules.places): put a carried item on one next to the hero, or take it back.
+    out.update(place_offers(state, hid))
     # Quest 10: the door the hero can go through (and teleport), and the mine's gold to take or put down.
     out["throughDoor"] = through_door_refusal(state, hid)[0]
     mine = state.get("mine")

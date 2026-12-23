@@ -28,7 +28,7 @@ REQUIRED = ("id", "name", "goal", "stairs", "rock", "doors", "blocked", "furnitu
             "wandering", "notes")
 # event: a scripted moment (Sir Ragnar found); rule: a room rule with no treasure (Quest 6's cell, noTreasure)
 NOTE_KINDS = {"treasure", "search", "monster", "trap", "secret", "event", "carry", "rule"}
-WHEN_KINDS = ("door", "revealed", "enter", "killed", "flag")     # hqgm/rules/events.py (flag: issue #183)
+WHEN_KINDS = ("door", "revealed", "enter", "killed", "flag", "placed")     # hqgm/rules/events.py (the last two: #183)
 STATUE = ("asleep", "awake")
 FURNITURE = {"tomb", "chest", "table", "sorcerers_table", "fireplace", "throne", "rack", "bookcase",
              "alchemists_bench", "weapons_rack", "cupboard"}
@@ -345,6 +345,7 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
             out += _tripwire_problems(fx, t)
     out += _check_equipment(q)
     out += _check_locks(q, quest_items)
+    out += _check_places(q, quest_items)
     out += _check_flags(q)
     for letter, n in q["notes"].items():          # after every placeMonster is known
         if n.get("when") and "killed" in n["when"]:
@@ -396,6 +397,8 @@ def _check_note(q: dict[str, Any], fx: _Effects, letter: str, n: dict[str, Any])
             out.append(f"{where}: letter {when[keys[0]]} is in a corridor; {keys[0]} needs a room")
         elif keys[0] == "flag":
             out += _flag_condition_problems(where + " when", when)
+        elif keys[0] == "placed" and when["placed"] not in _places(q):
+            out.append(f"{where}: when placed {when['placed']!r} is not furniture with a place for an item")
     out += _only_if_problems(fx, where, n.get("onlyIf"))
     if n.get("do") is not None:
         fx.check(where, n["do"])
@@ -605,7 +608,7 @@ def overlay_svg(q: dict[str, Any], cs: int = 32) -> str:
 
 # ---------- Custom quests' rules (issue #183, phase 5b): conditions, flags, locked doors ----------
 
-ONLY_IF_KEYS = {"flag", "atLeast", "notFlag", "carrying", "killed"}     # hqgm.rules.conditions
+ONLY_IF_KEYS = {"flag", "atLeast", "notFlag", "carrying", "killed", "on", "item", "notOn", "allPlaced"}   # rules.conditions
 
 
 def _flag_condition_problems(where: str, c: dict[str, Any]) -> list[str]:
@@ -636,6 +639,45 @@ def _only_if_problems(fx: Any, where: str, conds: Any) -> list[str]:
         if "carrying" in c and not (cards.find(str(c["carrying"])) or c["carrying"] in fx.quest_items):
             out.append(f"{w}: carrying {c['carrying']!r} is not a card or a quest item (questItems)")
         out += [f"{w}: killed {m!r} is not in the monster list" for m in c.get("killed") or [] if not fx.is_monster(m)]
+        out += _place_condition_problems(fx, w, c)
+    return out
+
+
+def _places(q: dict[str, Any]) -> set[str]:
+    return {f["id"] for f in q.get("furniture", []) if isinstance(f.get("place"), dict)}
+
+
+def _place_condition_problems(fx: Any, w: str, c: dict[str, Any]) -> list[str]:
+    out = []
+    for k in ("on", "notOn"):
+        if k in c and c[k] not in _places(fx.q):
+            out.append(f"{w}: {k} {c[k]!r} is not furniture with a place for an item")
+    if "item" in c and ("on" not in c or not (cards.find(str(c["item"])) or c["item"] in fx.quest_items)):
+        out.append(f"{w}: item goes with on, and must be a card or a quest item")
+    if "allPlaced" in c and (c["allPlaced"] is not True or not _places(fx.q)):
+        out.append(f"{w}: allPlaced is true, in a quest with places for items")
+    return out
+
+
+def _check_places(q: dict[str, Any], quest_items: dict[str, Any]) -> list[str]:
+    """A furniture's ``place`` (hqgm.rules.places): {"name", "wants"?, "hidden"?}."""
+    out = []
+    for f in q.get("furniture", []):
+        p = f.get("place")
+        if p is None:
+            continue
+        w = f"furniture {f['id']}"
+        if not isinstance(p, dict) or set(p) - {"name", "wants", "hidden"}:
+            out.append(f"{w}: place must be {{\"name\", \"wants\", \"hidden\"}}")
+            continue
+        if not (isinstance(p.get("name"), str) and p["name"].strip()):
+            out.append(f"{w}: its place needs a name the heroes see (\"the east altar\")")
+        if "wants" in p and not (cards.find(str(p["wants"])) or p["wants"] in quest_items):
+            out.append(f"{w}: its place wants {p['wants']!r}, which is not a card or a quest item (questItems)")
+        if "hidden" in p and not isinstance(p["hidden"], bool):
+            out.append(f"{w}: hidden must be true or false")
+        if f.get("note") and ((q.get("notes") or {}).get(f["note"]) or {}).get("kind") == "carry":
+            out.append(f"{w}: a chest the heroes carry away cannot be a place too")
     return out
 
 

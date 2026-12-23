@@ -399,7 +399,7 @@ def due(state: GameState, quest: Quest, letter: str, note: Note) -> tuple[bool, 
     if not when or letter in (state.get("notesTaken") or []):
         return False, None
     ok, hero = _when_true(state, quest, when)
-    return (True, hero) if ok and all_hold(state, note.get("onlyIf")) else (False, None)
+    return (True, hero) if ok and all_hold(state, note.get("onlyIf"), quest) else (False, None)
 
 
 def _when_true(state: GameState, quest: Quest, when: Any) -> tuple[bool, str | None]:
@@ -407,6 +407,8 @@ def _when_true(state: GameState, quest: Quest, when: Any) -> tuple[bool, str | N
     active = state.get("active")
     if "flag" in when:
         return flag(state, str(when["flag"])) >= int(when.get("atLeast", 1)), active
+    if "placed" in when:                                   # something lies on that place (hqgm.rules.places)
+        return bool((state.get("placed") or {}).get(str(when["placed"]))), active
     if "door" in when:
         return (state.get("doors") or {}).get(when["door"]) == "open", active
     if "revealed" in when:

@@ -330,7 +330,7 @@ function pieceHtml(q, kind, key) {
   if (kind === "monster" && e) return monsterHtml(q, e);
   if (kind === "letter" || kind === "note") return `<h3>${kind === "letter" ? "Letter" : "Note"} ${esc(key)}</h3>${open.readOnly ? noteCard(q, key) : ""}`
     + (kind === "note" ? `<p class="dim">No letter ${esc(key)} on the map: put one there with the Letter tool.</p>` : "");
-  if (kind === "furniture" && e) return `<h3>${esc(TITLE(e.t))}</h3>${rows([["Square", sq(e)], ["Size", `${e.w} × ${e.h}`], ["Id", e.id]])}`
+  if (kind === "furniture" && e) return `<h3>${esc(TITLE(e.t))}</h3>${rows([["Square", sq(e)], ["Size", `${e.w} × ${e.h}`], ["Id", e.id], ...(e.place ? [["Place", e.place.name || "unnamed"]] : [])])}`
     + (e.note ? `<div class="lab">Note ${esc(e.note)}</div>${noteCard(q, e.note)}` : "");
   if ((kind === "door" || kind === "secret") && e) return `<h3>${kind === "secret" ? "Secret door" : "Door"}</h3>`
     + rows([["Between", e.d === "V" ? `${e.x - 1},${e.y} and ${e.x},${e.y}` : `${e.x},${e.y - 1} and ${e.x},${e.y}`], ["Key", e.key]])
@@ -383,7 +383,11 @@ function editHtml(q, kind, key) {
   if (kind === "furniture" && e) out += `<label class="field"><span>Piece</span>${choose("t", Object.fromEntries(Object.keys(open.catalog.furniture).map(t => [t, TITLE(t)])), e.t)}</label>`
     + `<button class="btn" data-act="turn-piece">Turn it</button>`;
   if (kind === "letter" || kind === "note") out += N.noteForm(q, key, open.catalog);
-  if (kind === "furniture" && e) out += `<label class="field"><span>Its note</span>${choose("note", { "": "None", ...Object.fromEntries(Object.keys(q.letters || {}).map(k => [k, `Letter ${k}`])) }, e.note)}</label>`;
+  if (kind === "furniture" && e) out += `<label class="field"><span>Its note</span>${choose("note", { "": "None", ...Object.fromEntries(Object.keys(q.letters || {}).map(k => [k, `Letter ${k}`])) }, e.note)}</label>`
+    + box("place", !!e.place, "A place to put an item on (an altar, a pedestal)")
+    + (e.place ? textField("placeName", "Its name, as the heroes see it", e.place.name, "e.g. the east altar")
+      + textField("placeWants", "The item that is right there", e.place.wants, "a card or quest item; empty: any item")
+      + box("placeHidden", e.place.hidden, "Found by a search for treasure (otherwise seen with the room)") : "");
   if (kind === "trap" && e && !e.note) out += `<label class="field"><span>Kind</span>${choose("kind", T.TRAPS, e.kind)}</label>`
     + (e.kind === "block" ? box("auto", e.auto, "Drops by itself once every hero has passed (not sprung by stepping on it)") : "")
     + (e.kind === "tripwire" ? tripwireEdit(q, e, key) : "");

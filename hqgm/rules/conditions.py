@@ -10,6 +10,14 @@ facts a condition can name, each something game/state already records::
     {"notFlag": "alarm"}                  the flag is 0 or was never set
     {"carrying": "Iron Key"}              a hero still in the game (alive or escaped) carries that item
     {"killed": ["or1", "or2"]}            every one of those monsters is dead
+    {"on": "f3"}                          the place on furniture f3 holds the item it wants (phase 5c,
+                                          hqgm.rules.places; one that wants none: any item)
+    {"on": "f3", "item": "Red Gem"}       it holds that item
+    {"notOn": "f3"}                       it does not hold the item it wants (empty, or the wrong one)
+    {"allPlaced": true}                   every place of the quest holds the item it wants
+
+What a place wants is in the quest map, so those need the quest (``quest`` below); game/state ``placed`` says what
+lies where.
 
 Flag names are the quest maker's words and may give a puzzle away ("vault_open"), so hqgm.server's browser view
 leaves ``flags`` out of game/state.
@@ -23,9 +31,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from .schema import GameState
+from .schema import GameState, Quest
 
-CONDITION_KEYS = ("flag", "atLeast", "notFlag", "carrying", "killed")
+CONDITION_KEYS = ("flag", "atLeast", "notFlag", "carrying", "killed", "on", "item", "notOn", "allPlaced")
 
 
 def flag(state: GameState, name: str) -> int:
@@ -47,8 +55,30 @@ def carried(state: GameState, item: str) -> bool:
     return False
 
 
-def holds(state: GameState, cond: dict[str, Any]) -> bool:
+def right_on(state: GameState, quest: Quest | None, fid: str, item: str | None = None) -> bool:
+    """Does the place on furniture ``fid`` hold ``item`` (none given: the item it wants, or anything)?"""
+    on = (state.get("placed") or {}).get(fid)
+    if not on:
+        return False
+    if item is None:
+        f = next((x for x in (quest or {}).get("furniture") or [] if x["id"] == fid), None) or {}
+        item = (f.get("place") or {}).get("wants")
+    return item is None or on == item
+
+
+def all_placed(state: GameState, quest: Quest | None) -> bool:
+    ids = [f["id"] for f in (quest or {}).get("furniture") or [] if f.get("place")]
+    return bool(ids) and all(right_on(state, quest, fid) for fid in ids)
+
+
+def holds(state: GameState, cond: dict[str, Any], quest: Quest | None = None) -> bool:
     """Does one condition hold now? Each part it names must (a condition may name several)."""
+    if "on" in cond and not right_on(state, quest, str(cond["on"]), cond.get("item")):
+        return False
+    if "notOn" in cond and right_on(state, quest, str(cond["notOn"])):
+        return False
+    if cond.get("allPlaced") and not all_placed(state, quest):
+        return False
     if "flag" in cond and flag(state, str(cond["flag"])) < int(cond.get("atLeast", 1)):
         return False
     if "notFlag" in cond and flag(state, str(cond["notFlag"])) > 0:
@@ -62,6 +92,6 @@ def holds(state: GameState, cond: dict[str, Any]) -> bool:
     return True
 
 
-def all_hold(state: GameState, conds: Any) -> bool:
+def all_hold(state: GameState, conds: Any, quest: Quest | None = None) -> bool:
     """Do all of a note's ``onlyIf`` conditions hold? None or an empty list always does."""
-    return all(holds(state, c) for c in (conds or []) if isinstance(c, dict))
+    return all(holds(state, c, quest) for c in (conds or []) if isinstance(c, dict))

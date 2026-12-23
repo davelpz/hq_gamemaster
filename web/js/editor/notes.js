@@ -103,7 +103,7 @@ function trapFields(q, letter, n) {
 }
 
 function whenFields(q, letter, n) {
-  const w = n.when || null, mode = w ? ["door", "revealed", "enter", "killed", "flag"].find(k => k in w) || "" : "";
+  const w = n.when || null, mode = w ? ["door", "revealed", "enter", "killed", "flag", "placed"].find(k => k in w) || "" : "";
   const letters = Object.keys(q.letters || {}).map(k => [k, `Letter ${k}`]);
   const doors = [...(q.doors || []), ...(q.secretDoors || [])].map(d => [d.key, doorLabel(d)]);
   let detail = "";
@@ -111,16 +111,20 @@ function whenFields(q, letter, n) {
   if (mode === "revealed" || mode === "enter") detail = select(nf(letter, `when.${mode}`), "Which letter's room", [["", "Pick one"], ...letters], w[mode]);
   if (mode === "killed") detail = monsterChecks(q, nf(letter, "when.killed"), w.killed || []);
   if (mode === "flag") detail = `<div class="pair">${text(nf(letter, "when.flag"), "Flag", w.flag, 0, "e.g. lever")}${num(nf(letter, "when.atLeast"), "Reaches", w.atLeast || 1, 1)}</div>`;
+  if (mode === "placed") detail = select(nf(letter, "when.placed"), "Which place", [["", "Pick one"], ...placeChoices(q)], w.placed);
   return `<div class="card"><div class="lab">When it happens by itself</div>`
     + select(nf(letter, "when"), "", [["", "Not by itself: a search finds it, or Zargon plays it"], ["door", "When a door is opened"],
       ["revealed", "When a letter's room is revealed"], ["enter", "When a hero enters a letter's room"], ["killed", "When these monsters are all dead"],
-      ["flag", "When a flag reaches a number"]], mode)
+      ["flag", "When a flag reaches a number"], ["placed", "When something is put on a place"]], mode)
     + detail + `</div>`;
 }
 
 // ``onlyIf`` (phase 5b): conditions that must all hold too, each one kind of fact (hqgm/rules/conditions.py).
-const COND = { flag: "A flag is at least", notFlag: "A flag is not set", carrying: "A hero carries", killed: "These monsters are dead" };
-const condKind = c => (c.flag !== undefined ? "flag" : c.notFlag !== undefined ? "notFlag" : c.carrying !== undefined ? "carrying" : "killed");
+const COND = { flag: "A flag is at least", notFlag: "A flag is not set", carrying: "A hero carries", killed: "These monsters are dead",
+  on: "A place holds its item", notOn: "A place does not hold its item", allPlaced: "Every place holds its item" };
+const condKind = c => ["flag", "notFlag", "carrying", "on", "notOn", "allPlaced"].find(k => c[k] !== undefined) || "killed";
+// The furniture carrying a place for an item (phase 5c, hqgm/rules/places.py), as select choices.
+const placeChoices = q => (q.furniture || []).filter(f => f.place).map(f => [f.id, `${f.place.name || f.id} (${f.t.replace(/_/g, " ")} ${f.id})`]);
 function onlyIfFields(q, letter, n) {
   const conds = n.onlyIf || [];
   const rows = conds.map((c, i) => {
@@ -130,6 +134,8 @@ function onlyIfFields(q, letter, n) {
     if (k === "notFlag") detail = text(f("notFlag"), "Flag", c.notFlag);
     if (k === "carrying") detail = text(f("carrying"), "Item", c.carrying, 0, "a card or a quest item");
     if (k === "killed") detail = monsterChecks(q, f("killed"), c.killed || []);
+    if (k === "on" || k === "notOn") detail = select(f(k), "Which place", [["", "Pick one"], ...placeChoices(q)], c[k])
+      + (k === "on" ? text(f("item"), "Item (empty: the one it wants)", c.item, 0, "a card or a quest item") : "");
     return `<div class="step"><div class="wayhead"><b>${esc(COND[k])}</b>${act(`cond-del|${letter}|${i}`, "Remove")}</div>${detail}</div>`;
   }).join("");
   return `<div class="card"><div class="lab">Only if (all of these hold)</div>`
@@ -308,7 +314,8 @@ function setCondition(n, name, value, id) {
     const ids = new Set(c.killed || []);
     if (value) ids.add(id); else ids.delete(id);
     c.killed = [...ids];
-  } else c[field] = String(value).trim();
+  } else if (field === "item") { const v = String(value).trim(); if (v) c.item = v; else delete c.item; }
+  else c[field] = String(value).trim();
 }
 
 // A button: add, move or remove a step; add or remove an item found; write a note for a letter without one.
@@ -334,7 +341,8 @@ function noteAction(q, a, value = "") {
     if (!n.items.length) delete n.items;
   } else if (what === "note-make") q.notes = { ...notes(q), [path]: { kind: "treasure", text: "" } };
   else if (what === "cond-add" && notes(q)[path]) {
-    const blank = { flag: { flag: "" }, notFlag: { notFlag: "" }, carrying: { carrying: "" }, killed: { killed: [] } }[value];
+    const blank = { flag: { flag: "" }, notFlag: { notFlag: "" }, carrying: { carrying: "" }, killed: { killed: [] },
+      on: { on: "" }, notOn: { notOn: "" }, allPlaced: { allPlaced: true } }[value];
     if (blank) notes(q)[path].onlyIf = [...(notes(q)[path].onlyIf || []), blank];
   } else if (what === "cond-del" && notes(q)[path]) {
     const n = notes(q)[path];

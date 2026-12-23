@@ -53,7 +53,7 @@ function furniture(f, i) {
   const label = esc(TITLE(f.t)), long = Math.max(w, h), small = Math.min(w, h) < C * 1.5 && long < C * 2;
   const cx = x + w / 2, cy = y + h / 2, up = h > w ? ` transform="rotate(-90 ${cx} ${cy})"` : "";   // a tall piece: read it sideways
   const size = Math.min(small ? 10 : 13, (long - 10) / (label.length * .55));                     // the name fits its piece
-  return `<g class="furn" data-pick="furniture:${i}"><rect x="${x + 4}" y="${y + 4}" width="${w - 8}" height="${h - 8}" rx="5"/>`
+  return `<g class="furn${f.place ? " place" : ""}" data-pick="furniture:${i}"><rect x="${x + 4}" y="${y + 4}" width="${w - 8}" height="${h - 8}" rx="5"/>`
     + `<text x="${cx}" y="${cy + size * .38}" font-size="${size.toFixed(1)}"${up}>${label}</text></g>`;
 }
 
