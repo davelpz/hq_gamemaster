@@ -1,5 +1,6 @@
 """The quest editor page in a browser (issue #183, web/editor.html): the quest list and each Quest Book quest shown
-whole, read-only, and (phase 2) custom quests made, copied, renamed and deleted. Its server side is tests/test_editor.py;
+whole, read-only, (phase 2) custom quests made, copied, renamed and deleted, and (phase 3) the map tools with undo,
+redo and saving. Its server side is tests/test_editor.py;
 tests/conftest.py gives each test an empty custom-quest folder."""
 
 import pytest
@@ -80,4 +81,116 @@ def test_custom_quests_are_made_copied_renamed_and_deleted(page, live_server):
     custom = page.locator('.book[data-book="custom"] .qrow')
     expect(custom).to_have_count(1)
     expect(custom.first).to_contain_text("The Lost Vault")
+    assert not errors, errors
+
+
+# ---------- The map tools (phase 3) ----------
+C = 40   # a square in the map's SVG units
+
+
+def at(page, ux, uy):
+    """A point of the map (SVG units) on the page."""
+    box = page.locator(".qmap").bounding_box()
+    return box["x"] + ux * box["width"] / (26 * C), box["y"] + uy * box["height"] / (19 * C)
+
+
+def click_map(page, ux, uy):
+    page.mouse.click(*at(page, ux, uy))
+
+
+def drag_map(page, a, b, steps=8):
+    page.mouse.move(*at(page, *a))
+    page.mouse.down()
+    page.mouse.move(*at(page, *b), steps=steps)
+    page.mouse.up()
+
+
+def saved(page, live_server, n=1):
+    return page.request.get(f"{live_server.url}api/editor/quest/custom/{n}").json()["quest"]
+
+
+def new_custom_quest(page, live_server):
+    errors = open_editor(page, live_server)
+    page.locator('[data-act="new"]').click()
+    sync_api.expect(page.locator(".crumbs")).to_contain_text("Quest 1: A new quest")
+    return errors
+
+
+def test_rock_paints_by_dragging_and_undo_redo_and_save_work(page, live_server):
+    expect = sync_api.expect
+    errors = new_custom_quest(page, live_server)
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    expect(page.locator('[data-act="undo"]')).to_be_disabled()
+    page.locator('[data-tool="rock"]').click()
+    # The corridor row y = 9 from x = 1 to x = 4: one drag, four squares, one step of the history.
+    drag_map(page, (1 * C + 20, 9 * C + 20), (4 * C + 20, 9 * C + 20))
+    expect(page.locator(".qmap .rock")).to_have_count(4)
+    expect(page.locator('[data-act="save"]')).to_have_text("Save changes")
+    page.locator('[data-act="undo"]').click()
+    expect(page.locator(".qmap .rock")).to_have_count(0)
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")          # back where it was saved
+    page.keyboard.press("Control+y")
+    expect(page.locator(".qmap .rock")).to_have_count(4)
+    # Starting a drag on rock clears it.
+    drag_map(page, (1 * C + 20, 9 * C + 20), (2 * C + 20, 9 * C + 20))
+    expect(page.locator(".qmap .rock")).to_have_count(2)
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    assert sorted(saved(page, live_server)["rock"]) == ["3,9", "4,9"]
+    assert not errors, errors
+
+
+def test_doors_secret_doors_blocked_squares_and_the_stairway(page, live_server):
+    expect = sync_api.expect
+    errors = new_custom_quest(page, live_server)
+    page.locator('[data-tool="door"]').click()
+    click_map(page, 2 * C + 20, 4 * C + 2)                 # the wall between room A (2,3) and room C (2,4)
+    expect(page.locator(".qmap .door")).to_have_count(1)
+    click_map(page, 2 * C + 2, 2 * C + 20)                 # inside room A: no wall there
+    expect(page.locator("#said")).to_contain_text("A door goes on a wall")
+    expect(page.locator(".qmap .door")).to_have_count(1)
+    page.locator('[data-tool="secret"]').click()
+    click_map(page, 2 * C + 20, 4 * C + 2)                 # a secret door on the same wall replaces the door
+    expect(page.locator(".qmap .door")).to_have_count(0)
+    expect(page.locator(".qmap .secret")).to_have_count(1)
+    page.locator('[data-tool="blocked"]').click()
+    click_map(page, 1 * C + 20, 9 * C + 20)
+    expect(page.locator(".qmap .blocked")).to_have_count(1)
+    page.locator('[data-tool="stairs"]').click()
+    click_map(page, 10 * C + 20, 1 * C + 20)
+    # Select: drag the blocked square two squares right; select the secret door and tick "never found".
+    page.locator('[data-tool="select"]').click()
+    drag_map(page, (1 * C + 20, 9 * C + 20), (3 * C + 20, 9 * C + 20))
+    expect(page.locator(".side h3")).to_have_text("Blocked square")
+    page.locator('.qmap [data-pick="secret:0"]').click()
+    page.locator('[data-field="search"]').check()
+    expect(page.locator(".qmap .secret.hidden")).to_have_count(1)
+    page.locator('[data-act="save"]').click()
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    q = saved(page, live_server)
+    assert q["doors"] == [] and q["secretDoors"] == [{"x": 2, "y": 4, "d": "H", "key": "H:2:4", "search": False}]
+    assert q["blocked"] == [{"id": "b0", "x": 3, "y": 9}] and q["stairs"] == {"x": 10, "y": 1}
+    # Delete takes the selected piece away; the stairway cannot be deleted.
+    page.locator('.qmap [data-pick="blocked:0"]').click()
+    page.keyboard.press("Delete")
+    expect(page.locator(".qmap .blocked")).to_have_count(0)
+    page.locator('.qmap [data-pick="stairs:0"]').click()
+    page.keyboard.press("Delete")
+    expect(page.locator("#said")).to_contain_text("Every quest has a stairway")
+    assert not errors, errors
+
+
+def test_leaving_with_unsaved_changes_asks_first(page, live_server):
+    expect = sync_api.expect
+    errors = new_custom_quest(page, live_server)
+    page.locator('[data-tool="blocked"]').click()
+    click_map(page, 1 * C + 20, 9 * C + 20)
+    page.locator(".crumbs a").click()
+    expect(page.locator(".custombar .ask")).to_contain_text("not saved")
+    page.locator('[data-act="leave-stay"]').click()
+    expect(page.locator(".qmap .blocked")).to_have_count(1)
+    page.locator(".crumbs a").click()
+    page.locator('[data-act="leave-drop"]').click()
+    expect(page.locator('.book[data-book="custom"] .qrow')).to_have_count(1)
+    assert saved(page, live_server)["blocked"] == []
     assert not errors, errors

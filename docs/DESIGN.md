@@ -83,8 +83,9 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
     index.html  favicon.svg  phone.html (the phone controller at /phone, section 3.3)
     editor.html (the quest editor at /editor, section 3.4)
     css/board.css  css/phone.css  css/editor.css
-    js/editor/              the quest editor (section 3.4): main.js (the screens, the selection's panel), map.js
-                            (a whole quest as one SVG)
+    js/editor/              the quest editor (section 3.4): main.js (the screens, the selection's panel, the keys),
+                            map.js (a whole quest as one SVG), tools.js (the map tools and the pointer), edit.js
+                            (the changes to a quest and their undo history)
     js/hqdb.js              WebSocket client with the artifact db API shape
     js/board/               the board as ES modules (issue #8), loaded with <script type="module" src="js/board/main.js">:
                               core.js   fixed board, names and colors, shared state (S, ui, options), talking to the server
@@ -538,7 +539,19 @@ the phones, and any other computer at home, get a 403. No other page imports its
 The phases, one PR each: 1 the viewer (done: the list, a quest drawn whole with every piece, a click on a piece says
 what it is, the parchment, rules, notes and the checker's findings beside it), 2 custom quests and saving (done: New
 quest, Copy, Rename, Delete), 3 the map
-tools, 4 text and quest rules, 5 notes and events, 6 playing a custom quest. Phase 5 also brings new game rules (Dave, 22 Dec 2026; issue #183): conditions and flags
+tools (3a done: Select, Rock, Door, Secret door, Blocked, Stairway; 3b: furniture, monsters, traps, letters, start,
+Escape and teleport squares), 4 text and quest rules, 5 notes and events, 6 playing a custom quest.
+
+The map tools (phase 3a): a tool bar over a custom quest's map. Rock paints by dragging (a drag that starts on rock
+clears it); a door or secret door goes on the wall edge nearest the pointer and only on a wall of the printed board
+between two squares (one edge holds one door: a secret door put on a door replaces it); Select drags any piece to
+move it (a door to another wall edge), and Delete (the key or the panel's button) takes the selected piece away, except
+the stairway and a teleport square. The panel sets a door's "never opens" and a secret door's "a search never finds
+it". Every change, and every whole drag, is one step of the history (`edit.js`: the quest as JSON text before it;
+Undo Ctrl+Z, Redo Ctrl+Y). Nothing is saved until Save (Ctrl+S): "Saved" means the quest on screen is the one on disk,
+also after undoing back to it. Leaving a quest with unsaved changes asks first (Save and go, Go without saving, Stay;
+closing the tab gets the browser's own question). The changes refuse only what a quest file cannot hold; anything
+the checker would complain about (a monster on rock, a door with rock on both sides) is allowed and listed. Phase 5 also brings new game rules (Dave, 22 Dec 2026; issue #183): conditions and flags
 on notes (when, if, do), locked doors and keys, places to put quest items, and tripwires.
 
 ## 4. Data model

@@ -1,18 +1,24 @@
-// editor/main.js: the quest editor page (issue #183, web/editor.html): the list of quests, a quest shown whole, and
-// (phase 2) the custom quests: a new one, a copy of any quest, rename, delete, save.
+// editor/main.js: the quest editor page (issue #183, web/editor.html): the list of quests, a quest shown whole,
+// (phase 2) the custom quests: a new one, a copy of any quest, rename, delete, save, and (phase 3) changing a custom
+// quest's map with the tools (tools.js, the changes and their undo history in edit.js).
 //
 // What it owns: the two screens (the list, a quest), fetching them from the server (/api/editor/..., hqgm/editor.py),
-// what a click on the map selects and the panel that says what it is, in words, and sending a custom quest back to be
-// saved (save()). What it does not own: drawing the map (map.js), any rule, or the checks (the server runs the checker
+// what a click on the map selects and the panel that says what it is, in words (and for a custom quest the fields it can
+// change), the keys (undo, redo, save, delete), and sending a custom quest back to be saved (save()). A custom quest
+// with unsaved changes is not left by accident: the page asks first (leaveBar). What it does not own: drawing the map (map.js), any rule, or the checks (the server runs the checker
 // on every save and sends the problems back); it sends nothing to the game. The page shows every secret of a quest,
 // so the server answers it only on the computer it runs on: a phone gets a refusal, shown here as is.
 //
 // The address says what is open: #/ the list, #/<book>/<n> a quest, so the browser's Back button works.
+import * as E from "./edit.js";
 import { LISTS, pieceBox, portraitId, questSvg, TITLE } from "./map.js";
+import * as T from "./tools.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 let open = null;                                   // the quest on screen: the server's answer ({book, n, quest, ...})
+let shownHash = "";                                // the address of what is on screen (to stay on it, see route)
+let leaving = null;                                // the address asked for while there are unsaved changes
 
 async function api(path, method = "GET", send = undefined) {
   const init = { cache: "no-store", method };
@@ -55,14 +61,28 @@ async function showQuest(book, n) {
     ? `<div class="robanner">${LOCK} A quest from ${esc(open.bookTitle)}: read-only. Click anything on the map to see what it is.`
       + `<button class="btn" data-act="copy">Copy to Custom quests</button></div>`
     : `<div class="custombar" id="custombar"></div>`;
-  main.innerHTML = `${banner}<div class="qview"><section class="mapcol"><div class="mapbox" id="mapbox">${questSvg(q, new Set(open.portraits))}</div>`
-    + `<div class="legend">${legend(q)}</div></section><aside class="side" id="side"></aside></div>`;
-  $("mapbox").addEventListener("click", e => {
-    const g = e.target.closest("[data-pick]");
-    select(g ? g.dataset.pick : null);
-  });
-  if (!open.readOnly) customBar();
+  main.innerHTML = `${banner}<div class="qview"><section class="mapcol">${open.readOnly ? "" : T.toolsHtml()}`
+    + `<div class="mapbox" id="mapbox">${questSvg(q, new Set(open.portraits))}</div>`
+    + `<div class="legend" id="legend">${legend(q)}</div></section><aside class="side" id="side"></aside></div>`;
+  if (open.readOnly) {
+    $("mapbox").addEventListener("click", e => {
+      const g = e.target.closest("[data-pick]");
+      select(g ? g.dataset.pick : null);
+    });
+  } else {
+    E.startEditing(q);
+    T.attach($("mapbox"), { select, redraw, say: text => customBar(false, text), changed: () => customBar() });
+    customBar();
+  }
   select(null);
+}
+// Draw the map again after a change, keeping the selection when the piece is still there.
+function redraw() {
+  open.quest = E.quest();
+  const pick = $("side").dataset.pick || null, [kind, key] = pick ? pick.split(":") : [];
+  $("mapbox").innerHTML = questSvg(open.quest, new Set(open.portraits));
+  $("legend").innerHTML = legend(open.quest);
+  select(pick && pieceBox(open.quest, kind, key) ? pick : null);
 }
 function crumbs() {
   $("crumbs").innerHTML = `<a href="#/">${esc(open.bookTitle)}</a> <span aria-hidden="true">›</span> <b>Quest ${open.n}: ${esc(open.quest.name)}</b>`;
@@ -74,18 +94,31 @@ function crumbs() {
 function customBar(asking = false, said = "") {
   const bar = $("custombar");
   if (!bar) return;
+  if (leaving) {
+    bar.innerHTML = `<span class="ask">Quest ${open.n} has changes that are not saved.</span>`
+      + `<button class="btn" data-act="leave-save">Save and go</button><button class="btn danger" data-act="leave-drop">Go without saving</button>`
+      + `<button class="btn" data-act="leave-stay">Stay</button>`;
+    return;
+  }
+  const dis = ok => (ok ? "" : " disabled");
   bar.innerHTML = asking
     ? `<span class="ask">Delete Quest ${open.n}: ${esc(open.quest.name)}? The editor cannot bring it back (git can, if it was committed).</span>`
       + `<button class="btn danger" data-act="delete-yes">Delete it</button><button class="btn" data-act="delete-no">Keep it</button>`
     : `<label class="namefield">Name <input id="qname" maxlength="80" value="${esc(open.quest.name)}"></label>`
-      + `<button class="btn" data-act="rename">Rename</button><button class="btn" data-act="copy">Copy</button>`
-      + `<button class="btn" data-act="delete">Delete</button><span class="said" id="said">${esc(said)}</span>`;
+      + `<button class="btn" data-act="rename">Rename</button>`
+      + `<button class="btn" data-act="undo" title="Undo (Ctrl+Z)"${dis(E.canUndo())}>Undo</button>`
+      + `<button class="btn" data-act="redo" title="Redo (Ctrl+Y)"${dis(E.canRedo())}>Redo</button>`
+      + `<button class="btn${E.dirty() ? " unsaved" : ""}" data-act="save" title="Save (Ctrl+S)">${E.dirty() ? "Save changes" : "Saved"}</button>`
+      + `<button class="btn" data-act="copy">Copy</button><button class="btn" data-act="delete">Delete</button>`
+      + `<span class="said" id="said">${esc(said)}</span>`;
 }
 
 // Save the open custom quest whole. The server saves it even when the checker finds problems, and sends them back.
 async function save() {
   try {
-    const { problems } = await api(`/api/editor/quest/custom/${open.n}`, "PUT", { quest: open.quest });
+    const sent = open.quest;
+    const { problems } = await api(`/api/editor/quest/custom/${open.n}`, "PUT", { quest: sent });
+    if (sent === E.quest()) E.markSaved();
     open.problems = problems;
     crumbs();
     select($("side").dataset.pick || null);
@@ -97,8 +130,40 @@ async function save() {
 async function rename() {
   const name = $("qname").value.trim();
   if (!name) return customBar(false, "A quest needs a name.");
-  open.quest.name = name;
+  E.change(q => { q.name = name; });
+  open.quest = E.quest();
   await save();
+}
+function undoRedo(back) {
+  if (!(back ? E.undo() : E.redo())) return;
+  redraw();
+  crumbs();
+  customBar();
+}
+// Delete the selected piece of a custom quest (the Delete key, or the panel's button).
+function deleteSelected() {
+  const pick = $("side").dataset.pick;
+  if (!pick || open.readOnly) return;
+  const [kind, key] = pick.split(":");
+  if (!E.deletable(kind)) return customBar(false, kind === "stairs" ? "Every quest has a stairway: move it instead." : "Teleport squares come as a set: move them instead.");
+  E.change(q => E.deletePiece(q, kind, key));
+  select(null);
+  redraw();
+  customBar();
+}
+// A field of the selected piece changed in the panel (a checkbox): data-field names it.
+function setField(input) {
+  const [kind, key] = ($("side").dataset.pick || "").split(":");
+  const list = LISTS[kind];
+  if (!list) return;
+  E.change(q => {
+    const e = (q[list] || [])[+key];
+    if (!e) return;
+    if (input.dataset.field === "false") { if (input.checked) e.false = true; else delete e.false; }
+    if (input.dataset.field === "search") { if (input.checked) e.search = false; else delete e.search; }
+  });
+  redraw();
+  customBar();
 }
 // Make a quest (new or a copy) and open it.
 async function make(path) {
@@ -111,12 +176,29 @@ async function make(path) {
 }
 async function remove() {
   await api(`/api/editor/quest/custom/${open.n}`, "DELETE");
+  E.startEditing(null);                              // nothing left to save
   location.hash = "#/";
 }
+// Copy the quest on screen. A custom quest with unsaved changes is saved first, so the copy has them.
+async function copyOpen() {
+  if (!open.readOnly && E.dirty()) await save();
+  if (!open.readOnly && E.dirty()) return;            // the save failed; its message is on the bar
+  make(`/api/editor/copy/${encodeURIComponent(open.book)}/${open.n}`);
+}
+// Leaving a quest with unsaved changes: go on to the address asked for, after saving or not, or stay.
+async function leave(how) {
+  const to = leaving;
+  leaving = null;
+  if (how === "save") await save();
+  if (how === "stay" || (how === "save" && E.dirty())) return customBar();
+  E.startEditing(null);
+  location.hash = to;
+}
 const ACTS = {
-  unselect: () => select(null), new: () => make("/api/editor/new"),
-  copy: () => make(`/api/editor/copy/${encodeURIComponent(open.book)}/${open.n}`), rename, delete: () => customBar(true),
+  unselect: () => select(null), new: () => make("/api/editor/new"), copy: copyOpen, rename, delete: () => customBar(true),
   "delete-no": () => customBar(false), "delete-yes": () => remove().catch(e => customBar(false, `Not deleted: ${e.message}`)),
+  undo: () => undoRedo(true), redo: () => undoRedo(false), save, "del-piece": deleteSelected,
+  "leave-save": () => leave("save"), "leave-drop": () => leave("drop"), "leave-stay": () => leave("stay"),
 };
 function legend(q) {
   const n = (k, one, many) => { const c = (q[k] || []).length; return c ? `<span>${c} ${c === 1 ? one : many}</span>` : ""; };
@@ -130,7 +212,7 @@ function select(pick) {
   const q = open.quest, sel = $("qsel"), [kind, key] = pick ? pick.split(":") : [null, null];
   const box = pick ? pieceBox(q, kind, key) : null;
   if (sel) for (const [k, v] of Object.entries(box ? { x: box.x - 3, y: box.y - 3, width: box.w + 6, height: box.h + 6 } : { width: 0, height: 0 })) sel.setAttribute(k, v);
-  $("side").innerHTML = pick ? `<button class="back" data-act="unselect">‹ The whole quest</button>${pieceHtml(q, kind, key)}` : questHtml(q);
+  $("side").innerHTML = pick ? `<button class="back" data-act="unselect">‹ The whole quest</button>${pieceHtml(q, kind, key)}${editHtml(q, kind, key)}` : questHtml(q);
   $("side").dataset.pick = pick || "";
 }
 
@@ -231,6 +313,19 @@ function pieceHtml(q, kind, key) {
   if (kind === "teleport") return `<h3>Teleport square ${esc(key)}</h3><p>A hero going through a door rolls 2 red dice; on ${esc(key)} they land here.</p>`;
   return `<p class="dim">Nothing to say about it.</p>`;
 }
+// What a custom quest's selected piece can change in the panel (phase 3a: a door's and a secret door's settings),
+// and the button that deletes it. Nothing for a Quest Book quest.
+function editHtml(q, kind, key) {
+  if (open.readOnly) return "";
+  const e = LISTS[kind] ? (q[LISTS[kind]] || [])[+key] : null, box = (field, on, text) =>
+    `<label class="check"><input type="checkbox" data-field="${field}"${on ? " checked" : ""}> ${text}</label>`;
+  let out = "";
+  if (kind === "door" && e) out += box("false", e.false, "Never opens (a false door)");
+  if (kind === "secret" && e) out += box("search", e.search === false, "A search never finds it: only a note reveals it");
+  if (E.deletable(kind)) out += `<button class="btn danger" data-act="del-piece">Delete this piece</button>`;
+  else out += `<p class="dim">Drag it on the map to move it.</p>`;
+  return `<div class="editbox">${out}</div>`;
+}
 const sq = e => `${e.x}, ${e.y}`;
 const rows = list => `<dl class="rows">${list.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
 function monsterHtml(q, m) {
@@ -248,6 +343,12 @@ function monsterHtml(q, m) {
 
 // ---------- The address ----------
 async function route() {
+  if (open && !open.readOnly && E.dirty() && location.hash !== shownHash) {
+    leaving = location.hash;                          // stay on the quest and ask (customBar's leave question)
+    history.replaceState(null, "", shownHash || "#/");
+    return customBar();
+  }
+  shownHash = location.hash;
   const [book, n] = location.hash.replace(/^#\/?/, "").split("/");
   try {
     if (book && n) await showQuest(decodeURIComponent(book), +n);
@@ -257,13 +358,24 @@ async function route() {
   }
 }
 document.addEventListener("click", e => {
-  const act = e.target.closest("[data-act]");
-  if (act && ACTS[act.dataset.act]) ACTS[act.dataset.act]();
+  const act = e.target.closest("[data-act]"), tool = e.target.closest("[data-tool]");
+  if (act && !act.disabled && ACTS[act.dataset.act]) ACTS[act.dataset.act]();
+  if (tool) T.setTool(tool.dataset.tool);
 });
+document.addEventListener("change", e => { if (e.target.dataset && e.target.dataset.field && open && !open.readOnly) setField(e.target); });
+const editing = () => open && !open.readOnly;
 document.addEventListener("keydown", e => {
+  const typing = e.target.matches && e.target.matches("input, textarea, select"), ctrl = e.ctrlKey || e.metaKey;
   if (e.key === "Enter" && e.target.id === "qname") rename();
-  else if (e.key === "Escape" && open && e.target.id !== "qname") select(null);
+  else if (ctrl && e.key.toLowerCase() === "s" && editing()) { e.preventDefault(); save(); }
+  else if (typing) return;
+  else if (ctrl && e.key.toLowerCase() === "z" && editing()) { e.preventDefault(); undoRedo(!e.shiftKey); }
+  else if (ctrl && e.key.toLowerCase() === "y" && editing()) { e.preventDefault(); undoRedo(false); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && editing()) { e.preventDefault(); deleteSelected(); }
+  else if (e.key === "Escape" && open) { select(null); if (editing()) T.setTool("select"); }
 });
+// Closing the tab or reloading with unsaved changes: the browser's own question (the page cannot word it).
+addEventListener("beforeunload", e => { if (editing() && E.dirty()) e.preventDefault(); });
 addEventListener("hashchange", route);
 route();
 
