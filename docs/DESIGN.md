@@ -85,7 +85,7 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
     css/board.css  css/phone.css  css/editor.css
     js/editor/              the quest editor (section 3.4): main.js (the screens, the selection's panel, the keys),
                             map.js (a whole quest as one SVG), tools.js (the map tools and the pointer), edit.js
-                            (the changes to a quest and their undo history)
+                            (the changes to a quest and their undo history), rules.js (the quest's text and rules)
     js/hqdb.js              WebSocket client with the artifact db API shape
     js/board/               the board as ES modules (issue #8), loaded with <script type="module" src="js/board/main.js">:
                               core.js   fixed board, names and colors, shared state (S, ui, options), talking to the server
@@ -540,7 +540,7 @@ The phases, one PR each: 1 the viewer (done: the list, a quest drawn whole with 
 what it is, the parchment, rules, notes and the checker's findings beside it), 2 custom quests and saving (done: New
 quest, Copy, Rename, Delete), 3 the map
 tools (3a done: Select, Rock, Door, Secret door, Blocked, Stairway; 3b done: Furniture, Monster, Trap, Letter, Start,
-Escape, Teleport), 4 text and quest rules, 5 notes and events, 6 playing a custom quest.
+Escape, Teleport), 4 text and quest rules (done), 5 notes and events, 6 playing a custom quest.
 
 The map tools (phase 3a): a tool bar over a custom quest's map. Rock paints by dragging (a drag that starts on rock
 clears it); a door or secret door goes on the wall edge nearest the pointer and only on a wall of the printed board
@@ -560,7 +560,17 @@ each monster type with its stat card and id prefix (`roster.monster_abbr`: "or1"
 spell schools. A monster's panel sets its type (the new type's stats), its numbers, a name of its own (and whether the
 name is a title), statue, "harmed only by", immunities and how many of each Dread spell; an emptied field is taken out
 of the file. A letter is the next free one, its note left to phase 5 (the checker lists "letter X has no note"). Start
-squares are at most four; teleport squares are put in order of the dice totals 2 to 12 and can be deleted one by one. Phase 5 also brings new game rules (Dave, 22 Dec 2026; issue #183): conditions and flags
+squares are at most four; teleport squares are put in order of the dice totals 2 to 12 and can be deleted one by one.
+
+Phase 4: with nothing selected, a custom quest's panel is a form (`web/js/editor/rules.js`), the checker's list above
+it and the notes below: name, goal, parchment; the wandering monster or "none" with what happens instead; the ways to
+win (each: monsters killed, none, all or these; an item a hero carries; heroes home carrying a number of an item; an
+ally home alive; everyone escaped; and whether the heroes must be back on the stairway); rewards (gold to each or
+shared, or a title; the condition in words; paid when the quest is won or when these monsters die); gold per monster
+type; escape; loose ceiling; equipment taken (the dice without it); quest items by name (what one does when used is
+phase 5). ``win`` and ``reward`` stay one object when there is one and become a list with more, as the Quest Book's
+files have them; a field nobody touched is left as it was. Each change is one step of the same history, made when the
+field is left; the keyboard stays on the field moved to. Phase 5 also brings new game rules (Dave, 22 Dec 2026; issue #183): conditions and flags
 on notes (when, if, do), locked doors and keys, places to put quest items, and tripwires.
 
 ## 4. Data model

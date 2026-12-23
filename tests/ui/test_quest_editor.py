@@ -1,6 +1,6 @@
 """The quest editor page in a browser (issue #183, web/editor.html): the quest list and each Quest Book quest shown
 whole, read-only, (phase 2) custom quests made, copied, renamed and deleted, and (phase 3) the map tools with undo,
-redo and saving. Its server side is tests/test_editor.py;
+redo and saving, and (phase 4) the form for the quest's text and rules. Its server side is tests/test_editor.py;
 tests/conftest.py gives each test an empty custom-quest folder."""
 
 import pytest
@@ -66,7 +66,7 @@ def test_custom_quests_are_made_copied_renamed_and_deleted(page, live_server):
     page.locator("#qname").press("Enter")
     expect(page.locator("#said")).to_have_text("Saved")
     expect(page.locator(".crumbs")).to_contain_text("Quest 1: The Lost Vault")
-    expect(page.locator(".side .parchment h2")).to_have_text("The Lost Vault")
+    expect(page.locator('.side [data-qfield="name"]')).to_have_value("The Lost Vault")   # the quest form (phase 4)
     # Copy a Quest Book quest: it opens as custom quest 2, whole.
     page.goto(f"{live_server.url}editor#/base/2")
     page.locator('.robanner [data-act="copy"]').click()
@@ -259,4 +259,60 @@ def test_furniture_monsters_traps_letters_and_marks(page, live_server):
     expect(page.locator('[data-act="save"]')).to_have_text("Saved")
     q = saved(page, live_server)
     assert q["traps"] == [{"x": 12, "y": 10, "kind": "spear"}] and q["teleport"] == {"2": [22, 6]}
+    assert not errors, errors
+
+
+# ---------- The quest's text and rules (phase 4) ----------
+
+def fill(page, field, value):
+    """Type into a field of the quest form and leave it (the form changes the quest when a field is left)."""
+    box = page.locator(f'[data-qfield="{field}"]')
+    box.fill(value)
+    box.press("Tab")
+
+
+def test_the_quest_form_changes_text_win_rewards_and_rules(page, live_server):
+    expect = sync_api.expect
+    errors = open_editor(page, live_server)
+    page.goto(f"{live_server.url}editor#/base/3")
+    page.locator('.robanner [data-act="copy"]').click()
+    expect(page.locator(".crumbs")).to_contain_text("Lair of the Orc Warlord (copy)")
+    fill(page, "name", "The Warlord Returns")
+    expect(page.locator(".crumbs")).to_contain_text("Quest 1: The Warlord Returns")
+    fill(page, "parchment", "Ulag is back.")
+    # The reward: more gold, and still paid when Ulag dies (its "when" untouched).
+    fill(page, "reward:0:gold", "300")
+    # A second way to win: every monster dead, without coming home.
+    page.locator('[data-rule="way-add"]').click()
+    page.locator('[data-qfield="win:1:killedMode"]').select_option("all")
+    page.locator('[data-qfield="win:1:home"]').uncheck()
+    # No wandering monster: a sentence instead. Gold per orc, escape, a quest item.
+    page.locator('[data-qfield="wandering"]').select_option("")
+    fill(page, "wanderingText", "A cold wind blows.")
+    fill(page, "bounty:orc", "15")
+    page.locator('[data-qfield="escape"]').check()
+    page.locator('[data-qfield="equipmentTaken"]').check()
+    page.locator("#newitem").fill("Iron Key")
+    page.locator("#newitem").press("Enter")
+    expect(page.locator(".items")).to_contain_text("Iron Key")
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    q = saved(page, live_server)
+    assert q["name"] == "The Warlord Returns" and q["parchment"] == "Ulag is back."
+    assert q["reward"] == {"gold": 300, "split": True, "condition": "Ulag is destroyed", "when": {"killed": ["ulag"]}}
+    assert q["win"] == [{"killed": ["ulag"]}, {"killed": "all", "home": False}]
+    assert q["wandering"] is None and q["wanderingText"] == "A cold wind blows."
+    assert q["bounty"] == {"orc": 15} and q["escape"] is True and q["questItems"] == {"Iron Key": {}}
+    assert q["equipmentTaken"] == {"attack": 1, "defend": 2}
+    # The checker sees the missing note that gives the equipment back.
+    expect(page.locator(".side .card.bad")).to_contain_text("equipmentTaken")
+    # Undo takes back the last change (the quest item), and the form follows.
+    page.keyboard.press("Control+z")
+    expect(page.locator(".items")).not_to_contain_text("Iron Key")
+    # Removing the second way to win writes one object again.
+    page.locator('[data-rule="way-del:1"]').click()
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    q = saved(page, live_server)
+    assert q["win"] == {"killed": ["ulag"]} and "questItems" not in q
     assert not errors, errors

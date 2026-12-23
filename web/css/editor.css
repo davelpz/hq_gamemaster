@@ -80,8 +80,26 @@ h2, h3 { margin: 0; font-family: var(--f-display); color: var(--ink-hi); }
 .spelledit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; width: 100%; }
 .spelledit label { display: flex; align-items: center; gap: 8px; }
 .spelledit input { width: 56px; }
+
+/* The quest form (rules.js) */
+.rulesform { display: flex; flex-direction: column; gap: 12px; }
+.rulesform .card { display: flex; flex-direction: column; gap: 10px; }
+.rulesform input:not([type=checkbox]), .rulesform select, .rulesform textarea { min-height: 34px; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--line-2); background: var(--panel-2); color: var(--ink-hi); font: 500 15px var(--f-body); width: 100%; }
+.rulesform textarea { resize: vertical; line-height: 1.4; }
+.rulesform textarea[data-qfield="parchment"] { background: var(--parch); color: var(--parch-ink); font-size: 16px; }
+.way { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: #160f18; }
+.wayhead { display: flex; justify-content: space-between; align-items: center; }
+.or { align-self: center; color: var(--dim); font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: .1em; }
+.pair { display: flex; gap: 10px; align-items: flex-end; }
+.field.narrow { width: 140px; flex: none; }
+.btn.small { min-height: 30px; padding: 0 10px; font-size: 13px; }
+.bounty { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; }
+.bounty label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--dim); }
+.items { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.rulesform .card > .btn, .rulesform .wayhead .btn { align-self: flex-start; }
 .qview { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px; align-items: flex-start; }
-.mapcol { flex: 1 1 780px; max-width: 1040px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.mapcol { flex: 1 1 780px; max-width: 1040px; min-width: 0; display: flex; flex-direction: column; gap: 10px; position: sticky; top: 8px; }  /* stays in view while the panel scrolls */
 .mapbox { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #0d0a10; }
 .qmap { display: block; width: 100%; height: auto; }
 .legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--dim); font-size: 14px; }

@@ -1,6 +1,7 @@
 // editor/main.js: the quest editor page (issue #183, web/editor.html): the list of quests, a quest shown whole,
 // (phase 2) the custom quests: a new one, a copy of any quest, rename, delete, save, and (phase 3) changing a custom
-// quest's map with the tools (tools.js, the changes and their undo history in edit.js).
+// quest's map with the tools (tools.js, the changes and their undo history in edit.js), and (phase 4) its text and
+// quest-wide rules in the form beside the map (rules.js).
 //
 // What it owns: the two screens (the list, a quest), fetching them from the server (/api/editor/..., hqgm/editor.py),
 // what a click on the map selects and the panel that says what it is, in words (and for a custom quest the fields it can
@@ -12,6 +13,7 @@
 // The address says what is open: #/ the list, #/<book>/<n> a quest, so the browser's Back button works.
 import * as E from "./edit.js";
 import { LISTS, pieceBox, portraitId, questSvg, TITLE } from "./map.js";
+import * as R from "./rules.js";
 import * as T from "./tools.js";
 
 const $ = id => document.getElementById(id);
@@ -159,6 +161,22 @@ function setField(input) {
   redraw();
   customBar();
 }
+// The quest form changed (rules.js): one change of the history, then everything drawn again with the keyboard where
+// it was (the change event comes when the field is left, so the next field the user moved to keeps the focus).
+function afterRuleChange(fn) {
+  const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.qfield : null;
+  E.change(fn);
+  redraw();
+  crumbs();
+  customBar();
+  const again = at && document.querySelector(`[data-qfield="${CSS.escape(at)}"]`);
+  if (again) again.focus();
+}
+function ruleButton(act) {
+  const name = act === "item-add" ? ($("newitem").value || "") : "";
+  if (act === "item-add" && !name.trim()) return;
+  afterRuleChange(q => R.ruleAction(q, act, name));
+}
 function turnSelected() {
   const [kind, key] = ($("side").dataset.pick || "").split(":");
   if (kind !== "furniture") return;
@@ -222,6 +240,8 @@ function questHtml(q) {
   const problems = open.problems.length
     ? `<div class="card bad"><div class="lab">The checker found ${open.problems.length}</div><ul>${open.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>`
     : `<div class="ok">All checks pass</div>`;
+  if (!open.readOnly)                                // a custom quest: the checker first, then the form (rules.js), then the notes
+    return problems + R.rulesForm(q, open.catalog) + `<div class="lab">Notes</div>` + Object.keys(q.notes || {}).map(k => noteCard(q, k)).join("");
   return `<div class="parchment"><h2>${esc(q.name)}</h2><p>${esc(q.parchment)}</p></div>`
     + `<div class="facts">${fact("Goal", esc(q.goal))}${fact("Won when", winText(q))}${fact("Reward", rewardText(q.reward))}`
     + fact("Wandering monster", q.wandering ? `${portrait(q.wandering)}${esc(TITLE(q.wandering))}` : esc(q.wanderingText || "None")) + `</div>`
@@ -384,16 +404,20 @@ document.addEventListener("click", e => {
   if (act && !act.disabled && ACTS[act.dataset.act]) ACTS[act.dataset.act]();
   if (tool) T.setTool(tool.dataset.tool);
   if (e.target.closest("[data-opt-turn]")) T.option(e.target.closest("[data-opt-turn]"));
+  const rule = e.target.closest("[data-rule]");
+  if (rule && editing()) ruleButton(rule.dataset.rule);
 });
 document.addEventListener("change", e => {
   const d = e.target.dataset || {};
   if (d.field && open && !open.readOnly) setField(e.target);
   if (d.opt) T.option(e.target);
+  if (d.qfield && editing()) afterRuleChange(q => R.setRule(q, d.qfield, e.target.type === "checkbox" ? e.target.checked : e.target.value));
 });
 const editing = () => open && !open.readOnly;
 document.addEventListener("keydown", e => {
   const typing = e.target.matches && e.target.matches("input, textarea, select"), ctrl = e.ctrlKey || e.metaKey;
   if (e.key === "Enter" && e.target.id === "qname") rename();
+  else if (e.key === "Enter" && e.target.id === "newitem") ruleButton("item-add");
   else if (ctrl && e.key.toLowerCase() === "s" && editing()) { e.preventDefault(); save(); }
   else if (typing) return;
   else if (ctrl && e.key.toLowerCase() === "z" && editing()) { e.preventDefault(); undoRedo(!e.shiftKey); }
