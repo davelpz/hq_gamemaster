@@ -71,6 +71,7 @@ from . import cards as cardmod
 from . import deck as deckmod
 from .auto_zargon import AutoZargon
 from .backups import RoundBackups, unreadable_advice
+from .changes import start_quest
 from .mcp_tools import build_mcp
 from .migrations import SaveTooNew
 from .mind import ClaudeMind, Mind
@@ -279,13 +280,14 @@ class Hub:
                 client.push(path, doc)
 
 
-async def seed(store: DocStore, campaign: Campaign | None = None) -> None:
+async def seed(store: DocStore, campaign: Campaign | None = None, quest: int = 1) -> None:
     """A new save: Quest 1, a full Treasure deck and the starting game/state. With ``campaign`` (a new campaign
-    slot: its quest book, sets and party) the campaign is stored first, so the party plays it from round 1."""
+    slot: its quest book, sets and party) the campaign is stored first, so the party plays it from round 1.
+    ``quest``: another first quest (the quest editor's Try it, whose custom quest may have any number)."""
     if campaign is not None:
         await store.set("campaign", campaign)
-    await store.set("zargon/deck", deckmod.new_deck(1, set_ids=sets.enabled(campaign)))
-    await actions.act(store, "new_game", {"quest": 1})
+    await store.set("zargon/deck", deckmod.new_deck(quest, set_ids=sets.enabled(campaign)))
+    await actions.act(store, "new_game", {"quest": quest})
     log.info("seeded zargon/quest1, zargon/deck and game/state")
 
 
@@ -345,9 +347,10 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     # the store to another save, and the rest of the first one's writes landed there. Hold it across all of them.
     slot_lock = asyncio.Lock()
 
-    async def open_slot(slug: str, campaign: Campaign | None = None) -> None:
-        """Open a campaign slot: switch the store to its save, then seed it (a new slot, with ``campaign``) or
-        bring it up to date (migrations), and remember it as the slot played last. A save that cannot be read
+    async def open_slot(slug: str, campaign: Campaign | None = None, quest: int = 1) -> bool:
+        """Open a campaign slot: switch the store to its save, then seed it (a new slot, with ``campaign``, starting
+        at ``quest``) or bring it up to date (migrations), and remember it as the slot played last. Returns whether
+        it was seeded. A save that cannot be read
         raises SaveUnreadable with the store still on the campaign it had (DocStore.switch, issue #114), and one
         a newer version of the game wrote raises SaveTooNew the same way (issue #125). The caller holds
         ``slot_lock``."""
@@ -357,12 +360,13 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         loaded = await store.switch(slots.save_file(slug))
         store.info = {"slot": slug, "name": entry["name"]}
         if not loaded:
-            await seed(store, campaign)
+            await seed(store, campaign, quest)
         else:
             for line in await migrations.migrate_store(store, round_backups.write):
                 log.info("migrated %s", line)
         slots.played(slug)
         log.info("campaign %r open (%s)", entry["name"], store.save_path)
+        return not loaded
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -611,6 +615,49 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     async def editor_new(request: Request) -> JSONResponse:
         """Make a blank custom quest (hqgm.editor.new_quest); its book and number, for the page to open."""
         return editor_refused(request) or JSONResponse({"ok": True, "book": editor.CUSTOM, "n": editor.new_quest()})
+
+    @app.post("/api/editor/try/{n}")
+    async def editor_try(request: Request, n: int) -> JSONResponse:
+        """The editor's Try it (issue #183, phase 6): play custom quest ``n`` in the try-out campaign
+        (hqgm.slots.Slots.try_out), a scratch slot of its own, so no real campaign is touched. Each try starts it
+        over: a new campaign playing the custom quests with the base game's heroes, and the quest from its file as
+        saved. Every board switches to it, as when a campaign is loaded; the campaign that was open stays saved.
+        Refused while the checker finds problems in the quest: the rules trust a quest file's shape."""
+        refused = editor_refused(request)
+        if refused:
+            return refused
+        if slots is None:
+            return no_slots()
+        found = editor.read_quest(editor.CUSTOM, n)
+        if found is None:
+            return JSONResponse({"ok": False, "error": "no-quest", "message": f"There is no custom quest {n}."},
+                                status_code=404)
+        if found["problems"]:
+            count = len(found["problems"])
+            return JSONResponse({"ok": False, "error": "quest-problems",
+                                 "message": f"The checker finds {count} problem{'s' if count != 1 else ''} in this quest. "
+                                            "Fix them (they are listed beside the map) and save, then try it."},
+                                status_code=400)
+        campaign = camp.new_campaign(sets.CUSTOM, [sets.BASE])
+        async with slot_lock:
+            entry = slots.try_out()
+            seeded = False
+            if entry["slug"] != store.info.get("slot"):
+                try:
+                    seeded = await open_slot(entry["slug"], campaign, n)
+                except (SaveUnreadable, SaveTooNew) as e:
+                    # Refused before anything changed: the campaign that was open stays open.
+                    log.error("%s", e)
+                    return JSONResponse({"ok": False, "error": "save-unreadable",
+                                         "message": "The Try-out campaign's save cannot be opened. Delete the Try-out "
+                                                    "campaign on the board's title screen (Load), then try again."},
+                                        status_code=409)
+            if not seeded:
+                # The try-out was played before: a fresh party and the quest from its file, whatever was left.
+                await store.set("campaign", campaign)
+                await start_quest(store, n, "server", force=True)
+        log.info("trying custom quest %d in the try-out campaign", n)
+        return JSONResponse({"ok": True, "slot": slots.find(entry["slug"])})
 
     @app.post("/api/editor/copy/{book}/{n}")
     async def editor_copy(request: Request, book: str, n: int) -> JSONResponse:

@@ -8,8 +8,9 @@
 
 What it owns: the index, making a slot (a unique folder name from the campaign's name), remembering the slot
 played last, deleting a slot (its folder is moved aside, never removed), the public summary of a slot that the
-Load screen shows (:func:`summary`), and the first start after slots arrived, which moves the old
-``saves/session.json`` and ``saves/history/`` into the first slot so nothing is lost. An index that cannot be
+Load screen shows (:func:`summary`), the quest editor's try-out slot (:meth:`Slots.try_out`), and the first start
+after slots arrived, which moves the old ``saves/session.json`` and ``saves/history/`` into the first slot so
+nothing is lost. An index that cannot be
 read is set aside and rebuilt from the slot folders (issue #114).
 
 What it does not own: opening a slot in the running server (hqgm.server switches the store to the slot's save
@@ -37,6 +38,7 @@ log = logging.getLogger("hqgm.slots")
 
 SAVE_NAME = "session.json"
 FIRST_NAME = "My campaign"     # the slot an old save moves into on the first start
+TRY_OUT_NAME = "Try-out"       # the quest editor's scratch campaign (issue #183, phase 6)
 
 
 def slugify(name: str) -> str:
@@ -157,6 +159,22 @@ class Slots:
         index["slots"].append(entry)
         self._write(index)
         return entry
+
+    def try_out(self) -> dict[str, Any]:
+        """The quest editor's try-out slot (issue #183, phase 6): the scratch campaign its Try it plays a custom
+        quest in, so a quest being made is never tried in one of the real campaigns. One slot, marked ``tryOut`` in
+        the index (so a campaign the players named "Try-out" is never taken for it), made the first time. Returns its
+        index entry."""
+        found = next((s for s in self.index()["slots"] if s.get("tryOut")), None)
+        if found:
+            return found
+        entry = self.create(TRY_OUT_NAME)
+        index = self.index()
+        for s in index["slots"]:
+            if s["slug"] == entry["slug"]:
+                s["tryOut"] = True
+        self._write(index)
+        return entry | {"tryOut": True}
 
     def played(self, slug: str) -> None:
         """Remember ``slug`` as the slot played last (what Continue opens)."""
