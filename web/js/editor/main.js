@@ -1,10 +1,11 @@
-// editor/main.js: the quest editor page (issue #183, web/editor.html), phase 1: the list of quests and a quest shown
-// whole, read-only.
+// editor/main.js: the quest editor page (issue #183, web/editor.html): the list of quests, a quest shown whole, and
+// (phase 2) the custom quests: a new one, a copy of any quest, rename, delete, save.
 //
 // What it owns: the two screens (the list, a quest), fetching them from the server (/api/editor/..., hqgm/editor.py),
-// what a click on the map selects and the panel that says what it is, in words. What it does not own: drawing the map
-// (map.js) or any rule; it sends nothing to the game and changes nothing. The page shows every secret of a quest, so
-// the server answers it only on the computer it runs on: a phone gets a refusal, shown here as is.
+// what a click on the map selects and the panel that says what it is, in words, and sending a custom quest back to be
+// saved (save()). What it does not own: drawing the map (map.js), any rule, or the checks (the server runs the checker
+// on every save and sends the problems back); it sends nothing to the game. The page shows every secret of a quest,
+// so the server answers it only on the computer it runs on: a phone gets a refusal, shown here as is.
 //
 // The address says what is open: #/ the list, #/<book>/<n> a quest, so the browser's Back button works.
 import { LISTS, pieceBox, portraitId, questSvg, TITLE } from "./map.js";
@@ -13,8 +14,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 let open = null;                                   // the quest on screen: the server's answer ({book, n, quest, ...})
 
-async function api(path) {
-  const r = await fetch(path, { cache: "no-store" });
+async function api(path, method = "GET", send = undefined) {
+  const init = { cache: "no-store", method };
+  if (send !== undefined) Object.assign(init, { body: JSON.stringify(send), headers: { "Content-Type": "application/json" } });
+  const r = await fetch(path, init);
   const body = await r.json().catch(() => ({ ok: false, message: `${r.status} ${r.statusText}` }));
   if (!body.ok) throw new Error(body.message || "The server said no.");
   return body;
@@ -30,7 +33,8 @@ async function showList() {
   main.innerHTML = `<div class="lib">${books.map(bookHtml).join("")}</div>`;
 }
 function bookHtml(b) {
-  const lock = b.readOnly ? `<span class="ro">${LOCK} Read-only: open one to see it whole</span>` : "";
+  const lock = b.readOnly ? `<span class="ro">${LOCK} Read-only: open one to see it whole, or copy it</span>`
+    : `<button class="btn" data-act="new">New quest</button>`;
   const rows = b.quests.length ? b.quests.map(q => `<a class="qrow" href="#/${esc(b.id)}/${q.n}" data-quest="${esc(b.id)}/${q.n}">`
     + `<span class="qn">${q.n}</span><span class="qname"><b>${esc(q.name || "(unreadable)")}</b>`
     + `<span class="dim">${q.monsters} monsters${q.problems ? ` · <span class="bad">${q.problems} problem${q.problems === 1 ? "" : "s"}</span>` : ""}</span></span></a>`).join("")
@@ -46,16 +50,74 @@ async function showQuest(book, n) {
   main.innerHTML = `<p class="dim">Loading the quest…</p>`;
   open = await api(`/api/editor/quest/${encodeURIComponent(book)}/${n}`);
   const q = open.quest;
-  $("crumbs").innerHTML = `<a href="#/">${esc(open.bookTitle)}</a> <span aria-hidden="true">›</span> <b>Quest ${open.n}: ${esc(q.name)}</b>`;
-  const banner = open.readOnly ? `<div class="robanner">${LOCK} A quest from ${esc(open.bookTitle)}: read-only. Click anything on the map to see what it is.</div>` : "";
+  crumbs();
+  const banner = open.readOnly
+    ? `<div class="robanner">${LOCK} A quest from ${esc(open.bookTitle)}: read-only. Click anything on the map to see what it is.`
+      + `<button class="btn" data-act="copy">Copy to Custom quests</button></div>`
+    : `<div class="custombar" id="custombar"></div>`;
   main.innerHTML = `${banner}<div class="qview"><section class="mapcol"><div class="mapbox" id="mapbox">${questSvg(q, new Set(open.portraits))}</div>`
     + `<div class="legend">${legend(q)}</div></section><aside class="side" id="side"></aside></div>`;
   $("mapbox").addEventListener("click", e => {
     const g = e.target.closest("[data-pick]");
     select(g ? g.dataset.pick : null);
   });
+  if (!open.readOnly) customBar();
   select(null);
 }
+function crumbs() {
+  $("crumbs").innerHTML = `<a href="#/">${esc(open.bookTitle)}</a> <span aria-hidden="true">›</span> <b>Quest ${open.n}: ${esc(open.quest.name)}</b>`;
+}
+
+// ---------- A custom quest: rename, copy, delete, save ----------
+// The bar over a custom quest's map. ``asking``: the delete button was pressed, so it asks first (in the page, not a
+// browser dialog). ``said``: what the last save did ("Saved", or why it failed).
+function customBar(asking = false, said = "") {
+  const bar = $("custombar");
+  if (!bar) return;
+  bar.innerHTML = asking
+    ? `<span class="ask">Delete Quest ${open.n}: ${esc(open.quest.name)}? The editor cannot bring it back (git can, if it was committed).</span>`
+      + `<button class="btn danger" data-act="delete-yes">Delete it</button><button class="btn" data-act="delete-no">Keep it</button>`
+    : `<label class="namefield">Name <input id="qname" maxlength="80" value="${esc(open.quest.name)}"></label>`
+      + `<button class="btn" data-act="rename">Rename</button><button class="btn" data-act="copy">Copy</button>`
+      + `<button class="btn" data-act="delete">Delete</button><span class="said" id="said">${esc(said)}</span>`;
+}
+
+// Save the open custom quest whole. The server saves it even when the checker finds problems, and sends them back.
+async function save() {
+  try {
+    const { problems } = await api(`/api/editor/quest/custom/${open.n}`, "PUT", { quest: open.quest });
+    open.problems = problems;
+    crumbs();
+    select($("side").dataset.pick || null);
+    customBar(false, problems.length ? `Saved, with ${problems.length} problem${problems.length === 1 ? "" : "s"}` : "Saved");
+  } catch (e) {
+    customBar(false, `Not saved: ${e.message}`);
+  }
+}
+async function rename() {
+  const name = $("qname").value.trim();
+  if (!name) return customBar(false, "A quest needs a name.");
+  open.quest.name = name;
+  await save();
+}
+// Make a quest (new or a copy) and open it.
+async function make(path) {
+  try {
+    const { book, n } = await api(path, "POST");
+    location.hash = `#/${book}/${n}`;
+  } catch (e) {
+    $("main").insertAdjacentHTML("afterbegin", `<div class="card bad"><b>${esc(e.message)}</b></div>`);
+  }
+}
+async function remove() {
+  await api(`/api/editor/quest/custom/${open.n}`, "DELETE");
+  location.hash = "#/";
+}
+const ACTS = {
+  unselect: () => select(null), new: () => make("/api/editor/new"),
+  copy: () => make(`/api/editor/copy/${encodeURIComponent(open.book)}/${open.n}`), rename, delete: () => customBar(true),
+  "delete-no": () => customBar(false), "delete-yes": () => remove().catch(e => customBar(false, `Not deleted: ${e.message}`)),
+};
 function legend(q) {
   const n = (k, one, many) => { const c = (q[k] || []).length; return c ? `<span>${c} ${c === 1 ? one : many}</span>` : ""; };
   return n("monsters", "monster", "monsters") + n("doors", "door", "doors") + n("secretDoors", "secret door", "secret doors")
@@ -194,9 +256,15 @@ async function route() {
     $("main").innerHTML = `<div class="card bad"><b>${esc(e.message)}</b></div>`;
   }
 }
-document.addEventListener("click", e => { if (e.target.closest("[data-act=unselect]")) select(null); });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && open) select(null); });
+document.addEventListener("click", e => {
+  const act = e.target.closest("[data-act]");
+  if (act && ACTS[act.dataset.act]) ACTS[act.dataset.act]();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.id === "qname") rename();
+  else if (e.key === "Escape" && open && e.target.id !== "qname") select(null);
+});
 addEventListener("hashchange", route);
 route();
 
-export { select };
+export { save, select };
