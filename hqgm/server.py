@@ -36,7 +36,8 @@ Access rules for browsers (from milestone M4):
 
 * The quest editor (issue #183, hqgm.editor): ``/editor`` and ``/api/editor/...`` send whole quest files, notes and
   map included: the one exception to the rules above. They answer only requests from this computer (hqgm.editor.
-  is_local), never the phones or another computer at home.
+  is_local), never the phones or another computer at home. They also make, copy, save and delete custom quests
+  (data/quests/custom, nothing outside it), refused like any change from another site's page (below).
 
 Who may connect (issue #116): only requests that name this server in their Host header (``allowed_hosts``: this
 computer's names and addresses, TrustedHostMiddleware), so a page on another site cannot reach it by pointing a
@@ -601,6 +602,53 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             return JSONResponse({"ok": False, "error": "no-quest", "message": f"There is no quest {n} in {book!r}."},
                                 status_code=404)
         return JSONResponse({"ok": True, **found}, headers={"Cache-Control": "no-cache"})
+
+    def editor_failed(e: editor.EditorError) -> JSONResponse:
+        return JSONResponse({"ok": False, "error": e.code, "message": str(e)}, status_code=404 if e.code == "no-quest" else 400)
+
+    @app.post("/api/editor/new")
+    async def editor_new(request: Request) -> JSONResponse:
+        """Make a blank custom quest (hqgm.editor.new_quest); its book and number, for the page to open."""
+        return editor_refused(request) or JSONResponse({"ok": True, "book": editor.CUSTOM, "n": editor.new_quest()})
+
+    @app.post("/api/editor/copy/{book}/{n}")
+    async def editor_copy(request: Request, book: str, n: int) -> JSONResponse:
+        """Copy a quest (the Quest Book's or a custom one) into a new custom quest (hqgm.editor.copy_quest)."""
+        refused = editor_refused(request)
+        if refused:
+            return refused
+        try:
+            return JSONResponse({"ok": True, "book": editor.CUSTOM, "n": editor.copy_quest(book, n)})
+        except editor.EditorError as e:
+            return editor_failed(e)
+
+    @app.put("/api/editor/quest/custom/{n}")
+    async def editor_save(request: Request, n: int) -> JSONResponse:
+        """Save a custom quest whole (hqgm.editor.save_quest): saved even with problems, which come back."""
+        refused = editor_refused(request)
+        if refused:
+            return refused
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"ok": False, "error": "bad-quest", "message": "Send the quest as JSON."}, status_code=400)
+        try:
+            quest = body.get("quest") if isinstance(body, dict) else None
+            return JSONResponse({"ok": True, "problems": editor.save_quest(n, quest)})
+        except editor.EditorError as e:
+            return editor_failed(e)
+
+    @app.delete("/api/editor/quest/custom/{n}")
+    async def editor_delete(request: Request, n: int) -> JSONResponse:
+        """Delete a custom quest (hqgm.editor.delete_quest). The page asks first."""
+        refused = editor_refused(request)
+        if refused:
+            return refused
+        try:
+            editor.delete_quest(n)
+        except editor.EditorError as e:
+            return editor_failed(e)
+        return JSONResponse({"ok": True})
 
     @app.get("/api/tts/status")
     async def tts_status() -> JSONResponse:

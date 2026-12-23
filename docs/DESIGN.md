@@ -525,12 +525,21 @@ the phones, and any other computer at home, get a 403. No other page imports its
   in the editor.
 - **Custom quests** live in `data/quests/custom/questN.json`, kept in git like the Quest Book's. They will play as a
   "Custom quests" book a campaign can choose, and "Try it" will play one in a scratch game (Dave, 22 Dec 2026).
+  `hqgm.editor` makes a blank one (`POST /api/editor/new`: every field the checker wants, the stairway where Quest 1
+  has it, next number), copies any quest whole (`POST /api/editor/copy/<book>/<n>`, renamed "... (copy)"), saves one
+  (`PUT /api/editor/quest/custom/<n>`, written to a temporary file then put in place) and deletes one (`DELETE`, the
+  page asks first). A save keeps a quest the checker finds problems in and sends the problems back: an unfinished
+  quest is the usual case. Nothing is written outside that folder or to any name but `questN.json`; the writes are
+  refused for other computers and for other sites' pages (`SameOriginOnly`). The tests write to a temporary folder
+  (tests/conftest.py), and every Quest Book quest saved unchanged reads back the same (tests/test_editor.py).
 - **Notes** support what the 14 quests use (section 4.2: the note kinds, `when`, the `do` effects); anything more is
   new rules code.
 
 The phases, one PR each: 1 the viewer (done: the list, a quest drawn whole with every piece, a click on a piece says
-what it is, the parchment, rules, notes and the checker's findings beside it), 2 custom quests and saving, 3 the map
-tools, 4 text and quest rules, 5 notes and events, 6 playing a custom quest.
+what it is, the parchment, rules, notes and the checker's findings beside it), 2 custom quests and saving (done: New
+quest, Copy, Rename, Delete), 3 the map
+tools, 4 text and quest rules, 5 notes and events, 6 playing a custom quest. Phase 5 also brings new game rules (Dave, 22 Dec 2026; issue #183): conditions and flags
+on notes (when, if, do), locked doors and keys, places to put quest items, and tripwires.
 
 ## 4. Data model
 

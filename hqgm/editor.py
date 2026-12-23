@@ -9,19 +9,26 @@ separate page, it's ok if phones can't reach it").
 Two places hold quests:
 
 * **The Quest Book** (``data/quests/base``, and a later expansion's book from data/sets.json): read-only in the
-  editor. These are Dave's transcriptions of the printed quests; the editor shows them and can copy one.
+  editor. These are Dave's transcriptions of   editor; the editor shows them and can copy one.
 * **Custom quests** (``data/quests/custom``, kept in git like the Quest Book, Dave 22 Dec 2026): the ones made in the
-  editor. Phase 1 only lists them; making, copying and saving them is phase 2.
+  editor (phase 2): a new blank one (:func:`new_quest`), a copy of any quest (:func:`copy_quest`), saved
+  (:func:`save_quest`) and deleted (:func:`delete_quest`). Nothing is ever written outside that folder, and only to
+  ``questN.json`` names: a book id or a quest from the browser never becomes a path by itself.
 
-What it owns: the list of books and quests (:func:`library`) and reading one quest with the checker's findings
-(:func:`read_quest`). What it does not own: the file format and its checks (hqgm.quests), the sets and their folders
-(hqgm.sets), the routes (hqgm.server), and loading a quest into a game (hqgm.changes).
+Saving keeps a quest the checker finds problems in: a quest being made is unfinished most of the time, and losing work
+is worse than a list of problems on the screen. The problems go back with the answer for the page to show.
+
+What it owns: the list of books and quests (:func:`library`), reading one quest with the checker's findings
+(:func:`read_quest`) and writing the custom ones. What it does not own: the file format and its checks
+(hqgm.quests), the sets and their folders (hqgm.sets), the routes (hqgm.server), and loading a quest into a game (hqgm.changes).
 """
 
 from __future__ import annotations
 
+import copy
 import ipaddress
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -33,6 +40,7 @@ CUSTOM = "custom"                                  # the custom quests' book id 
 CUSTOM_DIR = sets.QUESTS / CUSTOM
 CUSTOM_TITLE = "Custom quests"
 _NAME = re.compile(r"^quest(\d+)\.json$")
+MAX_QUESTS = 999                                   # a guard on the numbers a request may name
 PORTRAITS = Path(__file__).resolve().parent.parent / "web" / "portraits"
 
 
@@ -101,3 +109,93 @@ def read_quest(book: str, n: int) -> dict[str, Any] | None:
     title = CUSTOM_TITLE if book == CUSTOM else sets.quest_book_title(book)
     return {"book": book, "bookTitle": title, "n": int(n), "readOnly": book != CUSTOM, "quest": q,
             "problems": validate(q), "portraits": sorted(p.stem for p in PORTRAITS.glob("*.webp"))}
+
+
+# ---------- Writing custom quests (phase 2) ----------
+
+class EditorError(ValueError):
+    """A change the editor refuses, with a code for the browser and a message in words."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _custom_file(n: int) -> Path:
+    """Custom quest ``n``'s file. Refuses a number that is not a plain quest number."""
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= MAX_QUESTS:
+        raise EditorError("bad-number", f"{n!r} is not a quest number (1 to {MAX_QUESTS}).")
+    return CUSTOM_DIR / f"quest{n}.json"
+
+
+def dump(q: dict[str, Any]) -> str:
+    """A quest file's text: one space of indent like the Quest Book's files, letters as they are (no \\u escapes)."""
+    return json.dumps(q, indent=1, ensure_ascii=False) + "\n"
+
+
+def _write(n: int, q: dict[str, Any]) -> None:
+    """Write custom quest ``n`` whole: to a temporary file first, then put in place, so a crash halfway never leaves
+    half a quest."""
+    path = _custom_file(n)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(dump(q), encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
+def next_number() -> int:
+    """The number a new custom quest gets: one past the highest there is (a deleted quest's number is not reused
+    while a later one exists)."""
+    return max(custom_numbers(), default=0) + 1
+
+
+def blank(n: int) -> dict[str, Any]:
+    """A new quest: the board with every room and corridor open, no doors, nobody in it, the stairway where Quest 1
+    has it. Every field the checker wants is there, so it checks clean from the start."""
+    return {"id": n, "name": "A new quest", "goal": "", "win": {}, "parchment": "", "stairs": {"x": 1, "y": 14},
+            "rock": [], "doors": [], "blocked": [], "furniture": [], "monsters": [], "letters": {},
+            "wandering": "orc", "secretDoors": [], "traps": [], "notes": {}}
+
+
+def new_quest() -> int:
+    """Make a blank custom quest; its number."""
+    n = next_number()
+    _write(n, blank(n))
+    return n
+
+
+def copy_quest(book: str, n: int) -> int:
+    """Copy quest ``n`` of ``book`` (a Quest Book quest or a custom one) into a new custom quest; its number. The copy
+    is the whole quest, notes included, renamed "... (copy)", with its own number as its id."""
+    path = quest_path(book, n)
+    if path is None:
+        raise EditorError("no-quest", f"There is no quest {n} in {book!r}.")
+    q = copy.deepcopy(json.loads(path.read_text(encoding="utf-8")))
+    title = CUSTOM_TITLE if book == CUSTOM else sets.quest_book_title(book)
+    new = next_number()
+    q["id"] = new
+    q["name"] = f"{q.get('name') or 'Quest'} (copy)"
+    q["_comment"] = f"Copied in the quest editor from {title}, quest {n}." + (
+        f" The original's comment: {q['_comment']}" if q.get("_comment") else "")
+    _write(new, q)
+    return new
+
+
+def save_quest(n: int, q: Any) -> list[str]:
+    """Save custom quest ``n`` (which must exist: new_quest or copy_quest makes one). Saved even when the checker
+    finds problems (the module docstring says why); gives back those problems."""
+    path = _custom_file(n)
+    if not path.is_file():
+        raise EditorError("no-quest", f"There is no custom quest {n}.")
+    if not isinstance(q, dict):
+        raise EditorError("bad-quest", "A quest is a JSON object.")
+    _write(n, q)
+    return validate(q)
+
+
+def delete_quest(n: int) -> None:
+    """Delete custom quest ``n``. (data/quests/custom is in git, so a committed quest can still be got back.)"""
+    path = _custom_file(n)
+    if not path.is_file():
+        raise EditorError("no-quest", f"There is no custom quest {n}.")
+    path.unlink()
