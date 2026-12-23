@@ -40,6 +40,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import Illegal
+from .conditions import flag
 from .figures import The, on_stairs, the
 from .reveal import log
 from .schema import GameState, Quest, WinCondition
@@ -92,6 +93,8 @@ def _met(state: GameState, quest: Quest, cond: WinCondition) -> bool:
         if not a or not a.get("alive", True) or not on_stairs(state, a["x"], a["y"]):
             return False
     if cond.get("escaped") and (not escaped(state) or any(h.get("alive") for h in heroes.values())):
+        return False
+    if cond.get("flag") and flag(state, str(cond["flag"])) < 1:      # a custom quest's flag (issue #183)
         return False
     if cond.get("home", True):
         on_board = [h for h in heroes.values() if h.get("alive")]

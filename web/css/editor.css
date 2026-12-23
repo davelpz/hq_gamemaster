@@ -129,6 +129,7 @@ h2, h3 { margin: 0; font-family: var(--f-display); color: var(--ink-hi); }
 .qmap .door.shut { stroke: #8a7c6c; stroke-dasharray: 2 2; }
 .qmap .secret { fill: #2a2236; stroke: #c9b6ff; stroke-width: 2.5; stroke-dasharray: 5 3; }
 .qmap .secret.hidden { stroke: #9a7fe0; }
+.qmap .lockmark { fill: #ffd98a; stroke: #2a1a10; stroke-width: 2; pointer-events: none; }
 .qmap .blocked rect { fill: #3b3330; stroke: #8a7c6c; }
 .qmap .blocked path { stroke: #8a7c6c; stroke-width: 2.5; }
 .qmap .stairs rect { fill: #2c2620; stroke: #d9a54a; stroke-width: 2.5; }

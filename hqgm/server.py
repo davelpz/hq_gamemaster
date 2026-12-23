@@ -171,8 +171,9 @@ def browser_view(path: str, doc: Doc | None) -> dict[str, Any] | None:
         if not doc:
             return None
         # trapWatch and the turn's "watched" (Quest 12's self-dropping block, hqgm.rules.traps.drop_behind and
-        # unwatch) name the hidden trap's square: the board must not learn where it is before it falls.
-        state = {k: v for k, v in doc.data.items() if k != "trapWatch"}
+        # unwatch) name the hidden trap's square: the board must not learn where it is before it falls. A custom
+        # quest's flags (hqgm.rules.conditions) are named by its maker and may give a puzzle away.
+        state = {k: v for k, v in doc.data.items() if k not in ("trapWatch", "flags")}
         if isinstance(state.get("turn"), dict) and "watched" in state["turn"]:
             state["turn"] = {k: v for k, v in state["turn"].items() if k != "watched"}
         return with_options(hide_stairs(state))

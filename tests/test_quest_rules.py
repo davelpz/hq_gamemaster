@@ -1,0 +1,181 @@
+"""Custom quests' own rules (issue #183, phase 5b): flags (hqgm.rules.conditions), notes that wait for conditions
+(``onlyIf``, ``when`` a flag), the setFlag / addFlag / openDoor / unlockDoor effects (hqgm.rules.events), locked doors
+and their keys (hqgm.rules.intents.open_door), a flag as a way to win (hqgm.rules.ending), the checker's findings
+(hqgm.quests) and the browser never seeing the flags (hqgm.server). Built on Quest 1 with small additions."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+from rigs import FX, search_state
+
+from hqgm import quests
+from hqgm.rules import Illegal, conditions, ending, events
+from hqgm.rules.intents import new_game, open_door
+from hqgm.rules.search import resolve_request
+from hqgm.server import browser_view
+from hqgm.store import Doc
+
+ROOT = Path(__file__).resolve().parent.parent
+Q1 = json.loads((ROOT / "data" / "quests" / "base" / "quest1.json").read_text(encoding="utf-8"))
+DOOR = "H:3:18"                       # Quest 1: the door out of the stairway room O; the barbarian stands at 3,17
+
+
+def quest(**extra) -> dict:
+    q = copy.deepcopy(Q1)
+    for k, v in extra.items():
+        if k in ("notes", "letters"):
+            q[k].update(v)
+        else:
+            q[k] = v
+    return q
+
+
+def locked(lock: dict, **extra) -> dict:
+    q = quest(**extra)
+    next(d for d in q["doors"] if d["key"] == DOOR)["lock"] = lock
+    return q
+
+
+def beside_the_door(q: dict) -> dict:
+    s = new_game(q)
+    s["heroes"]["barbarian"].update(x=3, y=17)
+    return s
+
+
+def check(s: dict, q: dict) -> list[dict]:
+    return events.check(s, q, FX, 5, 0)
+
+
+# ----- flags and conditions -----
+
+def test_conditions_read_flags_items_and_the_dead():
+    s = new_game(Q1)
+    assert conditions.holds(s, {"notFlag": "lever"}) and not conditions.holds(s, {"flag": "lever"})
+    conditions.set_flag(s, "runes", 2)
+    assert conditions.holds(s, {"flag": "runes", "atLeast": 2}) and not conditions.holds(s, {"flag": "runes", "atLeast": 3})
+    assert not conditions.holds(s, {"carrying": "Iron Key"})
+    s["items"] = {"elf": ["Iron Key"]}
+    assert conditions.holds(s, {"carrying": "Iron Key"})
+    s["heroes"]["elf"]["alive"] = False
+    assert not conditions.holds(s, {"carrying": "Iron Key"})                     # a dead hero carries nothing
+    assert not conditions.holds(s, {"killed": ["ga1"]})
+    s["dead"] = ["ga1"]
+    assert conditions.all_hold(s, [{"killed": ["ga1"]}, {"flag": "runes"}]) and conditions.all_hold(s, None)
+
+
+def test_a_flag_set_by_one_note_sets_off_another():
+    """A lever (note L, when a hero enters its room) sets a flag; the vault note (V) plays when the flag is up."""
+    q = quest(letters={"L": [2, 15], "V": [11, 14]},
+              notes={"L": {"kind": "event", "text": "A lever.", "when": {"enter": "L"},
+                           "do": [{"do": "setFlag", "flag": "lever"}]},
+                     "V": {"kind": "event", "text": "The vault.", "when": {"flag": "lever"},
+                           "do": [{"do": "addFlag", "flag": "count", "by": 2}, {"do": "openDoor", "door": DOOR}]}})
+    s = new_game(q)                                       # the heroes start in room O, where L stands
+    played = check(s, q)
+    assert [p["event"] for p in played] == ["L", "V"]
+    assert s["flags"] == {"lever": 1, "count": 2} and s["doors"][DOOR] == "open"
+
+
+def test_a_note_waits_until_its_conditions_hold():
+    q = quest(letters={"K": [2, 15]},
+              notes={"K": {"kind": "event", "text": "The seal breaks.", "when": {"enter": "K"},
+                           "onlyIf": [{"carrying": "Iron Key"}, {"flag": "prayer"}], "do": [{"do": "setFlag", "flag": "seal"}]}})
+    s = new_game(q)
+    assert check(s, q) == []
+    s["items"] = {"barbarian": ["Iron Key"]}
+    assert check(s, q) == []                                                   # the flag is still missing
+    conditions.set_flag(s, "prayer", 1)
+    assert [p["event"] for p in check(s, q)] == ["K"] and s["flags"]["seal"] == 1
+
+
+def test_a_treasure_waits_for_its_conditions_like_a_guard():
+    q = quest(notes={"D": {**Q1["notes"]["D"], "onlyIf": [{"flag": "lit"}], "waitingText": "Too dark to see."}})
+    s = search_state("elf", 10, 3)                       # room E holds note D: 84 gold, once
+    out, _ = resolve_request(s, q, None, None, None, 9, 0, FX)
+    assert out["waitingFor"] == ["onlyIf"] and s["heroes"]["elf"]["gold"] == 0 and s["note"]["text"] == "Too dark to see."
+    conditions.set_flag(s, "lit", 1)
+    s["requests"] = [{"hero": "elf", "kind": "treasure", "round": 1, "x": 10, "y": 3}]
+    out, _ = resolve_request(s, q, None, None, None, 10, 0, FX)
+    assert out["gold"] == 84
+
+
+def test_a_flag_can_win_the_quest():
+    q = quest(win={"flag": "relic", "home": False})
+    s = new_game(q)
+    assert ending.outcome(s, q) is None
+    conditions.set_flag(s, "relic", 1)
+    assert ending.outcome(s, q)["outcome"] == "won"
+
+
+# ----- locked doors -----
+
+def test_a_locked_door_needs_its_key_and_uses_it_up():
+    q = locked({"item": "Iron Key"}, questItems={"Iron Key": {}})
+    s = beside_the_door(q)
+    with pytest.raises(Illegal, match="locked. It needs the Iron Key"):
+        open_door(s, q, DOOR, "barbarian")
+    s["items"] = {"barbarian": ["Iron Key"]}
+    open_door(s, q, DOOR, "barbarian")
+    assert s["doors"][DOOR] == "open" and s["unlocked"] == [DOOR] and s["items"]["barbarian"] == []
+    assert any("unlocks the door with the Iron Key" in line["m"] for line in s["log"])
+
+
+def test_a_key_kept_opens_the_door_and_stays():
+    q = locked({"item": "Iron Key", "keep": True}, questItems={"Iron Key": {}})
+    s = beside_the_door(q)
+    s["items"] = {"barbarian": ["Iron Key"]}
+    open_door(s, q, DOOR, "barbarian")
+    assert s["items"]["barbarian"] == ["Iron Key"]
+
+
+def test_a_lock_with_no_key_opens_only_after_a_note_unlocks_it():
+    q = locked({}, letters={"U": [2, 15]},
+               notes={"U": {"kind": "event", "text": "Click.", "when": {"flag": "lever"},
+                            "do": [{"do": "unlockDoor", "door": DOOR}]}})
+    s = beside_the_door(q)
+    with pytest.raises(Illegal, match="no keyhole"):
+        open_door(s, q, DOOR, "barbarian")
+    conditions.set_flag(s, "lever", 1)
+    check(s, q)
+    open_door(s, q, DOOR, "barbarian")
+    assert s["doors"][DOOR] == "open"
+
+
+def test_zargon_may_open_a_locked_door():
+    """Claude's open_door (the Genie spell, a ruling) is not stopped by a lock."""
+    q = locked({"item": "Iron Key"}, questItems={"Iron Key": {}})
+    s = beside_the_door(q)
+    open_door(s, q, DOOR, check_turn=False)
+    assert s["doors"][DOOR] == "open"
+
+
+# ----- the checker and the browser -----
+
+def test_the_checker_reads_the_new_fields():
+    good = locked({"item": "Iron Key"}, questItems={"Iron Key": {}}, letters={"L": [2, 15]},
+                  notes={"L": {"kind": "event", "text": "A lever.", "when": {"flag": "lever"},
+                               "onlyIf": [{"carrying": "Iron Key"}], "do": [{"do": "setFlag", "flag": "lever"}]}})
+    assert quests.validate(good) == []
+    bad = locked({}, letters={"L": [2, 15]},
+                 notes={"L": {"kind": "event", "text": "A lever.", "when": {"flag": "lever"},
+                              "onlyIf": [{"carrying": "Nothing Real"}, {"color": "red"}],
+                              "do": [{"do": "unlockDoor", "door": "V:5:2"}, {"do": "addFlag", "flag": ""}]}},
+                 win={"flag": "relic"})
+    problems = "\n".join(quests.validate(bad))
+    for expected in ("'Nothing Real' is not a card or a quest item", "onlyIf 2: give one or more of",
+                     "door V:5:2 has no lock to undo", "addFlag needs a flag name",
+                     f"door {DOOR}: locked with no key, and no note unlocks or opens it",
+                     "flag 'lever' is read but no step ever sets it", "flag 'relic' is read but no step ever sets it"):
+        assert expected in problems, expected
+
+
+def test_the_browser_never_sees_the_flags():
+    s = new_game(Q1)
+    conditions.set_flag(s, "vault_open", 1)
+    s["unlocked"] = [DOOR]
+    view = browser_view("game/state", Doc(data=s, version=1))
+    assert view is not None and "flags" not in view and view["unlocked"] == [DOOR]

@@ -14,6 +14,8 @@ The bottom layer, imported by everything above it and importing none of it:
 The rules themselves:
 
 * ``effects``: what spells, potions and Dread spells leave on a figure (just above the bottom layer).
+* ``conditions``: a custom quest's flags and the conditions its notes wait for (issue #183; imports only the
+  schema).
 * ``intents``: the hero actions the board (and Claude) can ask for: new game, steps, doors, attacks,
   requests. They validate against the full private quest map and raise :class:`Illegal`.
 * ``turns``: turn order, ending a turn, starting a round.

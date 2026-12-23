@@ -179,7 +179,8 @@ function afterRuleChange(fn) {
 function noteButton(a) {
   const [what, path] = a.split("|");
   const value = what === "step-add" ? (document.querySelector(`[data-addstep="${CSS.escape(path)}"]`) || {}).value || ""
-    : what === "item-add" ? (document.querySelector(`[data-additem="${CSS.escape(path)}"]`) || {}).value || "" : "";
+    : what === "item-add" ? (document.querySelector(`[data-additem="${CSS.escape(path)}"]`) || {}).value || ""
+    : what === "cond-add" ? (document.querySelector(`[data-addcond="${CSS.escape(path)}"]`) || {}).value || "" : "";
   afterRuleChange(q => N.noteAction(q, a, value));
 }
 function ruleButton(act) {
@@ -307,7 +308,7 @@ function specials(q) {
 
 const KIND = { treasure: "Treasure", event: "Event", rule: "Room rule", monster: "Monster", search: "Search", carry: "Carry", trap: "Trap", secret: "Secret" };
 const WHEN = { door: v => `door ${v} is opened`, revealed: v => `the room of letter ${v} is revealed`,
-  enter: v => `a hero enters the room of letter ${v}`, killed: v => `${[].concat(v).join(", ")} killed` };
+  enter: v => `a hero enters the room of letter ${v}`, killed: v => `${[].concat(v).join(", ")} killed`, flag: v => `flag ${v} is set`, atLeast: v => `(at least ${v})` };
 const STEP = N.STEP;                               // the effects a do list can hold, in words (notes.js)
 function noteCard(q, k) {
   const n = q.notes[k] || {}, bits = [];
@@ -317,6 +318,7 @@ function noteCard(q, k) {
   if (n.trap) bits.push(`Trap: ${n.trap.text || ""}`);
   if (n.requires) bits.push("Nothing found until " + (n.requires.killed || []).map(id => who(q, id)).join(", ") + " killed");
   if (n.noTreasure) bits.push("No treasure search here");
+  if (n.onlyIf) bits.push(`Only if ${n.onlyIf.length} condition${n.onlyIf.length === 1 ? "" : "s"} hold`);
   if (n.do) bits.push("Then: " + n.do.map(d => STEP[d.do] || d.do).join(", "));
   return `<div class="note${open.readOnly ? "" : " editable"}" data-note="${esc(k)}"><span class="lt">${esc(k)}</span><div><b>${esc(KIND[n.kind] || n.kind)}</b>`
     + `<p>${esc(n.text)}</p>${bits.length ? `<ul>${bits.map(b => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}</div></div>`;
@@ -332,7 +334,7 @@ function pieceHtml(q, kind, key) {
     + (e.note ? `<div class="lab">Note ${esc(e.note)}</div>${noteCard(q, e.note)}` : "");
   if ((kind === "door" || kind === "secret") && e) return `<h3>${kind === "secret" ? "Secret door" : "Door"}</h3>`
     + rows([["Between", e.d === "V" ? `${e.x - 1},${e.y} and ${e.x},${e.y}` : `${e.x},${e.y - 1} and ${e.x},${e.y}`], ["Key", e.key]])
-    + (e.false ? `<p>It never opens.</p>` : "") + (e.search === false ? `<p>A search never finds it: only a note reveals it.</p>` : "");
+    + (e.false ? `<p>It never opens.</p>` : "") + (e.lock && open.readOnly ? `<p>Locked${e.lock.item ? `: the ${esc(e.lock.item)} opens it` : ""}.</p>` : "") + (e.search === false ? `<p>A search never finds it: only a note reveals it.</p>` : "");
   if (kind === "blocked" && e) return `<h3>Blocked square</h3>${rows([["Square", sq(e)], ["Id", e.id]])}`;
   if (kind === "trap" && e) return `<h3>${esc(TITLE(e.kind))} trap</h3>${rows([["Square", sq(e)]])}`
     + (e.auto ? `<p>Not sprung by stepping on it: it drops as rubble once every hero has passed.</p>` : "");
@@ -365,7 +367,9 @@ function editHtml(q, kind, key) {
   if (open.readOnly) return "";
   const e = LISTS[kind] ? (q[LISTS[kind]] || [])[+key] : null;
   let out = "";
-  if (kind === "door" && e) out += box("false", e.false, "Never opens (a false door)");
+  if (kind === "door" && e) out += box("false", e.false, "Never opens (a false door)") + box("lock", !!e.lock, "Locked")
+    + (e.lock ? textField("lockItem", "Opened by the key", e.lock.item, "a card or quest item; empty: only a note unlocks it")
+      + box("lockKeep", e.lock.keep, "The hero keeps the key (otherwise it stays in the lock)") : "");
   if (kind === "secret" && e) out += box("search", e.search === false, "A search never finds it: only a note reveals it");
   if (kind === "monster" && e) out += monsterEdit(e);
   if (kind === "furniture" && e) out += `<label class="field"><span>Piece</span>${choose("t", Object.fromEntries(Object.keys(open.catalog.furniture).map(t => [t, TITLE(t)])), e.t)}</label>`

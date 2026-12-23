@@ -55,6 +55,7 @@ function wayHtml(q, w, i, many) {
     + `<label class="field"><span>An ally reaches the stairway alive</span>${select(`win:${i}:allyHome`, [["", "No ally needed"],
       ...[...ally].map(([id, name]) => [id, name]), ...(w.allyHome && !ally.has(w.allyHome) ? [[w.allyHome, w.allyHome]] : [])], w.allyHome)}</label>`
     + check(`win:${i}:escaped`, w.escaped, "Every hero has left by the stairway (with escape on)")
+    + text(`win:${i}:flag`, "A flag is set (a note's step sets it)", w.flag, 0, "e.g. relic_returned")
     + check(`win:${i}:home`, w.home !== false, "And the living heroes are back on the stairway")
     + `</div>`;
 }
@@ -139,6 +140,7 @@ function setWin(q, i, what, id, value) {
     if (c.item) w.carrying = { item: c.item, count: c.count || 1 }; else delete w.carrying;
   } else if (what === "allyHome") set("allyHome", value);
   else if (what === "escaped") set("escaped", !!value);
+  else if (what === "flag") set("flag", String(value).trim());
   else if (what === "home") { if (value) delete w.home; else w.home = false; }
   store(q, "win", ways, {});
 }

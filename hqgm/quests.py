@@ -28,7 +28,7 @@ REQUIRED = ("id", "name", "goal", "stairs", "rock", "doors", "blocked", "furnitu
             "wandering", "notes")
 # event: a scripted moment (Sir Ragnar found); rule: a room rule with no treasure (Quest 6's cell, noTreasure)
 NOTE_KINDS = {"treasure", "search", "monster", "trap", "secret", "event", "carry", "rule"}
-WHEN_KINDS = ("door", "revealed", "enter", "killed")     # hqgm/rules/events.py
+WHEN_KINDS = ("door", "revealed", "enter", "killed", "flag")     # hqgm/rules/events.py (flag: issue #183)
 STATUE = ("asleep", "awake")
 FURNITURE = {"tomb", "chest", "table", "sorcerers_table", "fireplace", "throne", "rack", "bookcase",
              "alchemists_bench", "weapons_rack", "cupboard"}
@@ -248,7 +248,7 @@ def _check_teleport(q: dict[str, Any], square: Any) -> list[str]:
     return out
 
 
-WIN_KEYS = {"killed", "carried", "carrying", "allyHome", "home", "escaped"}
+WIN_KEYS = {"killed", "carried", "carrying", "allyHome", "home", "escaped", "flag"}
 
 
 def _check_win(q: dict[str, Any]) -> list[str]:
@@ -336,6 +336,8 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
             fx.check(f"quest item {name!r}", spec["do"])
         # Without "do" it is only carried (Quest 12's Star of the West) and handed in at the quest's end.
     out += _check_equipment(q)
+    out += _check_locks(q, quest_items)
+    out += _check_flags(q)
     for letter, n in q["notes"].items():          # after every placeMonster is known
         if n.get("when") and "killed" in n["when"]:
             for mid in n["when"]["killed"]:
@@ -384,6 +386,9 @@ def _check_note(q: dict[str, Any], fx: _Effects, letter: str, n: dict[str, Any])
             out.append(f"{where}: when {keys[0]} {when[keys[0]]!r} is not a letter on the map")
         elif keys[0] in ("revealed", "enter") and not reg(*q["letters"][when[keys[0]]]):
             out.append(f"{where}: letter {when[keys[0]]} is in a corridor; {keys[0]} needs a room")
+        elif keys[0] == "flag":
+            out += _flag_condition_problems(where + " when", when)
+    out += _only_if_problems(fx, where, n.get("onlyIf"))
     if n.get("do") is not None:
         fx.check(where, n["do"])
     trap = n.get("trap") or {}
@@ -453,6 +458,25 @@ class _Effects:
                 self._give(w, e)
             elif kind == "mine" and not (isinstance(e.get("gold"), int) and e["gold"] > 0):
                 out.append(f"{w}: mine needs gold, a whole number above 0")
+            elif kind in ("setFlag", "addFlag", "openDoor", "unlockDoor"):
+                self._flag_or_door(w, kind, e)
+
+    def _flag_or_door(self, w: str, kind: str, e: dict[str, Any]) -> None:
+        """The custom quests' effects (issue #183): a flag needs a name and whole numbers; a door to open or unlock
+        must be one of the quest's, and one to unlock must have a lock."""
+        out = self.out
+        if kind in ("setFlag", "addFlag"):
+            num = "value" if kind == "setFlag" else "by"
+            if not (isinstance(e.get("flag"), str) and e["flag"].strip()):
+                out.append(f"{w}: {kind} needs a flag name")
+            if num in e and not isinstance(e[num], int):
+                out.append(f"{w}: {kind} {num} must be a whole number")
+            return
+        doors = {d["key"]: d for d in self.q.get("doors", [])}
+        if e.get("door") not in doors and e.get("door") not in self.secret:
+            out.append(f"{w}: {e.get('door')!r} is not a door of this quest")
+        elif kind == "unlockDoor" and not (doors.get(e["door"]) or {}).get("lock"):
+            out.append(f"{w}: door {e['door']} has no lock to undo")
 
     def _place_monster(self, w: str, m: dict[str, Any]) -> None:
         if not all(k in m for k in ("id", "t", "x", "y")):
@@ -569,3 +593,89 @@ def overlay_svg(q: dict[str, Any], cs: int = 32) -> str:
         parts.append(f'<text x="{t["x"] * cs + 4}" y="{t["y"] * cs + cs - 4}" fill="#d17a1d" font-weight="bold">T</text>')
     parts.append("</svg>")
     return "\n".join(parts)
+
+
+# ---------- Custom quests' rules (issue #183, phase 5b): conditions, flags, locked doors ----------
+
+ONLY_IF_KEYS = {"flag", "atLeast", "notFlag", "carrying", "killed"}     # hqgm.rules.conditions
+
+
+def _flag_condition_problems(where: str, c: dict[str, Any]) -> list[str]:
+    out = []
+    if not (isinstance(c.get("flag"), str) and c["flag"].strip()):
+        out.append(f"{where}: flag needs a name")
+    if "atLeast" in c and not (isinstance(c["atLeast"], int) and c["atLeast"] >= 1):
+        out.append(f"{where}: atLeast must be a whole number of 1 or more")
+    return out
+
+
+def _only_if_problems(fx: Any, where: str, conds: Any) -> list[str]:
+    """A note's ``onlyIf``: a list of conditions, each naming facts hqgm.rules.conditions knows."""
+    if conds is None:
+        return []
+    if not isinstance(conds, list):
+        return [f"{where}: onlyIf must be a list of conditions"]
+    out: list[str] = []
+    for i, c in enumerate(conds):
+        w = f"{where} onlyIf {i + 1}"
+        if not isinstance(c, dict) or not c or set(c) - ONLY_IF_KEYS:
+            out.append(f"{w}: give one or more of {', '.join(sorted(ONLY_IF_KEYS))}")
+            continue
+        if "flag" in c or "atLeast" in c:
+            out += _flag_condition_problems(w, c)
+        if "notFlag" in c and not (isinstance(c["notFlag"], str) and c["notFlag"].strip()):
+            out.append(f"{w}: notFlag needs a flag name")
+        if "carrying" in c and not (cards.find(str(c["carrying"])) or c["carrying"] in fx.quest_items):
+            out.append(f"{w}: carrying {c['carrying']!r} is not a card or a quest item (questItems)")
+        out += [f"{w}: killed {m!r} is not in the monster list" for m in c.get("killed") or [] if not fx.is_monster(m)]
+    return out
+
+
+def _check_locks(q: dict[str, Any], quest_items: dict[str, Any]) -> list[str]:
+    """A door's ``lock`` (hqgm.rules.intents.open_door): its key is a card or a quest item; a lock with no key needs a
+    note that unlocks it, or nobody can ever open the door."""
+    out: list[str] = []
+    unlocks = {e.get("door") for e in _all_effects(q) if e.get("do") in ("unlockDoor", "openDoor")}
+    for d in q.get("doors", []):
+        lock = d.get("lock")
+        if lock is None:
+            continue
+        if not isinstance(lock, dict) or set(lock) - {"item", "keep"}:
+            out.append(f"door {d['key']}: lock must be {{\"item\": key name, \"keep\": true or false}}")
+            continue
+        item = lock.get("item")
+        if item and not (cards.find(item) or item in quest_items):
+            out.append(f"door {d['key']}: its key {item!r} is not a card or a quest item (questItems)")
+        if not item and d["key"] not in unlocks:
+            out.append(f"door {d['key']}: locked with no key, and no note unlocks or opens it")
+        if d.get("false"):
+            out.append(f"door {d['key']}: a false door never opens; a lock on it does nothing")
+    return out
+
+
+def _all_effects(q: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every effect in the quest: notes' do lists, their chest traps', quest items'."""
+    out: list[dict[str, Any]] = []
+    for n in (q.get("notes") or {}).values():
+        out += [e for e in (n.get("do") or []) + ((n.get("trap") or {}).get("do") or []) if isinstance(e, dict)]
+    for spec in (q.get("questItems") or {}).values():
+        if isinstance(spec, dict):
+            out += [e for e in spec.get("do") or [] if isinstance(e, dict)]
+    return out
+
+
+def _check_flags(q: dict[str, Any]) -> list[str]:
+    """A flag read (a when, an onlyIf, a way to win) that no effect ever sets is a puzzle that cannot be solved."""
+    set_by = {e.get("flag") for e in _all_effects(q) if e.get("do") in ("setFlag", "addFlag")}
+    read: set[str] = set()
+    for n in (q.get("notes") or {}).values():
+        if isinstance(n.get("when"), dict) and n["when"].get("flag"):
+            read.add(n["when"]["flag"])
+        for c in n.get("onlyIf") or []:
+            if isinstance(c, dict):
+                read |= {v for k, v in c.items() if k in ("flag", "notFlag") and isinstance(v, str)}
+    win = q.get("win")
+    for c in win if isinstance(win, list) else [win] if isinstance(win, dict) else []:
+        if isinstance(c, dict) and isinstance(c.get("flag"), str):
+            read.add(c["flag"])
+    return [f"flag {f!r} is read but no step ever sets it (setFlag or addFlag)" for f in sorted(read - set_by) if f]
