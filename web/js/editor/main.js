@@ -336,7 +336,8 @@ function pieceHtml(q, kind, key) {
     + rows([["Between", e.d === "V" ? `${e.x - 1},${e.y} and ${e.x},${e.y}` : `${e.x},${e.y - 1} and ${e.x},${e.y}`], ["Key", e.key]])
     + (e.false ? `<p>It never opens.</p>` : "") + (e.lock && open.readOnly ? `<p>Locked${e.lock.item ? `: the ${esc(e.lock.item)} opens it` : ""}.</p>` : "") + (e.search === false ? `<p>A search never finds it: only a note reveals it.</p>` : "");
   if (kind === "blocked" && e) return `<h3>Blocked square</h3>${rows([["Square", sq(e)], ["Id", e.id]])}`;
-  if (kind === "trap" && e) return `<h3>${esc(TITLE(e.kind))} trap</h3>${rows([["Square", sq(e)]])}`
+  if (kind === "trap" && e) return `<h3>${e.kind === "tripwire" ? "Tripwire" : esc(TITLE(e.kind)) + " trap"}</h3>${rows([["Square", sq(e)]])}`
+    + (e.kind === "tripwire" ? `<p>Fires when a hero or an ally steps on it (never a monster); the move stops there.</p>` : "")
     + (e.auto ? `<p>Not sprung by stepping on it: it drops as rubble once every hero has passed.</p>` : "");
   if (kind === "stairs") return `<h3>Stairway</h3>${rows([["Square", sq(q.stairs)]])}<p>Where the heroes start${q.start ? " (this quest: the numbered squares)" : ""} and come back to.</p>`;
   if (kind === "start") return `<h3>Start square ${+key + 1}</h3><p>The ${["first", "second", "third", "fourth"][+key] || "next"} hero in turn order starts here.</p>`;
@@ -363,6 +364,13 @@ function monsterEdit(m) {
     + `<div class="lab">Dread spells (how many of each)</div><div class="spelledit">${c.dreadSpells.map(s =>
       `<label><input type="number" min="0" max="9" data-field="spell:${esc(s)}" value="${(m.spells || {})[s] || 0}"><span>${esc(s)}</span></label>`).join("")}</div>`;
 }
+// A tripwire (phase 5c): its scroll, the two settings Dave asked for, and its steps (the note step list, path w:<i>).
+function tripwireEdit(q, e, key) {
+  return `<label class="field"><span>Text (the scroll when it fires)</span><textarea data-field="text" rows="3">${esc(e.text || "")}</textarea></label>`
+    + box("search", e.search === false, "A search for traps never finds it (otherwise a search finds and cuts it)")
+    + box("repeat", e.repeat, "Fires every time (otherwise once)")
+    + `<div class="lab">What it does</div>${N.stepsHtml(q, `w:${key}`, e.do || [], open.catalog)}`;
+}
 function editHtml(q, kind, key) {
   if (open.readOnly) return "";
   const e = LISTS[kind] ? (q[LISTS[kind]] || [])[+key] : null;
@@ -377,7 +385,8 @@ function editHtml(q, kind, key) {
   if (kind === "letter" || kind === "note") out += N.noteForm(q, key, open.catalog);
   if (kind === "furniture" && e) out += `<label class="field"><span>Its note</span>${choose("note", { "": "None", ...Object.fromEntries(Object.keys(q.letters || {}).map(k => [k, `Letter ${k}`])) }, e.note)}</label>`;
   if (kind === "trap" && e && !e.note) out += `<label class="field"><span>Kind</span>${choose("kind", T.TRAPS, e.kind)}</label>`
-    + (e.kind === "block" ? box("auto", e.auto, "Drops by itself once every hero has passed (not sprung by stepping on it)") : "");
+    + (e.kind === "block" ? box("auto", e.auto, "Drops by itself once every hero has passed (not sprung by stepping on it)") : "")
+    + (e.kind === "tripwire" ? tripwireEdit(q, e, key) : "");
   if (kind === "note") { /* a note without a letter: nothing on the map to delete */ }
   else if (E.deletable(kind)) out += `<button class="btn danger" data-act="del-piece">Delete this piece</button>`;
   else out += `<p class="dim">Drag it on the map to move it.</p>`;

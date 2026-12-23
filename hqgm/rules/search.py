@@ -40,7 +40,7 @@ from .combat import attack_now, hero_weapons
 from .figures import The, free_squares_around, label, the
 from .reveal import find_secret_door, log, visible_corridor
 from .schema import GameState, Hero, Note, Quest
-from .traps import KIND_NAMES, found_by_search
+from .traps import KIND_NAMES, cut_tripwires, found_by_search
 from .turns import end_turn
 
 
@@ -286,11 +286,16 @@ def _search_secrets_or_traps(s: _Search, kind: str) -> None:
         s.result["found"] = found
     else:
         traps_found = found_by_search(state, quest, view)
+        cut = cut_tripwires(state, quest, view)                # a custom quest's tripwires: found and cut
         names = [KIND_NAMES.get(t["kind"], t["kind"]) for t in traps_found]
+        wires = (f"You find {'a tripwire' if len(cut) == 1 else str(len(cut)) + ' tripwires'} and cut "
+                 f"{'it' if len(cut) == 1 else 'them'}." if cut else "")
         text = s.ruling or (f"You find {'a ' + names[0] if len(names) == 1 else str(len(names)) + ' traps'}! "
-                            "Jump it, or the Dwarf (or a hero with a Tool Kit) can disarm it."
-                            if traps_found else "You search carefully but find no traps.")
+                            "Jump it, or the Dwarf (or a hero with a Tool Kit) can disarm it." + (" " + wires if wires else "")
+                            if traps_found else wires or "You search carefully but find no traps.")
         s.result["found"] = traps_found
+        if cut:
+            s.result["tripwiresCut"] = cut
     s.note("Secret doors" if kind == "secret" else "Traps", text)
     log(state, f"{The(s.hid, s.state)} searches for {'secret doors' if kind == 'secret' else 'traps'}: {text}", True)
 

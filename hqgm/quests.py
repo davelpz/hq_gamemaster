@@ -181,8 +181,13 @@ def _trap_problems(t: dict[str, Any], furniture: list[dict[str, Any]]) -> list[s
               and f["x"] <= t["x"] < f["x"] + f["w"] and f["y"] <= t["y"] < f["y"] + f["h"]]
         if not on:
             out.append(f"trap {t}: a chest trap must sit on the furniture carrying note {t['note']}")
-    elif t.get("kind") not in ("pit", "spear", "block"):
-        out.append(f"trap {t}: kind must be pit, spear or block (or give a note for a chest trap)")
+    elif t.get("kind") not in ("pit", "spear", "block", "tripwire"):
+        out.append(f"trap {t}: kind must be pit, spear, block or tripwire (or give a note for a chest trap)")
+    if t.get("kind") != "tripwire" and any(k in t for k in ("text", "do", "search", "repeat")):
+        out.append(f"trap {t}: text, do, search and repeat belong to a tripwire")
+    for k in ("search", "repeat"):
+        if k in t and not isinstance(t[k], bool):
+            out.append(f"trap {t}: {k} must be true or false")
     # Issue #40: "auto" is Quest 12's block that drops by itself once every hero has passed it.
     if "auto" in t and (t.get("kind") != "block" or t["auto"] is not True):
         out.append(f"trap {t}: auto (drops by itself once every hero has passed) is true, on a block only")
@@ -335,6 +340,9 @@ def _check_events(q: dict[str, Any], square: Any) -> list[str]:
         elif "do" in spec:
             fx.check(f"quest item {name!r}", spec["do"])
         # Without "do" it is only carried (Quest 12's Star of the West) and handed in at the quest's end.
+    for t in q.get("traps", []):
+        if t.get("kind") == "tripwire":
+            out += _tripwire_problems(fx, t)
     out += _check_equipment(q)
     out += _check_locks(q, quest_items)
     out += _check_flags(q)
@@ -631,6 +639,21 @@ def _only_if_problems(fx: Any, where: str, conds: Any) -> list[str]:
     return out
 
 
+def _tripwire_problems(fx: Any, t: dict[str, Any]) -> list[str]:
+    """A tripwire (hqgm.rules.traps.trip): it must do something, and not a step that needs a note's room."""
+    w = f"tripwire {t.get('x')},{t.get('y')}"
+    out = []
+    if not t.get("text") and not t.get("do"):
+        out.append(f"{w}: give it a text or a step, or it does nothing")
+    if "text" in t and not isinstance(t["text"], str):
+        out.append(f"{w}: text must be a string")
+    if t.get("do") is not None:
+        fx.check(w, t["do"])
+        out += [f"{w}: {e['do']} needs a note's room; a tripwire has none" for e in t["do"] if isinstance(e, dict)
+                and e.get("do") in ("findEquipment", "mine")]
+    return out
+
+
 def _check_locks(q: dict[str, Any], quest_items: dict[str, Any]) -> list[str]:
     """A door's ``lock`` (hqgm.rules.intents.open_door): its key is a card or a quest item; a lock with no key needs a
     note that unlocks it, or nobody can ever open the door."""
@@ -661,6 +684,8 @@ def _all_effects(q: dict[str, Any]) -> list[dict[str, Any]]:
     for spec in (q.get("questItems") or {}).values():
         if isinstance(spec, dict):
             out += [e for e in spec.get("do") or [] if isinstance(e, dict)]
+    for t in q.get("traps") or []:
+        out += [e for e in t.get("do") or [] if isinstance(e, dict)]
     return out
 
 

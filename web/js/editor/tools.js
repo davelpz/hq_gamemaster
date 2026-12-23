@@ -27,7 +27,7 @@ const TOOLS = [
   { id: "teleport", label: "Teleport", hint: "Click a square for each dice total 2 to 12, in order: a hero going through any door lands there." },
 ];
 const EDGE_TOOLS = new Set(["door", "secret"]);
-const TRAPS = { pit: "Pit", spear: "Spear", block: "Falling block" };
+const TRAPS = { pit: "Pit", spear: "Spear", block: "Falling block", tripwire: "Tripwire" };   // tripwire: phase 5c
 let tool = "select", drag = null, ctx = null, box = null;
 const opts = { furniture: "table", turned: false, monster: "orc", trap: "pit" };   // the tools' choices; kept between quests
 const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);

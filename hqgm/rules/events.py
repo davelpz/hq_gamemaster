@@ -423,12 +423,22 @@ def _when_true(state: GameState, quest: Quest, when: Any) -> tuple[bool, str | N
     return False, None
 
 
+def _tripwire(state: GameState, quest: Quest, t: dict[str, Any], fx: dict[str, Any], rev: int, now: int) -> dict[str, Any]:
+    """A tripwire tripped during the action (hqgm.rules.traps.trip): its text as a scroll, then its steps, for the
+    hero it concerns."""
+    wire = next((w for w in quest.get("traps") or [] if f"{w['x']},{w['y']}" == t["at"]), None) or {}
+    ops = [{"do": "scroll", "title": "A tripwire!", "text": wire["text"]}] if wire.get("text") else []
+    ops += [cast(dict[str, Any], e) for e in wire.get("do") or []]
+    done = apply(state, quest, f"tripwire {t['at']}", ops, t["hero"], fx, rev, now)
+    return {"event": "tripwire", "at": t["at"], "effects": done}
+
+
 def check(state: GameState, quest: Quest, fx: dict[str, Any], rev: int, now: int) -> list[dict[str, Any]]:
     """Play every note whose ``when`` has come true, until none is left (one event can set off another), and
     give back taken equipment to any hero now standing where it was found (Quest 6), and put on (or take
     off) artifacts that changed hands. Called after every action; cheap when nothing is due."""
     equipment.collect(state)
-    played: list[dict[str, Any]] = []
+    played: list[dict[str, Any]] = [_tripwire(state, quest, t, fx, rev, now) for t in state.pop("tripped", None) or []]
     for _ in range(20):                         # a guard; real chains are one or two long
         ready = [(letter, hero) for letter, note in (quest.get("notes") or {}).items()
                  for ok, hero in [due(state, quest, letter, note)] if ok]

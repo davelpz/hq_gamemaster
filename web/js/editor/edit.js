@@ -266,6 +266,11 @@ function setPieceField(q, kind, k, field, value, catalog) {
   } else if (name === "kind") {
     e.kind = value;
     if (value !== "block") delete e.auto;
+    if (value !== "tripwire") for (const f of ["text", "do", "search", "repeat"]) delete e[f];   // a tripwire's own fields
+  } else if (name === "repeat") {
+    if (value && e.kind === "tripwire") e.repeat = true; else delete e.repeat;
+  } else if (name === "text") {
+    if (String(value).trim()) e.text = String(value); else delete e.text;
   } else if (["name", "titled", "statue", "harmedOnlyBy", "t", "note"].includes(name)) {
     const v = typeof value === "string" ? value.trim() : value;
     if (drop(v)) delete e[name]; else e[name] = v;

@@ -28,6 +28,12 @@ What it owns:
     time, and carries on moving (:func:`loose_ceiling`). Nothing falls and nothing blocks; there are no tiles.
   Neither is found by a search for traps: one is not a trap a hero can spring, the other has no tile to put
   down. Neither can be jumped or disarmed, since the heroes never know of them as traps.
+* Tripwires (custom quests, issue #183, kind ``tripwire``, with ``text``, ``do``, ``search``, ``repeat``): a hero or
+  an ally stepping onto the square, never a monster (Dave, 22 Dec 2026), trips it (:func:`trip`). The move stops
+  there and the wire is queued in ``game/state.tripped``; hqgm.rules.events.check plays its text and steps after
+  the action (this module sits below events). It fires once, or every time with ``repeat``. A search for traps
+  finds and cuts it (:func:`cut_tripwires`) unless ``search`` is false. It is never put in the public trap list,
+  so it cannot be jumped or disarmed, and the board never learns where one was until it fires.
 
 The trap list lookups (:func:`hqgm.rules.figures.known_traps`, :func:`hqgm.rules.figures.rubble`) live in the
 figures module, because movement and every figure need them.
@@ -85,6 +91,7 @@ from .schema import Ally, GameState, Hero, Monster, Quest, QuestTrap, Trap
 from .turns import end_turn, finish_action
 
 SQUARE_KINDS = ("pit", "spear", "block")
+TRIPWIRE = "tripwire"
 KIND_NAMES = {"pit": "pit trap", "spear": "spear trap", "block": "falling block trap", "chest": "trapped chest"}
 TOOL_KIT = "Tool Kit"
 
@@ -162,7 +169,8 @@ def found_by_search(state: GameState, quest: Quest, view: set[str]) -> list[Trap
     gone = set(state.get("trapsGone") or [])
     for t in quest.get("traps") or []:
         key = cell_key(t["x"], t["y"])
-        if key not in view or key in gone or key in known_traps(state) or not _searchable(quest, t):
+        if key not in view or key in gone or key in known_traps(state) or not _searchable(quest, t) \
+                or t.get("kind") == TRIPWIRE:
             continue
         if t.get("note"):
             if t["note"] in (state.get("trapsDisarmed") or []):
@@ -173,6 +181,34 @@ def found_by_search(state: GameState, quest: Quest, view: set[str]) -> list[Trap
             _mark(state, key, t["kind"], False)
         out.append(known_traps(state)[key])
     return out
+
+
+def cut_tripwires(state: GameState, quest: Quest, view: set[str]) -> list[str]:
+    """A search for traps finds every tripwire in ``view`` that a search can find (``search`` not false) and cuts
+    it for good. Returns their squares ("x,y")."""
+    out = []
+    for t in quest.get("traps") or []:
+        key = cell_key(t["x"], t["y"])
+        if t.get("kind") == TRIPWIRE and key in view and key not in (state.get("trapsGone") or []) \
+                and t.get("search") is not False:
+            _gone(state, key)
+            out.append(key)
+    return out
+
+
+def trip(state: GameState, quest: Quest, x: int, y: int, hid: str, who: str) -> bool:
+    """Someone on the heroes' side (``who``, for the log; ``hid`` the hero it concerns: the walker, or the ally's
+    escort) has just stepped onto (x, y). True when a tripwire there fires: it is queued for hqgm.rules.events.check
+    and, unless it fires every time, spent. The caller stops the move."""
+    key = cell_key(x, y)
+    t = _quest_trap(quest, key)
+    if not t or t.get("kind") != TRIPWIRE or key in (state.get("trapsGone") or []):
+        return False
+    if not t.get("repeat"):
+        _gone(state, key)
+    state["tripped"] = (state.get("tripped") or []) + [{"at": key, "hero": hid}]
+    log(state, f"{who} trips a hidden wire!", True)
+    return True
 
 
 # ----- springing -----
@@ -277,6 +313,10 @@ def on_step(state: GameState, quest: Quest, hid: str, fx: dict[str, Any] | None 
     h = state["heroes"][hid]
     turn = state.get("turn") or {}
     key = cell_key(h["x"], h["y"])
+    if trip(state, quest, h["x"], h["y"], hid, The(hid, state)):
+        turn["noUndo"] = True
+        turn["moveLeft"] = 0
+        return {"trap": TRIPWIRE, "at": [h["x"], h["y"]], "moveEnded": True}
     qt = _quest_trap(quest, key)
     if qt and qt.get("kind") == "block" and key not in (state.get("trapsGone") or []) \
             and key not in known_traps(state):

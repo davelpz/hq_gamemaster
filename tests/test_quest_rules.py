@@ -1,4 +1,5 @@
-"""Custom quests' own rules (issue #183, phase 5b): flags (hqgm.rules.conditions), notes that wait for conditions
+"""Custom quests' own rules (issue #183, phases 5b and 5c): tripwires (hqgm.rules.traps.trip, played by events),
+flags (hqgm.rules.conditions), notes that wait for conditions
 (``onlyIf``, ``when`` a flag), the setFlag / addFlag / openDoor / unlockDoor effects (hqgm.rules.events), locked doors
 and their keys (hqgm.rules.intents.open_door), a flag as a way to win (hqgm.rules.ending), the checker's findings
 (hqgm.quests) and the browser never seeing the flags (hqgm.server). Built on Quest 1 with small additions."""
@@ -13,8 +14,8 @@ import pytest
 from rigs import FX, search_state
 
 from hqgm import quests
-from hqgm.rules import Illegal, conditions, ending, events
-from hqgm.rules.intents import new_game, open_door
+from hqgm.rules import Illegal, allies, conditions, ending, events
+from hqgm.rules.intents import new_game, open_door, step
 from hqgm.rules.search import resolve_request
 from hqgm.server import browser_view
 from hqgm.store import Doc
@@ -179,3 +180,81 @@ def test_the_browser_never_sees_the_flags():
     s["unlocked"] = [DOOR]
     view = browser_view("game/state", Doc(data=s, version=1))
     assert view is not None and "flags" not in view and view["unlocked"] == [DOOR]
+
+
+# ----- tripwires (phase 5c) -----
+
+def wired(**wire) -> dict:
+    """Quest 1 with a tripwire at 3,15, beside the stairway (the barbarian starts at 1,14)."""
+    q = quest()
+    q["traps"] = q["traps"] + [{"x": 3, "y": 15, "kind": "tripwire", **wire}]
+    return q
+
+
+def walking(q: dict, moves: int = 6) -> dict:
+    s = new_game(q)
+    s["turn"].update(moveRoll=moves, moveLeft=moves)
+    s["heroes"]["barbarian"].update(x=3, y=14)
+    return s
+
+
+def test_a_tripwire_stops_the_move_and_plays_its_steps():
+    q = wired(text="A bell rings in the dark.", do=[{"do": "setFlag", "flag": "alarm"}])
+    s = walking(q)
+    step(s, q, [3, 15])
+    assert s["turn"]["moveLeft"] == 0 and s["turn"]["noUndo"] and s["tripped"] == [{"at": "3,15", "hero": "barbarian"}]
+    played = check(s, q)
+    assert played[0]["event"] == "tripwire" and s["flags"] == {"alarm": 1} and "tripped" not in s
+    assert s["note"]["title"] == "A tripwire!" and s["note"]["text"] == "A bell rings in the dark."
+    assert "3,15" in s["trapsGone"] and "3,15" not in (s.get("traps") or {})       # once, and never on the board
+
+
+def test_a_repeating_tripwire_fires_every_time():
+    q = wired(do=[{"do": "addFlag", "flag": "bells"}], repeat=True)
+    s = walking(q)
+    for _ in range(2):
+        step(s, q, [3, 15])
+        check(s, q)
+        s["heroes"]["barbarian"].update(x=3, y=14)
+        s["turn"].update(moveLeft=6, noUndo=False)
+    assert s["flags"]["bells"] == 2
+
+
+def test_a_search_cuts_a_tripwire_unless_it_cannot_be_found():
+    q = wired(text="Snap.")
+    s = search_state("barbarian", 3, 14, kind="traps")
+    out, _ = resolve_request(s, q, None, None, None, 9, 0, FX)
+    assert out["tripwiresCut"] == ["3,15"] and "tripwire and cut it" in s["note"]["text"]
+    s["turn"].update(moveLeft=6)
+    step(s, q, [3, 15])
+    assert s["turn"]["moveLeft"] == 5 and "tripped" not in s                       # cut: safe to walk on
+    hidden = wired(text="Snap.", search=False)
+    s = search_state("barbarian", 3, 14, kind="traps")
+    out, _ = resolve_request(s, hidden, None, None, None, 9, 0, FX)
+    assert "tripwiresCut" not in out and s["note"]["text"] == "You search carefully but find no traps."
+
+
+def test_an_ally_trips_a_wire_but_a_monster_never_does():
+    q = wired(do=[{"do": "setFlag", "flag": "alarm"}])
+    s = walking(q)
+    allies.add_ally(s, {"id": "ragnar", "name": "Sir Ragnar", "x": 3, "y": 14, "body": 2}, "barbarian")
+    s["heroes"]["barbarian"].update(x=1, y=14)
+    s["turn"].update(allyRoll=3, allyLeft=3)
+    allies.step(s, q, "ragnar", [3, 15], "barbarian")
+    assert s["turn"]["allyLeft"] == 0
+    check(s, q)
+    assert s["flags"] == {"alarm": 1}
+    calm = walking(q)
+    calm["monsters"]["or9"] = {"id": "or9", "t": "orc", "x": 3, "y": 15, "body": 1}
+    assert check(calm, q) == [] and "flags" not in calm                              # standing there is not tripping
+
+
+def test_the_checker_reads_tripwires():
+    assert quests.validate(wired(text="A bell.", do=[{"do": "scroll", "title": "Bell", "text": "Ding."}])) == []
+    problems = "\n".join(quests.validate(wired(search="no", do=[{"do": "mine", "gold": 5}])))
+    assert "search must be true or false" in problems and "mine needs a note's room" in problems
+    problems = "\n".join(quests.validate(wired()))
+    assert "give it a text or a step" in problems
+    q = quest()
+    q["traps"] = q["traps"] + [{"x": 3, "y": 15, "kind": "pit", "text": "?"}]
+    assert any("belong to a tripwire" in p for p in quests.validate(q))
