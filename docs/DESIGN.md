@@ -539,8 +539,8 @@ the phones, and any other computer at home, get a 403. No other page imports its
 The phases, one PR each: 1 the viewer (done: the list, a quest drawn whole with every piece, a click on a piece says
 what it is, the parchment, rules, notes and the checker's findings beside it), 2 custom quests and saving (done: New
 quest, Copy, Rename, Delete), 3 the map
-tools (3a done: Select, Rock, Door, Secret door, Blocked, Stairway; 3b: furniture, monsters, traps, letters, start,
-Escape and teleport squares), 4 text and quest rules, 5 notes and events, 6 playing a custom quest.
+tools (3a done: Select, Rock, Door, Secret door, Blocked, Stairway; 3b done: Furniture, Monster, Trap, Letter, Start,
+Escape, Teleport), 4 text and quest rules, 5 notes and events, 6 playing a custom quest.
 
 The map tools (phase 3a): a tool bar over a custom quest's map. Rock paints by dragging (a drag that starts on rock
 clears it); a door or secret door goes on the wall edge nearest the pointer and only on a wall of the printed board
@@ -551,7 +551,16 @@ it". Every change, and every whole drag, is one step of the history (`edit.js`: 
 Undo Ctrl+Z, Redo Ctrl+Y). Nothing is saved until Save (Ctrl+S): "Saved" means the quest on screen is the one on disk,
 also after undoing back to it. Leaving a quest with unsaved changes asks first (Save and go, Go without saving, Stay;
 closing the tab gets the browser's own question). The changes refuse only what a quest file cannot hold; anything
-the checker would complain about (a monster on rock, a door with rock on both sides) is allowed and listed. Phase 5 also brings new game rules (Dave, 22 Dec 2026; issue #183): conditions and flags
+the checker would complain about (a monster on rock, a door with rock on both sides) is allowed and listed.
+
+Phase 3b's tools put a piece and select it, so the panel shows what it can change; a click on a piece of the same kind
+selects it instead of stacking a second. What they offer comes with the quest from the server (`hqgm.editor.catalog`):
+each furniture type with the size the Quest Book gives it most often (`FURNITURE_SIZE`; Turn swaps width and height),
+each monster type with its stat card and id prefix (`roster.monster_abbr`: "or1", "dw2"), the Dread spells and the
+spell schools. A monster's panel sets its type (the new type's stats), its numbers, a name of its own (and whether the
+name is a title), statue, "harmed only by", immunities and how many of each Dread spell; an emptied field is taken out
+of the file. A letter is the next free one, its note left to phase 5 (the checker lists "letter X has no note"). Start
+squares are at most four; teleport squares are put in order of the dice totals 2 to 12 and can be deleted one by one. Phase 5 also brings new game rules (Dave, 22 Dec 2026; issue #183): conditions and flags
 on notes (when, if, do), locked doors and keys, places to put quest items, and tripwires.
 
 ## 4. Data model

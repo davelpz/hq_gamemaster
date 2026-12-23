@@ -194,3 +194,69 @@ def test_leaving_with_unsaved_changes_asks_first(page, live_server):
     expect(page.locator('.book[data-book="custom"] .qrow')).to_have_count(1)
     assert saved(page, live_server)["blocked"] == []
     assert not errors, errors
+
+
+def test_furniture_monsters_traps_letters_and_marks(page, live_server):
+    expect = sync_api.expect
+    errors = new_custom_quest(page, live_server)
+    # A bookcase turned upright in room C, then turned back from the panel.
+    page.locator('[data-tool="furniture"]').click()
+    page.locator('select[data-opt="furniture"]').select_option("bookcase")
+    page.locator("[data-opt-turn]").click()
+    expect(page.locator(".toolopts")).to_contain_text("1 × 3")
+    click_map(page, 1 * C + 20, 5 * C + 20)
+    expect(page.locator(".side h3")).to_have_text("Bookcase")
+    page.locator('[data-act="turn-piece"]').click()
+    # Two orcs (or1, or2); the second becomes a named Dread Warrior with spells and a Fire immunity.
+    page.locator('[data-tool="monster"]').click()
+    click_map(page, 6 * C + 20, 5 * C + 20)
+    click_map(page, 7 * C + 20, 6 * C + 20)
+    expect(page.locator(".qmap .mon")).to_have_count(2)
+    page.locator('.editbox select[data-field="t"]').select_option("dread_warrior")
+    expect(page.locator('.editbox [data-field="attack"]')).to_have_value("4")
+    page.locator('.editbox [data-field="name"]').fill("Grak")
+    page.locator('.editbox [data-field="name"]').press("Enter")
+    expect(page.locator(".qmap .mon.named")).to_have_count(1)
+    page.locator('.editbox [data-field="spell:Fear"]').fill("2")
+    page.locator('.editbox [data-field="spell:Fear"]').press("Enter")
+    page.locator('.editbox [data-field="immune:Fire"]').check()
+    page.locator('.editbox [data-field="body"]').fill("5")
+    page.locator('.editbox [data-field="body"]').press("Enter")
+    # A spear trap, a letter, two start squares, the Escape square, teleport squares 2 and 3.
+    page.locator('[data-tool="trap"]').click()
+    page.locator('select[data-opt="trap"]').select_option("spear")
+    click_map(page, 12 * C + 20, 9 * C + 20)
+    page.locator('[data-tool="letter"]').click()
+    click_map(page, 2 * C + 20, 2 * C + 20)
+    page.locator('[data-tool="start"]').click()
+    click_map(page, 14 * C + 20, 9 * C + 20)
+    click_map(page, 15 * C + 20, 9 * C + 20)
+    page.locator('[data-tool="escape"]').click()
+    click_map(page, 22 * C + 20, 2 * C + 20)
+    page.locator('[data-tool="teleport"]').click()
+    click_map(page, 22 * C + 20, 6 * C + 20)
+    click_map(page, 23 * C + 20, 6 * C + 20)
+    expect(page.locator(".qmap .teleport")).to_have_count(2)
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    q = saved(page, live_server)
+    assert q["furniture"] == [{"id": "f0", "t": "bookcase", "x": 1, "y": 5, "w": 3, "h": 1}]
+    assert q["monsters"][0] == {"id": "or1", "t": "orc", "x": 6, "y": 5,
+                                "move": 8, "attack": 3, "defend": 2, "body": 1, "mind": 2}
+    assert q["monsters"][1] == {"id": "or2", "t": "dread_warrior", "x": 7, "y": 6, "move": 7, "attack": 4, "defend": 4, "body": 5,
+                                "mind": 3, "name": "Grak", "spells": {"Fear": 2}, "immune": ["Fire"]}
+    assert q["traps"] == [{"x": 12, "y": 9, "kind": "spear"}] and q["letters"] == {"A": [2, 2]}
+    assert q["start"] == [[14, 9], [15, 9]] and q["escapeTo"] == [22, 2] and q["teleport"] == {"2": [22, 6], "3": [23, 6]}
+    page.keyboard.press("Escape")                          # the whole quest beside the map: the checker's list
+    expect(page.locator(".side .card.bad")).to_contain_text("letter A has no note")
+    # Every new piece moves with Select and goes with Delete, a teleport square too.
+    page.locator('[data-tool="select"]').click()
+    drag_map(page, (12 * C + 20, 9 * C + 20), (12 * C + 20, 10 * C + 20))
+    page.locator('.qmap [data-pick="teleport:3"]').click()
+    page.keyboard.press("Delete")
+    expect(page.locator(".qmap .teleport")).to_have_count(1)
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    q = saved(page, live_server)
+    assert q["traps"] == [{"x": 12, "y": 10, "kind": "spear"}] and q["teleport"] == {"2": [22, 6]}
+    assert not errors, errors

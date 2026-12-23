@@ -71,7 +71,7 @@ async function showQuest(book, n) {
     });
   } else {
     E.startEditing(q);
-    T.attach($("mapbox"), { select, redraw, say: text => customBar(false, text), changed: () => customBar() });
+    T.attach($("mapbox"), { select, redraw, say: text => customBar(false, text), changed: () => customBar(), catalog: open.catalog });
     customBar();
   }
   select(null);
@@ -151,17 +151,18 @@ function deleteSelected() {
   redraw();
   customBar();
 }
-// A field of the selected piece changed in the panel (a checkbox): data-field names it.
+// A field of the selected piece changed in the panel: data-field names it (edit.js setPieceField).
 function setField(input) {
   const [kind, key] = ($("side").dataset.pick || "").split(":");
-  const list = LISTS[kind];
-  if (!list) return;
-  E.change(q => {
-    const e = (q[list] || [])[+key];
-    if (!e) return;
-    if (input.dataset.field === "false") { if (input.checked) e.false = true; else delete e.false; }
-    if (input.dataset.field === "search") { if (input.checked) e.search = false; else delete e.search; }
-  });
+  if (!LISTS[kind]) return;
+  E.change(q => E.setPieceField(q, kind, key, input.dataset.field, input.type === "checkbox" ? input.checked : input.value, open.catalog));
+  redraw();
+  customBar();
+}
+function turnSelected() {
+  const [kind, key] = ($("side").dataset.pick || "").split(":");
+  if (kind !== "furniture") return;
+  E.change(q => E.turnFurniture(q, +key));
   redraw();
   customBar();
 }
@@ -197,7 +198,7 @@ async function leave(how) {
 const ACTS = {
   unselect: () => select(null), new: () => make("/api/editor/new"), copy: copyOpen, rename, delete: () => customBar(true),
   "delete-no": () => customBar(false), "delete-yes": () => remove().catch(e => customBar(false, `Not deleted: ${e.message}`)),
-  undo: () => undoRedo(true), redo: () => undoRedo(false), save, "del-piece": deleteSelected,
+  undo: () => undoRedo(true), redo: () => undoRedo(false), save, "del-piece": deleteSelected, "turn-piece": turnSelected,
   "leave-save": () => leave("save"), "leave-drop": () => leave("drop"), "leave-stay": () => leave("stay"),
 };
 function legend(q) {
@@ -313,15 +314,36 @@ function pieceHtml(q, kind, key) {
   if (kind === "teleport") return `<h3>Teleport square ${esc(key)}</h3><p>A hero going through a door rolls 2 red dice; on ${esc(key)} they land here.</p>`;
   return `<p class="dim">Nothing to say about it.</p>`;
 }
-// What a custom quest's selected piece can change in the panel (phase 3a: a door's and a secret door's settings),
-// and the button that deletes it. Nothing for a Quest Book quest.
+// What a custom quest's selected piece can change in the panel, and the button that deletes it. Nothing for a Quest
+// Book quest. Each input names its field (data-field), set by edit.js setPieceField when it changes.
+const box = (field, on, text) => `<label class="check"><input type="checkbox" data-field="${esc(field)}"${on ? " checked" : ""}> ${text}</label>`;
+const choose = (field, list, on) => `<select data-field="${field}">${Object.entries(list).map(([v, label]) =>
+  `<option value="${esc(v)}"${v === (on ?? "") ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
+const textField = (field, label, value, hint = "") => `<label class="field"><span>${label}</span><input data-field="${field}" value="${esc(value ?? "")}" placeholder="${esc(hint)}"></label>`;
+function monsterEdit(m) {
+  const c = open.catalog;
+  return `<label class="field"><span>Type</span>${choose("t", Object.fromEntries(Object.entries(c.monsters).map(([t, x]) => [t, x.name])), m.t)}</label>`
+    + `<div class="statedit">${["move", "attack", "defend", "body", "mind"].map(s => `<label><span>${TITLE(s)}</span><input type="number" min="0" max="99" data-field="${s}" value="${esc(m[s])}"></label>`).join("")}</div>`
+    + textField("name", "Name of its own", m.name, "none: a plain monster")
+    + (m.name ? box("titled", m.titled, "The name is a title (\"the Witch Lord\", not \"Balur\")") : "")
+    + `<label class="field"><span>Statue</span>${choose("statue", { "": "Not a statue", asleep: "Asleep until a note wakes it", awake: "Awake: unharmed until it moves" }, m.statue)}</label>`
+    + textField("harmedOnlyBy", "Harmed only by", m.harmedOnlyBy, "an artifact, e.g. Spirit Blade")
+    + `<div class="lab">Immune to</div><div class="checks">${[...c.schools, "spells", "weapons"].map(s =>
+      box(`immune:${s}`, (m.immune || []).includes(s), s === "spells" ? "All spells" : s === "weapons" ? "All weapons" : `${s} magic`)).join("")}</div>`
+    + `<div class="lab">Dread spells (how many of each)</div><div class="spelledit">${c.dreadSpells.map(s =>
+      `<label><input type="number" min="0" max="9" data-field="spell:${esc(s)}" value="${(m.spells || {})[s] || 0}"><span>${esc(s)}</span></label>`).join("")}</div>`;
+}
 function editHtml(q, kind, key) {
   if (open.readOnly) return "";
-  const e = LISTS[kind] ? (q[LISTS[kind]] || [])[+key] : null, box = (field, on, text) =>
-    `<label class="check"><input type="checkbox" data-field="${field}"${on ? " checked" : ""}> ${text}</label>`;
+  const e = LISTS[kind] ? (q[LISTS[kind]] || [])[+key] : null;
   let out = "";
   if (kind === "door" && e) out += box("false", e.false, "Never opens (a false door)");
   if (kind === "secret" && e) out += box("search", e.search === false, "A search never finds it: only a note reveals it");
+  if (kind === "monster" && e) out += monsterEdit(e);
+  if (kind === "furniture" && e) out += `<label class="field"><span>Piece</span>${choose("t", Object.fromEntries(Object.keys(open.catalog.furniture).map(t => [t, TITLE(t)])), e.t)}</label>`
+    + `<button class="btn" data-act="turn-piece">Turn it</button>`;
+  if (kind === "trap" && e && !e.note) out += `<label class="field"><span>Kind</span>${choose("kind", T.TRAPS, e.kind)}</label>`
+    + (e.kind === "block" ? box("auto", e.auto, "Drops by itself once every hero has passed (not sprung by stepping on it)") : "");
   if (E.deletable(kind)) out += `<button class="btn danger" data-act="del-piece">Delete this piece</button>`;
   else out += `<p class="dim">Drag it on the map to move it.</p>`;
   return `<div class="editbox">${out}</div>`;
@@ -337,7 +359,7 @@ function monsterHtml(q, m) {
   if (m.statue) extra.push(["Statue", m.statue === "asleep" ? "asleep until woken" : "awake: unharmed until it moves"]);
   return `<div class="who"><img class="big" src="portraits/${portraitId(own)}.webp" alt=""><div><h3>${esc(m.name || TITLE(m.t))}</h3>`
     + `<div class="dim">${esc(TITLE(m.t))} · id ${esc(m.id)} · square ${sq(m)}</div></div></div>`
-    + `<div class="stats">${["move", "attack", "defend", "body", "mind"].map(s => `<div><span>${TITLE(s)}</span><b>${esc(m[s])}</b></div>`).join("")}</div>`
+    + (open.readOnly ? `<div class="stats">${["move", "attack", "defend", "body", "mind"].map(s => `<div><span>${TITLE(s)}</span><b>${esc(m[s])}</b></div>`).join("")}</div>` : "")   // a custom quest's are in the form below
     + (extra.length ? rows(extra) : "");
 }
 
@@ -361,8 +383,13 @@ document.addEventListener("click", e => {
   const act = e.target.closest("[data-act]"), tool = e.target.closest("[data-tool]");
   if (act && !act.disabled && ACTS[act.dataset.act]) ACTS[act.dataset.act]();
   if (tool) T.setTool(tool.dataset.tool);
+  if (e.target.closest("[data-opt-turn]")) T.option(e.target.closest("[data-opt-turn]"));
 });
-document.addEventListener("change", e => { if (e.target.dataset && e.target.dataset.field && open && !open.readOnly) setField(e.target); });
+document.addEventListener("change", e => {
+  const d = e.target.dataset || {};
+  if (d.field && open && !open.readOnly) setField(e.target);
+  if (d.opt) T.option(e.target);
+});
 const editing = () => open && !open.readOnly;
 document.addEventListener("keydown", e => {
   const typing = e.target.matches && e.target.matches("input, textarea, select"), ctrl = e.ctrlKey || e.metaKey;

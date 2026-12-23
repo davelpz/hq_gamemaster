@@ -60,13 +60,26 @@ h2, h3 { margin: 0; font-family: var(--f-display); color: var(--ink-hi); }
   font: 700 14px var(--f-body); cursor: pointer; }
 .tool.on { border-color: var(--brass); background: #3a2c14; color: var(--gold); }
 .hint { color: var(--dim); font-size: 14px; }
-.mapbox[data-tool] { touch-action: none; user-select: none; }
-.mapbox[data-tool]:not([data-tool="select"]) .qmap, .mapbox[data-tool]:not([data-tool="select"]) .qmap [data-pick] { cursor: crosshair; }
+.mapbox[data-mode] { touch-action: none; user-select: none; }
+.mapbox[data-mode]:not([data-mode="select"]) .qmap, .mapbox[data-mode]:not([data-mode="select"]) .qmap [data-pick] { cursor: crosshair; }
 .qmap .hover { fill: rgba(255, 217, 138, .18); stroke: var(--gold); stroke-width: 2; pointer-events: none; }
 .qmap .hover.no { fill: rgba(255, 120, 120, .15); stroke: var(--bad); stroke-dasharray: 4 3; }
 .editbox { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
 .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--brass); }
+.toolrow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 38px; }
+.toolopts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.toolopts select, .editbox select, .editbox input:not([type=checkbox]) { min-height: 34px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--line-2); background: var(--panel); color: var(--ink-hi); font: 500 15px var(--f-body); }
+.field { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.field span { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.statedit { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%; }
+.statedit label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--dim); }
+.statedit input { width: 100%; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.spelledit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; width: 100%; }
+.spelledit label { display: flex; align-items: center; gap: 8px; }
+.spelledit input { width: 56px; }
 .qview { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px; align-items: flex-start; }
 .mapcol { flex: 1 1 780px; max-width: 1040px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .mapbox { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #0d0a10; }

@@ -190,3 +190,15 @@ def test_another_sites_page_cannot_change_custom_quests(tmp_path, method, path):
     r = c.request(method.upper(), path, json={"quest": editor.blank(1)}, headers={"Origin": "https://evil.example"})
     assert r.status_code == 403
     assert [p.name for p in editor.CUSTOM_DIR.iterdir()] == ["quest1.json"]
+
+
+def test_the_catalog_offers_every_furniture_type_and_monster_type_with_its_stats():
+    """What the map tools offer (phase 3b) comes from the checker's furniture list and data/monsters.json."""
+    from hqgm import quests, roster
+    cat = editor.catalog()
+    assert set(cat["furniture"]) == quests.FURNITURE and cat["furniture"]["table"] == [3, 2]
+    assert set(cat["monsters"]) == set(roster.monster_types())
+    assert cat["monsters"]["orc"] == {"name": "Orc", "abbr": "or", **roster.monster_stats("orc")}
+    assert cat["monsters"]["dread_warrior"]["abbr"] == "dw"
+    assert "Ball of Flame" in cat["dreadSpells"] and "Fire" in cat["schools"]
+    assert editor.read_quest(sets.BASE, 1)["catalog"] == cat
