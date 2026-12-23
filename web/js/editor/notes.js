@@ -38,20 +38,23 @@ function allMonsters(q) {
 // The furniture carrying a note's letter (its chest), or null.
 const furnitureOf = (q, letter) => (q.furniture || []).find(f => f.note === letter) || null;
 
-// The do list at a list path ("n:A", "t:A", "i:Iron%20Key"); with ``make``, created when missing.
+// The do list at a list path ("n:A", "t:A", "i:Iron%20Key", "w:3": the tripwire that is trap 3); with ``make``,
+// created when missing.
 function stepsAt(q, path, make = false) {
   const [where, rawKey] = [path.slice(0, 1), path.slice(2)], key = where === "i" ? decodeURIComponent(rawKey) : rawKey;
   let owner = null;
   if (where === "n") owner = notes(q)[key];
   else if (where === "t") owner = notes(q)[key] && (make ? (notes(q)[key].trap = notes(q)[key].trap || {}) : notes(q)[key].trap);
   else if (where === "i") owner = (q.questItems || {})[key];
+  else if (where === "w") owner = (q.traps || [])[+key];
   if (!owner) return null;
   if (!owner.do && make) owner.do = [];
   return owner.do || null;
 }
 function dropEmptySteps(q, path) {
   const [where, rawKey] = [path.slice(0, 1), path.slice(2)], key = where === "i" ? decodeURIComponent(rawKey) : rawKey;
-  const owner = where === "n" ? notes(q)[key] : where === "t" ? (notes(q)[key] || {}).trap : (q.questItems || {})[key];
+  const owner = where === "n" ? notes(q)[key] : where === "t" ? (notes(q)[key] || {}).trap : where === "w" ? (q.traps || [])[+key]
+    : (q.questItems || {})[key];
   if (owner && Array.isArray(owner.do) && !owner.do.length) delete owner.do;
 }
 
@@ -313,7 +316,7 @@ function setCondition(n, name, value, id) {
 function noteAction(q, a, value = "") {
   const [what, path, i] = a.split("|");
   if (what === "step-add") {
-    const steps = stepsAt(q, path, true), letter = path.startsWith("i:") ? null : path.slice(2);
+    const steps = stepsAt(q, path, true), letter = path.startsWith("i:") || path.startsWith("w:") ? null : path.slice(2);
     if (steps && STEP[value]) steps.push(blankStep(q, value, letter));
   } else if (what === "step-up" || what === "step-down" || what === "step-del") {
     const steps = stepsAt(q, path), k = +i;

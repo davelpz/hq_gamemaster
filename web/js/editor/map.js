@@ -57,7 +57,8 @@ function furniture(f, i) {
     + `<text x="${cx}" y="${cy + size * .38}" font-size="${size.toFixed(1)}"${up}>${label}</text></g>`;
 }
 
-const TRAP_MARK = { pit: "M-9 -9h18v18h-18z", spear: "M0 -11l5 9h-3v12h-4v-12h-3z", block: "M-10 -10h20v20h-20zM-10 -10l20 20M10 -10l-20 20" };
+const TRAP_MARK = { pit: "M-9 -9h18v18h-18z", spear: "M0 -11l5 9h-3v12h-4v-12h-3z", block: "M-10 -10h20v20h-20zM-10 -10l20 20M10 -10l-20 20",
+  tripwire: "M-11 0h22M-11 -5v10M11 -5v10" };   // a wire between two pegs
 function trap(t, i) {
   if (t.note) return "";                           // a chest trap: it belongs to the furniture with that note
   const cx = t.x * C + C / 2, cy = t.y * C + C / 2;

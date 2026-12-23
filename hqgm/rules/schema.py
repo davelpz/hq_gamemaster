@@ -196,6 +196,8 @@ class GameState(TypedDict, total=False):
     flags: dict[str, int]     # a custom quest's own memory (hqgm.rules.conditions); server only, as its names may
                               # give a puzzle away: hqgm.server.browser_view strips it
     unlocked: list[str]       # keys of locked doors now unlocked (a key used, or a note's unlockDoor)
+    tripped: list[dict[str, str]]   # tripwires tripped during this action ({"at", "hero"}), played and emptied by
+                                    # hqgm.rules.events.check before the state is saved
     reveal: dict[str, Any] | None    # the card being shown
     note: dict[str, Any] | None      # the parchment scroll being shown
     speech: dict[str, Any] | None    # Zargon's last spoken line {id, text, ts}; boards with voice on say it once
@@ -314,6 +316,10 @@ class QuestTrap(TypedDict, total=False):
     kind: str
     note: str
     auto: bool                # a falling block that drops by itself once every hero has passed it (Quest 12)
+    text: str                 # a tripwire (kind "tripwire", custom quests): the scroll when it fires
+    do: list[QuestEffect]     #   its steps
+    search: bool              #   False: a search for traps never finds it
+    repeat: bool              #   True: it fires every time, not once
 
 
 class NoteTrap(TypedDict, total=False):

@@ -231,6 +231,6 @@ def test_quest_traps_are_checked_by_the_validator():
     assert validate(Q2) == [] and validate(Q4) == []
     q = copy.deepcopy(Q1)
     q["traps"] = [{"x": 3, "y": 15, "kind": "trapdoor"}]
-    assert any("kind must be pit, spear or block" in p for p in validate(q))
+    assert any("kind must be pit, spear, block or tripwire" in p for p in validate(q))
     q["traps"] = [{"x": 3, "y": 15, "kind": "needle", "note": "A"}]
     assert any("chest trap must sit on" in p for p in validate(q))

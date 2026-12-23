@@ -35,7 +35,7 @@ from . import Illegal
 from .figures import The, ally_at, check_step, free_neighbours, hero_at, known_traps, on_stairs, the
 from .reveal import log
 from .schema import Ally, GameState, Quest
-from .traps import Victim, spring_square, square_trap
+from .traps import Victim, spring_square, square_trap, trip
 
 
 def allies(state: GameState) -> dict[str, Ally]:
@@ -127,6 +127,9 @@ def step(state: GameState, quest: Quest, aid: str, to: list[int] | tuple[int, in
         log(state, f"{a['name']} reaches the stairway!", True)
     if last:
         turn["allyLeft"] = 0
+    if trip(state, quest, x, y, hid, a["name"]):          # a custom quest's tripwire: his move stops here
+        turn["allyLeft"] = 0
+        return {"trap": "tripwire", "at": [x, y], "ally": a["id"]}
     return _spring(state, quest, a, hid, fx)
 
 

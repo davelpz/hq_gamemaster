@@ -1,7 +1,7 @@
 """The quest editor page in a browser (issue #183, web/editor.html): the quest list and each Quest Book quest shown
 whole, read-only, (phase 2) custom quests made, copied, renamed and deleted, (phase 3) the map tools with undo,
 redo and saving, (phase 4) the form for the quest's text and rules, and (phase 5a) the notes and their steps (5b: flags,
-conditions, locked doors). Its
+conditions, locked doors; 5c: tripwires). Its
 server side is tests/test_editor.py; tests/conftest.py gives each test an empty custom-quest folder."""
 
 import re
@@ -444,4 +444,32 @@ def test_a_locked_door_a_flag_and_a_condition(page, live_server):
                                "onlyIf": [{"carrying": "Iron Key"}], "do": [{"do": "setFlag", "flag": "seal", "value": 1}]}
     assert q["win"] == {"flag": "seal"}
     expect(page.locator(".side .ok")).to_have_text("All checks pass")
+    assert not errors, errors
+
+
+def test_a_tripwire_with_its_text_settings_and_steps(page, live_server):
+    expect = sync_api.expect
+    errors = new_custom_quest(page, live_server)
+    page.locator('[data-tool="trap"]').click()
+    page.locator('select[data-opt="trap"]').select_option("tripwire")
+    click_map(page, 12 * C + 20, 9 * C + 20)
+    expect(page.locator(".side h3")).to_have_text("Tripwire")
+    box = page.locator('.editbox [data-field="text"]')
+    box.fill("A bell rings somewhere.")
+    box.press("Tab")
+    page.locator('.editbox [data-field="search"]').check()
+    page.locator('.editbox [data-field="repeat"]').check()
+    page.locator('[data-addstep="w:0"]').select_option("setFlag")
+    page.locator('[data-nact="step-add|w:0"]').click()
+    nfill(page, "step|w:0|0|flag", "alarm")
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    assert saved(page, live_server)["traps"] == [{"x": 12, "y": 9, "kind": "tripwire", "text": "A bell rings somewhere.",
+                                                 "search": False, "repeat": True,
+                                                 "do": [{"do": "setFlag", "flag": "alarm", "value": 1}]}]
+    # Back to a pit: the tripwire's own fields go.
+    page.locator('.editbox [data-field="kind"]').select_option("pit")
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    assert saved(page, live_server)["traps"] == [{"x": 12, "y": 9, "kind": "pit"}]
     assert not errors, errors
