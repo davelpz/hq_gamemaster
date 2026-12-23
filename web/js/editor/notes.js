@@ -2,8 +2,9 @@
 // the step lists (a note's "do", its chest trap's "do", a quest item's "when used"), and the changes they make.
 //
 // What it owns: the note form (kind, text, the kind's own fields, the chest trap, when it happens by itself, what it
-// does) and turning each input or button into a change of the quest file (setNoteField, noteAction). It covers what the
-// 14 Quest Book quests use: the note kinds and fields of DESIGN.md 4.2, ``when`` (hqgm/rules/events.py WHEN: a door
+// does, and (phase 5b) only if: the conditions it waits for) and turning each input or button into a change of the quest
+// file (setNoteField, noteAction). It covers what the 14 Quest Book quests use, and custom quests' own rules (flags, a
+// note waiting for conditions, opening and unlocking doors; hqgm/rules/conditions.py): the note kinds and fields of DESIGN.md 4.2, ``when`` (hqgm/rules/events.py WHEN: a door
 // opens, a letter's room is revealed, a hero enters it, monsters are killed) and the effects of events.py's EFFECTS,
 // each with the fields its handler reads. A field nobody touched is left exactly as it was (a copied quest keeps its
 // file, extra fields included). What it does not own: the history (main.js wraps every change in one), the rules the
@@ -20,7 +21,8 @@ const KINDS = { treasure: "Treasure (a treasure search finds it)", search: "Sear
 // The steps a do list can hold (hqgm/rules/events.py EFFECTS), in words. main.js shows them on the note cards too.
 const STEP = { revealAll: "reveal the whole map", scroll: "show a scroll", addAlly: "add an ally", placeMonster: "place a monster",
   wake: "wake a statue", attack: "a monster attacks", revealSecretDoor: "reveal a secret door", moveFurniture: "move furniture",
-  give: "give an item", stone: "turn to stone", findEquipment: "find the stolen equipment", mine: "gold to mine" };
+  give: "give an item", stone: "turn to stone", findEquipment: "find the stolen equipment", mine: "gold to mine",
+  setFlag: "set a flag", addFlag: "add to a flag", openDoor: "open a door", unlockDoor: "unlock a door" };
 const CHEST_TRAPS = { poison_needle: "Poison needle", poison_gas: "Poison gas", chest: "Other" };
 
 // ---------- Where things are ----------
@@ -98,17 +100,39 @@ function trapFields(q, letter, n) {
 }
 
 function whenFields(q, letter, n) {
-  const w = n.when || null, mode = w ? ["door", "revealed", "enter", "killed"].find(k => k in w) || "" : "";
+  const w = n.when || null, mode = w ? ["door", "revealed", "enter", "killed", "flag"].find(k => k in w) || "" : "";
   const letters = Object.keys(q.letters || {}).map(k => [k, `Letter ${k}`]);
   const doors = [...(q.doors || []), ...(q.secretDoors || [])].map(d => [d.key, doorLabel(d)]);
   let detail = "";
   if (mode === "door") detail = select(nf(letter, "when.door"), "Which door", [["", "Pick one"], ...doors], w.door);
   if (mode === "revealed" || mode === "enter") detail = select(nf(letter, `when.${mode}`), "Which letter's room", [["", "Pick one"], ...letters], w[mode]);
   if (mode === "killed") detail = monsterChecks(q, nf(letter, "when.killed"), w.killed || []);
+  if (mode === "flag") detail = `<div class="pair">${text(nf(letter, "when.flag"), "Flag", w.flag, 0, "e.g. lever")}${num(nf(letter, "when.atLeast"), "Reaches", w.atLeast || 1, 1)}</div>`;
   return `<div class="card"><div class="lab">When it happens by itself</div>`
     + select(nf(letter, "when"), "", [["", "Not by itself: a search finds it, or Zargon plays it"], ["door", "When a door is opened"],
-      ["revealed", "When a letter's room is revealed"], ["enter", "When a hero enters a letter's room"], ["killed", "When these monsters are all dead"]], mode)
+      ["revealed", "When a letter's room is revealed"], ["enter", "When a hero enters a letter's room"], ["killed", "When these monsters are all dead"],
+      ["flag", "When a flag reaches a number"]], mode)
     + detail + `</div>`;
+}
+
+// ``onlyIf`` (phase 5b): conditions that must all hold too, each one kind of fact (hqgm/rules/conditions.py).
+const COND = { flag: "A flag is at least", notFlag: "A flag is not set", carrying: "A hero carries", killed: "These monsters are dead" };
+const condKind = c => (c.flag !== undefined ? "flag" : c.notFlag !== undefined ? "notFlag" : c.carrying !== undefined ? "carrying" : "killed");
+function onlyIfFields(q, letter, n) {
+  const conds = n.onlyIf || [];
+  const rows = conds.map((c, i) => {
+    const k = condKind(c), f = field => nf(letter, `onlyIf.${i}.${field}`);
+    let detail = "";
+    if (k === "flag") detail = `<div class="pair">${text(f("flag"), "Flag", c.flag)}${num(f("atLeast"), "At least", c.atLeast || 1, 1)}</div>`;
+    if (k === "notFlag") detail = text(f("notFlag"), "Flag", c.notFlag);
+    if (k === "carrying") detail = text(f("carrying"), "Item", c.carrying, 0, "a card or a quest item");
+    if (k === "killed") detail = monsterChecks(q, f("killed"), c.killed || []);
+    return `<div class="step"><div class="wayhead"><b>${esc(COND[k])}</b>${act(`cond-del|${letter}|${i}`, "Remove")}</div>${detail}</div>`;
+  }).join("");
+  return `<div class="card"><div class="lab">Only if (all of these hold)</div>`
+    + `<p class="dim">Until they do, the note waits${n.kind === "treasure" ? " and a search finds nothing yet" : ""}.</p>${rows}`
+    + `<div class="pair"><select data-addcond="${esc(letter)}">${Object.entries(COND).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select>`
+    + act(`cond-add|${letter}`, "Add condition", "btn") + `</div></div>`;
 }
 
 // One step of a do list, with its own fields.
@@ -140,6 +164,10 @@ function stepHtml(q, path, d, i, count) {
     d.to === "killer" ? select(sf("monster"), "Which monster", monsters, d.monster) : "");
   if (d.do === "stone") fields.push(num(sf("turns"), "For how many of their turns", d.turns, 1));
   if (d.do === "mine") fields.push(num(sf("gold"), "Gold", d.gold, 1));
+  if (d.do === "setFlag") fields.push(`<div class="pair">${text(sf("flag"), "Flag", d.flag, 0, "e.g. lever")}${num(sf("value"), "To", d.value ?? 1, 0)}</div>`);
+  if (d.do === "addFlag") fields.push(`<div class="pair">${text(sf("flag"), "Flag", d.flag, 0, "e.g. runes")}${num(sf("by"), "Add", d.by ?? 1)}</div>`);
+  if (d.do === "openDoor" || d.do === "unlockDoor") fields.push(select(sf("door"), d.do === "openDoor" ? "Which door" : "Which locked door",
+    [["", "Pick one"], ...[...(q.doors || []), ...(d.do === "openDoor" ? q.secretDoors || [] : [])].filter(x => d.do === "openDoor" || x.lock).map(x => [x.key, doorLabel(x)])], d.door));
   return `<div class="step"><div class="wayhead"><b>${i + 1}. ${esc(STEP[d.do] || d.do)}</b><span>`
     + (i > 0 ? act(`step-up|${path}|${i}`, "Up") : "") + (i < count - 1 ? act(`step-down|${path}|${i}`, "Down") : "")
     + act(`step-del|${path}|${i}`, "Remove") + `</span></div>${fields.join("")}</div>`;
@@ -160,7 +188,7 @@ function noteForm(q, letter, catalog) {
   return `<div class="noteform">${cardList(catalog)}<div class="card"><div class="lab">Note ${esc(letter)}</div>`
     + select(nf(letter, "kind"), "Kind", Object.entries(KINDS), n.kind)
     + text(nf(letter, "text"), "Text (what Zargon reads or plays)", n.text, 5) + `</div>`
-    + kindFields(q, letter, n) + trapFields(q, letter, n) + whenFields(q, letter, n)
+    + kindFields(q, letter, n) + trapFields(q, letter, n) + whenFields(q, letter, n) + onlyIfFields(q, letter, n)
     + `<div class="card"><div class="lab">What it does</div>${stepsHtml(q, `n:${letter}`, n.do || [])}</div></div>`;
 }
 
@@ -181,6 +209,10 @@ const blankStep = (q, kind, letter) => {
     case "give": return { do: kind, item: "", to: "searcher" };
     case "stone": return { do: kind, turns: 5 };
     case "mine": return { do: kind, gold: 5000 };
+    case "setFlag": return { do: kind, flag: "", value: 1 };
+    case "addFlag": return { do: kind, flag: "", by: 1 };
+    case "openDoor": return { do: kind, door: first(q.doors || []).key || "" };
+    case "unlockDoor": return { do: kind, door: first((q.doors || []).filter(x => x.lock)).key || "" };
     default: return { do: kind };
   }
 };
@@ -200,7 +232,7 @@ function setStepField(q, step, field, value) {
   }
   if (k === "to" && step.do === "moveFurniture") {
     step.to = String(value).split(/[;\n]/).map(s => s.split(",").map(x => parseInt(x, 10))).filter(p => p.length === 2 && p.every(Number.isFinite));
-  } else if (k === "turns" || k === "gold") step[k] = intOr(value, step[k]);
+  } else if (k === "turns" || k === "gold" || k === "value" || k === "by") step[k] = intOr(value, step[k]);
   else if (k === "openDoors" || k === "approach") setOrDrop(step, k, !!value);
   else if (k === "to" && value !== "killer") { step.to = value; delete step.monster; }
   else step[k] = typeof value === "string" ? value.trim() : value;
@@ -225,7 +257,11 @@ function setWhen(n, field, value, id) {
     const ids = new Set(n.when.killed || []);
     if (value) ids.add(id); else ids.delete(id);
     n.when = { killed: [...ids] };
-  } else if (n.when) n.when = { [field.slice(5)]: value };
+  } else if (field === "when.atLeast" && n.when) {
+    const v = intOr(value, 1);
+    if (v > 1) n.when.atLeast = v; else delete n.when.atLeast;
+  } else if (field === "when.flag" && n.when) n.when = { ...n.when, flag: String(value).trim() };
+  else if (n.when) n.when = { [field.slice(5)]: value };
 }
 
 // One input changed: ``field`` is its data-nfield, ``value`` its value (a checkbox's checked).
@@ -257,6 +293,19 @@ function setNoteField(q, field, value) {
     else if (k === "poison") n.trap.poison = !!value;
     else setOrDrop(n.trap, k, String(value).trim());
   } else if (name === "when" || name.startsWith("when.")) setWhen(n, name, value, id);
+  else if (name.startsWith("onlyIf.")) setCondition(n, name, value, id);
+}
+
+// One field of an onlyIf condition: "onlyIf.<i>.<field>" (":<monster id>" for a killed checkbox).
+function setCondition(n, name, value, id) {
+  const [, i, field] = name.split("."), c = (n.onlyIf || [])[+i];
+  if (!c) return;
+  if (field === "atLeast") { const v = intOr(value, 1); if (v > 1) c.atLeast = v; else delete c.atLeast; }
+  else if (field === "killed") {
+    const ids = new Set(c.killed || []);
+    if (value) ids.add(id); else ids.delete(id);
+    c.killed = [...ids];
+  } else c[field] = String(value).trim();
 }
 
 // A button: add, move or remove a step; add or remove an item found; write a note for a letter without one.
@@ -281,6 +330,14 @@ function noteAction(q, a, value = "") {
     n.items = (n.items || []).filter((_, k) => k !== +i);
     if (!n.items.length) delete n.items;
   } else if (what === "note-make") q.notes = { ...notes(q), [path]: { kind: "treasure", text: "" } };
+  else if (what === "cond-add" && notes(q)[path]) {
+    const blank = { flag: { flag: "" }, notFlag: { notFlag: "" }, carrying: { carrying: "" }, killed: { killed: [] } }[value];
+    if (blank) notes(q)[path].onlyIf = [...(notes(q)[path].onlyIf || []), blank];
+  } else if (what === "cond-del" && notes(q)[path]) {
+    const n = notes(q)[path];
+    n.onlyIf = (n.onlyIf || []).filter((_, k) => k !== +i);
+    if (!n.onlyIf.length) delete n.onlyIf;
+  }
 }
 
 export { KINDS, noteAction, noteForm, setNoteField, STEP, stepsHtml };

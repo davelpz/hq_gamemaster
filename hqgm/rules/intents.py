@@ -7,7 +7,8 @@ Since M4 every change a player makes on the board is one of these (the browser c
   square by square. Each step is checked against the FULL quest map, so something the heroes cannot see
   yet (a hidden monster, a blocked square) still stops them. ``last`` marks the final square of a move.
 * :func:`undo_move`: take the move back (before acting).
-* :func:`open_door`: the active hero opens an adjacent door, which reveals what lies beyond.
+* :func:`open_door`: the active hero opens an adjacent door, which reveals what lies beyond. A locked door (a
+  custom quest's ``lock``, issue #183) opens only for a hero carrying its key, or after a note unlocks it.
 * attack / defend: :mod:`hqgm.rules.combat`.
 * :func:`request`: ask Zargon (searches, spells, questions); Claude resolves it.
 * :func:`hero_end_turn`; the round logic itself is in :mod:`hqgm.rules.turns`.
@@ -397,6 +398,28 @@ def adjust_body(state: GameState, hero: str, delta: int) -> None:
         end_turn(state)
 
 
+def _unlock(state: GameState, door: Any, key: str, hid: str) -> None:
+    """A locked door (``lock``: {"item": key name or none, "keep": bool}, issue #183) and the hero opening it from the
+    board: refused without the key (a lock with no key opens only when a note's unlockDoor has run); with it, the
+    door is unlocked for good and the key is used up unless ``keep``. Claude's open_door (the Genie spell, a ruling)
+    does not come here: Zargon may open any door."""
+    lock = door.get("lock")
+    if lock is None or key in (state.get("unlocked") or []):        # {} is a lock too: one with no keyhole
+        return
+    item = lock.get("item")
+    held = (state.get("items") or {}).get(hid, [])
+    if not item:
+        raise Illegal("The door is locked, and there is no keyhole. Something else must open it.")
+    if item not in held:
+        raise Illegal(f"The door is locked. It needs the {item}.")
+    state["unlocked"] = (state.get("unlocked") or []) + [key]
+    if not lock.get("keep"):
+        held.remove(item)
+        log(state, f"{label(hid, state)} unlocks the door with the {item}; the key stays in the lock.", True)
+    else:
+        log(state, f"{label(hid, state)} unlocks the door with the {item}.", True)
+
+
 def open_door(state: GameState, quest: Quest, key: str, hero: str | None = None,
               check_turn: bool = True) -> list[QuestMonster]:
     """Open a door and reveal both sides.
@@ -421,6 +444,7 @@ def open_door(state: GameState, quest: Quest, key: str, hero: str | None = None,
     if door.get("false"):
         raise Illegal("This door is false: it cannot be opened at all.")      # Quest 12's A
     if check_turn:
+        _unlock(state, door, key, hid)
         log(state, f"{label(hid, state)} opens a door.")
     else:
         active = state.get("active")

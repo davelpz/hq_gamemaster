@@ -1,6 +1,7 @@
 """The quest editor page in a browser (issue #183, web/editor.html): the quest list and each Quest Book quest shown
 whole, read-only, (phase 2) custom quests made, copied, renamed and deleted, (phase 3) the map tools with undo,
-redo and saving, (phase 4) the form for the quest's text and rules, and (phase 5a) the notes and their steps. Its
+redo and saving, (phase 4) the form for the quest's text and rules, and (phase 5a) the notes and their steps (5b: flags,
+conditions, locked doors). Its
 server side is tests/test_editor.py; tests/conftest.py gives each test an empty custom-quest folder."""
 
 import re
@@ -399,4 +400,48 @@ def test_opening_a_copied_quests_notes_changes_nothing(page, live_server):
         expect(page.locator(".noteform")).to_contain_text(f"Note {letter}")
         expect(page.locator(".noteform .step")).to_have_count(steps)
         expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    assert not errors, errors
+
+
+# ---------- Flags, conditions and locked doors (phase 5b) ----------
+
+def test_a_locked_door_a_flag_and_a_condition(page, live_server):
+    expect = sync_api.expect
+    errors = new_custom_quest(page, live_server)
+    page.locator('[data-tool="door"]').click()
+    click_map(page, 2 * C + 20, 4 * C + 2)                 # the wall between room A and room C
+    page.locator('[data-tool="letter"]').click()
+    click_map(page, 2 * C + 20, 2 * C + 20)                # letter A in room A
+    # The door is locked, opened by the Iron Key, which the hero keeps.
+    page.locator('[data-tool="select"]').click()
+    page.locator('.qmap [data-pick="door:0"]').click()
+    page.locator('.editbox [data-field="lock"]').check()
+    page.locator('.editbox [data-field="lockItem"]').fill("Iron Key")
+    page.locator('.editbox [data-field="lockItem"]').press("Tab")
+    page.locator('.editbox [data-field="lockKeep"]').check()
+    expect(page.locator(".qmap .lockmark")).to_have_count(1)
+    # Note A: when a hero enters room A, only if they carry the Iron Key: set the flag "seal", unlock... and win on it.
+    page.locator('.qmap [data-pick="letter:A"]').click()
+    nfill(page, "note|A|text", "The seal.")
+    page.locator('[data-nfield="note|A|kind"]').select_option("event")
+    page.locator('[data-nfield="note|A|when"]').select_option("enter")
+    page.locator('[data-nfield="note|A|when.enter"]').select_option("A")
+    page.locator('[data-addcond="A"]').select_option("carrying")
+    page.locator('[data-nact="cond-add|A"]').click()
+    nfill(page, "note|A|onlyIf.0.carrying", "Iron Key")
+    page.locator('[data-addstep="n:A"]').select_option("setFlag")
+    page.locator('[data-nact="step-add|n:A"]').click()
+    nfill(page, "step|n:A|0|flag", "seal")
+    page.keyboard.press("Escape")
+    fill(page, "win:0:flag", "seal")
+    page.locator("#newitem").fill("Iron Key")
+    page.locator("#newitem").press("Enter")
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    q = saved(page, live_server)
+    assert q["doors"] == [{"x": 2, "y": 4, "d": "H", "key": "H:2:4", "lock": {"item": "Iron Key", "keep": True}}]
+    assert q["notes"]["A"] == {"kind": "event", "text": "The seal.", "when": {"enter": "A"},
+                               "onlyIf": [{"carrying": "Iron Key"}], "do": [{"do": "setFlag", "flag": "seal", "value": 1}]}
+    assert q["win"] == {"flag": "seal"}
+    expect(page.locator(".side .ok")).to_have_text("All checks pass")
     assert not errors, errors

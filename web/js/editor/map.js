@@ -44,7 +44,8 @@ function door(d, i, kind) {
   const v = d.d === "V", x = d.x * C, y = d.y * C;
   const r = v ? `x="${x - 7}" y="${y + 7}" width="14" height="${C - 14}"` : `x="${x + 7}" y="${y - 7}" width="${C - 14}" height="14"`;
   const cls = kind === "secret" ? "secret" + (d.search === false ? " hidden" : "") : d.false ? "door shut" : "door";
-  return `<rect class="${cls}" data-pick="${kind}:${i}" ${r} rx="3"/>`;
+  const lock = d.lock ? `<circle class="lockmark" cx="${x + (v ? 0 : C / 2)}" cy="${y + (v ? C / 2 : 0)}" r="5"/>` : "";   // a locked door
+  return `<g data-pick="${kind}:${i}"><rect class="${cls}" ${r} rx="3"/>${lock}</g>`;
 }
 
 function furniture(f, i) {

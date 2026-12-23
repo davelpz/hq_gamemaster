@@ -193,6 +193,9 @@ class GameState(TypedDict, total=False):
                                      # server only: hqgm.server.browser_view strips it, it would show the trap
     trapsDisarmed: list[str]
     notesTaken: list[str]
+    flags: dict[str, int]     # a custom quest's own memory (hqgm.rules.conditions); server only, as its names may
+                              # give a puzzle away: hqgm.server.browser_view strips it
+    unlocked: list[str]       # keys of locked doors now unlocked (a key used, or a note's unlockDoor)
     reveal: dict[str, Any] | None    # the card being shown
     note: dict[str, Any] | None      # the parchment scroll being shown
     speech: dict[str, Any] | None    # Zargon's last spoken line {id, text, ts}; boards with voice on say it once
@@ -249,6 +252,13 @@ class Campaign(TypedDict, total=False):
 QuestEffect = dict[str, Any]
 
 
+class DoorLock(TypedDict, total=False):
+    """A locked door: ``item`` the key a hero must carry (none: only a note's unlockDoor opens it), ``keep``
+    true when the key is not used up."""
+    item: str
+    keep: bool
+
+
 class Door(TypedDict, total=False):
     """A door or secret door on the quest map: the edge ``key`` "d:x:y" (hqgm.board.edge_key)."""
     key: str
@@ -257,6 +267,7 @@ class Door(TypedDict, total=False):
     y: int
     false: bool               # a false door: it never opens (Quest 12)
     search: bool              # a secret door: False when no search finds it, only a note's revealSecretDoor
+    lock: DoorLock            # a locked door (custom quests, issue #183): hqgm.rules.intents.open_door
 
 
 class QuestFurniture(TypedDict, total=False):
@@ -320,6 +331,10 @@ class Condition(TypedDict, total=False):
     revealed: str             # a room letter, revealed
     enter: str                # a room letter, a living hero stands in it
     killed: list[str]         # monster ids, all dead
+    flag: str                 # a quest flag at least ``atLeast`` (default 1) (hqgm.rules.conditions)
+    atLeast: int
+    notFlag: str              # in onlyIf: a flag still 0
+    carrying: str             # in onlyIf: a hero still in the game carries this item
 
 
 class Note(TypedDict, total=False):
@@ -337,6 +352,7 @@ class Note(TypedDict, total=False):
     waitingText: str
     requires: Condition
     when: Condition
+    onlyIf: list[Condition]   # all must hold too before the note plays or its treasure is found (issue #183)
     do: list[QuestEffect]
     trap: NoteTrap
     # Older notes, read as the same effects (hqgm.rules.events): saves keep their quest maps.
@@ -369,6 +385,7 @@ class WinCondition(TypedDict, total=False):
     allyHome: str             # an ally id, on the stairway
     home: bool                # default true: every hero on the board is on the stairway
     escaped: bool             # every surviving hero has left by the stairs (escape quests that start on them)
+    flag: str                 # a quest flag is set (custom quests, issue #183)
 
 
 class QuestItem(TypedDict, total=False):

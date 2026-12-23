@@ -13,7 +13,12 @@ A note can also *do* things, as a list of effects, and say *when* they happen:
 * ``{"door": "V:7:11"}``: that door is open (Quest 5: the gargoyle wakes when the next door is opened);
 * ``{"revealed": "X"}``: the room holding letter X has been revealed (Quest 2: Sir Ragnar is found);
 * ``{"enter": "D"}``: a living hero stands in the room holding letter D (Quest 12: the Witch Lord wakes);
-* ``{"killed": ["dw1", "dw2"]}``: every one of those monsters is dead (Quests 6, 11, 14: prizes).
+* ``{"killed": ["dw1", "dw2"]}``: every one of those monsters is dead (Quests 6, 11, 14: prizes);
+* ``{"flag": "lever", "atLeast": 1}``: a quest flag has reached that number (issue #183, custom quests; flags are
+  hqgm.rules.conditions').
+A note may also say ``onlyIf``: a list of conditions (hqgm.rules.conditions: a flag, a flag not set, an item a hero
+carries, monsters dead) that must all hold too. Until they do, a due note waits and is looked at again after the next
+action; a treasure note waits the same way (hqgm.rules.search: "nothing yet").
 Each is a fact game/state already records, so :func:`check` runs after every action (hqgm.actions,
 hqgm.gm_tools) and plays each due note once (its letter goes into ``notesTaken``).
 
@@ -37,6 +42,11 @@ hqgm.gm_tools) and plays each due note once (its letter goes into ``notesTaken``
   (hqgm.rules.effects; Quest 7's purple flask, run from the quest's ``questItems`` when drunk);
 * ``findEquipment``: the heroes' taken equipment is found in the note's room (Quest 6's cupboard,
   hqgm.rules.equipment); each hero collects theirs on entering it, which :func:`check` looks for.
+* ``setFlag`` (``flag``, ``value``, default 1) and ``addFlag`` (``flag``, ``by``, default 1): the quest's memory
+  (custom quests: a lever pulled, runes counted), read by ``when``, ``onlyIf`` and a way to win;
+* ``openDoor`` (``door``): a door of the quest swings open and both rooms are revealed, as if a hero opened it;
+* ``unlockDoor`` (``door``): a locked door (the quest door's ``lock``, hqgm.rules.intents.open_door) opens from now
+  on without its key.
 
 Quest items run ``do`` lists too: ``questItems`` in the quest file names items that are not cards (Quest 7's
 "Flask of Purple Liquid"), each with the ``do`` list that runs when a hero uses it (hqgm.rules.items), its
@@ -67,10 +77,11 @@ from . import Illegal, equipment
 from . import effects as fx_
 from .allies import add_ally
 from .combat import attack_now, hero_weapons
+from .conditions import all_hold, flag, set_flag
 from .figures import The, blocked_squares, furniture_in_place, mref, occupied, the
 from .geometry import can_melee
 from .movement import monster_reach, monster_route
-from .reveal import QUEST_MONSTER_FIELDS, find_secret_door, log, reveal_all
+from .reveal import QUEST_MONSTER_FIELDS, find_secret_door, log, open_door_reveal, quest_door, reveal_all
 from .schema import GameState, Monster, Note, Quest, QuestEffect
 
 
@@ -217,6 +228,46 @@ def _reveal_secret_door(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     return {"secretDoor": key}
 
 
+@effect("setFlag")
+def _set_flag(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
+    name, value = str(e["flag"]), int(e.get("value", 1))
+    set_flag(c.state, name, value)
+    return {"flag": name, "value": value}
+
+
+@effect("addFlag")
+def _add_flag(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
+    name = str(e["flag"])
+    value = flag(c.state, name) + int(e.get("by", 1))
+    set_flag(c.state, name, value)
+    return {"flag": name, "value": value}
+
+
+@effect("openDoor")
+def _open_door(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
+    key = str(e["door"])
+    if quest_door(c.quest, key) is None:
+        raise Illegal(f"Note {c.letter}: {key} is not a door of this quest.")
+    if (c.state.get("doors") or {}).get(key) == "open":
+        return {"door": key, "opened": False}
+    active = c.state.get("active")
+    h = (c.state.get("heroes") or {}).get(active or "")
+    found = open_door_reveal(c.state, c.quest, key, (h["x"], h["y"]) if h and h.get("alive") else None)
+    log(c.state, "A door swings open!", True)
+    return {"door": key, "opened": True, "revealed": [m["id"] for m in found]}
+
+
+@effect("unlockDoor")
+def _unlock_door(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
+    key = str(e["door"])
+    if quest_door(c.quest, key) is None:
+        raise Illegal(f"Note {c.letter}: {key} is not a door of this quest.")
+    if key not in (c.state.get("unlocked") or []):
+        c.state["unlocked"] = (c.state.get("unlocked") or []) + [key]
+        log(c.state, "Somewhere, a lock clicks open.", True)
+    return {"unlocked": key}
+
+
 @effect("moveFurniture")
 def _move_furniture(e: dict[str, Any], c: Ctx) -> dict[str, Any]:
     """Slide a piece of furniture to another square (Quest 5: the throne stands right in front of the secret door
@@ -342,11 +393,20 @@ def _room_of(quest: Quest, letter: str) -> str | None:
 
 
 def due(state: GameState, quest: Quest, letter: str, note: Note) -> tuple[bool, str | None]:
-    """Has note ``letter``'s ``when`` come true? Returns (due, the hero it concerns)."""
+    """Has note ``letter``'s ``when`` come true, and do its ``onlyIf`` conditions hold? Returns (due, the hero it
+    concerns)."""
     when = note.get("when")
     if not when or letter in (state.get("notesTaken") or []):
         return False, None
+    ok, hero = _when_true(state, quest, when)
+    return (True, hero) if ok and all_hold(state, note.get("onlyIf")) else (False, None)
+
+
+def _when_true(state: GameState, quest: Quest, when: Any) -> tuple[bool, str | None]:
+    """Has one ``when`` come true? Returns (true, the hero it concerns)."""
     active = state.get("active")
+    if "flag" in when:
+        return flag(state, str(when["flag"])) >= int(when.get("atLeast", 1)), active
     if "door" in when:
         return (state.get("doors") or {}).get(when["door"]) == "open", active
     if "revealed" in when:
