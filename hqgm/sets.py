@@ -6,6 +6,11 @@ A set brings heroes, monster types, card printings and a quest book. A campaign 
 What it owns: reading data/sets.json and the lookups on it: which set a hero, monster type or card belongs to,
 the sets a campaign has turned on, and where a quest book's files are (data/quests/<folder>/questN.json).
 
+Custom quests (issue #183, phase 6): the quests made in the quest editor live in data/quests/custom/. A campaign may
+name that folder as its quest book (``questBook: "custom"``, :data:`CUSTOM`; the editor's Try it does). It is a
+quest book but not a set: it brings no heroes, monsters or cards, so :func:`enabled` leaves it out, and its quests are
+numbered by their files (a deleted quest leaves a gap), not by a printed book.
+
 What it does not own: the heroes, monsters and cards themselves (hqgm.roster, hqgm.cards, which ask this module
 what is in play) and the campaign document (hqgm.rules.campaign). Lookups by id (a hero's card, a monster's
 stats, a card's text) never depend on the sets: a save always finds what it names. Only what is *offered* (the
@@ -17,6 +22,7 @@ It sits at the bottom with hqgm.board: it imports nothing from the package.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from pathlib import Path
@@ -25,6 +31,10 @@ from typing import Any
 DATA = Path(__file__).resolve().parent.parent / "data"
 QUESTS = DATA / "quests"
 BASE = "base"          # the set every campaign from before sets existed plays
+CUSTOM = "custom"      # the custom quests' quest book (not a set): data/quests/custom/
+CUSTOM_TITLE = "Custom quests"
+CUSTOM_DIR = QUESTS / CUSTOM   # read at call time: the tests point it at a folder of their own
+_QUEST_FILE = re.compile(r"^quest(\d+)\.json$")
 
 
 @lru_cache(maxsize=1)
@@ -76,39 +86,65 @@ def set_of_card(card: Mapping[str, Any]) -> str | None:
 
 def enabled(campaign: Mapping[str, Any] | None) -> list[str]:
     """The sets a campaign has turned on: its quest book's set, then its hero sets. No campaign (or one from
-    before sets) plays the base game."""
+    before sets) plays the base game. The custom quests' book is not a set (it brings nothing), so a campaign
+    playing it has only its hero sets."""
     c = campaign or {}
-    out = [c.get("questBook") or BASE]
+    book = c.get("questBook") or BASE
+    out = [] if is_custom(book) else [book]
     for sid in c.get("heroSets") or [BASE]:
         if sid not in out:
             out.append(sid)
     return out
 
 
+def is_custom(book: Any) -> bool:
+    """Whether a campaign's quest book is the custom quests (data/quests/custom/)."""
+    return book == CUSTOM
+
+
+def custom_numbers() -> list[int]:
+    """The custom quests there are, by number (quest<n>.json in data/quests/custom/), in order."""
+    if not CUSTOM_DIR.is_dir():
+        return []
+    return sorted(int(m.group(1)) for f in CUSTOM_DIR.iterdir() if (m := _QUEST_FILE.match(f.name)))
+
+
 def quest_file(book: str | None, n: int) -> Path:
-    """Where quest ``n`` of a quest book is: data/quests/<folder>/quest<n>.json (it may not exist yet)."""
+    """Where quest ``n`` of a quest book is: data/quests/<folder>/quest<n>.json (it may not exist yet). The custom
+    quests' book is the folder data/quests/custom/."""
+    if is_custom(book):
+        return CUSTOM_DIR / f"quest{int(n)}.json"
     qb = (_sets().get(book or BASE) or {}).get("questBook") or {}
     return QUESTS / str(qb.get("folder") or book or BASE) / f"quest{int(n)}.json"
 
 
 def quest_count(book: str | None) -> int:
     """How many quests of a quest book are transcribed (quest1.json, quest2.json, ... in its folder)."""
+    if is_custom(book):
+        return len(custom_numbers())
     folder = quest_file(book, 1).parent
     return len(list(folder.glob("quest*.json"))) if folder.is_dir() else 0
 
 
 def quest_book_size(book: str | None) -> int:
-    """How many quests the printed quest book has (data/sets.json questBook.quests; else the ones transcribed)."""
+    """How many quests the printed quest book has (data/sets.json questBook.quests; else the ones transcribed). The
+    custom quests' book runs to its highest number."""
+    if is_custom(book):
+        return max(custom_numbers(), default=0)
     qb = (_sets().get(book or BASE) or {}).get("questBook") or {}
     return int(qb.get("quests") or quest_count(book))
 
 
 def quests_ready(book: str | None) -> list[int]:
     """The quests of a book that are transcribed and can be played, in order."""
+    if is_custom(book):
+        return custom_numbers()
     return [n for n in range(1, quest_book_size(book) + 1) if quest_file(book, n).exists()]
 
 
 def quest_book_title(book: str | None) -> str:
+    if is_custom(book):
+        return CUSTOM_TITLE
     s = _sets().get(book or BASE) or {}
     return str((s.get("questBook") or {}).get("title") or s.get("title") or book)
 

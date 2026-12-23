@@ -508,3 +508,26 @@ def test_a_place_for_an_item_and_a_note_that_waits_for_it(page, live_server):
     assert q["furniture"][0]["place"] == {"name": "the gem's seat", "wants": "Red Gem", "hidden": True}
     assert q["notes"]["A"]["when"] == {"placed": "f0"} and q["notes"]["A"]["onlyIf"] == [{"on": "f0"}]
     assert not errors, errors
+
+
+@pytest.mark.slots
+def test_try_it_saves_the_quest_and_plays_it_in_the_try_out_campaign(page, live_server):
+    """Phase 6a: Try it plays the quest as saved on the board, in the Try-out campaign."""
+    from hqgm import editor, sets
+    expect = sync_api.expect
+    n = editor.copy_quest(sets.BASE, 2)
+    errors = open_editor(page, live_server, f"#/custom/{n}")
+    expect(page.locator(".qmap")).to_be_visible()
+    page.locator("#qname").fill("Ragnar on trial")
+    page.locator("#qname").press("Enter")                     # Rename saves it
+    expect(page.locator("#said")).to_have_text("Saved")
+    page.locator('[data-act="try"]').click()
+    expect(page.locator("#said")).to_contain_text("Try-out campaign")
+    expect(page.locator("#said a")).to_have_attribute("href", "/")
+    listing = page.request.get(live_server.url + "api/campaigns").json()
+    tried = next(s for s in listing["slots"] if s["slug"] == listing["current"])
+    assert tried["name"] == "Try-out" and tried["questBookTitle"] == "Custom quests"
+    book = page.request.get(live_server.url + "api/questbook").json()
+    assert book["title"] == "Custom quests" and book["playing"] == n
+    assert next(q for q in book["quests"] if q["n"] == n)["name"] == "Ragnar on trial"
+    assert not errors, errors

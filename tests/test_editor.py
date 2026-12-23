@@ -86,7 +86,7 @@ def test_the_board_and_the_phone_never_load_the_editor():
 # ---------- Custom quests (phase 2) ----------
 
 def custom_file(n):
-    return editor.CUSTOM_DIR / f"quest{n}.json"
+    return sets.CUSTOM_DIR / f"quest{n}.json"
 
 
 def test_a_new_quest_is_blank_numbered_and_checks_clean():
@@ -178,7 +178,7 @@ def test_a_phone_cannot_change_custom_quests(tmp_path, method, path):
     c = TestClient(create_app(tmp_path / "session.json"), client=("192.168.1.20", 50000))
     r = c.request(method.upper(), path, json={"quest": editor.blank(1) | {"name": "phone"}})
     assert r.status_code == 403 and r.json()["error"] == "not-local"
-    assert [p.name for p in editor.CUSTOM_DIR.iterdir()] == ["quest1.json"]
+    assert [p.name for p in sets.CUSTOM_DIR.iterdir()] == ["quest1.json"]
     assert editor.read_quest(editor.CUSTOM, 1)["quest"]["name"] == "A new quest"
 
 
@@ -189,7 +189,7 @@ def test_another_sites_page_cannot_change_custom_quests(tmp_path, method, path):
     c = TestClient(create_app(tmp_path / "session.json"))
     r = c.request(method.upper(), path, json={"quest": editor.blank(1)}, headers={"Origin": "https://evil.example"})
     assert r.status_code == 403
-    assert [p.name for p in editor.CUSTOM_DIR.iterdir()] == ["quest1.json"]
+    assert [p.name for p in sets.CUSTOM_DIR.iterdir()] == ["quest1.json"]
 
 
 def test_the_catalog_offers_every_furniture_type_and_monster_type_with_its_stats():

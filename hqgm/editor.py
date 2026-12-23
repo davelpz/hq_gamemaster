@@ -9,7 +9,7 @@ separate page, it's ok if phones can't reach it").
 Two places hold quests:
 
 * **The Quest Book** (``data/quests/base``, and a later expansion's book from data/sets.json): read-only in the
-  editor. These are Dave's transcriptions of   editor; the editor shows them and can copy one.
+  editor. These are Dave's transcriptions of the printed book; the editor shows them and can copy one.
 * **Custom quests** (``data/quests/custom``, kept in git like the Quest Book, Dave 22 Dec 2026): the ones made in the
   editor (phase 2): a new blank one (:func:`new_quest`), a copy of any quest (:func:`copy_quest`), saved
   (:func:`save_quest`) and deleted (:func:`delete_quest`). Nothing is ever written outside that folder, and only to
@@ -29,17 +29,14 @@ import copy
 import ipaddress
 import json
 import os
-import re
 from pathlib import Path
 from typing import Any
 
 from . import cards, roster, sets
 from .quests import FURNITURE, validate
 
-CUSTOM = "custom"                                  # the custom quests' book id and folder name
-CUSTOM_DIR = sets.QUESTS / CUSTOM
-CUSTOM_TITLE = "Custom quests"
-_NAME = re.compile(r"^quest(\d+)\.json$")
+CUSTOM = sets.CUSTOM                               # the custom quests' book id and folder name (hqgm.sets.CUSTOM_DIR)
+CUSTOM_TITLE = sets.CUSTOM_TITLE
 MAX_QUESTS = 999                                   # a guard on the numbers a request may name
 # The size a new piece of furniture gets, (w, h) lying long side left to right (the editor's Turn swaps them): the
 # size the Quest Book's maps give it most often. Every type the checker knows (hqgm.quests.FURNITURE) has one.
@@ -72,10 +69,9 @@ def _summary(path: Path, n: int) -> dict[str, Any]:
 
 
 def custom_numbers() -> list[int]:
-    """The custom quests on disk (data/quests/custom/questN.json), in order."""
-    if not CUSTOM_DIR.is_dir():
-        return []
-    return sorted(int(m.group(1)) for f in CUSTOM_DIR.iterdir() if (m := _NAME.match(f.name)))
+    """The custom quests on disk (data/quests/custom/questN.json), in order (hqgm.sets, which a campaign playing
+    them asks too)."""
+    return sets.custom_numbers()
 
 
 def library() -> dict[str, Any]:
@@ -88,7 +84,7 @@ def library() -> dict[str, Any]:
         books.append({"id": book, "title": sets.quest_book_title(book), "readOnly": True,
                       "quests": [_summary(sets.quest_file(book, n), n) for n in sets.quests_ready(book)]})
     books.append({"id": CUSTOM, "title": CUSTOM_TITLE, "readOnly": False,
-                  "quests": [_summary(CUSTOM_DIR / f"quest{n}.json", n) for n in custom_numbers()]})
+                  "quests": [_summary(sets.CUSTOM_DIR / f"quest{n}.json", n) for n in custom_numbers()]})
     return {"books": books}
 
 
@@ -96,7 +92,7 @@ def quest_path(book: str, n: int) -> Path | None:
     """The file of quest ``n`` in ``book``, or None if there is no such book or quest. Only the books the editor
     lists: a book id is never used as a path by itself."""
     if book == CUSTOM:
-        path = CUSTOM_DIR / f"quest{int(n)}.json"
+        path = sets.CUSTOM_DIR / f"quest{int(n)}.json"
     elif any(s["id"] == book and s.get("questBook") for s in sets.public()):
         path = sets.quest_file(book, n)
     else:
@@ -144,7 +140,7 @@ def _custom_file(n: int) -> Path:
     """Custom quest ``n``'s file. Refuses a number that is not a plain quest number."""
     if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= MAX_QUESTS:
         raise EditorError("bad-number", f"{n!r} is not a quest number (1 to {MAX_QUESTS}).")
-    return CUSTOM_DIR / f"quest{n}.json"
+    return sets.CUSTOM_DIR / f"quest{n}.json"
 
 
 def dump(q: dict[str, Any]) -> str:

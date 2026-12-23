@@ -542,7 +542,17 @@ what it is, the parchment, rules, notes and the checker's findings beside it), 2
 quest, Copy, Rename, Delete), 3 the map
 tools (3a done: Select, Rock, Door, Secret door, Blocked, Stairway; 3b done: Furniture, Monster, Trap, Letter, Start,
 Escape, Teleport), 4 text and quest rules (done), 5 (5a done: the notes editor; 5b done: flags, conditions, locked doors; 5c done: tripwires and places
-for items) notes and events, 6 playing a custom quest.
+for items) notes and events, 6 playing a custom quest (6a done: Try it; 6b: custom quest books a campaign plays in
+order, for a storyline).
+
+Try it (phase 6a): the bar over a custom quest has a Try it button. It saves the quest, then the server
+(`POST /api/editor/try/{n}`, this computer only) plays it in the Try-out campaign: a save slot of its own, marked
+`tryOut` in saves/campaigns.json and made the first time, so a quest being made is never tried in a real campaign.
+Each try starts it over: a new campaign with the base game's four heroes playing the custom quests
+(`questBook: "custom"`, data/quests/custom/; hqgm.sets treats it as a quest book that is not a set, numbered by
+its files) and the quest from its file. Every board switches to it as when a campaign is loaded; the campaign
+that was open stays saved and is loaded again from the title screen. A quest the checker finds problems in is
+refused: the rules trust a quest file's shape.
 
 The map tools (phase 3a): a tool bar over a custom quest's map. Rock paints by dragging (a drag that starts on rock
 clears it); a door or secret door goes on the wall edge nearest the pointer and only on a wall of the printed board

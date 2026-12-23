@@ -92,7 +92,7 @@ function crumbs() {
   $("crumbs").innerHTML = `<a href="#/">${esc(open.bookTitle)}</a> <span aria-hidden="true">›</span> <b>Quest ${open.n}: ${esc(open.quest.name)}</b>`;
 }
 
-// ---------- A custom quest: rename, copy, delete, save ----------
+// ---------- A custom quest: rename, copy, delete, save, try it ----------
 // The bar over a custom quest's map. ``asking``: the delete button was pressed, so it asks first (in the page, not a
 // browser dialog). ``said``: what the last save did ("Saved", or why it failed).
 function customBar(asking = false, said = "") {
@@ -114,6 +114,7 @@ function customBar(asking = false, said = "") {
       + `<button class="btn" data-act="redo" title="Redo (Ctrl+Y)"${dis(E.canRedo())}>Redo</button>`
       + `<button class="btn${E.dirty() ? " unsaved" : ""}" data-act="save" title="Save (Ctrl+S)">${E.dirty() ? "Save changes" : "Saved"}</button>`
       + `<button class="btn" data-act="copy">Copy</button><button class="btn" data-act="delete">Delete</button>`
+      + `<button class="btn" data-act="try" title="Play it in the Try-out campaign">Try it</button>`
       + `<span class="said" id="said">${esc(said)}</span>`;
 }
 
@@ -215,6 +216,19 @@ async function copyOpen() {
   if (!open.readOnly && E.dirty()) return;            // the save failed; its message is on the bar
   make(`/api/editor/copy/${encodeURIComponent(open.book)}/${open.n}`);
 }
+// Try it (phase 6): play the quest on the board, in the Try-out campaign (hqgm/server.py editor_try), saved first so
+// the game plays what is on screen. The server refuses a quest the checker finds problems in, and says so here.
+async function tryOpen() {
+  if (E.dirty()) await save();
+  if (E.dirty()) return;                              // the save failed; its message is on the bar
+  try {
+    await api(`/api/editor/try/${open.n}`, "POST");
+    customBar(false, "The board is playing it in the Try-out campaign. Your campaigns are saved as they were.");
+    $("said").insertAdjacentHTML("beforeend", ` <a href="/" target="hqgm-board">Open the board</a>`);
+  } catch (e) {
+    customBar(false, `Not started: ${e.message}`);
+  }
+}
 // Leaving a quest with unsaved changes: go on to the address asked for, after saving or not, or stay.
 async function leave(how) {
   const to = leaving;
@@ -227,7 +241,7 @@ async function leave(how) {
 const ACTS = {
   unselect: () => select(null), new: () => make("/api/editor/new"), copy: copyOpen, rename, delete: () => customBar(true),
   "delete-no": () => customBar(false), "delete-yes": () => remove().catch(e => customBar(false, `Not deleted: ${e.message}`)),
-  undo: () => undoRedo(true), redo: () => undoRedo(false), save, "del-piece": deleteSelected, "turn-piece": turnSelected,
+  undo: () => undoRedo(true), redo: () => undoRedo(false), save, try: tryOpen, "del-piece": deleteSelected, "turn-piece": turnSelected,
   "leave-save": () => leave("save"), "leave-drop": () => leave("drop"), "leave-stay": () => leave("stay"),
 };
 function legend(q) {

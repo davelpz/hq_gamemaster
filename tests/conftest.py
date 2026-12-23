@@ -14,7 +14,7 @@ import pytest
 import uvicorn
 from rigs import Dice, free_port
 
-from hqgm import dice, editor, server, tts
+from hqgm import dice, server, sets, tts
 from hqgm.mind import KEY_VARIABLE
 from hqgm.server import create_app
 
@@ -29,7 +29,7 @@ def _testclient_host(monkeypatch: pytest.MonkeyPatch) -> None:
 def _custom_quests_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
     """The quest editor writes custom quests (issue #183): no test may write into the repo's data/quests/custom,
     and none sees Dave's own custom quests. Each test gets an empty folder of its own."""
-    monkeypatch.setattr(editor, "CUSTOM_DIR", tmp_path_factory.mktemp("custom-quests"))
+    monkeypatch.setattr(sets, "CUSTOM_DIR", tmp_path_factory.mktemp("custom-quests"))
 
 
 @pytest.fixture(autouse=True)
