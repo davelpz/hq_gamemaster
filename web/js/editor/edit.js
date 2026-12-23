@@ -252,6 +252,14 @@ function setPieceField(q, kind, k, field, value, catalog) {
     if (set.size) e.immune = [...set]; else delete e.immune;
   } else if (name === "false") {
     if (value) e.false = true; else delete e.false;
+  } else if (name === "place") {                       // a place for an item (phase 5c): {name, wants, hidden}
+    if (value) e.place = e.place || { name: "" }; else delete e.place;
+  } else if (name === "placeName" && e.place) e.place.name = String(value).trim();
+  else if (name === "placeWants" && e.place) {
+    const v = String(value).trim();
+    if (v) e.place.wants = v; else delete e.place.wants;
+  } else if (name === "placeHidden" && e.place) {
+    if (value) e.place.hidden = true; else delete e.place.hidden;
   } else if (name === "lock") {                        // a locked door (phase 5b): {item, keep}, {} for no keyhole
     if (value) e.lock = e.lock || {}; else delete e.lock;
   } else if (name === "lockItem" && e.lock) {

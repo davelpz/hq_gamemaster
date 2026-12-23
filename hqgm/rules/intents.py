@@ -27,7 +27,7 @@ from typing import Any
 
 from .. import dice, roster
 from ..board import cell_key, reg
-from . import STATE_SCHEMA, Illegal, allies, ask, effects, ending, equipment, traps
+from . import STATE_SCHEMA, Illegal, allies, ask, effects, ending, equipment, places, traps
 from .figures import The, blocker_at, can_see, door_refusal, hero_step_refusal, label, on_stairs, search_refusal, the
 from .geometry import can_melee
 from .reveal import log, open_door_reveal, quest_door, reveal_from, rock_set
@@ -282,6 +282,45 @@ def pick_up(state: GameState, quest: Quest, furniture: str, hero: str | None = N
     state.setdefault("items", {}).setdefault(hid, []).append(item)
     h["carrying"] = item
     log(state, f"{The(hid, state)} picks up a {item}. Carrying it, they roll only 1 red die to move.")
+
+
+def place_item(state: GameState, furniture: str, item: str, hero: str | None = None) -> None:
+    """Put an item the active hero carries on a place next to them (a custom quest's altar or pedestal,
+    hqgm.rules.places). Not an action. Any item goes on any empty place; whether it is the right one is for the
+    quest's notes to say (hqgm.rules.conditions)."""
+    hid, h = _active_hero(state, hero)
+    no_open_defense(state)
+    f = places.known(state, furniture)
+    if not f:
+        raise Illegal("There is no place to put anything there.")
+    if not places.beside(state, f, h["x"], h["y"]):
+        raise Illegal(f"Stand right next to {f['place']} to put something on it.")
+    if (state.get("placed") or {}).get(furniture):
+        raise Illegal(f"Something already lies on {f['place']}: take it back first.")
+    held = (state.get("items") or {}).get(hid, [])
+    if item not in held or item == h.get("carrying"):
+        raise Illegal(f"{The(hid, state)} does not carry {item}.")
+    held.remove(item)
+    state["placed"] = {**(state.get("placed") or {}), furniture: item}
+    state["turn"]["noUndo"] = True
+    log(state, f"{The(hid, state)} puts the {item} on {f['place']}.", True)
+
+
+def take_item(state: GameState, furniture: str, hero: str | None = None) -> None:
+    """Take back what lies on a place next to the active hero. Not an action. What a note did when it was put
+    there stays done (a note plays once)."""
+    hid, h = _active_hero(state, hero)
+    no_open_defense(state)
+    f = places.known(state, furniture)
+    item = (state.get("placed") or {}).get(furniture)
+    if not f or not item:
+        raise Illegal("Nothing lies there to take.")
+    if not places.beside(state, f, h["x"], h["y"]):
+        raise Illegal(f"Stand right next to {f['place']} to take the {item}.")
+    state["placed"] = {k: v for k, v in (state.get("placed") or {}).items() if k != furniture}
+    state.setdefault("items", {}).setdefault(hid, []).append(item)
+    state["turn"]["noUndo"] = True
+    log(state, f"{The(hid, state)} takes the {item} from {f['place']}.", True)
 
 
 def free_hero(state: GameState, target: str, hero: str | None = None) -> None:

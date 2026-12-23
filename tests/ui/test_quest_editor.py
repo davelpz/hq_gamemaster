@@ -1,7 +1,7 @@
 """The quest editor page in a browser (issue #183, web/editor.html): the quest list and each Quest Book quest shown
 whole, read-only, (phase 2) custom quests made, copied, renamed and deleted, (phase 3) the map tools with undo,
 redo and saving, (phase 4) the form for the quest's text and rules, and (phase 5a) the notes and their steps (5b: flags,
-conditions, locked doors; 5c: tripwires). Its
+conditions, locked doors; 5c: tripwires, places for items). Its
 server side is tests/test_editor.py; tests/conftest.py gives each test an empty custom-quest folder."""
 
 import re
@@ -472,4 +472,39 @@ def test_a_tripwire_with_its_text_settings_and_steps(page, live_server):
     page.keyboard.press("Control+s")
     expect(page.locator('[data-act="save"]')).to_have_text("Saved")
     assert saved(page, live_server)["traps"] == [{"x": 12, "y": 9, "kind": "pit"}]
+    assert not errors, errors
+
+
+def test_a_place_for_an_item_and_a_note_that_waits_for_it(page, live_server):
+    expect = sync_api.expect
+    errors = new_custom_quest(page, live_server)
+    page.locator('[data-tool="furniture"]').click()
+    page.locator('select[data-opt="furniture"]').select_option("throne")
+    click_map(page, 2 * C + 20, 2 * C + 20)                # a throne in room A
+    page.locator('.editbox [data-field="place"]').check()
+    for field, value in (("placeName", "the gem's seat"), ("placeWants", "Red Gem")):
+        page.locator(f'.editbox [data-field="{field}"]').fill(value)
+        page.locator(f'.editbox [data-field="{field}"]').press("Tab")
+    page.locator('.editbox [data-field="placeHidden"]').check()
+    expect(page.locator(".qmap .furn.place")).to_have_count(1)
+    page.locator('[data-tool="letter"]').click()
+    click_map(page, 3 * C + 20, 2 * C + 20)
+    nfill(page, "note|A|text", "The throne glows.")
+    page.locator('[data-nfield="note|A|kind"]').select_option("event")
+    page.locator('[data-nfield="note|A|when"]').select_option("placed")
+    page.locator('[data-nfield="note|A|when.placed"]').select_option("f0")
+    page.locator('[data-addcond="A"]').select_option("on")
+    page.locator('[data-nact="cond-add|A"]').click()
+    page.locator('[data-nfield="note|A|onlyIf.0.on"]').select_option("f0")
+    page.locator('[data-addstep="n:A"]').select_option("setFlag")
+    page.locator('[data-nact="step-add|n:A"]').click()
+    nfill(page, "step|n:A|0|flag", "glow")
+    page.keyboard.press("Escape")
+    page.locator("#newitem").fill("Red Gem")
+    page.locator("#newitem").press("Enter")
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    q = saved(page, live_server)
+    assert q["furniture"][0]["place"] == {"name": "the gem's seat", "wants": "Red Gem", "hidden": True}
+    assert q["notes"]["A"]["when"] == {"placed": "f0"} and q["notes"]["A"]["onlyIf"] == [{"on": "f0"}]
     assert not errors, errors

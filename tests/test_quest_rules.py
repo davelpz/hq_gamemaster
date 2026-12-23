@@ -1,4 +1,5 @@
-"""Custom quests' own rules (issue #183, phases 5b and 5c): tripwires (hqgm.rules.traps.trip, played by events),
+"""Custom quests' own rules (issue #183, phases 5b and 5c): places for items (hqgm.rules.places), tripwires
+(hqgm.rules.traps.trip, played by events),
 flags (hqgm.rules.conditions), notes that wait for conditions
 (``onlyIf``, ``when`` a flag), the setFlag / addFlag / openDoor / unlockDoor effects (hqgm.rules.events), locked doors
 and their keys (hqgm.rules.intents.open_door), a flag as a way to win (hqgm.rules.ending), the checker's findings
@@ -14,8 +15,11 @@ import pytest
 from rigs import FX, search_state
 
 from hqgm import quests
+from hqgm.actions import REGISTRY
 from hqgm.rules import Illegal, allies, conditions, ending, events
-from hqgm.rules.intents import new_game, open_door, step
+from hqgm.rules import options as op
+from hqgm.rules.intents import new_game, open_door, place_item, step, take_item
+from hqgm.rules.reveal import reveal_all
 from hqgm.rules.search import resolve_request
 from hqgm.server import browser_view
 from hqgm.store import Doc
@@ -258,3 +262,83 @@ def test_the_checker_reads_tripwires():
     q = quest()
     q["traps"] = q["traps"] + [{"x": 3, "y": 15, "kind": "pit", "text": "?"}]
     assert any("belong to a tripwire" in p for p in quests.validate(q))
+
+
+# ----- places for items (phase 5c) -----
+
+THRONE = "f6"                         # Quest 1's throne at 10,8 in room K; a hero beside it stands at 10,9
+
+
+def with_place(**place) -> dict:
+    q = quest(questItems={"Red Gem": {}, "Blue Gem": {}})
+    next(f for f in q["furniture"] if f["id"] == THRONE)["place"] = {"name": "the throne's hollow", **place}
+    return q
+
+
+def beside_the_throne(q: dict, items=("Red Gem", "Blue Gem")) -> dict:
+    s = new_game(q)
+    reveal_all(s, q, False)
+    s["heroes"]["barbarian"].update(x=10, y=9)
+    s["items"] = {"barbarian": list(items)}
+    return s
+
+
+def test_a_hero_puts_an_item_on_a_place_and_takes_it_back():
+    q = with_place(wants="Red Gem")
+    s = beside_the_throne(q)
+    assert s["furniture"][THRONE]["place"] == "the throne's hollow" and "wants" not in str(s["furniture"][THRONE])
+    t = op.turn_options(s)
+    assert t["placeItem"] == [{"furniture": THRONE, "name": "the throne's hollow", "items": ["Red Gem", "Blue Gem"]}]
+    place_item(s, THRONE, "Blue Gem", "barbarian")
+    assert s["placed"] == {THRONE: "Blue Gem"} and s["items"]["barbarian"] == ["Red Gem"]
+    assert not conditions.holds(s, {"on": THRONE}, q) and conditions.holds(s, {"notOn": THRONE}, q)
+    assert conditions.holds(s, {"on": THRONE, "item": "Blue Gem"}, q)
+    with pytest.raises(Illegal, match="already lies"):
+        place_item(s, THRONE, "Red Gem", "barbarian")
+    assert op.turn_options(s)["takeItem"] == [{"furniture": THRONE, "name": "the throne's hollow", "item": "Blue Gem"}]
+    take_item(s, THRONE, "barbarian")
+    place_item(s, THRONE, "Red Gem", "barbarian")
+    assert conditions.holds(s, {"on": THRONE}, q) and conditions.holds(s, {"allPlaced": True}, q)
+    s["heroes"]["barbarian"].update(x=3, y=17)
+    with pytest.raises(Illegal, match="Stand right next to"):
+        take_item(s, THRONE, "barbarian")
+    assert "place_item" in REGISTRY and "take_item" in REGISTRY
+
+
+def test_placing_the_right_item_plays_a_note():
+    q = with_place(wants="Red Gem")
+    q["letters"]["R"] = [10, 9]
+    q["notes"]["R"] = {"kind": "event", "text": "The throne sinks.", "when": {"placed": THRONE}, "onlyIf": [{"on": THRONE}],
+                       "do": [{"do": "openDoor", "door": DOOR}]}
+    q["letters"]["W"] = [10, 10]
+    q["notes"]["W"] = {"kind": "event", "text": "Wrong!", "when": {"placed": THRONE}, "onlyIf": [{"notOn": THRONE}],
+                       "do": [{"do": "setFlag", "flag": "wrong"}]}
+    s = beside_the_throne(q)
+    assert quests.validate(q) == []
+    place_item(s, THRONE, "Blue Gem", "barbarian")
+    assert [p["event"] for p in check(s, q)] == ["W"] and s["flags"] == {"wrong": 1}
+    take_item(s, THRONE, "barbarian")
+    place_item(s, THRONE, "Red Gem", "barbarian")
+    assert [p["event"] for p in check(s, q)] == ["R"]
+
+
+def test_a_hidden_place_is_found_by_a_treasure_search():
+    q = with_place(hidden=True)
+    s = beside_the_throne(q)
+    assert "place" not in s["furniture"][THRONE] and op.turn_options(s)["placeItem"] == []
+    s["requests"] = [{"hero": "barbarian", "kind": "treasure", "round": 1, "x": 10, "y": 9}]
+    out, _ = resolve_request(s, q, None, None, None, 9, 0, FX)
+    assert out["placesFound"] == ["the throne's hollow"] and s["furniture"][THRONE]["place"] == "the throne's hollow"
+    with pytest.raises(Illegal, match="does not carry"):
+        place_item(s, THRONE, "Green Gem", "barbarian")
+    place_item(s, THRONE, "Red Gem", "barbarian")                # wants nothing: any item is right
+    assert conditions.holds(s, {"on": THRONE}, q)
+
+
+def test_the_checker_reads_places():
+    bad = with_place(wants="Nothing Real", hidden="yes")
+    bad["notes"]["E"] = {**bad["notes"]["E"], "onlyIf": [{"on": "f2"}, {"allPlaced": False}], "when": {"placed": "f1"}}
+    problems = "\n".join(quests.validate(bad))
+    for expected in ("wants 'Nothing Real', which is not a card", "hidden must be true or false",
+                     "on 'f2' is not furniture with a place", "allPlaced is true", "when placed 'f1' is not furniture"):
+        assert expected in problems, expected

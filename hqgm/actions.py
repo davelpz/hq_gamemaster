@@ -207,6 +207,14 @@ def _pick_up(c: Ctx) -> None:
     intents.pick_up(c.state, c.quest, str(c.args.get("furniture")), c.hero)
 
 
+def _place_item(c: Ctx) -> None:
+    intents.place_item(c.state, str(c.args.get("furniture")), str(c.args.get("item")), c.hero)
+
+
+def _take_item(c: Ctx) -> None:
+    intents.take_item(c.state, str(c.args.get("furniture")), c.hero)
+
+
 def _through_door(c: Ctx) -> None:
     teleport.through_door(c.state, c.quest, str(c.hero))
 
@@ -276,6 +284,9 @@ REGISTRY: dict[str, Action] = {
     "give_item": Action('"item" and "to" (another hero), on the giver\'s turn', _give_item),
     "free_hero": Action('"target": the hero held by vines (yourself or a hero next to you)', _free_hero),
     "pick_up": Action('"furniture": the id of a piece the quest lets heroes carry (Quest 4\'s chests)', _pick_up),
+    "place_item": Action('"furniture": a known place (a custom quest\'s altar) next to the hero, "item": one they carry;'
+                         ' no action used', _place_item),
+    "take_item": Action('"furniture": a place next to the hero with an item on it; no action used', _take_item),
     "through_door": Action('nothing more: the active hero goes through the open door next to them and teleports '
                            '(Quest 10; a step of movement left, one door per turn)', _through_door),
     "take_gold": Action("nothing more: take the gold in the mine room (Quest 10); no action used", _take_gold),

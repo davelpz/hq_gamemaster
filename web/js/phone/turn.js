@@ -94,6 +94,11 @@ function actionTiles(hid, t, busy) {
   const wide = [];
   for (const vid of to.freeVines || []) wide.push(`<button type="button" class="btn stone" data-act="free" data-hero="${vid}" ${busy || !canAct ? "disabled" : ""}>${vid === hid ? "Break free of the vines" : `Free ${esc(theHero(vid))}`}</button>`);
   for (const fid of to.pickUp || []) wide.push(`<button type="button" class="btn stone" data-act="pickup" data-f="${esc(fid)}" ${busy ? "disabled" : ""}>Pick up the chest</button>`);
+  // A custom quest's places for items (hqgm/rules/places.py): put a carried item on one, or take it back.
+  for (const p of to.placeItem || []) for (const item of p.items)
+    wide.push(`<button type="button" class="btn stone" data-act="placeitem" data-f="${esc(p.furniture)}" data-item="${esc(item)}" ${busy ? "disabled" : ""}>Put the ${esc(item)} on ${esc(p.name)}</button>`);
+  for (const p of to.takeItem || [])
+    wide.push(`<button type="button" class="btn stone" data-act="takeitem" data-f="${esc(p.furniture)}" ${busy ? "disabled" : ""}>Take the ${esc(p.item)} from ${esc(p.name)}</button>`);
   if (to.throughDoor) wide.push(`<button type="button" class="btn brass" data-act="throughdoor" ${busy ? "disabled" : ""}>Through the door</button>`);
   if (to.takeGold) wide.push(`<button type="button" class="btn stone" data-act="takegold" ${busy ? "disabled" : ""}>${icon("coin", 18, "#f0cf78")}Take the gold</button>`);
   if (to.dropGold) wide.push(`<button type="button" class="btn stone" data-act="dropgold" ${busy ? "disabled" : ""}>Put down the gold</button>`);

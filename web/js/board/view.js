@@ -454,6 +454,11 @@ function renderSide() {
     // Quest 4: a chest the heroes may carry, right next to the active hero (picking up is not an action).
     for (const fid of to.pickUp || [])
       btn("Pick up the chest", () => send("pick_up", { hero: S.active, furniture: fid }), ui.busy, "wide");
+    // A custom quest's places for items (hqgm/rules/places.py): put a carried item on one, or take it back. No action.
+    for (const p of to.placeItem || [])
+      for (const item of p.items) btn(`Put the ${item} on ${p.name}`, () => send("place_item", { hero: S.active, furniture: p.furniture, item }), ui.busy, "wide");
+    for (const p of to.takeItem || [])
+      btn(`Take the ${p.item} from ${p.name}`, () => send("take_item", { hero: S.active, furniture: p.furniture }), ui.busy, "wide");
     // Quest 10 (hqgm/rules/teleport.py): an open door next to the hero teleports them (a step; one door a turn),
     // and the mine's gold can be taken in its room or put down (it vanishes). None of these is an action.
     if (to.throughDoor) btn("Through the door", () => send("through_door", { hero: S.active }), ui.busy, "wide brass");

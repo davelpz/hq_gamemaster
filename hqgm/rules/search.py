@@ -34,7 +34,7 @@ from .. import cards
 from .. import deck as deckmod
 from ..board import cell_key, door_cells, reg
 from ..roster import is_monster_type, monster_name, new_monster
-from . import Illegal, ask, conditions, events
+from . import Illegal, ask, conditions, events, places
 from . import effects as fx_
 from .combat import attack_now, hero_weapons
 from .figures import The, free_squares_around, label, the
@@ -157,12 +157,15 @@ def _search_treasure(s: _Search, deck: dict[str, Any] | None, x: int, y: int) ->
     """A treasure search from (x, y): the room's quest note wins; without one, a Treasure card. Returns the
     deck patch when a card was drawn."""
     state = s.state
+    found = places.find_hidden(state, s.quest, x, y)        # a custom quest's hidden places (hqgm.rules.places)
+    if found:
+        s.result["placesFound"] = found
     letter, note = _room_note(s.quest, x, y)
     if not note:
         return _draw_treasure(s, deck)
     taken = letter in (state.get("notesTaken") or [])
     waiting: list[str] = [mid for mid in (note.get("requires") or {}).get("killed", []) if mid not in (state.get("dead") or [])]
-    if not conditions.all_hold(state, note.get("onlyIf")):
+    if not conditions.all_hold(state, note.get("onlyIf"), s.quest):
         waiting = waiting or ["onlyIf"]       # a custom quest's conditions (issue #183): nothing yet, like a guard
     if note.get("noTreasure"):
         # Quest 2's cell, Quest 6's cell: the quest says nothing can be found here.
