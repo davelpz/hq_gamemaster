@@ -21,7 +21,7 @@ const TOOLS = [
   { id: "furniture", label: "Furniture", hint: "Pick the piece and its turn, then click its top-left square." },
   { id: "monster", label: "Monster", hint: "Pick the type, then click a square: it gets the type's stats; change them in the panel." },
   { id: "trap", label: "Trap", hint: "Pick the kind, then click a square." },
-  { id: "letter", label: "Letter", hint: "Click a square to put the next free letter there (its note comes in a later phase)." },
+  { id: "letter", label: "Letter", hint: "Click a square to put the next free letter there, then write its note in the panel." },
   { id: "start", label: "Start", hint: "Click up to four squares where the heroes start, in turn order (instead of the stairway)." },
   { id: "escape", label: "Escape", hint: "Click the square the Dread spell Escape sends its caster to." },
   { id: "teleport", label: "Teleport", hint: "Click a square for each dice total 2 to 12, in order: a hero going through any door lands there." },

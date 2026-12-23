@@ -1,7 +1,9 @@
 """The quest editor page in a browser (issue #183, web/editor.html): the quest list and each Quest Book quest shown
-whole, read-only, (phase 2) custom quests made, copied, renamed and deleted, and (phase 3) the map tools with undo,
-redo and saving, and (phase 4) the form for the quest's text and rules. Its server side is tests/test_editor.py;
-tests/conftest.py gives each test an empty custom-quest folder."""
+whole, read-only, (phase 2) custom quests made, copied, renamed and deleted, (phase 3) the map tools with undo,
+redo and saving, (phase 4) the form for the quest's text and rules, and (phase 5a) the notes and their steps. Its
+server side is tests/test_editor.py; tests/conftest.py gives each test an empty custom-quest folder."""
+
+import re
 
 import pytest
 
@@ -248,7 +250,7 @@ def test_furniture_monsters_traps_letters_and_marks(page, live_server):
     assert q["traps"] == [{"x": 12, "y": 9, "kind": "spear"}] and q["letters"] == {"A": [2, 2]}
     assert q["start"] == [[14, 9], [15, 9]] and q["escapeTo"] == [22, 2] and q["teleport"] == {"2": [22, 6], "3": [23, 6]}
     page.keyboard.press("Escape")                          # the whole quest beside the map: the checker's list
-    expect(page.locator(".side .card.bad")).to_contain_text("letter A has no note")
+    expect(page.locator(".side .card.bad")).to_contain_text("note A: no text")      # a new letter's blank note (phase 5a)
     # Every new piece moves with Select and goes with Delete, a teleport square too.
     page.locator('[data-tool="select"]').click()
     drag_map(page, (12 * C + 20, 9 * C + 20), (12 * C + 20, 10 * C + 20))
@@ -294,7 +296,7 @@ def test_the_quest_form_changes_text_win_rewards_and_rules(page, live_server):
     page.locator('[data-qfield="equipmentTaken"]').check()
     page.locator("#newitem").fill("Iron Key")
     page.locator("#newitem").press("Enter")
-    expect(page.locator(".items")).to_contain_text("Iron Key")
+    expect(page.locator(".qitems")).to_contain_text("Iron Key")
     page.keyboard.press("Control+s")
     expect(page.locator('[data-act="save"]')).to_have_text("Saved")
     q = saved(page, live_server)
@@ -308,11 +310,93 @@ def test_the_quest_form_changes_text_win_rewards_and_rules(page, live_server):
     expect(page.locator(".side .card.bad")).to_contain_text("equipmentTaken")
     # Undo takes back the last change (the quest item), and the form follows.
     page.keyboard.press("Control+z")
-    expect(page.locator(".items")).not_to_contain_text("Iron Key")
+    expect(page.locator(".qitems")).not_to_contain_text("Iron Key")
     # Removing the second way to win writes one object again.
     page.locator('[data-rule="way-del:1"]').click()
     page.keyboard.press("Control+s")
     expect(page.locator('[data-act="save"]')).to_have_text("Saved")
     q = saved(page, live_server)
     assert q["win"] == {"killed": ["ulag"]} and "questItems" not in q
+    assert not errors, errors
+
+
+# ---------- Notes and their steps (phase 5a) ----------
+
+def nfill(page, field, value):
+    box = page.locator(f'[data-nfield="{field}"]')
+    box.fill(value)
+    box.press("Tab")
+
+
+def test_a_letters_note_with_a_chest_trap_a_trigger_and_steps(page, live_server):
+    expect = sync_api.expect
+    errors = new_custom_quest(page, live_server)
+    # A chest in room A, and letter A beside it: the letter comes with a blank treasure note, open in the panel.
+    page.locator('[data-tool="furniture"]').click()
+    page.locator('select[data-opt="furniture"]').select_option("chest")
+    click_map(page, 2 * C + 20, 2 * C + 20)
+    page.locator('[data-tool="letter"]').click()
+    click_map(page, 3 * C + 20, 2 * C + 20)
+    expect(page.locator(".noteform")).to_contain_text("Note A")
+    nfill(page, "note|A|text", "The chest holds a little gold.")
+    nfill(page, "note|A|gold", "50")
+    page.locator('[data-nfield="note|A|once"]').check()
+    page.locator('[data-additem="A"]').fill("Potion of Healing")
+    page.locator('[data-additem="A"]').press("Enter")
+    expect(page.locator(".noteform .items")).to_contain_text("Potion of Healing")
+    # It happens by itself when a hero enters the room, and does two steps (added in the wrong order, then moved).
+    page.locator('[data-nfield="note|A|when"]').select_option("enter")
+    page.locator('[data-nfield="note|A|when.enter"]').select_option("A")
+    page.locator('[data-addstep="n:A"]').select_option("give")
+    page.locator('[data-nact="step-add|n:A"]').click()
+    nfill(page, "step|n:A|0|item", "Staff")
+    page.locator('[data-addstep="n:A"]').select_option("scroll")
+    page.locator('[data-nact="step-add|n:A"]').click()
+    nfill(page, "step|n:A|1|title", "A glint")
+    nfill(page, "step|n:A|1|text", "Something shines in the chest.")
+    page.locator('[data-nact="step-up|n:A|1"]').click()
+    # The chest carries note A, so the note can have a chest trap.
+    page.locator('[data-tool="select"]').click()
+    page.locator('.qmap [data-pick="furniture:0"]').click()
+    page.locator('.editbox select[data-field="note"]').select_option("A")
+    page.locator('.qmap [data-pick="letter:A"]').click()
+    page.locator('[data-nfield="note|A|trap"]').check()
+    nfill(page, "note|A|trap.text", "A needle!")
+    nfill(page, "note|A|trap.damage", "2")
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    q = saved(page, live_server)
+    assert q["notes"]["A"] == {
+        "kind": "treasure", "text": "The chest holds a little gold.", "gold": 50, "once": True, "items": ["Potion of Healing"],
+        "when": {"enter": "A"},
+        "do": [{"do": "scroll", "title": "A glint", "text": "Something shines in the chest."},
+               {"do": "give", "item": "Staff", "to": "searcher"}],
+        "trap": {"damage": 2, "poison": True, "text": "A needle!"}}
+    assert q["furniture"][0]["note"] == "A" and q["traps"] == [{"x": 2, "y": 2, "kind": "poison_needle", "note": "A"}]
+    # A quest item's "when used" steps, in the quest form.
+    page.keyboard.press("Escape")
+    page.locator("#newitem").fill("Bitter Draught")
+    page.locator("#newitem").press("Enter")
+    page.locator('[data-addstep="i:Bitter%20Draught"]').select_option("stone")
+    page.locator('[data-nact="step-add|i:Bitter%20Draught"]').click()
+    nfill(page, "step|i:Bitter%20Draught|0|turns", "3")
+    page.keyboard.press("Control+s")
+    expect(page.locator('[data-act="save"]')).to_have_text("Saved")
+    assert saved(page, live_server)["questItems"] == {"Bitter Draught": {"do": [{"do": "stone", "turns": 3}]}}
+    assert not errors, errors
+
+
+def test_opening_a_copied_quests_notes_changes_nothing(page, live_server):
+    """Quest 11's B (a chest trap that wakes and sets on a gargoyle) and Quest 2's X (three steps): opening the forms
+    leaves the quest as it was, extra fields and all."""
+    expect = sync_api.expect
+    errors = open_editor(page, live_server)
+    for n, letter, steps in ((11, "B", 2), (2, "X", 3)):
+        page.goto(f"{live_server.url}editor#/base/{n}")
+        page.locator('.robanner [data-act="copy"]').click()
+        expect(page.locator("#qname")).to_have_value(re.compile(r"\(copy\)$"))
+        page.locator(f'.qmap [data-pick="letter:{letter}"]').click()
+        expect(page.locator(".noteform")).to_contain_text(f"Note {letter}")
+        expect(page.locator(".noteform .step")).to_have_count(steps)
+        expect(page.locator('[data-act="save"]')).to_have_text("Saved")
     assert not errors, errors

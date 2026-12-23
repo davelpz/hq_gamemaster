@@ -196,13 +196,14 @@ function addTrap(q, kind, x, y) {
   q.traps = [...(q.traps || []), { x, y, kind }];
   return q.traps.length - 1;
 }
-// The next free letter (A to Z) on (x, y); its letter, or null when all 26 are used. Its note is written in phase 5:
-// until then the checker lists "letter X has no note".
+// The next free letter (A to Z) on (x, y); its letter, or null when all 26 are used. It gets a blank treasure note
+// (unless a note of that letter is left from a deleted letter), written in the panel (notes.js).
 function addLetter(q, x, y) {
   const used = new Set(Object.keys(q.letters || {}));
   const k = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").find(ch => !used.has(ch));
   if (!k) return null;
   q.letters = { ...(q.letters || {}), [k]: [x, y] };
+  if (!(q.notes || {})[k]) q.notes = { ...(q.notes || {}), [k]: { kind: "treasure", text: "" } };   // its note, to write in the panel
   return k;
 }
 // A start square (the next hero in turn order starts there); at most four. Its index, or -1 when there are four.
@@ -258,7 +259,7 @@ function setPieceField(q, kind, k, field, value, catalog) {
   } else if (name === "kind") {
     e.kind = value;
     if (value !== "block") delete e.auto;
-  } else if (["name", "titled", "statue", "harmedOnlyBy", "t"].includes(name)) {
+  } else if (["name", "titled", "statue", "harmedOnlyBy", "t", "note"].includes(name)) {
     const v = typeof value === "string" ? value.trim() : value;
     if (drop(v)) delete e[name]; else e[name] = v;
     if (name === "name" && drop(v)) delete e.titled;   // a title belongs to a name
