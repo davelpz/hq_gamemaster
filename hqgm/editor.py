@@ -119,13 +119,15 @@ def read_quest(book: str, n: int) -> dict[str, Any] | None:
 
 def catalog() -> dict[str, Any]:
     """What the map tools offer (phase 3b): each furniture type with its size, each monster type with its printed
-    stats and id prefix (data/monsters.json, through hqgm.roster), the Dread spells a monster may carry and the
-    spell schools it may be immune to (data/cards.json)."""
+    stats and id prefix (data/monsters.json, through hqgm.roster), the Dread spells a monster may carry, the
+    spell schools it may be immune to, and (phase 5a) the card names a note may give or a search find: treasure,
+    armory and artifacts (data/cards.json)."""
     monsters = {t: {"name": roster.monster_type_name(t), "abbr": roster.monster_abbr(t).lower(),
                     **roster.monster_stats(t)} for t in roster.monster_types()}
     schools = sorted({c["school"] for c in cards.all_cards()["spells"] if c.get("school")})
+    found = sorted({name for deck in ("treasure", "armory", "artifacts") for name in cards.names(deck)})
     return {"furniture": {t: list(FURNITURE_SIZE[t]) for t in sorted(FURNITURE)}, "monsters": monsters,
-            "dreadSpells": cards.names("dreadSpells"), "schools": schools}
+            "dreadSpells": cards.names("dreadSpells"), "schools": schools, "cards": found}
 
 
 # ---------- Writing custom quests (phase 2) ----------

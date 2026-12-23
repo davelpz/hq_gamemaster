@@ -6,8 +6,10 @@
 // (setRule). The file's shapes are DESIGN.md 4.2's, read by hqgm/rules/ending.py (win), campaign.py (reward, bounty),
 // equipment.py and events.py: ``win`` and ``reward`` are one object or a list, so the form keeps a list and writes one
 // object when there is one. A field nobody touched is left exactly as it was (a Quest Book quest copied keeps its
-// file). What it does not own: the history (edit.js: main.js wraps every setRule in a change), the notes (phase 5),
-// what a quest item does when used (its "do" steps, phase 5), or the checks (the server's checker on every save).
+// file). What it does not own: the history (edit.js: main.js wraps every setRule in a change), the notes and the step
+// lists, a quest item's "when used" included (notes.js), or the checks (the server's checker on every save).
+import { stepsHtml } from "./notes.js";
+
 const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const TITLE = s => String(s).replace(/_/g, " ").replace(/\b\w/g, ch => ch.toUpperCase());
 
@@ -91,10 +93,11 @@ function rulesForm(q, catalog) {
     + check("equipmentTaken", !!taken, "Heroes start without their equipment")
     + (taken ? `<div class="pair"><label class="field narrow"><span>Attack dice without it</span>${num("equipmentTaken:attack", taken.attack, 1)}</label>`
       + `<label class="field narrow"><span>Defend dice without it</span>${num("equipmentTaken:defend", taken.defend, 1)}</label></div>`
-      + `<p class="dim">A note with the step "find the stolen equipment" gives it back (phase 5).</p>` : "")
+      + `<p class="dim">A note with the step "find the stolen equipment" gives it back.</p>` : "")
     + `</div>`
-    + `<div class="card"><div class="lab">Quest items</div><p class="dim">Things found in this quest that are not cards. What one does when used is set with the notes (phase 5).</p>`
-    + `<ul class="items">${Object.keys(q.questItems || {}).map(k => `<li>${esc(k)} ${button(`item-del:${encodeURIComponent(k)}`, "Remove", "btn small")}</li>`).join("")}</ul>`
+    + `<div class="card"><div class="lab">Quest items</div><p class="dim">Things found in this quest that are not cards. An item with steps can be used; one without is only carried.</p>`
+    + `<div class="qitems">${Object.entries(q.questItems || {}).map(([k, spec]) => `<div class="way"><div class="wayhead"><b>${esc(k)}</b>${button(`item-del:${encodeURIComponent(k)}`, "Remove", "btn small")}</div>`
+      + `<div class="lab">When a hero uses it</div>${stepsHtml(q, `i:${encodeURIComponent(k)}`, (spec && spec.do) || [], catalog)}</div>`).join("")}</div>`
     + `<div class="pair"><input id="newitem" placeholder="e.g. Iron Key" maxlength="60">${button("item-add", "Add")}</div></div>`
     + `</div>`;
 }

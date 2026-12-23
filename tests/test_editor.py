@@ -201,4 +201,5 @@ def test_the_catalog_offers_every_furniture_type_and_monster_type_with_its_stats
     assert cat["monsters"]["orc"] == {"name": "Orc", "abbr": "or", **roster.monster_stats("orc")}
     assert cat["monsters"]["dread_warrior"]["abbr"] == "dw"
     assert "Ball of Flame" in cat["dreadSpells"] and "Fire" in cat["schools"]
+    assert {"Potion of Healing", "Staff", "Spirit Blade"} <= set(cat["cards"])        # what a note may give or a search find
     assert editor.read_quest(sets.BASE, 1)["catalog"] == cat

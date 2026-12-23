@@ -1,7 +1,8 @@
 // editor/main.js: the quest editor page (issue #183, web/editor.html): the list of quests, a quest shown whole,
 // (phase 2) the custom quests: a new one, a copy of any quest, rename, delete, save, and (phase 3) changing a custom
 // quest's map with the tools (tools.js, the changes and their undo history in edit.js), and (phase 4) its text and
-// quest-wide rules in the form beside the map (rules.js).
+// quest-wide rules in the form beside the map (rules.js), and (phase 5a) its notes: a letter's note as a form
+// (notes.js).
 //
 // What it owns: the two screens (the list, a quest), fetching them from the server (/api/editor/..., hqgm/editor.py),
 // what a click on the map selects and the panel that says what it is, in words (and for a custom quest the fields it can
@@ -13,6 +14,7 @@
 // The address says what is open: #/ the list, #/<book>/<n> a quest, so the browser's Back button works.
 import * as E from "./edit.js";
 import { LISTS, pieceBox, portraitId, questSvg, TITLE } from "./map.js";
+import * as N from "./notes.js";
 import * as R from "./rules.js";
 import * as T from "./tools.js";
 
@@ -84,7 +86,7 @@ function redraw() {
   const pick = $("side").dataset.pick || null, [kind, key] = pick ? pick.split(":") : [];
   $("mapbox").innerHTML = questSvg(open.quest, new Set(open.portraits));
   $("legend").innerHTML = legend(open.quest);
-  select(pick && pieceBox(open.quest, kind, key) ? pick : null);
+  select(pick && (pieceBox(open.quest, kind, key) || (kind === "note" && (open.quest.notes || {})[key])) ? pick : null);
 }
 function crumbs() {
   $("crumbs").innerHTML = `<a href="#/">${esc(open.bookTitle)}</a> <span aria-hidden="true">›</span> <b>Quest ${open.n}: ${esc(open.quest.name)}</b>`;
@@ -164,13 +166,21 @@ function setField(input) {
 // The quest form changed (rules.js): one change of the history, then everything drawn again with the keyboard where
 // it was (the change event comes when the field is left, so the next field the user moved to keeps the focus).
 function afterRuleChange(fn) {
-  const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.qfield : null;
+  const ds = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
+  const at = ds.qfield ? `[data-qfield="${CSS.escape(ds.qfield)}"]` : ds.nfield ? `[data-nfield="${CSS.escape(ds.nfield)}"]` : null;
   E.change(fn);
   redraw();
   crumbs();
   customBar();
-  const again = at && document.querySelector(`[data-qfield="${CSS.escape(at)}"]`);
+  const again = at && document.querySelector(at);
   if (again) again.focus();
+}
+// A button of the note form or a step list (notes.js): its companion input holds the step kind or the item's name.
+function noteButton(a) {
+  const [what, path] = a.split("|");
+  const value = what === "step-add" ? (document.querySelector(`[data-addstep="${CSS.escape(path)}"]`) || {}).value || ""
+    : what === "item-add" ? (document.querySelector(`[data-additem="${CSS.escape(path)}"]`) || {}).value || "" : "";
+  afterRuleChange(q => N.noteAction(q, a, value));
 }
 function ruleButton(act) {
   const name = act === "item-add" ? ($("newitem").value || "") : "";
@@ -298,10 +308,7 @@ function specials(q) {
 const KIND = { treasure: "Treasure", event: "Event", rule: "Room rule", monster: "Monster", search: "Search", carry: "Carry", trap: "Trap", secret: "Secret" };
 const WHEN = { door: v => `door ${v} is opened`, revealed: v => `the room of letter ${v} is revealed`,
   enter: v => `a hero enters the room of letter ${v}`, killed: v => `${[].concat(v).join(", ")} killed` };
-// The effects a note's do list can hold (hqgm/rules/events.py EFFECTS), in words.
-const STEP = { revealAll: "reveal the whole map", scroll: "show a scroll", addAlly: "add an ally", placeMonster: "place a monster",
-  wake: "wake a statue", attack: "a monster attacks", revealSecretDoor: "reveal a secret door", moveFurniture: "move furniture",
-  give: "give an item", stone: "turn to stone", findEquipment: "find the stolen equipment", mine: "gold to mine" };
+const STEP = N.STEP;                               // the effects a do list can hold, in words (notes.js)
 function noteCard(q, k) {
   const n = q.notes[k] || {}, bits = [];
   if (n.when) bits.push("When " + Object.entries(n.when).map(([w, v]) => (WHEN[w] ? WHEN[w](v) : `${w} ${v}`)).join(", "));
@@ -311,7 +318,7 @@ function noteCard(q, k) {
   if (n.requires) bits.push("Nothing found until " + (n.requires.killed || []).map(id => who(q, id)).join(", ") + " killed");
   if (n.noTreasure) bits.push("No treasure search here");
   if (n.do) bits.push("Then: " + n.do.map(d => STEP[d.do] || d.do).join(", "));
-  return `<div class="note" data-note="${esc(k)}"><span class="lt">${esc(k)}</span><div><b>${esc(KIND[n.kind] || n.kind)}</b>`
+  return `<div class="note${open.readOnly ? "" : " editable"}" data-note="${esc(k)}"><span class="lt">${esc(k)}</span><div><b>${esc(KIND[n.kind] || n.kind)}</b>`
     + `<p>${esc(n.text)}</p>${bits.length ? `<ul>${bits.map(b => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}</div></div>`;
 }
 
@@ -319,7 +326,8 @@ function noteCard(q, k) {
 function pieceHtml(q, kind, key) {
   const e = LISTS[kind] ? (q[LISTS[kind]] || [])[+key] : null;
   if (kind === "monster" && e) return monsterHtml(q, e);
-  if (kind === "letter") return `<h3>Letter ${esc(key)}</h3>${noteCard(q, key)}`;
+  if (kind === "letter" || kind === "note") return `<h3>${kind === "letter" ? "Letter" : "Note"} ${esc(key)}</h3>${open.readOnly ? noteCard(q, key) : ""}`
+    + (kind === "note" ? `<p class="dim">No letter ${esc(key)} on the map: put one there with the Letter tool.</p>` : "");
   if (kind === "furniture" && e) return `<h3>${esc(TITLE(e.t))}</h3>${rows([["Square", sq(e)], ["Size", `${e.w} × ${e.h}`], ["Id", e.id]])}`
     + (e.note ? `<div class="lab">Note ${esc(e.note)}</div>${noteCard(q, e.note)}` : "");
   if ((kind === "door" || kind === "secret") && e) return `<h3>${kind === "secret" ? "Secret door" : "Door"}</h3>`
@@ -362,9 +370,12 @@ function editHtml(q, kind, key) {
   if (kind === "monster" && e) out += monsterEdit(e);
   if (kind === "furniture" && e) out += `<label class="field"><span>Piece</span>${choose("t", Object.fromEntries(Object.keys(open.catalog.furniture).map(t => [t, TITLE(t)])), e.t)}</label>`
     + `<button class="btn" data-act="turn-piece">Turn it</button>`;
+  if (kind === "letter" || kind === "note") out += N.noteForm(q, key, open.catalog);
+  if (kind === "furniture" && e) out += `<label class="field"><span>Its note</span>${choose("note", { "": "None", ...Object.fromEntries(Object.keys(q.letters || {}).map(k => [k, `Letter ${k}`])) }, e.note)}</label>`;
   if (kind === "trap" && e && !e.note) out += `<label class="field"><span>Kind</span>${choose("kind", T.TRAPS, e.kind)}</label>`
     + (e.kind === "block" ? box("auto", e.auto, "Drops by itself once every hero has passed (not sprung by stepping on it)") : "");
-  if (E.deletable(kind)) out += `<button class="btn danger" data-act="del-piece">Delete this piece</button>`;
+  if (kind === "note") { /* a note without a letter: nothing on the map to delete */ }
+  else if (E.deletable(kind)) out += `<button class="btn danger" data-act="del-piece">Delete this piece</button>`;
   else out += `<p class="dim">Drag it on the map to move it.</p>`;
   return `<div class="editbox">${out}</div>`;
 }
@@ -404,20 +415,24 @@ document.addEventListener("click", e => {
   if (act && !act.disabled && ACTS[act.dataset.act]) ACTS[act.dataset.act]();
   if (tool) T.setTool(tool.dataset.tool);
   if (e.target.closest("[data-opt-turn]")) T.option(e.target.closest("[data-opt-turn]"));
-  const rule = e.target.closest("[data-rule]");
+  const rule = e.target.closest("[data-rule]"), nact = e.target.closest("[data-nact]"), card = e.target.closest(".note.editable");
   if (rule && editing()) ruleButton(rule.dataset.rule);
+  if (nact && editing()) noteButton(nact.dataset.nact);
+  if (card && editing() && !nact) select(open.quest.letters && open.quest.letters[card.dataset.note] ? `letter:${card.dataset.note}` : `note:${card.dataset.note}`);
 });
 document.addEventListener("change", e => {
   const d = e.target.dataset || {};
   if (d.field && open && !open.readOnly) setField(e.target);
   if (d.opt) T.option(e.target);
   if (d.qfield && editing()) afterRuleChange(q => R.setRule(q, d.qfield, e.target.type === "checkbox" ? e.target.checked : e.target.value));
+  if (d.nfield && editing()) afterRuleChange(q => N.setNoteField(q, d.nfield, e.target.type === "checkbox" ? e.target.checked : e.target.value));
 });
 const editing = () => open && !open.readOnly;
 document.addEventListener("keydown", e => {
   const typing = e.target.matches && e.target.matches("input, textarea, select"), ctrl = e.ctrlKey || e.metaKey;
   if (e.key === "Enter" && e.target.id === "qname") rename();
   else if (e.key === "Enter" && e.target.id === "newitem") ruleButton("item-add");
+  else if (e.key === "Enter" && e.target.dataset && e.target.dataset.additem) noteButton(`item-add|${e.target.dataset.additem}`);
   else if (ctrl && e.key.toLowerCase() === "s" && editing()) { e.preventDefault(); save(); }
   else if (typing) return;
   else if (ctrl && e.key.toLowerCase() === "z" && editing()) { e.preventDefault(); undoRedo(!e.shiftKey); }
