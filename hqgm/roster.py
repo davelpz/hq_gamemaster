@@ -90,6 +90,12 @@ def monster_stats(kind: str) -> dict[str, int]:
     return {k: int(m[k]) for k in ("move", "attack", "defend", "body", "mind")}
 
 
+def monster_abbr(kind: str) -> str:
+    """A monster type's short name as printed ("Or", "DW"); its lower case starts the type's ids in a quest file
+    ("or1", "dw2"), which the quest editor follows for a new monster."""
+    return str(_monsters()[kind]["abbr"])
+
+
 def monster_type_name(kind: str) -> str:
     """"Dread Warrior" for "dread_warrior"; an unknown type comes back as is."""
     m = _monsters().get(kind)

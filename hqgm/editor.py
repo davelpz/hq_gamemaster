@@ -33,14 +33,20 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import sets
-from .quests import validate
+from . import cards, roster, sets
+from .quests import FURNITURE, validate
 
 CUSTOM = "custom"                                  # the custom quests' book id and folder name
 CUSTOM_DIR = sets.QUESTS / CUSTOM
 CUSTOM_TITLE = "Custom quests"
 _NAME = re.compile(r"^quest(\d+)\.json$")
 MAX_QUESTS = 999                                   # a guard on the numbers a request may name
+# The size a new piece of furniture gets, (w, h) lying long side left to right (the editor's Turn swaps them): the
+# size the Quest Book's maps give it most often. Every type the checker knows (hqgm.quests.FURNITURE) has one.
+FURNITURE_SIZE: dict[str, tuple[int, int]] = {
+    "alchemists_bench": (3, 2), "bookcase": (3, 1), "chest": (1, 1), "cupboard": (3, 1), "fireplace": (3, 1),
+    "rack": (3, 2), "sorcerers_table": (3, 2), "table": (3, 2), "throne": (1, 1), "tomb": (3, 2), "weapons_rack": (3, 1),
+}
 PORTRAITS = Path(__file__).resolve().parent.parent / "web" / "portraits"
 
 
@@ -108,7 +114,18 @@ def read_quest(book: str, n: int) -> dict[str, Any] | None:
     q = json.loads(path.read_text(encoding="utf-8"))
     title = CUSTOM_TITLE if book == CUSTOM else sets.quest_book_title(book)
     return {"book": book, "bookTitle": title, "n": int(n), "readOnly": book != CUSTOM, "quest": q,
-            "problems": validate(q), "portraits": sorted(p.stem for p in PORTRAITS.glob("*.webp"))}
+            "problems": validate(q), "portraits": sorted(p.stem for p in PORTRAITS.glob("*.webp")), "catalog": catalog()}
+
+
+def catalog() -> dict[str, Any]:
+    """What the map tools offer (phase 3b): each furniture type with its size, each monster type with its printed
+    stats and id prefix (data/monsters.json, through hqgm.roster), the Dread spells a monster may carry and the
+    spell schools it may be immune to (data/cards.json)."""
+    monsters = {t: {"name": roster.monster_type_name(t), "abbr": roster.monster_abbr(t).lower(),
+                    **roster.monster_stats(t)} for t in roster.monster_types()}
+    schools = sorted({c["school"] for c in cards.all_cards()["spells"] if c.get("school")})
+    return {"furniture": {t: list(FURNITURE_SIZE[t]) for t in sorted(FURNITURE)}, "monsters": monsters,
+            "dreadSpells": cards.names("dreadSpells"), "schools": schools}
 
 
 # ---------- Writing custom quests (phase 2) ----------
