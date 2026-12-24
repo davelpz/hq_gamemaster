@@ -12,6 +12,7 @@
 // so the server answers it only on the computer it runs on: a phone gets a refusal, shown here as is.
 //
 // The address says what is open: #/ the list, #/<book>/<n> a quest, so the browser's Back button works.
+import * as B from "./books.js";
 import * as E from "./edit.js";
 import { LISTS, pieceBox, portraitId, questSvg, TITLE } from "./map.js";
 import * as N from "./notes.js";
@@ -21,6 +22,7 @@ import * as T from "./tools.js";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 let open = null;                                   // the quest on screen: the server's answer ({book, n, quest, ...})
+let lib = null;                                    // the list screen's answer: {books, customBooks} (phase 6b: the books)
 let shownHash = "";                                // the address of what is on screen (to stay on it, see route)
 let leaving = null;                                // the address asked for while there are unsaved changes
 
@@ -39,8 +41,24 @@ async function showList() {
   $("crumbs").innerHTML = "";
   const main = $("main");
   main.innerHTML = `<p class="dim">Loading the quests…</p>`;
-  const { books } = await api("/api/editor/quests");
-  main.innerHTML = `<div class="lib">${books.map(bookHtml).join("")}</div>`;
+  lib = await api("/api/editor/quests");
+  drawList();
+}
+function drawList() {
+  const custom = lib.books.find(b => b.id === "custom") || { quests: [] };
+  $("main").innerHTML = `<div class="lib">${lib.books.map(bookHtml).join("")}${B.booksHtml(lib.customBooks || [], custom.quests)}</div>`;
+}
+// A change to the custom quest books (books.js): saved whole at once, then drawn again from what the server kept.
+async function saveBooks(books) {
+  if (!books) return;
+  if (books === lib.customBooks) return drawList();    // only the Delete question opened or closed
+  try {
+    lib.customBooks = (await api("/api/editor/books", "PUT", { books })).books;
+    drawList();
+  } catch (e) {
+    drawList();
+    $("bsaid").textContent = `Not saved: ${e.message}`;
+  }
 }
 function bookHtml(b) {
   const lock = b.readOnly ? `<span class="ro">${LOCK} Read-only: open one to see it whole, or copy it</span>`
@@ -444,6 +462,10 @@ async function route() {
 document.addEventListener("click", e => {
   const act = e.target.closest("[data-act]"), tool = e.target.closest("[data-tool]");
   if (act && !act.disabled && ACTS[act.dataset.act]) ACTS[act.dataset.act]();
+  const bact = e.target.closest("[data-bact]");
+  if (bact && !bact.disabled && lib && !open) {
+    saveBooks(B.booksAfter(lib.customBooks || [], bact.dataset.bact, id => document.querySelector(`[data-badd="${CSS.escape(id)}"]`).value));
+  }
   if (tool) T.setTool(tool.dataset.tool);
   if (e.target.closest("[data-opt-turn]")) T.option(e.target.closest("[data-opt-turn]"));
   const rule = e.target.closest("[data-rule]"), nact = e.target.closest("[data-nact]"), card = e.target.closest(".note.editable");
@@ -454,6 +476,7 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   const d = e.target.dataset || {};
   if (d.field && open && !open.readOnly) setField(e.target);
+  if (d.btitle && lib && !open) saveBooks(B.retitled(lib.customBooks || [], d.btitle, e.target.value) || lib.customBooks);
   if (d.opt) T.option(e.target);
   if (d.qfield && editing()) afterRuleChange(q => R.setRule(q, d.qfield, e.target.type === "checkbox" ? e.target.checked : e.target.value));
   if (d.nfield && editing()) afterRuleChange(q => N.setNoteField(q, d.nfield, e.target.type === "checkbox" ? e.target.checked : e.target.value));

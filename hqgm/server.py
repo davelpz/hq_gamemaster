@@ -501,7 +501,7 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
         if slots is None:
             return no_slots()
         book = body.get("questBook") or sets.BASE
-        hero_sets = body.get("heroSets") or [book]
+        hero_sets = body.get("heroSets") or [sets.BASE if sets.is_custom(book) else book]
         party = body.get("party")
         names = body.get("names")
         why = camp.party_refusal(book, hero_sets, party) or \
@@ -615,6 +615,20 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
     async def editor_new(request: Request) -> JSONResponse:
         """Make a blank custom quest (hqgm.editor.new_quest); its book and number, for the page to open."""
         return editor_refused(request) or JSONResponse({"ok": True, "book": editor.CUSTOM, "n": editor.new_quest()})
+
+    @app.put("/api/editor/books")
+    async def editor_books(request: Request) -> JSONResponse:
+        """Save the custom quest books whole (hqgm.editor.save_books): {"books": [{"id", "title", "quests"}]}."""
+        refused = editor_refused(request)
+        if refused:
+            return refused
+        try:
+            body = await request.json()
+            saved = editor.save_books(body.get("books") if isinstance(body, dict) else None)
+        except ValueError as e:              # not JSON (EditorError is a ValueError too, with its own code)
+            code = e.code if isinstance(e, editor.EditorError) else "bad-books"
+            return JSONResponse({"ok": False, "error": code, "message": str(e)}, status_code=400)
+        return JSONResponse({"ok": True, "books": saved})
 
     @app.post("/api/editor/try/{n}")
     async def editor_try(request: Request, n: int) -> JSONResponse:
