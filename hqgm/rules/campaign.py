@@ -120,7 +120,7 @@ def new_campaign(quest_book: str = sets.BASE, hero_sets: list[str] | None = None
     and the party in turn order (default: the first heroes of those sets), each with their starting kit and
     the name the players gave them, if any (``names``, hero id -> name; issue #98, checked by
     :func:`names_refusal`)."""
-    hero_sets = list(hero_sets or [quest_book])
+    hero_sets = list(hero_sets or [sets.BASE if sets.is_custom(quest_book) else quest_book])
     party_ = list(party or roster.default_party(hero_sets))
     heroes = {h: fresh_hero(h) for h in party_}
     for h, name in (names or {}).items():

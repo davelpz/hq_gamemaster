@@ -1,7 +1,7 @@
 """The quest editor page in a browser (issue #183, web/editor.html): the quest list and each Quest Book quest shown
 whole, read-only, (phase 2) custom quests made, copied, renamed and deleted, (phase 3) the map tools with undo,
 redo and saving, (phase 4) the form for the quest's text and rules, and (phase 5a) the notes and their steps (5b: flags,
-conditions, locked doors; 5c: tripwires, places for items). Its
+conditions, locked doors; 5c: tripwires, places for items), (phase 6) Try it and the custom quest books. Its
 server side is tests/test_editor.py; tests/conftest.py gives each test an empty custom-quest folder."""
 
 import re
@@ -530,4 +530,36 @@ def test_try_it_saves_the_quest_and_plays_it_in_the_try_out_campaign(page, live_
     book = page.request.get(live_server.url + "api/questbook").json()
     assert book["title"] == "Custom quests" and book["playing"] == n
     assert next(q for q in book["quests"] if q["n"] == n)["name"] == "Ragnar on trial"
+    assert not errors, errors
+
+
+def test_a_custom_quest_book_is_made_ordered_renamed_and_deleted(page, live_server):
+    """Phase 6b: the books on the list screen, saved at each change (data/quests/custom/books.json)."""
+    from hqgm import editor, sets
+    expect = sync_api.expect
+    for n in (1, 2):
+        editor.copy_quest(sets.BASE, n)
+    errors = open_editor(page, live_server)
+    books = page.locator('.book[data-book="books"]')
+    expect(books).to_contain_text("None yet.")
+    books.locator('[data-bact="new"]').click()
+    book = books.locator(".qbook")
+    expect(book).to_have_count(1)
+    book.locator("select").select_option("2")
+    book.locator('[data-bact^="add|"]').click()
+    expect(book.locator(".bquests li")).to_have_count(1)
+    book.locator("select").select_option("1")
+    book.locator('[data-bact^="add|"]').click()
+    expect(book.locator(".bquests li")).to_have_count(2)
+    book.locator('[data-bact^="up|"]').nth(1).click()                    # quest 1 first
+    expect(book.locator(".bquests li").first).to_contain_text("The Trial (copy)")
+    book.locator("[data-btitle]").fill("The Dark Road")
+    book.locator("[data-btitle]").press("Tab")
+    expect(book.locator("[data-btitle]")).to_have_value("The Dark Road")
+    assert sets.custom_books() == [{"id": "book-1", "title": "The Dark Road", "quests": [1, 2]}]
+    book.locator('[data-bact^="del|"]').click()
+    expect(book).to_contain_text("A campaign playing it cannot go on")
+    book.locator('[data-bact^="del-yes|"]').click()
+    expect(books).to_contain_text("None yet.")
+    assert sets.custom_books() == []
     assert not errors, errors

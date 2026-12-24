@@ -101,6 +101,10 @@ async def ensure_quest(store: DocStore, n: int, fresh: bool = False, generation:
     if not f.exists():
         raise Illegal(f"Quest {n} is not available in {sets.quest_book_title(book)} (no {f.name}).")
     quest = cast(Quest, json.loads(f.read_text(encoding="utf-8")))
+    if sets.is_custom(book):
+        # A custom quest is numbered by its place in the campaign's book (hqgm.sets): game/state, completed and the
+        # stored map all go by that number, whatever number the file has among the custom quests.
+        quest["id"] = int(n)
     await store.transaction([Write(quest_path(n), quest)], generation=generation)
     return quest
 

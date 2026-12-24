@@ -10,6 +10,8 @@ Two places hold quests:
 
 * **The Quest Book** (``data/quests/base``, and a later expansion's book from data/sets.json): read-only in the
   editor. These are Dave's transcriptions of the printed book; the editor shows them and can copy one.
+* **Custom quest books** (phase 6b, ``data/quests/custom/books.json``, read by hqgm.sets): a title and custom quests in
+  playing order, for a campaign with a storyline. :func:`save_books` writes the file whole.
 * **Custom quests** (``data/quests/custom``, kept in git like the Quest Book, Dave 22 Dec 2026): the ones made in the
   editor (phase 2): a new blank one (:func:`new_quest`), a copy of any quest (:func:`copy_quest`), saved
   (:func:`save_quest`) and deleted (:func:`delete_quest`). Nothing is ever written outside that folder, and only to
@@ -29,6 +31,7 @@ import copy
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -85,7 +88,7 @@ def library() -> dict[str, Any]:
                       "quests": [_summary(sets.quest_file(book, n), n) for n in sets.quests_ready(book)]})
     books.append({"id": CUSTOM, "title": CUSTOM_TITLE, "readOnly": False,
                   "quests": [_summary(sets.CUSTOM_DIR / f"quest{n}.json", n) for n in custom_numbers()]})
-    return {"books": books}
+    return {"books": books, "customBooks": sets.custom_books()}
 
 
 def quest_path(book: str, n: int) -> Path | None:
@@ -206,6 +209,39 @@ def save_quest(n: int, q: Any) -> list[str]:
         raise EditorError("bad-quest", "A quest is a JSON object.")
     _write(n, q)
     return validate(q)
+
+
+BOOK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+MAX_BOOKS, MAX_BOOK_QUESTS, MAX_TITLE = 50, 100, 80
+
+
+def save_books(books: Any) -> list[dict[str, Any]]:
+    """Write the custom quest books whole (data/quests/custom/books.json, hqgm.sets.custom_books) and return them as
+    saved. Each book: an ``id`` (lower case letters, digits and dashes; a campaign names it as "custom:<id>", so it
+    never changes), a ``title`` and ``quests``, custom quest numbers in playing order. A number with no quest file is
+    kept (the book shows it missing): quests are made and deleted in any order. Refuses anything else, whole."""
+    if not isinstance(books, list) or len(books) > MAX_BOOKS:
+        raise EditorError("bad-books", f"books must be a list of at most {MAX_BOOKS} books.")
+    out: list[dict[str, Any]] = []
+    for b in books:
+        if not isinstance(b, dict) or not isinstance(b.get("id"), str) or not BOOK_ID.match(b["id"]):
+            raise EditorError("bad-books", "Each book needs an id of lower case letters, digits and dashes.")
+        if any(o["id"] == b["id"] for o in out):
+            raise EditorError("bad-books", f"Two books have the id {b['id']!r}.")
+        title = " ".join(str(b.get("title") or "").split())
+        if not title or len(title) > MAX_TITLE:
+            raise EditorError("bad-books", f"A book needs a title of 1 to {MAX_TITLE} letters.")
+        quests = b.get("quests")
+        if not isinstance(quests, list) or len(quests) > MAX_BOOK_QUESTS or not all(
+                isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= MAX_QUESTS for n in quests):
+            raise EditorError("bad-books", f"A book's quests must be at most {MAX_BOOK_QUESTS} custom quest numbers.")
+        out.append({"id": b["id"], "title": title, "quests": list(quests)})
+    sets.CUSTOM_DIR.mkdir(parents=True, exist_ok=True)
+    path = sets.CUSTOM_DIR / sets.BOOKS_FILE
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps({"books": out}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+    return out
 
 
 def delete_quest(n: int) -> None:

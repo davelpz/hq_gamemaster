@@ -11,6 +11,13 @@ name that folder as its quest book (``questBook: "custom"``, :data:`CUSTOM`; the
 quest book but not a set: it brings no heroes, monsters or cards, so :func:`enabled` leaves it out, and its quests are
 numbered by their files (a deleted quest leaves a gap), not by a printed book.
 
+Custom quest books (phase 6b, Dave 23 Dec 2026: "custom campaigns that have quests in a certain order so that there
+is a storyline"): data/quests/custom/books.json lists books, each a title and custom quest numbers in playing order.
+A campaign plays one as ``questBook: "custom:<id>"``. Its quests are numbered by their place in the book (1, 2, 3, ...),
+so the quest book's rules (each quest won before the next opens, ``completed``, the history) work as for the Quest
+Book; :func:`quest_file` finds the custom quest at that place. A place whose quest was deleted is "missing", like a
+Quest Book quest not transcribed yet. Changing a book's order while a campaign plays it changes what comes next.
+
 What it does not own: the heroes, monsters and cards themselves (hqgm.roster, hqgm.cards, which ask this module
 what is in play) and the campaign document (hqgm.rules.campaign). Lookups by id (a hero's card, a monster's
 stats, a card's text) never depend on the sets: a save always finds what it names. Only what is *offered* (the
@@ -34,6 +41,8 @@ BASE = "base"          # the set every campaign from before sets existed plays
 CUSTOM = "custom"      # the custom quests' quest book (not a set): data/quests/custom/
 CUSTOM_TITLE = "Custom quests"
 CUSTOM_DIR = QUESTS / CUSTOM   # read at call time: the tests point it at a folder of their own
+BOOKS_FILE = "books.json"      # the custom quest books, in CUSTOM_DIR
+BOOK_PREFIX = CUSTOM + ":"     # a campaign's questBook for custom book <id>: "custom:<id>"
 _QUEST_FILE = re.compile(r"^quest(\d+)\.json$")
 
 
@@ -58,8 +67,10 @@ def is_set(set_id: Any) -> bool:
 
 
 def quest_books() -> list[str]:
-    """The sets that have a quest book."""
-    return [sid for sid, s in _sets().items() if s.get("questBook")]
+    """The quest books a new campaign may play: the sets that have one, then the custom quest books whose first
+    quest is there (a campaign starts at quest 1)."""
+    out = [sid for sid, s in _sets().items() if s.get("questBook")]
+    return out + [book for b in custom_books() if quest_file(book := BOOK_PREFIX + b["id"], 1).exists()]
 
 
 def heroes(set_ids: Iterable[str]) -> list[str]:
@@ -98,8 +109,26 @@ def enabled(campaign: Mapping[str, Any] | None) -> list[str]:
 
 
 def is_custom(book: Any) -> bool:
-    """Whether a campaign's quest book is the custom quests (data/quests/custom/)."""
-    return book == CUSTOM
+    """Whether a campaign's quest book is made of custom quests (data/quests/custom/): all of them, or a book."""
+    return book == CUSTOM or (isinstance(book, str) and book.startswith(BOOK_PREFIX))
+
+
+def custom_books() -> list[dict[str, Any]]:
+    """The custom quest books (data/quests/custom/books.json): [{"id", "title", "quests": [custom quest numbers in
+    playing order]}]. Missing or unreadable: none (the editor writes it whole, hqgm.editor.save_books)."""
+    try:
+        raw = json.loads((CUSTOM_DIR / BOOKS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    books = raw.get("books") if isinstance(raw, dict) else None
+    return [b for b in books or [] if isinstance(b, dict) and isinstance(b.get("id"), str)
+            and isinstance(b.get("quests"), list)]
+
+
+def _book_quests(book: str) -> list[int] | None:
+    """The custom quest numbers of custom book ``book`` ("custom:<id>") in order; None when there is no such book."""
+    found = next((b for b in custom_books() if BOOK_PREFIX + b["id"] == book), None)
+    return [int(n) for n in found["quests"] if isinstance(n, int)] if found else None
 
 
 def custom_numbers() -> list[int]:
@@ -112,8 +141,13 @@ def custom_numbers() -> list[int]:
 def quest_file(book: str | None, n: int) -> Path:
     """Where quest ``n`` of a quest book is: data/quests/<folder>/quest<n>.json (it may not exist yet). The custom
     quests' book is the folder data/quests/custom/."""
-    if is_custom(book):
+    if book == CUSTOM:
         return CUSTOM_DIR / f"quest{int(n)}.json"
+    if is_custom(book):
+        order = _book_quests(str(book)) or []
+        if 1 <= int(n) <= len(order):
+            return CUSTOM_DIR / f"quest{order[int(n) - 1]}.json"
+        return CUSTOM_DIR / "no such place in the book"
     qb = (_sets().get(book or BASE) or {}).get("questBook") or {}
     return QUESTS / str(qb.get("folder") or book or BASE) / f"quest{int(n)}.json"
 
@@ -121,7 +155,7 @@ def quest_file(book: str | None, n: int) -> Path:
 def quest_count(book: str | None) -> int:
     """How many quests of a quest book are transcribed (quest1.json, quest2.json, ... in its folder)."""
     if is_custom(book):
-        return len(custom_numbers())
+        return len(quests_ready(book))
     folder = quest_file(book, 1).parent
     return len(list(folder.glob("quest*.json"))) if folder.is_dir() else 0
 
@@ -129,22 +163,27 @@ def quest_count(book: str | None) -> int:
 def quest_book_size(book: str | None) -> int:
     """How many quests the printed quest book has (data/sets.json questBook.quests; else the ones transcribed). The
     custom quests' book runs to its highest number."""
-    if is_custom(book):
+    if book == CUSTOM:
         return max(custom_numbers(), default=0)
+    if is_custom(book):
+        return len(_book_quests(str(book)) or [])
     qb = (_sets().get(book or BASE) or {}).get("questBook") or {}
     return int(qb.get("quests") or quest_count(book))
 
 
 def quests_ready(book: str | None) -> list[int]:
     """The quests of a book that are transcribed and can be played, in order."""
-    if is_custom(book):
+    if book == CUSTOM:
         return custom_numbers()
     return [n for n in range(1, quest_book_size(book) + 1) if quest_file(book, n).exists()]
 
 
 def quest_book_title(book: str | None) -> str:
-    if is_custom(book):
+    if book == CUSTOM:
         return CUSTOM_TITLE
+    if is_custom(book):
+        found = next((b for b in custom_books() if BOOK_PREFIX + b["id"] == book), None)
+        return str(found.get("title") or "A custom quest book") if found else "A deleted custom quest book"
     s = _sets().get(book or BASE) or {}
     return str((s.get("questBook") or {}).get("title") or s.get("title") or book)
 

@@ -542,7 +542,7 @@ what it is, the parchment, rules, notes and the checker's findings beside it), 2
 quest, Copy, Rename, Delete), 3 the map
 tools (3a done: Select, Rock, Door, Secret door, Blocked, Stairway; 3b done: Furniture, Monster, Trap, Letter, Start,
 Escape, Teleport), 4 text and quest rules (done), 5 (5a done: the notes editor; 5b done: flags, conditions, locked doors; 5c done: tripwires and places
-for items) notes and events, 6 playing a custom quest (6a done: Try it; 6b: custom quest books a campaign plays in
+for items) notes and events, 6 playing a custom quest (6a done: Try it; 6b done: custom quest books a campaign plays in
 order, for a storyline).
 
 Try it (phase 6a): the bar over a custom quest has a Try it button. It saves the quest, then the server
@@ -553,6 +553,16 @@ Each try starts it over: a new campaign with the base game's four heroes playing
 its files) and the quest from its file. Every board switches to it as when a campaign is loaded; the campaign
 that was open stays saved and is loaded again from the title screen. A quest the checker finds problems in is
 refused: the rules trust a quest file's shape.
+
+Custom quest books (phase 6b, Dave 23 Dec 2026: a storyline): the editor's list screen has a Custom quest books
+section. A book is a title and custom quests in playing order (data/quests/custom/books.json, written whole on every
+change by `PUT /api/editor/books`, hqgm.editor.save_books; read by hqgm.sets). The board's New campaign screen offers
+each book whose first quest is there, next to the Quest Book; its campaign plays the base game's heroes (`heroSets`
+`["base"]`) with `questBook: "custom:<id>"`. Its quests are numbered by their place in the book, so the quest book's
+rules hold unchanged: each quest won before the next opens, `completed` and the history by that number, and a place
+whose quest was deleted shows as missing. hqgm.changes.ensure_quest gives the loaded map that number as its `id`.
+Reordering a book while a campaign plays it changes what comes next; deleting one leaves its campaign with no quests
+to start (its title reads "A deleted custom quest book").
 
 The map tools (phase 3a): a tool bar over a custom quest's map. Rock paints by dragging (a drag that starts on rock
 clears it); a door or secret door goes on the wall edge nearest the pointer and only on a wall of the printed board
