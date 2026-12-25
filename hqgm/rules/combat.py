@@ -204,6 +204,7 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     again = _attack_check(state, hid, mid, weapon)
     m = state["monsters"][mid]
     base, ranged = _attack_profile(state, hid, m, weapon, quest)
+    thrown = ranged and weapon is not None and bool(_weapon_card(weapon).get("thrown"))   # the 3D board throws (#195)
     bonus = h.get("bonusAttack") or 0                       # artifact-era Courage field
     extra_fx = fx_.get(h, "attackDice")                      # Courage, Potion of Strength (M6)
     extra = sum(e.get("n", 0) for e in extra_fx)
@@ -222,12 +223,12 @@ def attack(state: GameState, hid: str, mid: str, fx: dict[str, Any], weapon: str
     if fx_.has(h, "fear"):
         log(state, f"{label(hid, state)} is afraid and rolls only 1 die.", True)
     if "Potion of Battle" in (state.get("items") or {}).get(hid, []):
-        turn["attackRoll"] = {"monster": mid, "atk": atk, "n": n_dice, "ranged": ranged}
+        turn["attackRoll"] = {"monster": mid, "atk": atk, "n": n_dice, "ranged": ranged, "thrown": thrown}
         state["dice"] = {"label": f"{label(hid, state)} attacks", "combat": atk, "mark": "skull"}
         log(state, f"{label(hid, state)} rolls {_count(atk, 'skull')} skull{'' if _count(atk, 'skull') == 1 else 's'} "
                    f"against {the_monster(m)}. Keep the roll, or drink the Potion of Battle to reroll?", True)
         return
-    _resolve_attack(state, hid, mid, atk, fx, ranged)
+    _resolve_attack(state, hid, mid, atk, fx, ranged, thrown)
 
 
 def _attack_check(state: GameState, hid: str, mid: str, weapon: str | None) -> dict[str, Any] | None:
@@ -304,12 +305,13 @@ def finish_attack(state: GameState, hid: str, reroll: bool, fx: dict[str, Any], 
     del turn["attackRoll"]
     if pend["monster"] not in (state.get("monsters") or {}):
         raise Illegal("The monster is gone.")
-    _resolve_attack(state, hid, pend["monster"], atk, fx, bool(pend.get("ranged")))
+    _resolve_attack(state, hid, pend["monster"], atk, fx, bool(pend.get("ranged")), bool(pend.get("thrown")))
 
 
 def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: dict[str, Any],
-                    ranged: bool = False) -> None:
-    """The monster defends against ``atk``; damage, fx, dice tray, log and the action are applied."""
+                    ranged: bool = False, thrown: bool = False) -> None:
+    """The monster defends against ``atk``; damage, fx, dice tray, log and the action are applied. ``thrown``: a
+    ranged attack that was a throw (a dagger or handaxe), which the 3D board acts out differently from a shot."""
     h = state["heroes"][hid]
     m = state["monsters"][mid]
     hits = _count(atk, "skull")
@@ -323,6 +325,8 @@ def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: di
     a_ref: dict[str, Any] = {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}
     if ranged:
         a_ref["ranged"] = True          # the board skips the lunge: nobody steps forward to shoot or throw
+        if thrown:
+            a_ref["thrown"] = True      # the 3D board throws rather than shoots (issue #195)
     elif swing := hero_swing(h):
         a_ref["swing"] = swing          # how the figure strikes on the 3D board (issue #195)
     ev = {"type": "attack", "a": a_ref, "d": mref(m),

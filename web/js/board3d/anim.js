@@ -10,7 +10,7 @@ import { M } from "./materials.js";
 import { models } from "./models.js";
 import { aims, figureKey, towardNearestHero } from "./figures.js";
 import { proxyMat } from "./pick.js";
-import { applyPose, poseAt, REACTIONS, slashArc, STRIKES, style } from "./moves.js";
+import { applyPose, CAST, castColor, poseAt, REACTIONS, SHOTS, slashArc, STRIKES, style } from "./moves.js";
 import { build } from "./board3d.js";
 
 const anims = new Map();                  // figure key ("h:barbarian", "m:or1", "a:ragnar") -> a moving figure
@@ -205,14 +205,37 @@ function react(x, y, from, kind) {
     }
   }
 }
-// A bolt or a thrown blade flies from the attacker to the defender.
+// A bolt or a thrown blade flies from the attacker to the defender. The attacker first draws and kicks back (a bow
+// or crossbow) or rears back and swings forward (a thrown dagger or handaxe, a.thrown from the server; issue #195),
+// and the bolt leaves at the release. With reduced motion it leaves at once.
 function shot(a, d) {
   aim(a, d);
   if (!a || !d) return;
-  const from = new THREE.Vector3(a.x + .5, .7, a.y + .5), to = new THREE.Vector3(d.x + .5, .6, d.y + .5);
-  const bolt = new THREE.Mesh(new THREE.BoxGeometry(.04, .04, .42), new THREE.MeshBasicMaterial({ color: "#f4e2b0" }));
-  bolt.lookAt(to.clone().sub(from));
-  effect(bolt, pace(320), k => bolt.position.lerpVectors(from, to, k));
+  const name = a.thrown ? "throw" : "shoot", table = SHOTS[name];
+  const launch = () => {
+    const from = new THREE.Vector3(a.x + .5, .7, a.y + .5), to = new THREE.Vector3(d.x + .5, .6, d.y + .5);
+    const bolt = new THREE.Mesh(new THREE.BoxGeometry(.04, .04, .42), new THREE.MeshBasicMaterial({ color: "#f4e2b0" }));
+    bolt.lookAt(to.clone().sub(from));
+    effect(bolt, pace(320), k => bolt.position.lerpVectors(from, to, k));
+  };
+  if (reducedMotion()) return launch();
+  play(refKey(a), name, table, toward(a.x, a.y, d.x, d.y));
+  setTimeout(launch, pace(table.dur * table.release));
+}
+// A caster casts (issue #195): the figure rises a little and leans as a glow in the spell's colour grows at its feet
+// (school: the spell event's, for a hero's spell; dread: Zargon's, which glow purple). ``at``: the square the spell
+// goes to ([x, y]), the way the caster leans. With reduced motion only the glow shows, as the rings do.
+function cast(w, at, school, dread) {
+  if (!w) return;
+  const mat = new THREE.MeshBasicMaterial({ color: castColor(school, dread), transparent: true, opacity: 0, depthWrite: false,
+    side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const glow = new THREE.Mesh(new THREE.RingGeometry(.12, .46, 40).rotateX(-Math.PI / 2), mat);
+  glow.position.set(w.x + .5, .04, w.y + .5);
+  glow.renderOrder = 4;
+  effect(glow, pace(CAST.dur), k => { glow.scale.setScalar(.6 + k * .7); mat.opacity = Math.sin(Math.PI * k) * .9; });
+  if (reducedMotion()) return;
+  const [tx, ty] = at || [w.x, w.y + 1], dir = tx === w.x && ty === w.y ? [0, 1] : toward(w.x, w.y, tx, ty);
+  play(refKey(w), "cast", CAST, dir);
 }
 // A ring on the floor that grows and fades (red hit, green block, gold kill). ``from``: the attacker, when the ring
 // answers an attack: the figure hit then jolts back, a figure that blocked braces (react).
@@ -308,4 +331,4 @@ function poseOf(key) {
   return { off: +off.toFixed(3), tip: +tip.toFixed(3) };
 }
 
-export { aim, anims, applyAnims, burst, checkFalls, effect, effects, effectsMade, figGroups, movesMade, poseOf, flash, float, lunge, move, rise, shot, sink, startGlides, toppling, track };
+export { aim, anims, applyAnims, burst, cast, checkFalls, effect, effects, effectsMade, figGroups, movesMade, poseOf, flash, float, lunge, move, rise, shot, sink, startGlides, toppling, track };

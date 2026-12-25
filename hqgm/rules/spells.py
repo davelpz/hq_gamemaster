@@ -109,12 +109,19 @@ def _figure_ref(state: GameState, fig_id: str | None) -> dict[str, Any] | None:
     return None
 
 
+def _school(spell: str) -> dict[str, str]:
+    """A hero spell's school for its fx event ({"school": "Fire"}; {} for a Dread spell), so the 3D board's cast glow
+    takes the school's colour (issue #195). Public: it is printed on the card."""
+    school = (cards.find(spell, "spells") or {}).get("school")
+    return {"school": str(school)} if school else {}
+
+
 def _spell_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any], tgt: dict[str, Any],
                  result: dict[str, Any], line: str) -> dict[str, Any]:
     """The fx event for a cast spell, from the caster and target as they stood before it (``src``, ``tgt``),
     the handler's ``result`` and the "casts" log line."""
     keep = ("k", "id", "t", "n", "name", "x", "y")
-    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line,
+    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line, **_school(spell),
                           "a": {k: src[k] for k in keep if k in src}, "d": {k: tgt[k] for k in keep if k in tgt}}
     for k in ("damage", "healed", "resist"):
         if k in result:
@@ -156,7 +163,7 @@ def _area_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any],
         if "brokenAtOnce" in v:
             hit["took"] = not v["brokenAtOnce"]
         hits.append(hit | ({"resist": v["resist"]} if "resist" in v else {}))
-    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line,
+    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line, **_school(spell),
                           "a": {k: src[k] for k in keep if k in src}, "hits": hits}
     if "path" in result:
         known = explored(state)
@@ -171,7 +178,7 @@ def _smoke_event(state: GameState, spell: str, fx_name: str, src: dict[str, Any]
                  line: str) -> dict[str, Any]:
     """The fx event of a summoning or of Escape. Never copy ``result["to"]`` into it: that is where the caster of
     Escape went, and an fx event goes to every browser."""
-    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line,
+    ev: dict[str, Any] = {"type": "spell", "spell": spell, "fx": fx_name, "line": line, **_school(spell),
                           "a": {k: src[k] for k in ("k", "id", "t", "name", "x", "y") if k in src}}
     if "placed" in result:
         ev |= {"placed": [mref(state["monsters"][mid]) for mid in result["placed"]], "roll": result["roll"]}

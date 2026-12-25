@@ -284,6 +284,7 @@ async function playAreaSpell(e) {
   const rolls = e.hits.filter(h => h.d.k === "h" && h.resist), atOnce = e.hits.filter(h => !rolls.includes(h));
   const lasting = LASTING[e.fx];             // Cloud of Dread: no damage, a word over each hero it holds
   await fx3d.look(e.a.x, e.a.y);
+  castBy(e, (e.path || [])[0] || (e.area || [])[0]);
   if (lasting) sfx(...lasting.sound); else sfx(e.fx === "lightning" ? "shot" : "hit", { gap: 120 });
   await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [e.a.x, e.a.y], path: e.path, area: e.area, hold: T(HERO_ROLL) * rolls.length });
   for (const h of atOnce) {
@@ -308,6 +309,7 @@ function showTray() { if (!fxQ.some(q => q.type === "spell" && (q.resist || q.ro
 const SUMMON_GAP = 220;                    // ms between one monster and the next
 async function playSummon(e) {
   await fx3d.look(e.a.x, e.a.y);
+  castBy(e, (e.placed || [])[0] && [e.placed[0].x, e.placed[0].y]);
   throwDice(e.roll);
   await fxWait(T(2100));                   // longer than a resist roll: the die must be gone before the smoke starts
   showTray();
@@ -354,6 +356,12 @@ async function playGenie(e) {
   releaseSpell(e);
   await fxWait(T(1200));
 }
+// The caster casts in 3D (issue #195): a glow at their feet in the spell's school colour (Zargon's purple), leaning
+// toward ``at`` ([x, y]). Not for the Genie (he has his own) or Escape (the caster sinks away).
+function castBy(e, at) {
+  const a = e.a;
+  if (a) fx3d.cast(a, Array.isArray(at) ? at : null, e.school, a.k === "m");
+}
 async function playSpell(e) {
   if (e.fx === "genie") return playGenie(e);
   if (e.hits) return playAreaSpell(e);
@@ -361,6 +369,7 @@ async function playSpell(e) {
   if (e.fx === "escape") return playEscape(e);
   const d = e.d, lasting = LASTING[e.fx];
   await fx3d.look(d.x, d.y);
+  castBy(e, [d.x, d.y]);
   if (lasting) { if (lasting.sound) sfx(...lasting.sound); }
   else if (e.fx !== "heal") sfx("hit", { gap: 120 });
   await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [d.x, d.y], dread: e.a.k === "m", id: d.id, took: e.took, item: e.item });

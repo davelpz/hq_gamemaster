@@ -266,6 +266,11 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     data/cards.json; bare hands and a card without one: slash) or the monster's type (`swing` in
     data/monsters.json; `figures.striker`). The one hit jolts back (recoil), one that blocks leans into it (brace):
     `fx.js` passes the attacker with the red or green ring. A look only: no rule reads `swing`.
+    Shots and casts (#195 phase 2): a ranged attacker draws and kicks back (shoot) or rears back and swings
+    forward (throw: `a.thrown`, set by `combat` for a thrown dagger or handaxe), and the bolt leaves at the
+    release. A caster rises and leans toward the target as a glow grows at its feet, in the colour of the spell's
+    school (`school` on the spell event, from data/cards.json; Zargon's Dread spells glow purple); not the Genie,
+    who has his own, nor Escape. With reduced motion only the glow shows.
   - Nothing tells an outcome before its animation (12 Dec 2026). A hero being struck is drawn as they were
     (`ui.heldHeroes`: Body, still standing) until the battle panel shows the Defend result, in the portraits,
     the 2D tokens and the 3D figures alike (`core.js shownHero` / `shownState`); the "has fallen" banner and the
