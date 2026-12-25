@@ -130,6 +130,7 @@ const fx3d = {
   aim: (a, d) => { if (on3d()) view.fx.aim(a, d); },
   lunge: (a, d) => { if (on3d()) view.fx.lunge(a, d); },
   shot: (a, d) => { if (on3d()) view.fx.shot(a, d); },
+  cast: (w, at, school, dread) => { if (on3d()) view.fx.cast(w, at, school, dread); },   // the caster's glow (#195)
   flash: (x, y, c, from) => { if (on3d()) view.fx.flash(x, y, c, from); },   // from: the attacker (the hit figure reacts)
   shake: p => { if (on3d()) view.fx.shake(p); },
   float: (x, y, t, c) => { if (on3d()) view.fx.float(x, y, t, c); },

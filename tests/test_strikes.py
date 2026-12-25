@@ -55,3 +55,32 @@ def test_every_swing_in_the_data_is_one_of_the_three():
         assert m.get("swing") in roster.SWINGS, m["id"]
         assert roster.monster_swing(m["id"]) == m["swing"]
     assert roster.monster_swing("no-such-monster") is None
+
+
+def test_a_thrown_weapon_says_so_and_a_crossbow_does_not(rig):
+    """Phase 2: the 3D board throws a dagger or handaxe and shoots a crossbow (``thrown`` on the attacker)."""
+    rig(faces=("white",))
+    s = ranged_state("wizard", 2, 15, orc("or9", 4, 17))
+    combat.attack(s, "wizard", "or9", FX, "Dagger", QUEST)
+    assert s["fx"]["ev"][0]["a"] == {"k": "h", "id": "wizard", "x": 2, "y": 15, "ranged": True, "thrown": True}
+    s = ranged_state("barbarian", 1, 17, orc("or9", 4, 17), weapons=["Crossbow"])
+    combat.attack(s, "barbarian", "or9", FX, "Crossbow", QUEST)
+    assert "thrown" not in s["fx"]["ev"][0]["a"]
+
+
+def test_a_hero_spell_carries_its_school_and_a_dread_spell_none(rig):
+    """Phase 2: the cast glow takes the school's colour (data/cards.json); Zargon's Dread spells have no school."""
+    from rigs import turn_of, zturn
+
+    from hqgm.rules.spells import cast_dread_spell, cast_hero_spell
+    rig(reds=(6, 5))
+    s = turn_of("wizard", orc("or9", 4, 17, body=3, maxBody=3))
+    cast_hero_spell(s, QUEST, "wizard", "Ball of Flame", "or9", FX)
+    assert s["fx"]["ev"][0]["school"] == "Fire"
+    s = turn_of("wizard", orc("or9", 4, 17))
+    cast_hero_spell(s, QUEST, "wizard", "Swift Wind", "barbarian", FX)
+    assert s["fx"]["ev"][0]["school"] == "Air"
+    rig(reds=(1,))
+    s = zturn(orc("or9", 4, 17))
+    cast_dread_spell(s, QUEST, "or9", "Fear", "wizard", FX)
+    assert s["fx"]["ev"][0]["type"] == "spell" and "school" not in s["fx"]["ev"][0]

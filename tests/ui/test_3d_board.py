@@ -164,6 +164,30 @@ def test_an_attack_strikes_in_the_weapons_style_and_the_one_hit_jolts_back(page,
         assert page.evaluate(f"b3d.poseOf('{key}')") == {"off": 0, "tip": 0}, key
 
 
+def test_a_shot_a_throw_and_a_cast_are_acted_out_and_end_upright(page, live_server):
+    """Issue #195 phase 2: a crossbow draws and kicks back, a dagger is thrown, and a Dread spell's caster casts with
+    a glow at its feet (cast_spell, played by fx.js); each figure ends back on its square, upright."""
+    page.emulate_media(reduced_motion="no-preference")              # the fixture turns motion off; these need it
+    go_3d(page)
+    url = live_server.mcp_url
+    assert mcp_call(url, "place_monster", {"type": "orc", "at": [4, 17]})["ok"]       # wm1
+    page.wait_for_function("b3d.state().monsters && b3d.state().monsters.wm1")
+    s = page.evaluate("[S.heroes.barbarian.x, S.heroes.barbarian.y, S.heroes.elf.x, S.heroes.elf.y]")
+    moves = "b3d.stats().moves"
+    page.evaluate(f"""import('/js/board3d/board3d.js').then(m => {{
+        const d = {{ k: "m", id: "wm1", t: "orc", x: 4, y: 17 }};
+        m.fx.shot({{ k: "h", id: "barbarian", x: {s[0]}, y: {s[1]}, ranged: true }}, d);
+        m.fx.shot({{ k: "h", id: "elf", x: {s[2]}, y: {s[3]}, ranged: true, thrown: true }}, d); }})""")
+    wait_until(page, f"({moves}.shoot || 0) > 0 && ({moves}.throw || 0) > 0")
+    made = page.evaluate("b3d.stats().effectsMade")
+    mcp_merge(url, {"phase": "zargon", "active": None})
+    assert mcp_call(url, "cast_spell", {"caster": "wm1", "spell": "Fear", "target": "wizard"})["ok"]
+    wait_until(page, f"({moves}.cast || 0) > 0 && b3d.stats().effectsMade > {made}", LOAD_3D)
+    wait_until(page, "b3d.stats().anims === 0")
+    for key in ("h:barbarian", "h:elf", "m:wm1"):
+        assert page.evaluate(f"b3d.poseOf('{key}')") == {"off": 0, "tip": 0}, key
+
+
 @pytest.mark.smoke
 def test_a_drawing_error_mid_move_does_not_freeze_the_board(page, live_server):
     """Issue #121: render() threw during a move, ui.busy stayed set and every click was ignored from then on. Now

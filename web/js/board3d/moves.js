@@ -3,7 +3,8 @@
 // braces. Each motion is a short table of poses that anim.js plays over the figure's group, around its base, so the
 // figure always ends on its square, upright, facing as before. The slash arc is the swing's trail in the air.
 //
-// What it owns: the pose tables (STRIKES: chop, slash, thrust; REACTIONS: recoil, brace), reading a pose at a moment
+// What it owns: the pose tables (STRIKES: chop, slash, thrust; SHOTS: shoot, throw; REACTIONS: recoil, brace; CAST),
+// the cast glow's colours (castColor), reading a pose at a moment
 // (poseAt), putting a pose on a group (applyPose) and building the slash arc (slashArc). What it does not own: when a
 // motion plays or how long (anim.js, with the page's pace), or which style a figure has (the server puts it on the
 // attack event, from data/cards.json and data/monsters.json `swing`). Plain three.js; no game state.
@@ -36,6 +37,24 @@ const REACTIONS = {
   brace: { dur: 420, keys: [[0, REST], [.2, pose(.06, .14, -.08, 0)], [.45, pose(.04, .1, 0, 0)], [1, REST]] },
 };
 const style = s => (STRIKES[s] ? s : "slash");     // an event without a style (or an old one) slashes
+
+// A shot or a throw (phase 2): the bolt or blade leaves at `release` (anim.js starts its flight then). Kept quick, so
+// the flight lands about when fx.js shows the hit.
+const SHOTS = {
+  // A bow or crossbow: lean away to draw, release, and a short kick back.
+  shoot: { dur: 620, release: .16, keys: [[0, REST], [.14, pose(-.08, -.16, 0, 0)], [.2, pose(-.16, -.24, 0, .02)],
+    [.4, pose(-.08, -.08, 0, 0)], [1, REST]] },
+  // A dagger or handaxe: rear back, then swing forward past upright as it leaves the hand.
+  throw: { dur: 620, release: .22, keys: [[0, REST], [.14, pose(-.1, -.34, -.25, .04)], [.26, pose(.16, .36, .3, 0)],
+    [.44, pose(.1, .22, .15, 0)], [1, REST]] },
+};
+// Casting a spell: rise a little and lean back, as the glow grows at the caster's feet, then settle.
+const CAST = { dur: 900, keys: [[0, REST], [.3, pose(-.04, -.12, .18, .16)], [.55, pose(.04, .08, -.12, .12)],
+  [1, REST]] };
+// The cast glow's colour by school (hero spells, data/cards.json `school` on the spell event); Zargon's Dread spells
+// and anything else glow purple.
+const SCHOOL_COLORS = { Fire: "#ff7a3a", Water: "#5fb4ff", Air: "#e4f4ff", Earth: "#a7d36b" };
+const castColor = (school, dread) => (!dread && SCHOOL_COLORS[school]) || "#b46bff";
 
 // Smooth in and out between two poses (k from 0 to 1).
 const ease = k => k * k * (3 - 2 * k);
@@ -100,4 +119,4 @@ function slashArc(s, x, z, dir, color = "#fff1c8") {
   return { mesh, mat, segs: ARC_SEGS };
 }
 
-export { applyPose, poseAt, REACTIONS, slashArc, STRIKES, style };
+export { applyPose, CAST, castColor, poseAt, REACTIONS, SHOTS, slashArc, STRIKES, style };
