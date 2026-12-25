@@ -258,6 +258,14 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     (`view3d.js fx3d`) at the same moments, plus a bolt for ranged attacks; a monster is held on its old
     square until its move plays and a slain one stays until its burst. Heroes topple when they fall and stand
     when they rise. Durations follow `SLOW` (core.js `T`); reduced motion turns the movement off.
+    Strikes (issue #195): the models have no skeleton, so the whole miniature acts out a blow (`board3d/moves.js`:
+    tables of poses, each a step toward the target, a tip, a twist and a lift, played around the figure's base so
+    it ends on its square, upright). A melee attacker strikes in its style, `a.swing` on the attack event: chop
+    (rear back, come down hard), slash (turn away, turn through) or thrust (settle back, a long jab), with a slash
+    arc in the air as the blow lands. The server takes the style from the weapon card in hand (`swing` in
+    data/cards.json; bare hands and a card without one: slash) or the monster's type (`swing` in
+    data/monsters.json; `figures.striker`). The one hit jolts back (recoil), one that blocks leans into it (brace):
+    `fx.js` passes the attacker with the red or green ring. A look only: no rule reads `swing`.
   - Nothing tells an outcome before its animation (12 Dec 2026). A hero being struck is drawn as they were
     (`ui.heldHeroes`: Body, still standing) until the battle panel shows the Defend result, in the portraits,
     the 2D tokens and the 3D figures alike (`core.js shownHero` / `shownState`); the "has fallen" banner and the

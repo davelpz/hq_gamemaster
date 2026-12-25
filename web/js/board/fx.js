@@ -222,8 +222,9 @@ function fxFloat(x, y, text, color) {
   const t = fxSvg("text", { x: (x+.5)*CS, y: (y+.5)*CS - 20, "text-anchor": "middle", "font-size": 22, fill: color, class: "fx-float" }); t.textContent = text;
   setTimeout(() => t.remove(), T(1500));
 }
-function fxFlash(x, y, color) {
-  fx3d.flash(x, y, color);
+// ``from``: the attacker, when the ring answers a blow: the 3D figure hit jolts back, one that blocked braces (#195).
+function fxFlash(x, y, color, from = null) {
+  fx3d.flash(x, y, color, from);
   sfx({ "#e0483f": "hit", "#5fbf73": "block" }[color] || "", { gap: 120 });
   // Everything is drawn around a local origin inside a translated group, so scale/rotate pivot on the square's centre.
   const g = fxSvg("g", { transform: `translate(${(x+.5)*CS},${(y+.5)*CS})` });
@@ -423,9 +424,9 @@ async function playFx(e) {
     await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);
     if (e.def && e.def.length) { await fxWait(skipped ? 0 : T(200)); await tumbleDice(cbD, e.def, "black", "blk", isSkipped); }
     if (!e.hits) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de"), T(220)); }; }
-    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} blocks every hit`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }, T(220)); }; }
+    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} blocks every hit`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#5fbf73", e.a); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }, T(220)); }; }
     else if (e.kill) { res = "DESTROYED!"; cls = "kill"; sub = `${A.label} slays ${who(e.d, D)}`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#ffcf5a"); fxBurst(e.d); }, T(200)); }; }
-    else { res = `${e.dmg} HIT${e.dmg === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }, T(220)); }; }
+    else { res = `${e.dmg} HIT${e.dmg === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#e0483f", e.a); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }, T(220)); }; }
   } else if (e.type === "mattack") {
     $("cbAn").textContent = e.resume ? "Incoming" : "Attack";
     cbD.innerHTML = "";
@@ -441,8 +442,8 @@ async function playFx(e) {
     await fxWait(skipped ? 0 : T(250));
     await tumbleDice(cbD, e.def || [], "white", "blk", isSkipped);
     if (e.fell) { res = "FALLEN!"; cls = "hit"; sub = `${D.label} drops to 0 Body`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); }; }
-    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} takes no damage`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }; }
-    else { res = `-${e.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }; }
+    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} takes no damage`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#5fbf73", e.a); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }; }
+    else { res = `-${e.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxFlash(e.d.x, e.d.y, "#e0483f", e.a); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }; }
   } else { box.classList.remove("show"); return; }
   R.textContent = res; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
   try { boardFx(); } catch (err) {}
@@ -468,8 +469,8 @@ async function playFx(e) {
       await tumbleDice(cbD, dEv.def || [], "white", "blk", isSkipped);
       let bfx = () => {};
       if (dEv.fell) { res = "FALLEN!"; cls = "hit"; sub = `${D.label} drops to 0 Body`; bfx = () => fxFlash(e.d.x, e.d.y, "#e0483f"); }
-      else if (!dEv.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} takes no damage`; bfx = () => { fxFlash(e.d.x, e.d.y, "#5fbf73"); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }; }
-      else { res = `-${dEv.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${dEv.left} Body left`; bfx = () => { fxFlash(e.d.x, e.d.y, "#e0483f"); fxFloat(e.d.x, e.d.y, `-${dEv.dmg}`, "#ff7a70"); }; }
+      else if (!dEv.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} takes no damage`; bfx = () => { fxFlash(e.d.x, e.d.y, "#5fbf73", e.a); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }; }
+      else { res = `-${dEv.dmg} BODY`; cls = "hit"; sub = `${D.label} has ${dEv.left} Body left`; bfx = () => { fxFlash(e.d.x, e.d.y, "#e0483f", e.a); fxFloat(e.d.x, e.d.y, `-${dEv.dmg}`, "#ff7a70"); }; }
       R.textContent = res; void R.offsetWidth; R.className = "res " + cls + " slam"; Sb.textContent = sub; Sb.classList.add("on");
       try { bfx(); } catch (err) {}
       releaseHero(e.d.id);

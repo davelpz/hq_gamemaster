@@ -10,7 +10,8 @@ Claude would write (deep merge, then the round rule hqgm.rules.turns.settle). Af
 state must match the recording, apart from fields that are new on the server or made differently:
 ``rev``/``by`` (who wrote it), ``board``/``notesTaken`` (added in M3), fx ``id``/``ts`` (random and clock
 in the browser, ``s<rev>`` and server time now), furniture ``note`` (no longer public since M3)
-heroes' ``worn`` (artifact bonuses, Dec 2026) and the dice's ``hero`` (who rolled, 12 Dec 2026). A hero who
+heroes' ``worn`` (artifact bonuses, Dec 2026), the dice's ``hero`` (who rolled, 12 Dec 2026) and an attacker's
+``swing`` in fx (how the figure strikes on the 3D board, issue #195). A hero who
 acted and then moved kept no squares in the recording; since 12 Dec 2026 they keep the rest of the roll, so the
 ``moveLeft`` of such a turn is not compared.
 
@@ -67,6 +68,9 @@ def normalize(state: dict, keep_log: int | None = None) -> dict:
     if s.get("fx"):
         s["fx"].pop("id", None)
         s["fx"].pop("ts", None)
+        for ev in s["fx"].get("ev") or []:
+            if isinstance(ev.get("a"), dict):
+                ev["a"].pop("swing", None)  # how the figure strikes on the 3D board (issue #195)
     for f in (s.get("furniture") or {}).values():
         f.pop("note", None)
     for h in (s.get("heroes") or {}).values():

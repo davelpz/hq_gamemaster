@@ -18,11 +18,11 @@ from __future__ import annotations
 from typing import Any, cast
 
 from .. import cards, dice
-from ..roster import has_tag, monster_name, the_monster
+from ..roster import SWINGS, has_tag, monster_name, the_monster
 from . import Illegal, fx_rev
 from . import effects as fx_
 from .allies import fall as ally_fall
-from .figures import The, can_see, label, mref, the
+from .figures import The, can_see, label, mref, striker, the
 from .geometry import can_melee, can_melee_diagonal
 from .reveal import log
 from .schema import GameState, Hero, Monster, Quest
@@ -47,6 +47,15 @@ def hero_weapons(h: Hero) -> list[str]:
 
 def _weapon_card(name: str) -> dict[str, Any]:
     return cards.find(name, "armory") or cards.find(name, "artifacts") or {}
+
+
+def hero_swing(h: Hero) -> str | None:
+    """How a hero's figure strikes on the 3D board with the weapon in hand (issue #195): the card's ``swing`` ("chop",
+    "slash" or "thrust", data/cards.json); None bare-handed or for a card without one (the board then slashes). A look
+    only: no rule reads it."""
+    weapon = h.get("weapon")
+    swing = _weapon_card(weapon).get("swing") if weapon else None
+    return swing if swing in SWINGS else None
 
 
 def usable_weapon(hid: str, name: str) -> bool:
@@ -311,9 +320,11 @@ def _resolve_attack(state: GameState, hid: str, mid: str, atk: list[str], fx: di
         blocks = _count(defence, "black")
     dmg = 0 if m.get("statue") else max(0, hits - blocks)     # a statue takes no damage until it acts
     name = monster_name(m)
-    a_ref = {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}
+    a_ref: dict[str, Any] = {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}
     if ranged:
         a_ref["ranged"] = True          # the board skips the lunge: nobody steps forward to shoot or throw
+    elif swing := hero_swing(h):
+        a_ref["swing"] = swing          # how the figure strikes on the 3D board (issue #195)
     ev = {"type": "attack", "a": a_ref, "d": mref(m),
           "atk": atk, "def": defence, "am": "skull", "dm": "black", "hits": hits, "dmg": dmg,
           "kill": dmg > 0 and m["body"] - dmg <= 0, "left": max(0, m["body"] - dmg)}
@@ -353,7 +364,7 @@ def attack_now(state: GameState, mid: str, hid: str, fx: dict[str, Any], tag: st
     m, h = state["monsters"][mid], state["heroes"][hid]
     roll = dice.roll_combat(monster_dice(state, m, m["attack"]) + (1 if fx_.has(h, "dreadlights") else 0))
     hits = roll.count("skull")
-    ev = {"type": "mattack", "a": mref(m), "d": {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}, "atk": roll, "hits": hits}
+    ev = {"type": "mattack", "a": striker(m), "d": {"k": "h", "id": hid, "x": h["x"], "y": h["y"]}, "atk": roll, "hits": hits}
     if hits:
         pid = f"{fx['id']}_{tag}"
         state["pending"] = (state.get("pending") or []) + [{"id": pid, "mid": mid, "hero": hid, "hits": hits}]

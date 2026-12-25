@@ -76,7 +76,7 @@ import { buildDungeon, flames, flickerFlames, loadPainted, painted, updateCutawa
 import { addFigures, modelFigs, standees, turnActive, updateModels, updateStandees } from "./figures.js";
 import { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
 import { fogEdgeCount, veilsMade } from "./reveal.js";
-import { aim, anims, applyAnims, burst, checkFalls, effects, effectsMade, figGroups, flash, float, lunge, move, rise, shot, startGlides } from "./anim.js";
+import { aim, anims, applyAnims, burst, checkFalls, effects, effectsMade, figGroups, flash, float, lunge, move, movesMade, poseOf, rise, shot, startGlides } from "./anim.js";
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
 import { stepAimDark } from "./aim.js";
 import { portrait } from "./portraits.js";
@@ -235,10 +235,10 @@ const debug = {
   dressed: () => dungeon.children.filter(o => o.userData.decor).map(o => ({ t: o.userData.decor, x: +o.position.x.toFixed(2), z: +o.position.z.toFixed(2) })),
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
   stats: () => ({ backend, dungeon: dungeon.children.length, figures: figures.children.length, running, torches: torches.length,
-    reach: reach.size, marks: marks.children.length, pointed: marks.children.map(o => o.userData.point).filter(Boolean), anims: anims.size, effects: effects.length, effectsMade,
+    reach: reach.size, marks: marks.children.length, pointed: marks.children.map(o => o.userData.point).filter(Boolean), anims: anims.size, effects: effects.length, effectsMade, moves: { ...movesMade },
     lights: lightPool.length, lightsUsed, flames: flames.length, glow: isGlowing(), fill: fill.intensity, particles: liveCounts(), looks: lookList(), shadows: shadowStats(), buildMs, fogEdges: fogEdgeCount, veils: veilsMade, panning: !!panAnim, shaking: !!shakeAnim }),
   target: () => ({ x: +controls.target.x.toFixed(2), z: +controls.target.z.toFixed(2) }),
-  screenOf, pickAt, portrait,
+  screenOf, pickAt, portrait, poseOf,
   // Slide the camera (no turn, no zoom) so it looks at board point (x, z): the tests click a square there, clear
   // of the HUD panels around the edges of the window.
   centerOn: (x, z) => { const d = new THREE.Vector3(x - controls.target.x, 0, z - controls.target.z);
@@ -287,7 +287,7 @@ const debug = {
 // Firestorm and Lightning Bolt, smoke.js the summonings and Escape, genie.js the Genie, magic.js the lasting spells, particles.js the rest) and returns the ms until it reaches the target.
 const fx = { aim, float, lunge, move, rise, shake, shot, strike, watch,
   spell: r => castStorm(r) || castSmoke(r) || genie(r) || castSpell(r) || castDread(r) || spell(r),
-  flash: (x, y, color) => { flash(x, y, color); onFlash(x, y, color); },
+  flash: (x, y, color, from) => { flash(x, y, color, from); onFlash(x, y, color); },
   burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 
 export { backend, build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };
