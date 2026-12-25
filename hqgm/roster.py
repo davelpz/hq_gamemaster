@@ -96,6 +96,16 @@ def monster_abbr(kind: str) -> str:
     return str(_monsters()[kind]["abbr"])
 
 
+SWINGS = ("chop", "slash", "thrust")   # how a figure strikes on the 3D board (issue #195): data, not rules
+
+
+def monster_swing(kind: str | None) -> str | None:
+    """How a monster type strikes on the 3D board ("chop", "slash" or "thrust", data/monsters.json ``swing``);
+    None when it has none (the board then slashes). A look only: no rule reads it."""
+    swing = (_monsters().get(kind or "") or {}).get("swing")
+    return swing if swing in SWINGS else None
+
+
 def monster_type_name(kind: str) -> str:
     """"Dread Warrior" for "dread_warrior"; an unknown type comes back as is."""
     m = _monsters().get(kind)

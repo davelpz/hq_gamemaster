@@ -30,6 +30,7 @@ from ui_helpers import (  # noqa: E402
     open_settings,
     pick,
     show_setting,
+    wait_until,
 )
 
 
@@ -136,6 +137,31 @@ def test_selecting_and_attacking_a_monster_from_the_3d_view(page, live_server):
     finally:
         dice.set_rng(previous)
     assert page.evaluate("S.monsters.wm1") is None                    # three skulls, no shields: the orc falls
+
+
+def test_an_attack_strikes_in_the_weapons_style_and_the_one_hit_jolts_back(page, live_server):
+    """Issue #195: the Barbarian's Broadsword chops (the swing the server puts on the attack, data/cards.json), the
+    monster hit recoils, and both end back on their squares, upright."""
+    page.emulate_media(reduced_motion="no-preference")              # the fixture turns motion off; strikes need it
+    go_3d(page)
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 4, "y": 14, "weapon": "Broadsword"}}})
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [3, 14]})["ok"]
+    mcp_merge(live_server.mcp_url, {"monsters": {"wm1": {"body": 9, "maxBody": 9}}})     # it lives to answer the blow
+    page.wait_for_function("b3d.state().monsters && b3d.state().monsters.wm1 && b3d.state().monsters.wm1.body === 9")
+    click_3d(page, 3.5, 14.5, 0.5, until="ui.selected === 'wm1'")
+    before = page.evaluate("b3d.stats().moves")
+    previous = dice.set_rng(AllSkulls())
+    try:
+        page.locator("#actions button", has_text="Attack Orc").click()
+        page.wait_for_function("S.turn.actionDone === true")
+    finally:
+        dice.set_rng(previous)
+    assert page.evaluate("S.fx.ev[0].a.swing") == "chop"
+    chops, recoils = before.get("chop", 0), before.get("recoil", 0)
+    wait_until(page, f"(b3d.stats().moves.chop || 0) > {chops} && (b3d.stats().moves.recoil || 0) > {recoils}")
+    wait_until(page, "b3d.stats().anims === 0")
+    for key in ("h:barbarian", "m:wm1"):
+        assert page.evaluate(f"b3d.poseOf('{key}')") == {"off": 0, "tip": 0}, key
 
 
 @pytest.mark.smoke

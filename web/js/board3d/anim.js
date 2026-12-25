@@ -1,6 +1,7 @@
 // board3d/anim.js: animation (phase 5, issue #26): figures gliding or hopping to a new square, Zargon's monsters
-// along their recorded routes, heroes toppling and rising, and the combat effects fx.js fires (lunge, bolt, ring,
-// red glow, floating number, burst). Durations go through the page's pace; prefers-reduced-motion turns the
+// along their recorded routes, heroes toppling and rising, and the combat effects fx.js fires (the strike, bolt, ring,
+// red glow, floating number, burst). A strike and the answer to it (issue #195) are whole-figure motions from
+// moves.js: the attacker winds up and swings in its style with a slash arc, the one hit jolts back or braces. Durations go through the page's pace; prefers-reduced-motion turns the
 // movement off. Split out of board3d.js (issue #77).
 
 import * as THREE from "three";
@@ -9,6 +10,7 @@ import { M } from "./materials.js";
 import { models } from "./models.js";
 import { aims, figureKey, towardNearestHero } from "./figures.js";
 import { proxyMat } from "./pick.js";
+import { applyPose, poseAt, REACTIONS, slashArc, STRIKES, style } from "./moves.js";
 import { build } from "./board3d.js";
 
 const anims = new Map();                  // figure key ("h:barbarian", "m:or1", "a:ragnar") -> a moving figure
@@ -18,6 +20,7 @@ const effects = [];                       // short-lived meshes: {obj, t0, dur, 
 // Effects started since the page loaded (debug.stats "effectsMade"). A test waits for it to rise rather than looking
 // for an effect while it plays: one slow frame of software rendering can start and finish a short one (issue #166).
 let effectsMade = 0;
+const movesMade = {};                     // strikes and answers played since the page loaded, by style (debug.stats)
 const falls = new Map();                  // hero id -> when they fell (the topple plays for a while)
 let prevAlive = null;
 
@@ -101,9 +104,8 @@ function applyAnims(now) {
       continue;
     }
     const base = g.userData.base, model = g.getObjectByName("model");
-    if (a.kind === "lunge") {
-      const o = Math.sin(Math.PI * k) * .38;
-      g.position.set(base.x + a.dir[0] * o, 0, base.z + a.dir[1] * o);
+    if (a.kind === "pose") {
+      applyPose(g, base, a.dir, poseAt(a.keys, k));            // a strike or the answer to one (moves.js)
     } else if (a.kind === "fall") {
       const e = Math.min(1, k * 1.6);
       g.rotation.x = -Math.PI / 2 * e * e;                       // tips over, faster as it goes
@@ -164,13 +166,44 @@ function climb(kind, key, dur) {
 const rise = w => climb("emerge", refKey(w), 1100);
 const sink = (id, dur) => climb("sink", "m:" + id, dur);
 const refKey = w => (w.k === "h" ? "h:" : w.k === "a" ? "a:" : "m:") + w.id;
-// The attacker steps toward the defender and back (a shot or a throw has no lunge: see shot).
+// The way from square (x0, y0) to (x1, y1), unit length on the floor ([dx, dz]).
+function toward(x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+  return [dx / len, dy / len];
+}
+// A whole-figure motion from a moves.js table on the figure with this key, facing along dir.
+function play(key, name, table, dir) {
+  movesMade[name] = (movesMade[name] || 0) + 1;
+  anims.set(key, { kind: "pose", keys: table.keys, dir, t0: performance.now(), dur: pace(table.dur) });
+  wake();
+}
+// The attacker strikes at the defender in its style (a.swing from the server: chop, slash or thrust; issue #195), and
+// the swing leaves a slash arc in the air as the blow lands. A shot or a throw has no strike: see shot. The name is
+// fx.js's: it still calls it lunge, as the 2D board's step forward is.
 function lunge(a, d) {
   aim(a, d);
   if (!a || !d || a.ranged || reducedMotion()) return;
-  const dx = d.x - a.x, dy = d.y - a.y, len = Math.hypot(dx, dy) || 1;
-  anims.set(refKey(a), { kind: "lunge", dir: [dx / len, dy / len], t0: performance.now(), dur: pace(520) });
-  wake();
+  const s = style(a.swing), table = STRIKES[s], dir = toward(a.x, a.y, d.x, d.y);
+  play(refKey(a), s, table, dir);
+  const { mesh, mat, segs } = slashArc(s, a.x + .5, a.y + .5, dir);
+  mesh.geometry.setDrawRange(0, 0);
+  const span = .62, from = table.hit - .12, to = table.hit + .04;   // the arc's share of the strike: it sweeps, then fades
+  effect(mesh, pace(table.dur * span), k => {
+    const t = k * span, sweep = Math.min(1, Math.max(0, (t - from) / (to - from)));
+    mesh.geometry.setDrawRange(0, Math.round(sweep * segs) * 6);
+    mat.opacity = t <= to ? .85 : .85 * Math.max(0, 1 - (t - to) / (span - to));
+  });
+}
+// The figure on square (x, y) answers a blow from `from` ({x, y}, the attacker): it jolts back (hit) or leans into
+// it (blocked). Called with the red or green ring of an attack (flash).
+function react(x, y, from, kind) {
+  if (!from || reducedMotion()) return;
+  for (const [key, g] of figGroups) {
+    if (Math.abs(g.userData.base.x - x - .5) < .1 && Math.abs(g.userData.base.z - y - .5) < .1) {
+      play(key, kind, REACTIONS[kind], toward(x, y, from.x, from.y));
+      return;
+    }
+  }
 }
 // A bolt or a thrown blade flies from the attacker to the defender.
 function shot(a, d) {
@@ -181,14 +214,17 @@ function shot(a, d) {
   bolt.lookAt(to.clone().sub(from));
   effect(bolt, pace(320), k => bolt.position.lerpVectors(from, to, k));
 }
-// A ring on the floor that grows and fades (red hit, green block, gold kill).
-function flash(x, y, color) {
+// A ring on the floor that grows and fades (red hit, green block, gold kill). ``from``: the attacker, when the ring
+// answers an attack: the figure hit then jolts back, a figure that blocked braces (react).
+function flash(x, y, color, from = null) {
   const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide });
   const ring = new THREE.Mesh(new THREE.RingGeometry(.28, .42, 40).rotateX(-Math.PI / 2), mat);
   ring.position.set(x + .5, .05, y + .5);
   ring.renderOrder = 4;
   effect(ring, pace(700), k => { ring.scale.setScalar(1 + k * .9); mat.opacity = 1 - k; });
   if (color === "#e0483f") tint(x, y);         // a red ring is a hit: the figure glows red too
+  if (color === "#e0483f") react(x, y, from, "recoil");
+  else if (color === "#5fbf73") react(x, y, from, "brace");
 }
 // The figure on square (x, y) glows red for a moment (issue #59: a hit should show on the figure itself, not only
 // on the floor). Models share their materials between copies, so the glowing one gets its own copies for the
@@ -264,4 +300,12 @@ function move(e) {
   return dur;
 }
 
-export { aim, anims, applyAnims, burst, checkFalls, effect, effects, effectsMade, figGroups, flash, float, lunge, move, rise, shot, sink, startGlides, toppling, track };
+// Where a figure stands against its square, for the tests: how far it is off its base and how far it tips (radians).
+function poseOf(key) {
+  const g = figGroups.get(key);
+  if (!g) return null;
+  const off = g.position.distanceTo(g.userData.base), tip = 2 * Math.acos(Math.min(1, Math.abs(g.quaternion.w)));
+  return { off: +off.toFixed(3), tip: +tip.toFixed(3) };
+}
+
+export { aim, anims, applyAnims, burst, checkFalls, effect, effects, effectsMade, figGroups, movesMade, poseOf, flash, float, lunge, move, rise, shot, sink, startGlides, toppling, track };

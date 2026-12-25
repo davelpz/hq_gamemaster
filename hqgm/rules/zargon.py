@@ -31,7 +31,7 @@ from .allies import summary_lines
 from .allies import target as ally_target
 from .ask import answers_questions, waiting_question
 from .ending import ends_alone
-from .figures import The, blocked_squares, full_label, hero_name, label, mref, occupied, the
+from .figures import The, blocked_squares, full_label, hero_name, label, mref, occupied, striker, the
 from .geometry import can_melee
 from .movement import attack_options, doorway_squares, monster_reach, monster_route
 from .options import death_saves
@@ -444,7 +444,7 @@ class TurnInPlay:
         self.last_roll = roll
         d = {"k": "a", "id": target, "name": ally["name"], "x": h["x"], "y": h["y"]} if ally \
             else {"k": "h", "id": target, "x": h["x"], "y": h["y"]}
-        ev = {"type": "mattack", "a": mref(m), "d": d, "atk": roll, "hits": hits}
+        ev = {"type": "mattack", "a": striker(m), "d": d, "atk": roll, "hits": hits}
         if hits:
             pid = f"{self.fx['id']}_{len(self.pending) + 1}"
             self.pending.append({"id": pid, "mid": mid, "hero": target, "hits": hits} | ({"ally": True} if ally else {}))

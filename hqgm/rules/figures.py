@@ -35,7 +35,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from ..board import cell_key, door_cells, in_bounds, parse_edge, reg
-from ..roster import hero_label
+from ..roster import hero_label, monster_swing
 from . import Illegal
 from .geometry import los, step_edge_blocks
 from .reveal import all_blocked, rock_set
@@ -92,6 +92,13 @@ def mref(m: Monster) -> dict[str, Any]:
     if m.get("n"):
         ref["n"] = m["n"]
     return ref | {"titled": True} if m.get("titled") else ref
+
+
+def striker(m: Monster) -> dict[str, Any]:
+    """:func:`mref` for a monster that attacks, with how its figure strikes on the 3D board (``swing``, from its
+    type in data/monsters.json; issue #195). Only the look of the attack: the board acts it out, no rule reads it."""
+    swing = monster_swing(m.get("t"))
+    return mref(m) | {"swing": swing} if swing else mref(m)
 
 
 def number_monsters(state: GameState) -> None:
