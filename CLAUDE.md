@@ -12,6 +12,8 @@ Claude act as the game master. Read these first, in order:
    special monsters, wandering monster) transcribed from the Quest Book, with the PDF page of each map. Use it
    instead of re-reading the PDF; the maps are transcribed into `data/quests/base/questN.json` one quest at a time (an expansion's quest book
    gets its own folder; `data/sets.json` lists the game sets).
+6. `docs/reference/rulebook.md` for a rules question: the rulebook's text (the 2021 rulebook, the PDF in `docs/`),
+   with its page numbers. Search it instead of the PDF, which is scanned pictures.
 
 ## Run
 
