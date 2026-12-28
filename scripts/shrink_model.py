@@ -84,7 +84,17 @@ def dump_manifest(manifest: dict) -> str:
             entry = ", ".join(f'"{a}": {json.dumps(b)}' for a, b in v.items())
             lines.append(f'    "{k}": {{{entry}}}' + ("," if i < len(items) - 1 else ""))
         lines.append("  },")
-    lines.append(f'  "board": {json.dumps(manifest["board"])}')
+    tail = [k for k in ("riggedScale", "rigged") if k in manifest]   # the rigged heroes: copied in by hand, not shrunk
+    lines.append(f'  "board": {json.dumps(manifest["board"])}' + ("," if tail else ""))
+    if "riggedScale" in manifest:
+        lines.append(f'  "riggedScale": {json.dumps(manifest["riggedScale"])}' + ("," if "rigged" in manifest else ""))
+    if "rigged" in manifest:
+        items = list(manifest["rigged"].items())
+        lines.append('  "rigged": {')
+        for i, (k, v) in enumerate(items):
+            entry = ", ".join(f'"{a}": {json.dumps(b)}' for a, b in v.items())
+            lines.append(f'    "{k}": {{{entry}}}' + ("," if i < len(items) - 1 else ""))
+        lines.append("  }")
     lines.append("}")
     return "\n".join(lines) + "\n"
 

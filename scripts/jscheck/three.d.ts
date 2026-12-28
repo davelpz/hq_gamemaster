@@ -8,3 +8,4 @@ declare module "three/tsl" { export const abs: any, cos: any, dot: any, float: a
 declare module "three/addons/tsl/display/BloomNode.js" { export const bloom: any; }
 declare module "three/addons/loaders/GLTFLoader.js" { export const GLTFLoader: any; }
 declare module "three/addons/OrbitControls.js" { export const OrbitControls: any; }
+declare module "three/addons/utils/SkeletonUtils.js" { export const clone: any; }

@@ -11,6 +11,7 @@ import { models, piece, pieces } from "./models.js";
 import { toppling, track } from "./anim.js";
 import { monsterProxy, pickProxy, ringFor } from "./pick.js";
 import { dress } from "./magic.js";
+import { rigFor, rigHeight } from "./rigged.js";
 import { build } from "./board3d.js";
 
 const loader = new THREE.TextureLoader();
@@ -159,9 +160,10 @@ function addFigures() {
   for (const id of S.order || []) {
     const h = S.heroes[id], hm = HERO[id] || { color: "#888", init: "?" };
     if (!h || h.escaped) continue;          // left by the stairs (an escape quest): off the board
-    if (!h.alive && toppling(id) && opt.fig === "model" && models[id]) {
+    const drawn = opt.fig === "model" && (models[id] || rigHeight(id));   // a model, rigged (rigged.js) or plain
+    if (!h.alive && toppling(id) && drawn) {
       // Just fell: the model topples over (fall anim), then the remains take its place.
-      track("h:" + id, modelFigure(id, h.x + .5, h.y + .5, null, QUARTER[facing[id] ?? FACE_DEFAULT]));
+      track("h:" + id, modelFigure(id, h.x + .5, h.y + .5, null, QUARTER[facing[id] ?? FACE_DEFAULT], "h:" + id));
       continue;
     }
     if (!h.alive) { fallenToken(h.x, h.y, hm.color); continue; }
@@ -169,8 +171,8 @@ function addFigures() {
     const off = [[0, 0], [.22, -.22], [-.22, .22], [.22, .22]][n - 1] || [0, 0];
     const x = h.x + .5 + off[0], z = h.y + .5 + off[1];
     let g;
-    if (opt.fig === "model" && models[id]) {
-      g = modelFigure(id, x, z, id, manual[id] ? null : towardNearestMonster(h.x, h.y, mons));
+    if (drawn) {
+      g = modelFigure(id, x, z, id, manual[id] ? null : towardNearestMonster(h.x, h.y, mons), "h:" + id);
       dress(g, "h:" + id, h);                 // what its spells look like (magic.js), before anything else joins the model
       g.add(facingArrow());
     } else if (FIGURE_VIEWS[id]) {
@@ -188,7 +190,7 @@ function addFigures() {
       ring.userData.shared = true;
       g.add(ring);
     }
-    pickProxy(g, (FIGURE_MODELS[id] || { height: 1 }).height, { kind: "figure", label: `${hm.label || id}: Body ${h.body}` });
+    pickProxy(g, rigHeight(id) || (FIGURE_MODELS[id] || { height: 1 }).height, { kind: "figure", label: `${hm.label || id}: Body ${h.body}` });
     track("h:" + id, g);
   }
 }
@@ -210,10 +212,12 @@ const QUARTER = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];   // facing north, east
 
 // A model figure at world (x, z). With an id it is a hero: updateModels turns it to facing[id] every frame.
 // aim: the rotation to face a monster (towardNearestMonster), or null to use facing[id].
-function modelFigure(type, x, z, id, aim = null) {
+// rig: the figure key ("h:barbarian"), for a hero that may have a rigged model (rigged.js): its live, animated copy is
+// put in the wrapper instead of a copy of the plain model. Facing turns the wrapper, never the bones.
+function modelFigure(type, x, z, id, aim = null, rig = null) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
-  const m = models[type].clone();
+  const m = (rig && rigFor(rig, type)) || models[type].clone();
   m.name = "model";
   g.add(m);
   figures.add(g);

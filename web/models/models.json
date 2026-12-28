@@ -1,5 +1,5 @@
 {
-  "_comment": "The 3D models the 3D board loads (js/board3d/board3d.js; how to add one: CLAUDE.md, 'Adding a 3D model'). figures: web/models/<id>.glb, keyed by hero id, monster type, ally id, or a named monster's name in lower case with _ for spaces (Ulag; the Witch Lord is witch_lord); height in squares, base to top, set by eye (a hero is about 1). furniture: web/models/furniture/<type>.glb, keyed by the furniture type in the quest files, made facing +z with its length along x; it is fitted to its squares and held to height (squares). repeat: that many copies side by side (a row of bookcases); wall: its back stands against the wall; fill: stretch to the whole footprint instead of keeping its proportions; shrink: scale down evenly to the height instead of pressing it flat. decor: web/models/decor/<id>.glb, dressing for rooms with no furniture, only for show, made facing +z; height in squares at its own proportions; wall: hangs with its back on a wall (otherwise it stands in a corner). board: web/models/board/<name>.glb, the fixed board pieces, made facing +z; a missing one is drawn simply in code.",
+  "_comment": "The 3D models the 3D board loads (js/board3d/board3d.js; how to add one: CLAUDE.md, 'Adding a 3D model'). figures: web/models/<id>.glb, keyed by hero id, monster type, ally id, or a named monster's name in lower case with _ for spaces (Ulag; the Witch Lord is witch_lord); height in squares, base to top, set by eye (a hero is about 1). furniture: web/models/furniture/<type>.glb, keyed by the furniture type in the quest files, made facing +z with its length along x; it is fitted to its squares and held to height (squares). repeat: that many copies side by side (a row of bookcases); wall: its back stands against the wall; fill: stretch to the whole footprint instead of keeping its proportions; shrink: scale down evenly to the height instead of pressing it flat. decor: web/models/decor/<id>.glb, dressing for rooms with no furniture, only for show, made facing +z; height in squares at its own proportions; wall: hangs with its back on a wall (otherwise it stands in a corner). board: web/models/board/<name>.glb, the fixed board pieces, made facing +z; a missing one is drawn simply in code. rigged: web/models/rigged/<hero id>.glb, the heroes with a skeleton and animation clips (idle, attack, hit, cast; js/board3d/rigged.js), copied in as made, not shrunk (shrink_model.py would drop the skeleton); they stand at their own height times riggedScale, one factor for all of them, origin at the centre bottom of the base, facing +z. A hero listed there still needs its figures line: that model is the fallback and the portrait.",
   "figures": {
     "barbarian": {"height": 1.1},
     "dwarf": {"height": 0.8},
@@ -43,5 +43,9 @@
     "weapon_shield": {"height": 0.5, "wall": true},
     "skulls_candles": {"height": 0.35}
   },
-  "board": ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"]
+  "board": ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"],
+  "riggedScale": 1.0,
+  "rigged": {
+    "barbarian": {}
+  }
 }
