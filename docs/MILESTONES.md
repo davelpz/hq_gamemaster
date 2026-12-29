@@ -336,6 +336,9 @@ A real 3D view of the board (three.js), the default since phase 8; the 2D board 
   `scripts/shrink_model.py`), the prototype page removed. Phases 6 and 7 (figures, environment art) were
   done with the models in PR #31; their leftovers are optional (own models for Gulthor and Verag, painted
   floor and wall textures, a stone look for found secret doors, dressing props).
+- Rigged heroes (28 Dec 2026): the four base heroes are rigged models with idle, attack, hit and cast clips
+  (`board3d/rigged.js`, models.json `rigged`); attacks, hits and spells play them, the hit lands on the attack's
+  impact and the spell leaves on the cast's release. The plain models stay as the fallback and the portraits.
 
 ## Server voice (7 Dec 2026)
 

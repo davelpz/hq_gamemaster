@@ -15,7 +15,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import { opt, pace, reducedMotion, S, wake } from "./core.js";
+import { opt, pace, reducedMotion, wake } from "./core.js";
 import { build } from "./board3d.js";
 
 // models.json "rigged" (id -> {}) and "riggedScale": the files are made to scale with each other (a hero about 1 tall,
@@ -29,8 +29,9 @@ function setRigged(list, scale) {
 
 // The moments in a one-shot clip that the game cares about (seconds into the clip, at normal pace): the blow lands
 // at 0.70 s of "attack", the spell leaves the hand at 0.80 s of "cast". The controller calls the callback of that
-// name when the clip's own time passes the mark.
-const MARKS = { attack: [["impact", .70]], cast: [["release", .80]] };
+// name when the clip's own time passes the mark. "swing" (0.58 s) is only for show: where the slash arc starts, so
+// it sweeps through as the blow lands (anim.js lunge).
+const MARKS = { attack: [["swing", .58], ["impact", .70]], cast: [["release", .80]] };
 const FADE_IN = .12;                        // seconds to blend from idle into a one-shot (it starts in idle's first pose)
 const FADE_BACK = .15;                      // and back to idle when it ends
 
@@ -104,6 +105,9 @@ class FigureRig {
       this.cur = { name, action, marks: (MARKS[name] || []).map(([ev, t]) => [ev, t, false]), cbs, resolve };
     });
   }
+  has(name) { return !!this.clips[name]; }
+  // How long a clip lasts at the page's pace (ms), 0 if there is none.
+  ms(name) { return this.clips[name] ? pace(this.clips[name].duration * 1000) : 0; }
   // Each frame: move the clip on, then call any mark it passed.
   update(dt) {
     if (reducedMotion()) return;
@@ -182,18 +186,5 @@ function stepRigs(now) {
   for (const l of live.values()) l.rig.update(dt);
   return live.size > 0 && !reducedMotion();
 }
-
-// TEMPORARY (steps 1 and 2 of the rigged heroes): 1 idle, 2 attack, 3 hit, 4 cast on the hero whose turn it is (or the
-// first rigged one), to check size, facing and playback. Removed when the game events are wired.
-document.addEventListener("keydown", e => {
-  if (e.ctrlKey || e.altKey || e.metaKey || !"1234".includes(e.key) || !e.key) return;
-  if (e.target.closest && e.target.closest("input, textarea, select")) return;
-  const rig = rigOf("h:" + (S && S.active)) || [...live.values()].map(l => l.rig)[0];
-  if (!rig) return;
-  const name = { 1: "idle", 2: "attack", 3: "hit", 4: "cast" }[e.key];
-  const t0 = performance.now(), at = ev => () => console.log(`rigged ${rig.id}: ${ev} at ${Math.round(performance.now() - t0)} ms`);
-  rig.play(name, { impact: at("impact"), release: at("release") })
-    .then(done => console.log(`rigged ${rig.id}: ${name} ${done ? "ended" : "cut short"} at ${Math.round(performance.now() - t0)} ms`));
-});
 
 export { beginRigs, endRigs, failed, hasRig, loadRigged, RIGGED, rigFor, rigHeight, rigOf, setRigged, stepRigs };

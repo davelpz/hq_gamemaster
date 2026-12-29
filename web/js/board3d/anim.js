@@ -11,6 +11,7 @@ import { models } from "./models.js";
 import { aims, figureKey, towardNearestHero } from "./figures.js";
 import { proxyMat } from "./pick.js";
 import { applyPose, CAST, castColor, poseAt, REACTIONS, SHOTS, slashArc, STRIKES, style } from "./moves.js";
+import { rigOf } from "./rigged.js";
 import { build } from "./board3d.js";
 
 const anims = new Map();                  // figure key ("h:barbarian", "m:or1", "a:ragnar") -> a moving figure
@@ -177,33 +178,73 @@ function play(key, name, table, dir) {
   anims.set(key, { kind: "pose", keys: table.keys, dir, t0: performance.now(), dur: pace(table.dur) });
   wake();
 }
+// A callback a rigged figure's clip should call at one of its marks (rigged.js), called at most once. If the mark never
+// comes (the 3D view hidden mid-clip, so its mixer stops), the timer calls it anyway: the game's own sequence (the hit
+// shown, the spell's fire) never stalls on an animation. The timer is only that safety net, never the timing.
+function guard(fn, ms) {
+  if (!fn) return null;
+  let done = false;
+  const t = setTimeout(() => go(), ms);
+  const go = () => { if (done) return; done = true; clearTimeout(t); fn(); };
+  return go;
+}
+// The rigged figure with this key, if it has this clip and motion is on; else null (the whole-figure motion plays).
+function rigWith(key, clip) {
+  const r = rigOf(key);
+  return r && r.has(clip) && !reducedMotion() ? r : null;
+}
+// The slash arc of a swing in style s from a's square along dir: it sweeps between from and to (shares of dur, ms),
+// then fades.
+function swingArc(s, a, dir, dur, from, to) {
+  const { mesh, mat, segs } = slashArc(s, a.x + .5, a.y + .5, dir);
+  mesh.geometry.setDrawRange(0, 0);
+  effect(mesh, dur, k => {
+    const sweep = Math.min(1, Math.max(0, (k - from) / (to - from)));
+    mesh.geometry.setDrawRange(0, Math.round(sweep * segs) * 6);
+    mat.opacity = k <= to ? .85 : .85 * Math.max(0, 1 - (k - to) / (1 - to));
+  });
+}
 // The attacker strikes at the defender in its style (a.swing from the server: chop, slash or thrust; issue #195), and
 // the swing leaves a slash arc in the air as the blow lands. A shot or a throw has no strike: see shot. The name is
 // fx.js's: it still calls it lunge, as the 2D board's step forward is.
-function lunge(a, d) {
+// A rigged hero (rigged.js) plays its attack clip instead of the whole-figure strike, and calls onImpact from the
+// clip's own time as the blow lands (0.70 s in): fx.js shows the hit then. Returns true when it will call onImpact;
+// false, and fx.js shows the hit on its own clock, as before.
+function lunge(a, d, onImpact = null) {
   aim(a, d);
-  if (!a || !d || a.ranged || reducedMotion()) return;
-  const s = style(a.swing), table = STRIKES[s], dir = toward(a.x, a.y, d.x, d.y);
+  if (!a || !d || a.ranged) return false;
+  const s = style(a.swing), dir = toward(a.x, a.y, d.x, d.y), rig = rigWith(refKey(a), "attack");
+  if (rig) {
+    movesMade["rig:attack"] = (movesMade["rig:attack"] || 0) + 1;
+    // The arc starts at the clip's swing mark (0.58 s) and is through by the impact (0.70 s).
+    rig.play("attack", { swing: () => swingArc(s, a, dir, pace(450), 0, .27), impact: guard(onImpact, rig.ms("attack") + pace(400)) });
+    wake();
+    return !!onImpact;
+  }
+  if (reducedMotion()) return false;
+  const table = STRIKES[s], span = .62;          // the arc's share of the strike: it sweeps through the hit, then fades
   play(refKey(a), s, table, dir);
-  const { mesh, mat, segs } = slashArc(s, a.x + .5, a.y + .5, dir);
-  mesh.geometry.setDrawRange(0, 0);
-  const span = .62, from = table.hit - .12, to = table.hit + .04;   // the arc's share of the strike: it sweeps, then fades
-  effect(mesh, pace(table.dur * span), k => {
-    const t = k * span, sweep = Math.min(1, Math.max(0, (t - from) / (to - from)));
-    mesh.geometry.setDrawRange(0, Math.round(sweep * segs) * 6);
-    mat.opacity = t <= to ? .85 : .85 * Math.max(0, 1 - (t - to) / (span - to));
-  });
+  swingArc(s, a, dir, pace(table.dur * span), (table.hit - .12) / span, (table.hit + .04) / span);
+  return false;
+}
+// The key of the figure standing on square (x, y), or null.
+function keyAt(x, y) {
+  for (const [key, g] of figGroups) if (Math.abs(g.userData.base.x - x - .5) < .1 && Math.abs(g.userData.base.z - y - .5) < .1) return key;
+  return null;
 }
 // The figure on square (x, y) answers a blow from `from` ({x, y}, the attacker): it jolts back (hit) or leans into
 // it (blocked). Called with the red or green ring of an attack (flash).
 function react(x, y, from, kind) {
   if (!from || reducedMotion()) return;
-  for (const [key, g] of figGroups) {
-    if (Math.abs(g.userData.base.x - x - .5) < .1 && Math.abs(g.userData.base.z - y - .5) < .1) {
-      play(key, kind, REACTIONS[kind], toward(x, y, from.x, from.y));
-      return;
-    }
-  }
+  const key = keyAt(x, y);
+  if (key) play(key, kind, REACTIONS[kind], toward(x, y, from.x, from.y));
+}
+// A rigged hero on square (x, y) who takes damage plays its hit clip, along with the jolt (react) and the red glow.
+function hurt(x, y) {
+  const key = keyAt(x, y), rig = key && rigWith(key, "hit");
+  if (!rig) return;
+  movesMade["rig:hit"] = (movesMade["rig:hit"] || 0) + 1;
+  rig.play("hit");
 }
 // A bolt or a thrown blade flies from the attacker to the defender. The attacker first draws and kicks back (a bow
 // or crossbow) or rears back and swings forward (a thrown dagger or handaxe, a.thrown from the server; issue #195),
@@ -225,21 +266,33 @@ function shot(a, d) {
 // A caster casts (issue #195): the figure rises a little and leans as a glow in the spell's colour grows at its feet
 // (school: the spell event's, for a hero's spell; dread: Zargon's, which glow purple). ``at``: the square the spell
 // goes to ([x, y]), the way the caster leans. With reduced motion only the glow shows, as the rings do.
-function cast(w, at, school, dread) {
-  if (!w) return;
+// A rigged hero with a cast clip (the Elf, the Wizard: rigged.js) plays it instead of the lean, and calls onRelease
+// from the clip's time as the spell leaves the hand (0.80 s in): fx.js sends the spell's fire then. Returns true when
+// it will call onRelease; false, and fx.js goes on at once, as before.
+function cast(w, at, school, dread, onRelease = null) {
+  if (!w) return false;
+  const rig = rigWith(refKey(w), "cast");
   const mat = new THREE.MeshBasicMaterial({ color: castColor(school, dread), transparent: true, opacity: 0, depthWrite: false,
     side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
   const glow = new THREE.Mesh(new THREE.RingGeometry(.12, .46, 40).rotateX(-Math.PI / 2), mat);
   glow.position.set(w.x + .5, .04, w.y + .5);
   glow.renderOrder = 4;
-  effect(glow, pace(CAST.dur), k => { glow.scale.setScalar(.6 + k * .7); mat.opacity = Math.sin(Math.PI * k) * .9; });
-  if (reducedMotion()) return;
+  effect(glow, rig ? rig.ms("cast") : pace(CAST.dur), k => { glow.scale.setScalar(.6 + k * .7); mat.opacity = Math.sin(Math.PI * k) * .9; });
+  if (rig) {
+    movesMade["rig:cast"] = (movesMade["rig:cast"] || 0) + 1;
+    rig.play("cast", { release: guard(onRelease, rig.ms("cast") + pace(400)) });
+    return !!onRelease;
+  }
+  if (reducedMotion()) return false;
   const [tx, ty] = at || [w.x, w.y + 1], dir = tx === w.x && ty === w.y ? [0, 1] : toward(w.x, w.y, tx, ty);
   play(refKey(w), "cast", CAST, dir);
+  return false;
 }
 // A ring on the floor that grows and fades (red hit, green block, gold kill). ``from``: the attacker, when the ring
-// answers an attack: the figure hit then jolts back, a figure that blocked braces (react).
-function flash(x, y, color, from = null) {
+// answers an attack: the figure hit then jolts back, a figure that blocked braces (react). ``wounded``: false for a red
+// ring that is not damage yet (a monster's skulls before the hero's Defend roll): a rigged hero plays its hit clip
+// only on damage.
+function flash(x, y, color, from = null, wounded = true) {
   const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide });
   const ring = new THREE.Mesh(new THREE.RingGeometry(.28, .42, 40).rotateX(-Math.PI / 2), mat);
   ring.position.set(x + .5, .05, y + .5);
@@ -247,6 +300,7 @@ function flash(x, y, color, from = null) {
   effect(ring, pace(700), k => { ring.scale.setScalar(1 + k * .9); mat.opacity = 1 - k; });
   if (color === "#e0483f") tint(x, y);         // a red ring is a hit: the figure glows red too
   if (color === "#e0483f") react(x, y, from, "recoil");
+  if (color === "#e0483f" && wounded) hurt(x, y);
   else if (color === "#5fbf73") react(x, y, from, "brace");
 }
 // The figure on square (x, y) glows red for a moment (issue #59: a hit should show on the figure itself, not only

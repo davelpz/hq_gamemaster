@@ -117,13 +117,15 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                               dungeon.js  floors, walls, doors, torches, traps, cutaway; furniture.js; dressing.js
                               lights.js   the torch light pool; reveal.js veils and fog edges
                               figures.js  models, standees, facing; anim.js glides and combat effects
+                              rigged.js   the rigged heroes: loading, a mixer per figure, play() and its marks
                               camera.js   orbit, follow, shake; pick.js marks, picking, hover; portraits.js
                               aim.js      the targets of a spell: their rings and the dark round them
     vendor/three/           three.js r187 and the add-ons it needs, stored in the repo (README.md there)
     models/                 3D models (.glb): heroes, monster types and named characters; furniture/ and
                             board/ (doors, stairway, traps, wall torch). Made by Dave (image to 3D), then
                             simplified to 3 to 5 MB each; the full-size sources stay in data/ (git-ignored).
-                            models.json lists them with their sizes (the 3D view reads it)
+                            models.json lists them with their sizes (the 3D view reads it); rigged/ the
+                            heroes with a skeleton and animation clips, copied in as made
     cards/<deck>/*.svg      83 card images
     portraits/<id>.webp     a portrait of every figure model, for the phone page (scripts/make_portraits.py)
   scripts/  run.ps1  smoke_mcp.py  shrink_model.py (a source model to web/models/ and models.json)
@@ -271,6 +273,21 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     release. A caster rises and leans toward the target as a glow grows at its feet, in the colour of the spell's
     school (`school` on the spell event, from data/cards.json; Zargon's Dread spells glow purple); not the Genie,
     who has his own, nor Escape. With reduced motion only the glow shows.
+    Rigged heroes (28 Dec 2026): the four base heroes have rigged models with a skeleton and clips (idle, attack,
+    hit, and cast for the Elf and the Wizard), in `web/models/rigged/` and models.json `rigged`, all at one shared
+    `riggedScale`. `board3d/rigged.js` loads and caches them, keeps one live copy per figure across rebuilds
+    (SkeletonUtils.clone) with its own AnimationMixer stepped every frame, and plays clips through a controller:
+    `play(name)` returns a promise, and the marks that matter call back from the clip's own time (attack: impact at
+    0.70 s; cast: release at 0.80 s). One-shots play once and blend back to idle from its start; idle starts at a
+    random time on first load. The copy sits inside the figure's "model" wrapper, so placing, facing, slides and
+    the whole-figure rock move the group and never the bones. A rigged attacker plays its attack clip instead of
+    the whole-figure strike, and fx.js shows the hit (ring, sound, number, shake) at its impact (`showAttack`
+    `blow`), else 220 ms after the lunge as before; a hero who takes damage plays hit with the recoil (not on a
+    monster's skulls before the Defend roll: `fxFlash` `wounded`); a rigged caster plays cast and the spell's fire
+    leaves at its release (`castBy` resolves then). A timer backs every mark, so nothing waits on an animation that
+    cannot play (the view hidden mid-clip); a missing file or clip logs a warning and the plain model is used. While
+    a rigged hero is on the board the view draws every frame (about 30 a second in light graphics) and refreshes
+    the shadows in full graphics. Display only: no rule, state or tool reads it.
   - Nothing tells an outcome before its animation (12 Dec 2026). A hero being struck is drawn as they were
     (`ui.heldHeroes`: Body, still standing) until the battle panel shows the Defend result, in the portraits,
     the 2D tokens and the 3D figures alike (`core.js shownHero` / `shownState`); the "has fallen" banner and the

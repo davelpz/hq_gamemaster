@@ -307,7 +307,7 @@ const debug = {
 // Firestorm and Lightning Bolt, smoke.js the summonings and Escape, genie.js the Genie, magic.js the lasting spells, particles.js the rest) and returns the ms until it reaches the target.
 const fx = { aim, cast, float, lunge, move, rise, shake, shot, strike, watch,
   spell: r => castStorm(r) || castSmoke(r) || genie(r) || castSpell(r) || castDread(r) || spell(r),
-  flash: (x, y, color, from) => { flash(x, y, color, from); onFlash(x, y, color); },
+  flash: (x, y, color, from, wounded) => { flash(x, y, color, from, wounded); onFlash(x, y, color); },
   burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 
 export { backend, build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };

@@ -128,10 +128,13 @@ function render3d() {
 const on3d = () => !!view && mode === "3d";
 const fx3d = {
   aim: (a, d) => { if (on3d()) view.fx.aim(a, d); },
-  lunge: (a, d) => { if (on3d()) view.fx.lunge(a, d); },
+  // onImpact: called when the blow lands, if the 3D attacker times it (a rigged hero's clip); true if it will.
+  lunge: (a, d, onImpact) => on3d() ? !!view.fx.lunge(a, d, onImpact) : false,
   shot: (a, d) => { if (on3d()) view.fx.shot(a, d); },
-  cast: (w, at, school, dread) => { if (on3d()) view.fx.cast(w, at, school, dread); },   // the caster's glow (#195)
-  flash: (x, y, c, from) => { if (on3d()) view.fx.flash(x, y, c, from); },   // from: the attacker (the hit figure reacts)
+  // The caster's glow (#195), and a rigged hero's cast clip: resolves as the spell leaves the hand (at once otherwise).
+  cast: (w, at, school, dread) => new Promise(res => { if (!on3d() || !view.fx.cast(w, at, school, dread, res)) res(); }),
+  // from: the attacker (the hit figure reacts); wounded: false for a red ring that is not damage yet (anim.js flash)
+  flash: (x, y, c, from, wounded) => { if (on3d()) view.fx.flash(x, y, c, from, wounded); },
   shake: p => { if (on3d()) view.fx.shake(p); },
   float: (x, y, t, c) => { if (on3d()) view.fx.float(x, y, t, c); },
   burst: w => { if (on3d()) { view.fx.burst(w); render3d(); } },

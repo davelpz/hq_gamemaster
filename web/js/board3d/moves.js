@@ -1,5 +1,5 @@
-// board3d/moves.js: how a whole figure acts out a blow (issue #195). The models are single painted miniatures with no
-// skeleton, so the miniature itself moves: it winds up, swings and comes back, and the one it hits jolts back or
+// board3d/moves.js: how a whole figure acts out a blow (issue #195). Most models are single painted miniatures with no
+// skeleton (the rigged heroes play clips instead: rigged.js), so the miniature itself moves: it winds up, swings and comes back, and the one it hits jolts back or
 // braces. Each motion is a short table of poses that anim.js plays over the figure's group, around its base, so the
 // figure always ends on its square, upright, facing as before. The slash arc is the swing's trail in the air.
 //

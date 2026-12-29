@@ -223,8 +223,9 @@ function fxFloat(x, y, text, color) {
   setTimeout(() => t.remove(), T(1500));
 }
 // ``from``: the attacker, when the ring answers a blow: the 3D figure hit jolts back, one that blocked braces (#195).
-function fxFlash(x, y, color, from = null) {
-  fx3d.flash(x, y, color, from);
+// ``wounded``: false for a red ring that is not damage yet (a monster's skulls before the Defend roll).
+function fxFlash(x, y, color, from = null, wounded = true) {
+  fx3d.flash(x, y, color, from, wounded);
   sfx({ "#e0483f": "hit", "#5fbf73": "block" }[color] || "", { gap: 120 });
   // Everything is drawn around a local origin inside a translated group, so scale/rotate pivot on the square's centre.
   const g = fxSvg("g", { transform: `translate(${(x+.5)*CS},${(y+.5)*CS})` });
@@ -248,15 +249,18 @@ function fxBurst(w) {
   }
   setTimeout(() => g.remove(), T(1200));
 }
-function fxLunge(a, d) {
-  if (a && a.genie) { sfx("swing", { rate: .7 }); fx3d.strike(); return; }        // the hero who called him stays put
+// onImpact: what happens when the blow lands. Returns true if the 3D attacker calls it from its own swing (a rigged
+// hero's attack clip, board3d/rigged.js); otherwise the caller times it (showAttack's blow).
+function fxLunge(a, d, onImpact = null) {
+  if (a && a.genie) { sfx("swing", { rate: .7 }); fx3d.strike(); return false; }  // the hero who called him stays put
   if (a && d) sfx(a.ranged ? "shot" : "swing", { gain: .7 });
   if (a && d && a.ranged) fx3d.shot(a, d);
-  if (!a || !d || a.ranged) return;      // shooting or throwing: nobody steps forward
-  fx3d.lunge(a, d);
+  if (!a || !d || a.ranged) return false;      // shooting or throwing: nobody steps forward
+  const timed = fx3d.lunge(a, d, onImpact);
   const dx = Math.sign(d.x - a.x) * CS * .38, dy = Math.sign(d.y - a.y) * CS * .38;
   lunges[(a.k === "h" ? "h:" : "m:") + a.id] = { dx, dy, t: performance.now() };
   renderBoard(); setTimeout(() => { if (S) renderBoard(); }, T(560));
+  return timed;
 }
 // A spell with an animation (the server's "spell" event, hqgm/rules/spells.py), played once its card is closed
 // (Dave, 14 Dec 2026: the card used to hide the monster falling). The fire flies or rises in 3D, the resist dice
@@ -284,7 +288,7 @@ async function playAreaSpell(e) {
   const rolls = e.hits.filter(h => h.d.k === "h" && h.resist), atOnce = e.hits.filter(h => !rolls.includes(h));
   const lasting = LASTING[e.fx];             // Cloud of Dread: no damage, a word over each hero it holds
   await fx3d.look(e.a.x, e.a.y);
-  castBy(e, (e.path || [])[0] || (e.area || [])[0]);
+  await castBy(e, (e.path || [])[0] || (e.area || [])[0]);
   if (lasting) sfx(...lasting.sound); else sfx(e.fx === "lightning" ? "shot" : "hit", { gap: 120 });
   await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [e.a.x, e.a.y], path: e.path, area: e.area, hold: T(HERO_ROLL) * rolls.length });
   for (const h of atOnce) {
@@ -309,7 +313,7 @@ function showTray() { if (!fxQ.some(q => q.type === "spell" && (q.resist || q.ro
 const SUMMON_GAP = 220;                    // ms between one monster and the next
 async function playSummon(e) {
   await fx3d.look(e.a.x, e.a.y);
-  castBy(e, (e.placed || [])[0] && [e.placed[0].x, e.placed[0].y]);
+  await castBy(e, (e.placed || [])[0] && [e.placed[0].x, e.placed[0].y]);
   throwDice(e.roll);
   await fxWait(T(2100));                   // longer than a resist roll: the die must be gone before the smoke starts
   showTray();
@@ -358,9 +362,10 @@ async function playGenie(e) {
 }
 // The caster casts in 3D (issue #195): a glow at their feet in the spell's school colour (Zargon's purple), leaning
 // toward ``at`` ([x, y]). Not for the Genie (he has his own) or Escape (the caster sinks away).
+// Resolves when the spell leaves the caster's hand: from a rigged hero's cast clip in 3D (board3d/rigged.js), else at once.
 function castBy(e, at) {
   const a = e.a;
-  if (a) fx3d.cast(a, Array.isArray(at) ? at : null, e.school, a.k === "m");
+  return a ? fx3d.cast(a, Array.isArray(at) ? at : null, e.school, a.k === "m") : Promise.resolve();
 }
 async function playSpell(e) {
   if (e.fx === "genie") return playGenie(e);
@@ -369,7 +374,7 @@ async function playSpell(e) {
   if (e.fx === "escape") return playEscape(e);
   const d = e.d, lasting = LASTING[e.fx];
   await fx3d.look(d.x, d.y);
-  castBy(e, [d.x, d.y]);
+  await castBy(e, [d.x, d.y]);
   if (lasting) { if (lasting.sound) sfx(...lasting.sound); }
   else if (e.fx !== "heal") sfx("hit", { gap: 120 });
   await fx3d.spell({ fx: e.fx, from: [e.a.x, e.a.y], at: [d.x, d.y], dread: e.a.k === "m", id: d.id, took: e.took, item: e.item });
@@ -424,6 +429,15 @@ async function playFx(e) {
   box.hidden = false; void box.offsetWidth; box.classList.add("show");
   const cbA = $("cbA"), cbD = $("cbD"), R = $("cbR"), Sb = $("cbS");
   let res = "", cls = "", sub = "", boardFx = () => {}, mHits = 0;
+  // The moment the blow lands: from the 3D attacker's own swing when it is a rigged hero (its attack clip's impact,
+  // board3d/rigged.js), else ms after the lunge, as before. What waits on it (the shake) goes in onLand.
+  let lunging = false, landed = false;
+  const onLand = [];
+  const blow = (fn, ms = T(220)) => {
+    lunging = true;
+    const go = () => { if (landed) return; landed = true; fn(); for (const f of onLand.splice(0)) f(); };
+    if (!fxLunge(e.a, e.d, go)) setTimeout(go, ms);
+  };
   // The call-out is known before the dice land (the result came with the event): have the server make it
   // while they tumble, so it plays the moment they stop.
   if (!e.resume) prefetch(combatLine(e.type, e, e.type === "mattack" ? (e.hits ?? (e.atk || []).filter(f => f === "skull").length) : e,
@@ -432,10 +446,10 @@ async function playFx(e) {
     $("cbAn").textContent = "Attack"; $("cbDn").textContent = (e.def && e.def.length) ? "Defend (black shields block)" : "";
     await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);
     if (e.def && e.def.length) { await fxWait(skipped ? 0 : T(200)); await tumbleDice(cbD, e.def, "black", "blk", isSkipped); }
-    if (!e.hits) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de"), T(220)); }; }
-    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} blocks every hit`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#5fbf73", e.a); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }, T(220)); }; }
-    else if (e.kill) { res = "DESTROYED!"; cls = "kill"; sub = `${A.label} slays ${who(e.d, D)}`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#ffcf5a"); fxBurst(e.d); }, T(200)); }; }
-    else { res = `${e.dmg} HIT${e.dmg === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => { fxFlash(e.d.x, e.d.y, "#e0483f", e.a); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }, T(220)); }; }
+    if (!e.hits) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => blow(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de")); }
+    else if (!e.dmg) { res = "BLOCKED!"; cls = "blocked"; sub = `${D.label} blocks every hit`; boardFx = () => blow(() => { fxFlash(e.d.x, e.d.y, "#5fbf73", e.a); fxFloat(e.d.x, e.d.y, "BLOCKED", "#8fe0a0"); }); }
+    else if (e.kill) { res = "DESTROYED!"; cls = "kill"; sub = `${A.label} slays ${who(e.d, D)}`; boardFx = () => blow(() => { fxFlash(e.d.x, e.d.y, "#ffcf5a"); fxBurst(e.d); }, T(200)); }
+    else { res = `${e.dmg} HIT${e.dmg === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} has ${e.left} Body left`; boardFx = () => blow(() => { fxFlash(e.d.x, e.d.y, "#e0483f", e.a); fxFloat(e.d.x, e.d.y, `-${e.dmg}`, "#ff7a70"); }); }
   } else if (e.type === "mattack") {
     $("cbAn").textContent = e.resume ? "Incoming" : "Attack";
     cbD.innerHTML = "";
@@ -443,8 +457,8 @@ async function playFx(e) {
     else await tumbleDice(cbA, e.atk || [], "skull", "hit", isSkipped);
     const n = e.hits ?? (e.atk || []).filter(f => f === "skull").length;
     mHits = n;
-    if (!n) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => { fxLunge(e.a, e.d); setTimeout(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de"), T(220)); }; }
-    else { res = `${n} SKULL${n === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} must defend`; boardFx = e.resume ? () => {} : () => { fxLunge(e.a, e.d); setTimeout(() => fxFlash(e.d.x, e.d.y, "#e0483f"), T(220)); }; }
+    if (!n) { res = "MISS"; cls = "miss"; sub = "No skulls"; boardFx = () => blow(() => fxFloat(e.d.x, e.d.y, "MISS", "#d8d2de")); }
+    else { res = `${n} SKULL${n === 1 ? "" : "S"}!`; cls = "hit"; sub = `${D.label} must defend`; boardFx = e.resume ? () => {} : () => blow(() => fxFlash(e.d.x, e.d.y, "#e0483f", null, false)); }
   } else if (e.type === "defend") {
     $("cbAn").textContent = "Incoming"; $("cbDn").textContent = "Defend (white shields block)";
     cbA.innerHTML = ""; for (let i = 0; i < (e.hits || 0); i++) { const s = dieSpan("skull"); s.classList.add("hit"); cbA.appendChild(s); }
@@ -458,7 +472,10 @@ async function playFx(e) {
   try { boardFx(); } catch (err) {}
   if (e.type === "defend" && e.d) releaseHero(e.d.id);
   if (e.type === "attack") { for (const { d } of struck(e)) delete ui.heldCards[d.id]; requestRender(); }
-  if (e.kill || e.fell || (e.type !== "mattack" && e.dmg >= 2)) setTimeout(() => fx3d.shake(e.kill || e.fell ? 1.5 : 1), T(220));
+  if (e.kill || e.fell || (e.type !== "mattack" && e.dmg >= 2)) {
+    const shake = () => fx3d.shake(e.kill || e.fell ? 1.5 : 1);
+    if (lunging && !landed) onLand.push(shake); else setTimeout(shake, landed ? 0 : T(220));
+  }
   if (!e.resume) say(combatLine(e.type, e, e.type === "mattack" ? mHits : e, `${e.fxId}:${e.pid || ""}:${e.type}`));
   if (e.type === "mattack" && e.pid && mHits > 0 && (S.pending || []).some(p => p.id === e.pid)) {
     // Hold the panel open until this hero rolls Defend, here or in the sidebar.
