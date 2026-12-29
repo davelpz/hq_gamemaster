@@ -58,3 +58,19 @@ def test_a_missing_rigged_model_falls_back_to_the_plain_one(page):
     assert page.evaluate("b3d.rigged().loaded") == []
     assert page.evaluate(f"b3d.figPos('{KEY}')") is not None                  # still on the board, as the plain model
     assert any("rigged barbarian: could not load" in w for w in warnings), warnings
+
+
+def test_every_hero_is_rigged_and_the_casters_cast(page):
+    """All four heroes of the base game are rigged; the Elf and the Wizard have a cast clip whose release mark (0.80 s)
+    is called from the clip's time. The Barbarian has none: asking for it never leaves anyone waiting."""
+    go_3d(page)
+    heroes = ["barbarian", "dwarf", "elf", "wizard"]
+    wait_until(page, f"{heroes}.every(h => b3d.rigged().loaded.includes(h) && b3d.rigState('h:' + h))", timeout=LOAD_3D)
+    assert sorted(page.evaluate("b3d.rigged().listed")) == heroes
+    page.emulate_media(reduced_motion="no-preference")
+    for h in ("elf", "wizard"):
+        res = page.evaluate(f"""async () => {{ const r = b3d.rig('h:{h}'), marks = [];
+          const done = await r.play('cast', {{ release: () => marks.push(r.cur ? +r.cur.action.time.toFixed(2) : -1) }});
+          return {{ done, marks }}; }}""")
+        assert res["done"] is True and len(res["marks"]) == 1 and .8 <= res["marks"][0] < 1.8, (h, res)
+    assert page.evaluate("b3d.playRig('h:barbarian', 'cast')") is False

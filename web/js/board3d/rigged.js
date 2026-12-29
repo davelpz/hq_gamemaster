@@ -183,16 +183,16 @@ function stepRigs(now) {
   return live.size > 0 && !reducedMotion();
 }
 
-// TEMPORARY (step 1 of the rigged heroes): 1 idle, 2 attack, 3 hit on the hero whose turn it is (or the first rigged
-// one), to check size, facing and playback. Removed when the game events are wired.
+// TEMPORARY (steps 1 and 2 of the rigged heroes): 1 idle, 2 attack, 3 hit, 4 cast on the hero whose turn it is (or the
+// first rigged one), to check size, facing and playback. Removed when the game events are wired.
 document.addEventListener("keydown", e => {
-  if (e.ctrlKey || e.altKey || e.metaKey || !"123".includes(e.key) || !e.key) return;
+  if (e.ctrlKey || e.altKey || e.metaKey || !"1234".includes(e.key) || !e.key) return;
   if (e.target.closest && e.target.closest("input, textarea, select")) return;
   const rig = rigOf("h:" + (S && S.active)) || [...live.values()].map(l => l.rig)[0];
   if (!rig) return;
-  const name = { 1: "idle", 2: "attack", 3: "hit" }[e.key];
-  const t0 = performance.now();
-  rig.play(name, { impact: () => console.log(`rigged ${rig.id}: impact at ${Math.round(performance.now() - t0)} ms`) })
+  const name = { 1: "idle", 2: "attack", 3: "hit", 4: "cast" }[e.key];
+  const t0 = performance.now(), at = ev => () => console.log(`rigged ${rig.id}: ${ev} at ${Math.round(performance.now() - t0)} ms`);
+  rig.play(name, { impact: at("impact"), release: at("release") })
     .then(done => console.log(`rigged ${rig.id}: ${name} ${done ? "ended" : "cut short"} at ${Math.round(performance.now() - t0)} ms`));
 });
 

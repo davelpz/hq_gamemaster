@@ -46,6 +46,9 @@
   "board": ["door", "door_frame", "stairs", "remains", "torch", "pit", "falling_block", "secret_door"],
   "riggedScale": 1.0,
   "rigged": {
-    "barbarian": {}
+    "barbarian": {},
+    "dwarf": {},
+    "elf": {},
+    "wizard": {}
   }
 }
