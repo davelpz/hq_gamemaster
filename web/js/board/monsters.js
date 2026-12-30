@@ -108,7 +108,7 @@ function renderMonsters() {
 }
 // The 3D rail's size for n cards: they share what is free between the view buttons and the log (a narrow window hides
 // the log: board.css, 1100px), the portraits giving way; past what fits with a portrait worth seeing, two columns.
-const CARD_REST = 72, MIN_PT = 40, MAX_PT = 100;            // px: a card without its portrait, with the gap under it
+const CARD_REST = 84, MIN_PT = 40, MAX_PT = 100;            // px: a card without its portrait (the shield point included), with the gap under it
 function fitRail(n) {
   const rail = $("monRail"), free = window.innerHeight - (window.innerWidth <= 1100 ? 150 : 286);
   const two = n > Math.max(1, Math.floor(free / (CARD_REST + MIN_PT)));

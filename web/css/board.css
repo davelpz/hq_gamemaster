@@ -876,3 +876,91 @@ body.is3d .aim-bar { width: min(796px, calc(100vw - 330px)); }
 /* where the bar would lie over the log */
 @media (max-width: 1580px) { body.is3d.aiming .hud-log, body.is3d.aiming .footer { visibility: hidden; } }
 @media (max-width: 1100px) { .aim-bar { flex-wrap: wrap; gap: 10px 14px; } .ab-card { width: 50px; height: 70px; } .ab-btns { margin-left: auto; } }
+
+/* ---------- Game HUD frames (issue #200, phase 1) ----------
+   The 3D HUD's parts in game frames instead of one rounded web box: a forged-iron plate with a rivet in each corner
+   (the dice, the action bar, the log), arched portrait frames on the hero rail (gold for the hero whose turn it is),
+   a round medallion for Zargon, shield-shaped monster cards, a parchment plaque for the quest's title, the turn
+   banner as gold lettering with no box, and a soft vignette over the board's edges. Our own CSS shapes and colours;
+   the earlier rules above still place every part, these only change how it is framed. Mockup approved by Dave
+   (30 Dec 2026), linked from the issue. */
+body.is3d {
+  --iron: linear-gradient(160deg, #8a7350, #4a3a26 35%, #241a12 70%, #5a4630);
+  --gold: linear-gradient(160deg, #ffe7a8, #c79a3e 40%, #7a5a22 75%, #e7c573);
+  --blood-iron: linear-gradient(160deg, #a8484e, #5a1c22 40%, #2a0c10 75%, #8a2c38);
+  --rivet: #f0d49a 0 1.3px, #8a6a3a 2.1px, #2a1e10 2.9px, transparent 3.3px;
+  --plate: radial-gradient(circle at 7px 7px, var(--rivet)), radial-gradient(circle at calc(100% - 7px) 7px, var(--rivet)),
+    radial-gradient(circle at 7px calc(100% - 7px), var(--rivet)), radial-gradient(circle at calc(100% - 7px) calc(100% - 7px), var(--rivet)),
+    linear-gradient(180deg, rgba(42,32,27,.95), rgba(18,13,12,.95));
+}
+/* the iron plate: the background fills inside the border, the iron gradient shows in the 3px border itself */
+body.is3d .actions, body.is3d .dice:not(.empty), body.is3d .hud-log {
+  border: 3px solid transparent; border-radius: 6px;
+  background: var(--plate) padding-box, var(--iron) border-box;
+  box-shadow: 0 0 0 1px #000, inset 0 0 0 1px rgba(232,200,130,.14), 0 8px 22px rgba(0,0,0,.7);
+}
+body.is3d .actions { padding: 9px 14px; }
+
+/* the vignette: the board's edges fall into shadow, so the HUD sits in the dark and not on top of the picture */
+body.is3d .view3d-box::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 75% 70% at 50% 48%, transparent 55%, rgba(0,0,0,.6) 100%); }
+
+/* the turn banner: no box, gold lettering with a flourish each side; the hero's colour is the glow behind it */
+body.is3d .banner, body.is3d .banner.zargon { background: none; border: 0; box-shadow: none; padding: 0 0 2px; }
+body.is3d .banner .who { display: flex; align-items: center; justify-content: center; gap: 14px; font: 900 30px/1.1 var(--f-display); letter-spacing: .05em; text-wrap: balance;
+  background: linear-gradient(180deg, #fff1c8, #e7c573 45%, #a8772a); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 0 #3a2408) drop-shadow(0 0 14px color-mix(in srgb, currentColor 55%, transparent)) drop-shadow(0 4px 8px rgba(0,0,0,.9)); }
+body.is3d .banner.zargon .who { background-image: linear-gradient(180deg, #ffd2c8, #e0505a 50%, #7a1420); }
+body.is3d .banner .who::before, body.is3d .banner .who::after { content: ""; flex: none; width: 64px; height: 14px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 16'%3E%3Cpath d='M0 8h74' stroke='%23c79a3e' stroke-width='1.5'/%3E%3Cpath d='M78 8l8-6 8 6-8 6z' fill='%23e7c573' stroke='%236b4a1a'/%3E%3Ccircle cx='70' cy='8' r='2.5' fill='%23e7c573'/%3E%3C/svg%3E") center / contain no-repeat; }
+body.is3d .banner .who::before { transform: scaleX(-1); }
+body.is3d .banner .what { margin-top: 3px; font-size: 17px; font-style: italic; color: #efe0bf; text-shadow: 0 1px 2px #000, 0 0 10px #000, 0 0 18px rgba(0,0,0,.8); }
+body.is3d .banner .eyebrow { font: 700 12px var(--f-display); letter-spacing: .18em; color: #e7c573; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+body.is3d .banner.sweep .who { animation: none; }       /* the glow lives in the filter now; the sweep itself stays */
+
+/* the hero rail: arched portrait frames of iron, the active hero's of gold and a little larger */
+body.is3d .hero { --arch: 62px; border: 3px solid transparent; border-radius: var(--arch) var(--arch) 8px 8px;
+  background: linear-gradient(180deg, rgba(42,32,27,.96), rgba(18,13,12,.96)) padding-box, var(--iron) border-box;
+  box-shadow: 0 0 0 1px #000, 0 8px 20px rgba(0,0,0,.7); transform-origin: left center; }
+body.is3d .hero:hover:not(:disabled) { background: linear-gradient(180deg, rgba(56,44,36,.96), rgba(24,18,16,.96)) padding-box, var(--iron) border-box; }
+body.is3d .hero .pt { border-radius: calc(var(--arch) - 3px) calc(var(--arch) - 3px) 0 0; }
+body.is3d .hero .nm { background: none; border-top: 1px solid rgba(232,200,130,.25); border-radius: 0; letter-spacing: .12em; }
+body.is3d .hero.active { background: linear-gradient(180deg, rgba(52,38,24,.96), rgba(20,14,10,.96)) padding-box, var(--gold) border-box;
+  box-shadow: 0 0 0 1px #000, 0 0 20px rgba(231,197,115,.6), 0 8px 20px rgba(0,0,0,.7); transform: translateX(4px) scale(1.07); z-index: 1; }
+body.is3d .hero.active .nm { color: #ffe7a8; text-shadow: 0 0 8px rgba(231,197,115,.6); }
+/* Zargon: a round medallion, dim until his turn */
+body.is3d .zcard, body.is3d .zcard.on { background: none; border: 0; box-shadow: none; overflow: visible; display: grid; justify-items: center; gap: 4px; }
+body.is3d .zcard .pt { --zs: min(calc(var(--pt-h) + 20px), 108px); width: var(--zs); height: var(--zs); border-radius: 50%;
+  box-shadow: 0 0 0 3px #5a2028, 0 0 0 4px #000, 0 6px 14px rgba(0,0,0,.8); transition: box-shadow .3s; }
+body.is3d .zcard .nm { background: none; border: 0; padding: 0; font-size: 11px; letter-spacing: .16em; color: #e0a0a8; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+body.is3d .zcard.on .pt { box-shadow: 0 0 0 3px #c43a4a, 0 0 0 4px #000, 0 0 26px rgba(196,58,74,.7); }
+body.is3d .zcard.on .nm { color: #ffb8c0; }
+
+/* the monster cards: shields of dark red iron, the name in the shield's point */
+body.is3d .mon { border: 3px solid transparent; border-radius: 8px 8px 50% 50% / 8px 8px 34px 34px; padding-bottom: 12px;
+  background: linear-gradient(180deg, rgba(44,23,25,.96), rgba(18,10,11,.96)) padding-box, var(--blood-iron) border-box; }
+body.is3d .mon .pt { border-radius: 5px 5px 0 0; }
+body.is3d .mon .nm { background: none; border-top: 1px solid rgba(230,120,130,.3); border-radius: 0; letter-spacing: .08em; }
+body.is3d .mon:hover:not(:disabled), body.is3d .mon.sel { background: linear-gradient(180deg, rgba(44,23,25,.96), rgba(18,10,11,.96)) padding-box, var(--gold) border-box; }
+
+/* the quest's title on a parchment plaque in an iron frame */
+body.is3d .quest { border: 3px solid transparent; border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 40%, #f1e2bc, #d2b783 80%, #b89660) padding-box, var(--iron) border-box; }
+body.is3d .quest h1 { color: #3a2410; text-shadow: 0 1px 0 rgba(255,240,200,.6); }
+body.is3d .quest small { color: #6b4a22; font: 700 11px var(--f-display); letter-spacing: .14em; text-transform: uppercase; }
+body.is3d .quest .voice-btn { color: #5a3a18; border-color: rgba(90,58,24,.45); }
+body.is3d .quest .voice-btn:hover { color: #2a1808; border-color: #6b4a22; }
+body.is3d .quest .voice-btn.on { color: #231a08; background: var(--brass); border-color: #8a6a2a; }
+@media (max-width: 1100px) { body.is3d .banner .who { font-size: 26px; } body.is3d .banner .who::before, body.is3d .banner .who::after { display: none; } }
+body.is3d .hero.active:hover:not(:disabled) { transform: translateX(6px) scale(1.07); }
+body.is3d .hud-top { width: min(600px, calc(100vw - 600px)); }   /* room for the banner's name on one line, with its flourishes */
+/* the call-out in the middle of the board (a new turn, a hero falling or rising): big lettering on a pool of
+   shadow, no box */
+body.is3d .toast, body.is3d .toast.fall, body.is3d .toast.rise { border: 0; border-radius: 50%; padding: 34px 110px;
+  background: radial-gradient(closest-side, rgba(0,0,0,.72), rgba(0,0,0,.45) 60%, transparent); box-shadow: none; }
+body.is3d .toast .big { font: 900 46px/1.1 var(--f-display); letter-spacing: .05em; white-space: nowrap;
+  background: linear-gradient(180deg, #fff1c8, #e7c573 45%, #a8772a); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 0 #3a2408) drop-shadow(0 4px 10px rgba(0,0,0,.9)); }
+body.is3d .toast.fall .big { background-image: linear-gradient(180deg, #ffd2c8, #f06b62 50%, #8a1a20); }
+body.is3d .toast.rise .big { background-image: linear-gradient(180deg, #e8ffe8, #8fe0a0 50%, #2f7a40); }
+body.is3d .toast .small { font-style: italic; color: #efe0bf; text-shadow: 0 1px 2px #000, 0 0 10px #000; }
