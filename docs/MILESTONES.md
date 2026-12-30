@@ -368,6 +368,13 @@ float over it: a portrait rail (pictures taken from the 3D models), Zargon's car
 banner that sweeps in, big dice and a log drawer. The 2D view keeps the sidebar. Next: atmosphere (#58),
 game feel (#59).
 
+## Game HUD frames (30 Dec 2026, issue #200)
+
+Dave: the 3D HUD looked like part of a web page. Mockup approved 30 Dec; five phases. Phase 1: iron frames with
+rivets, arched portraits (gold for the active hero), Zargon's medallion, shield-shaped monster cards, a parchment
+quest plaque, the turn banner and the middle call-out as gold lettering with no box, and a vignette. Next: Body and
+Mind pips, the hotbar, round corner buttons and a floating log.
+
 ## Game feel (9 Dec 2026, issue #59)
 
 Figures already walked square by square, numbers floated and slain monsters sank (phase 5). Added: a red

@@ -201,6 +201,10 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     turn changes), an icon action bar at the bottom centre showing only what can be done now, the quest
     title and view buttons top right, and the log as a drawer bottom right (Log, or L). Same elements and
     ids as the 2D sidebar; the `hud-*` wrappers are `display: contents` in 2D, so the sidebar is unchanged.
+  - HUD frames (issue #200): the parts sit in game frames rather than web boxes (board.css, "Game HUD frames"):
+    forged-iron plates with corner rivets (dice, action bar, log), arched portrait frames (gold for the active
+    hero), Zargon as a round medallion, shield-shaped monster cards, the quest title on a parchment plaque, the
+    turn banner and the middle call-out as gold lettering with no box, and a vignette over the board's edges.
   - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d/portraits.js, a small
     second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
     `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model
