@@ -86,6 +86,7 @@ import { castSmoke } from "./smoke.js";
 import { castStorm } from "./storm.js";
 import { castSpell, endLooks, lookList, startLooks, stepLooks } from "./magic.js";
 import { castDread } from "./dread.js";
+import { beginRigs, endRigs, hasRig, loadRigged, RIGGED, rigOf, setRigged, stepRigs } from "./rigged.js";
 import { liveCounts, onFlash, puff, spell, step as stepParticles } from "./particles.js";
 
 // Rebuild what changed: the dungeon when its key changed (or force), the figures always.
@@ -97,7 +98,9 @@ function build(force = true) {
   standees.length = 0; modelFigs.length = 0; pickables.length = 0;
   figGroups.clear();
   startLooks();
+  beginRigs();
   if (S) addFigures();
+  endRigs();                                // rigged heroes no longer on the board let go of their copies
   endLooks();
   startGlides();
   buildMarks();
@@ -131,11 +134,15 @@ function setGraphics(mode) {
 // The frame loop. draw() runs every frame while something moves (wake() asks for that for a while) and every
 // IDLE_MS otherwise, for the torch flicker (not at all when the torches are off).
 const IDLE_MS = 90;
+const RIG_MS_LIGHT = 33;
 let running = false, lastDraw = 0, rafId = 0;
+let rigsBusy = false;                     // a rigged hero is on the board (rigged.js stepRigs): its idle is playing
 function frame(now) {
   rafId = 0;
   if (!running) return;
-  if (now < activeUntil || orbitAnim || panAnim || shakeAnim || (opt.torches && now - lastDraw >= IDLE_MS)) { draw(now); lastDraw = now; }
+  // A rigged hero's idle keeps the view drawing: every frame in full graphics, about 30 a second in light.
+  const rigs = rigsBusy && now - lastDraw >= (opt.gfx === "light" ? RIG_MS_LIGHT : 0);
+  if (rigs || now < activeUntil || orbitAnim || panAnim || shakeAnim || (opt.torches && now - lastDraw >= IDLE_MS)) { draw(now); lastDraw = now; }
   rafId = requestAnimationFrame(frame);
 }
 let drawn = 0;                            // frames drawn so far (debug.benchmark counts them)
@@ -171,6 +178,9 @@ function drawFrame(now) {
   if (stepShadows(now)) wake(60);           // torch shadows fading in or out (lights.js)
   const turned = [updateStandees(), updateModels()].some(Boolean);
   const moving = applyAnims(now), walls = updateCutaway();
+  // The rigged heroes' mixers (rigged.js); their shadows move with them. In light graphics the models cast none.
+  rigsBusy = stepRigs(now);
+  if (rigsBusy && opt.gfx !== "light") staleShadows();
   if (moving) wake(60);
   if (walls) wake(100);
   if (moving || wasMoving || walls || turned) staleShadows();
@@ -199,7 +209,9 @@ function init({ container, onStatus, onPick: pick = null, cameraKey: key = null,
     Object.assign(FIGURE_MODELS, m.figures || {}); Object.assign(FURNITURE_MODELS, m.furniture || {});
     BOARD_PIECES.push(...(m.board || []));
     Object.assign(DECOR_MODELS, m.decor || {});
+    setRigged(m.rigged, m.riggedScale);
     loadModels();
+    loadRigged();
     loadPainted();
   }, err => report("Could not load the models list: " + (err.message || err))));
   return ready;
@@ -230,7 +242,15 @@ function setOption(key, value) {
 const debug = {
   state: () => S, camera, controls, opt, setOption, setView: (...a) => { setView(...a); wake(); }, facing, build,
   models: () => Object.keys(models), furniture: () => Object.keys(furnModels), pieces: () => Object.keys(pieces),
-  painted: () => Object.keys(painted), bases: () => Object.fromEntries(Object.entries(models).map(([k, w]) => [k, +w.userData.baseR.toFixed(3)])),
+  painted: () => Object.keys(painted),
+  // The rigged heroes (rigged.js): which are listed and loaded, and for a figure key what its mixer is playing.
+  rigged: () => ({ listed: Object.keys(RIGGED), loaded: Object.keys(RIGGED).filter(hasRig) }),
+  rigState: key => { const r = rigOf(key); if (!r) return null;
+    let skinned = 0, onBoard = false, hand = null;
+    r.root.traverse(o => { if (o.isSkinnedMesh) skinned++; if (o.name === "weapon_R") hand = o.getWorldPosition(new THREE.Vector3()).toArray().map(v => +v.toFixed(3)); });
+    for (let o = r.root; o; o = o.parent) if (o === figures) onBoard = true;
+    return { playing: r.cur ? r.cur.name : "idle", idleTime: r.idle ? +r.idle.time.toFixed(3) : null, mixerTime: +r.mixer.time.toFixed(3), skinned, onBoard, hand }; },
+  playRig: (key, name) => { const r = rigOf(key); return r ? r.play(name) : Promise.resolve(false); }, rig: rigOf, bases: () => Object.fromEntries(Object.entries(models).map(([k, w]) => [k, +w.userData.baseR.toFixed(3)])),
   ringOf: key => ringFor(key).parameters.innerRadius, decor: () => Object.keys(decorModels),
   dressed: () => dungeon.children.filter(o => o.userData.decor).map(o => ({ t: o.userData.decor, x: +o.position.x.toFixed(2), z: +o.position.z.toFixed(2) })),
   views: () => standees.filter(s => s.views).map(s => ({ id: s.id, view: s.view })),
@@ -287,7 +307,7 @@ const debug = {
 // Firestorm and Lightning Bolt, smoke.js the summonings and Escape, genie.js the Genie, magic.js the lasting spells, particles.js the rest) and returns the ms until it reaches the target.
 const fx = { aim, cast, float, lunge, move, rise, shake, shot, strike, watch,
   spell: r => castStorm(r) || castSmoke(r) || genie(r) || castSpell(r) || castDread(r) || spell(r),
-  flash: (x, y, color, from) => { flash(x, y, color, from); onFlash(x, y, color); },
+  flash: (x, y, color, from, wounded) => { flash(x, y, color, from, wounded); onFlash(x, y, color); },
   burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 
 export { backend, build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };

@@ -49,6 +49,7 @@ def test_the_3d_view_three_js_and_every_listed_model_are_served(tmp_path):
              *(f"/models/furniture/{k}.glb" for k in listed["furniture"]),
              *(f"/models/board/{k}.glb" for k in listed["board"]),
              *(f"/models/decor/{k}.glb" for k in listed["decor"]),
+             *(f"/models/rigged/{k}.glb" for k in listed.get("rigged", {})),
              *(f"/models/textures/{k}.jpg" for k in ("room_floor", "corridor_floor", "wall"))]
     for path in paths:
         assert c.get(path).status_code == 200, path

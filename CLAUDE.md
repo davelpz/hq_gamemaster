@@ -145,7 +145,12 @@ draws a lettered stand-in or a box.
 3. Ctrl+F5 and look at it in 3D next to the others; adjust `height` in `models.json` by eye.
 4. A figure also needs its portrait for the phone page and the monster cards: with the server running,
    `.venv\Scripts\python scripts\make_portraits.py <id>` writes `web/portraits/<id>.webp` (no id: all of them).
-5. A new board piece also needs its drawing code in `web/js/board3d/` (look for `pieces.`). A new `decor` piece
+5. A rigged hero (a skeleton and the clips idle, attack, hit and, for a caster, cast; origin at the centre bottom of
+   the base, facing +z, made to scale with the others) is copied as is to `web/models/rigged/<hero id>.glb` and listed
+   in models.json `rigged` (shrink_model.py would drop the skeleton); it is sized by the shared `riggedScale`, not a
+   height of its own. Keep its plain model in `figures` too: the fallback and the portrait. `board3d/rigged.js` has
+   the clip names and the moments it calls back on.
+6. A new board piece also needs its drawing code in `web/js/board3d/` (look for `pieces.`). A new `decor` piece
    (room dressing: `--wall` for a hanging, otherwise a heap for a corner) needs nothing more; the board picks
    it up. Prompt for the object alone, never "on a wall", or the image tool paints the wall in too.
 
