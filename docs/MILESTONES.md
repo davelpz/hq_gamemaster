@@ -407,7 +407,9 @@ restyled HUD. From a mockup he approved them all: a forged iron frame with a pla
 save slots with arched portraits, quests won as pips, a "Playing now" seal, a round red Delete and a New campaign slot;
 the quest book as seals beside the parchment of the quest in play (between quests, the party); New campaign with
 medallion steps and arched hero cards with Body and Mind pips; Settings with iron tabs, gold pickers and switches;
-Credits as a scroll. The drawn cursor and the click sound on the title screen too (0.7.74).
+Credits as a scroll. The drawn cursor and the click sound on the title screen too (0.7.74). Then the Armory, which
+had only the frame: its name on the plaque with a round Back, the party as framed tabs, the hero's stats as
+medallions, gold filters and Buy buttons, and the card pictures without the button frame (0.7.75).
 
 ## Game feel (9 Dec 2026, issue #59)
 
