@@ -215,6 +215,9 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     their keys under them. The status line shows only when it is not "Synced" (core.js `setStatus` marks it ok).
     The log floats with no plate, hero names in their colours (view.js `heroNames`), and fades after 8 s without a
     new line (`quietLog`); open (L) it is a parchment drawer. In a narrow window the dice tray stays under the banner.
+    Drawn cursors in 3D (`web/img/cursor-*.svg`): a steel gauntlet, a gold one over what can be clicked, a sword
+    over a monster (pick.js sets the canvas's `data-cur`; it also clears the cursor OrbitControls writes on it). A
+    hero's Attack or Defend badge and the round pop when they change; monster cards count Body in the same red pips.
   - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d/portraits.js, a small
     second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
     `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model

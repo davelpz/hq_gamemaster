@@ -165,7 +165,10 @@ let hoverAt = null, hoverKey = null;
 function hover() {
   if (!hoverAt) return;
   const p = pickAt(hoverAt.x, hoverAt.y);
-  canvas.style.cursor = p && ACTS.has(p.kind) ? "pointer" : "";
+  // What the pointer is over (issue #200, phase 5): board.css draws a sword over a monster and a gold gauntlet over
+  // anything else that can be clicked; nothing set is the plain gauntlet.
+  canvas.dataset.cur = p && ACTS.has(p.kind) ? (p.kind === "monster" ? "attack" : "act") : "";
+  canvas.style.cursor = "";               // OrbitControls writes "auto" on the element, over the style sheet's cursors
   if (p && p.label) {
     const r = canvas.getBoundingClientRect();
     hoverEl.textContent = p.label + (p.kind === "monster" ? (ctx.selected === p.id ? " (selected)" : " (click to select)") : "");
@@ -202,7 +205,7 @@ canvas.addEventListener("pointerup", e => {
   if (p && ACTS.has(p.kind) && onPick) onPick(p);
 });
 canvas.addEventListener("pointermove", e => { hoverAt = { x: e.clientX, y: e.clientY }; wake(150); });
-canvas.addEventListener("pointerleave", () => { hoverAt = null; hoverKey = null; hoverEl.style.display = "none"; canvas.style.cursor = ""; });
+canvas.addEventListener("pointerleave", () => { hoverAt = null; hoverKey = null; hoverEl.style.display = "none"; canvas.dataset.cur = ""; });
 
 // Where a board point is on the screen (client pixels): for the tests, which click real squares and doors.
 function screenOf(x, z, y = 0) {

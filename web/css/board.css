@@ -991,6 +991,7 @@ body.is3d .hero .badge { position: absolute; top: calc(var(--pt-h) - 30px); z-in
   display: grid; place-items: center; grid-auto-flow: column; gap: 0; font: 800 13px var(--f-display); color: #fff;
   box-shadow: 0 0 0 2px #8a6a3a, 0 0 0 3px #000, 0 3px 6px rgba(0,0,0,.7); text-shadow: 0 1px 1px #000; }
 body.is3d .hero .badge svg { width: 10px; height: 10px; }
+body.is3d .hero .badge { box-sizing: border-box; padding-left: 4px; gap: 1px; }      /* the number clear of the ring (Dave, 30 Dec 2026) */
 body.is3d .hero .badge.atk { left: -10px; background: radial-gradient(circle at 40% 35%, #4a3a2a, #140e0c); }
 body.is3d .hero .badge.atk svg { color: #e4c27a; }
 body.is3d .hero .badge.def { right: -10px; background: radial-gradient(circle at 40% 35%, #3a3a40, #101014); }
@@ -1098,3 +1099,28 @@ body.is3d .hud-log.open .log .z { color: #8a1a1a; }
 body.is3d .hud-log.open .log .h { color: #6b4a1a; border-top-color: rgba(90,58,24,.35); }
 body.is3d .hud-log.open .log .who { text-shadow: none; filter: brightness(.6) saturate(1.3); }
 @media (prefers-reduced-motion: reduce) { body.is3d .hud-log, body.is3d .viewbar button { transition: none; } }
+
+/* ---------- Game HUD small touches (issue #200, phase 5) ----------
+   Drawn cursors in 3D (web/img/cursor-*.svg, our own drawings): a steel gauntlet, a gold one over what can be
+   clicked (pick.js sets the canvas's data-cur, buttons and cards here), and a sword over a monster. A number that
+   changes pops: a hero's Attack or Defend badge (view.js vitalsHtml) and the round. Monster cards count Body in the
+   same red pips as the heroes. */
+body.is3d, body.is3d .view3d-box canvas { cursor: url("../img/cursor-gauntlet.svg") 12 2, auto; }
+body.is3d .view3d-box canvas[data-cur="act"], body.is3d button:not(:disabled), body.is3d .mon, body.is3d .hero,
+body.is3d .actions button:not(:disabled) { cursor: url("../img/cursor-gauntlet-gold.svg") 12 2, pointer; }
+body.is3d .view3d-box canvas[data-cur="attack"] { cursor: url("../img/cursor-sword.svg") 2 2, crosshair; }
+body.is3d button:disabled, body.is3d .actions button:disabled { cursor: url("../img/cursor-gauntlet.svg") 12 2, default; }
+body.is3d input, body.is3d textarea { cursor: text; }
+
+@keyframes hud-pop { 0% { transform: scale(1); } 35% { transform: scale(1.4); filter: brightness(1.6); } 100% { transform: scale(1); } }
+body.is3d .hero .badge.pop { animation: hud-pop .45s ease-out both; }
+body.is3d .quest #round { display: inline-block; }
+body.is3d .quest #round.pop { animation: hud-pop .6s ease-out; }
+
+body.is3d .mon .pt .bodies .ht { width: 7px; height: 10px; border-radius: 2px; clip-path: none; background: linear-gradient(#ff7a6e, #b8231f);
+  box-shadow: 0 0 4px rgba(255,80,60,.6), inset 0 -2px 0 rgba(0,0,0,.25); }
+body.is3d .mon .pt .bodies .ht.lost { background: #3a1c1c; box-shadow: inset 0 0 0 1px #5a2a2a; }
+@media (prefers-reduced-motion: reduce) { body.is3d .hero .badge.pop, body.is3d .quest #round.pop { animation: none; } }
+/* the round corner buttons (phase 4) and the camera's keys under them reach lower than the old row: the monster rail
+   starts below them (monsters.js fitRail counts the same 30px) */
+body.is3d .mon-rail { top: 122px; }

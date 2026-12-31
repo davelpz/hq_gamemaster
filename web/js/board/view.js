@@ -323,7 +323,11 @@ function renderBoard() {
 
 function renderSide() {
   $("qname").textContent = S && S.board ? `Quest ${S.board.quest}: ${S.board.name}` : "HeroQuest";
-  $("round").textContent = S ? `Round ${S.round||1}` : "";
+  const roundText = S ? `Round ${S.round||1}` : "", roundEl = $("round");
+  if (roundEl.textContent !== roundText) {
+    if (roundEl.textContent) { roundEl.classList.remove("pop"); void roundEl.offsetWidth; roundEl.classList.add("pop"); }   // a new round pops (phase 5)
+    roundEl.textContent = roundText;
+  }
   // banner
   const b = $("banner");
   const end = S.options && S.options.ending;         // how the quest ends from here (hqgm/rules/ending.py view())
@@ -561,7 +565,7 @@ function quietLog(last) {
 // A point lost since the last render flashes white and fades to empty. The board re-renders often (every state
 // update), so the loss is remembered with its time in `vitalsSeen`, and a render inside the flash gives the new
 // pip a negative animation-delay: the flash carries on where it was instead of starting over.
-const FLASH_MS = 900;
+const FLASH_MS = 900, POP_MS = 450;
 const vitalsSeen = {};      // hero id -> { body, mind, lost: { body: [from, to, at], mind: [...] } }
 function vitalsHtml(id, h) {
   const now = performance.now(), seen = vitalsSeen[id] || (vitalsSeen[id] = { body: h.body, mind: h.mind, lost: {} });
@@ -580,9 +584,18 @@ function vitalsHtml(id, h) {
     return `<span class="${k}row" title="${k === "body" ? "Body" : "Mind"} ${h[k]}/${max}">${out}</span>`;
   };
   const atk = h.attack + (h.bonusAttack || 0);
+  // A badge whose number changed pops (phase 5), carried across re-renders like the flash above. Not on first sight.
+  const pop = (k, v) => {
+    const was = seen.badge && seen.badge[k];
+    seen.badge = seen.badge || {}; seen.popAt = seen.popAt || {};
+    if (was != null && was !== v) seen.popAt[k] = now;
+    seen.badge[k] = v;
+    const age = now - (seen.popAt[k] || -1e9);
+    return age < POP_MS ? ` pop" style="animation-delay:-${Math.round(age)}ms` : "";
+  };
   return `<div class="vitals">${row("body", "pip", h.maxBody)}${row("mind", "mp", h.maxMind)}</div>
-      <span class="badge atk${h.bonusAttack ? " up" : ""}" title="Attack ${atk} dice${h.bonusAttack ? ` (+${h.bonusAttack})` : ""}">${atk}${STAT.atk}</span>
-      <span class="badge def" title="Defend ${h.defend} dice">${h.defend}${STAT.def}</span>`;
+      <span class="badge atk${h.bonusAttack ? " up" : ""}${pop("atk", atk)}" title="Attack ${atk} dice${h.bonusAttack ? ` (+${h.bonusAttack})` : ""}">${atk}${STAT.atk}</span>
+      <span class="badge def${pop("def", h.defend)}" title="Defend ${h.defend} dice">${h.defend}${STAT.def}</span>`;
 }
 
 // The 3D HUD's rail: an escorted ally (Quest 2's Sir Ragnar) as a small card hanging off the right edge of his

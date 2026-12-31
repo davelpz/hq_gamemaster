@@ -172,7 +172,7 @@ function addFigures() {
     const x = h.x + .5 + off[0], z = h.y + .5 + off[1];
     let g;
     if (drawn) {
-      g = modelFigure(id, x, z, id, manual[id] ? null : heroAim(id, h, mons), "h:" + id);
+      g = modelFigure(id, x, z, id, () => heroAim(id, h, mons), "h:" + id);    // asked every frame: an attack's turn ends on time
       dress(g, "h:" + id, h);                 // what its spells look like (magic.js), before anything else joins the model
       g.add(facingArrow());
     } else if (FIGURE_VIEWS[id]) {
@@ -211,7 +211,7 @@ function placeArrowAt(group, a) {
 const QUARTER = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];   // facing north, east, south, west as a rotation
 
 // A model figure at world (x, z). With an id it is a hero: updateModels turns it to facing[id] every frame.
-// aim: the rotation to face a monster (towardNearestMonster), or null to use facing[id].
+// aim: the rotation to face a monster, or null to use facing[id]; or a function giving one, asked every frame (heroAim).
 // rig: the figure key ("h:barbarian"), for a hero that may have a rigged model (rigged.js): its live, animated copy is
 // put in the wrapper instead of a copy of the plain model. Facing turns the wrapper, never the bones.
 function modelFigure(type, x, z, id, aim = null, rig = null) {
@@ -219,10 +219,11 @@ function modelFigure(type, x, z, id, aim = null, rig = null) {
   g.position.set(x, 0, z);
   const m = (rig && rigFor(rig, type)) || models[type].clone();
   m.name = "model";
-  if (id) m.rotation.y = aim ?? QUARTER[facing[id] ?? FACE_DEFAULT];   // turned from the start, not at the next frame
+  const aimOf = typeof aim === "function" ? aim : () => aim;
+  if (id) m.rotation.y = aimOf() ?? QUARTER[facing[id] ?? FACE_DEFAULT];   // turned from the start, not at the next frame
   g.add(m);
   figures.add(g);
-  if (id) modelFigs.push({ group: g, id, aim });
+  if (id) modelFigs.push({ group: g, id, aim: aimOf });
   return g;
 }
 // A hero model turns to face the nearest monster in its own room (or corridor square's neighbours), else
@@ -243,8 +244,30 @@ function towardNearestMonster(x, y, mons) {
 // square. So a hero who kills the monster in front of it keeps facing that way, instead of snapping back to its
 // facing (south by default) the moment the monster leaves the board, which is during its attack clip (Dave, 30 Dec
 // 2026: the hero ended its swing turned a quarter away). It takes up its facing again once it steps off the square.
+// A hero who attacks turns to the one it attacks (setHeroTarget, from anim.js), not to whichever monster is nearest
+// (Dave, 30 Dec 2026: beside an orc and an abomination, the Barbarian attacked the orc facing the abomination). It
+// keeps facing that monster while both stay where they are; if the blow kills it, it keeps facing the spot until the
+// swing is over (TARGET_HOLD_MS), then turns to the nearest monster again. Stepping off the square ends it. A hero
+// turned by hand (R, `manual`) faces its own way otherwise.
 const lastAim = {};                         // hero id -> {x, y, aim}
+const heroTargets = {};                     // hero id -> {hx, hy, id, x, y, until}: the monster it last attacked
+const TARGET_HOLD_MS = 4000;
+function setHeroTarget(a, d) {
+  if (!a || !d || a.k !== "h" || d.k === "h") return;
+  heroTargets[a.id] = { hx: a.x, hy: a.y, id: d.id, x: d.x, y: d.y, until: performance.now() + TARGET_HOLD_MS };
+}
 function heroAim(id, h, mons) {
+  const t = heroTargets[id];
+  if (t && t.hx === h.x && t.hy === h.y) {
+    const m = mons.find(o => o.id === t.id && o.x === t.x && o.y === t.y);     // still there: keep facing it
+    if (m || performance.now() < t.until) {
+      const aim = Math.atan2(t.x - h.x, t.y - h.y);
+      lastAim[id] = { x: h.x, y: h.y, aim };
+      return aim;
+    }
+  }
+  if (t) delete heroTargets[id];
+  if (manual[id]) return null;
   const aim = towardNearestMonster(h.x, h.y, mons), last = lastAim[id];
   if (aim != null) { lastAim[id] = { x: h.x, y: h.y, aim }; return aim; }
   if (last && last.x === h.x && last.y === h.y) return last.aim;
@@ -309,7 +332,7 @@ const camXZ = new THREE.Vector2();
 function updateModels() {
   let turned = false;
   for (const m of modelFigs) {
-    const a = m.aim ?? QUARTER[facing[m.id] ?? FACE_DEFAULT], model = m.group.getObjectByName("model");
+    const a = m.aim() ?? QUARTER[facing[m.id] ?? FACE_DEFAULT], model = m.group.getObjectByName("model");
     if (model.rotation.y !== a) { model.rotation.y = a; turned = true; }
     placeArrowAt(m.group, a);
   }
@@ -356,10 +379,11 @@ function turnActive() {
   if (!id) return;
   // The first press after facing a monster keeps the quarter turn nearest that way, then turns from there.
   const fig = modelFigs.find(m => m.id === id);
-  if (!manual[id] && fig && fig.aim != null) facing[id] = ((Math.round((Math.PI - fig.aim) / (Math.PI / 2)) % 4) + 4) % 4;
+  const aim = fig && fig.aim();
+  if (!manual[id] && aim != null) facing[id] = ((Math.round((Math.PI - aim) / (Math.PI / 2)) % 4) + 4) % 4;
   facing[id] = ((facing[id] ?? FACE_DEFAULT) + 1) % 4;
   manual[id] = true;
   build(false);
 }
 
-export { addFigures, aims, figureKey, modelFigs, standees, towardNearestHero, turnActive, updateModels, updateStandees };
+export { addFigures, aims, figureKey, modelFigs, setHeroTarget, standees, towardNearestHero, turnActive, updateModels, updateStandees };

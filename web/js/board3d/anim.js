@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { FIGURE_MODELS, pace, reducedMotion, S, scene, wake } from "./core.js";
 import { M } from "./materials.js";
 import { models } from "./models.js";
-import { aims, figureKey, towardNearestHero } from "./figures.js";
+import { aims, figureKey, setHeroTarget, towardNearestHero } from "./figures.js";
 import { proxyMat } from "./pick.js";
 import { applyPose, CAST, castColor, poseAt, REACTIONS, SHOTS, slashArc, STRIKES, style } from "./moves.js";
 import { rigOf } from "./rigged.js";
@@ -212,6 +212,7 @@ function swingArc(s, a, dir, dur, from, to) {
 // false, and fx.js shows the hit on its own clock, as before.
 function lunge(a, d, onImpact = null) {
   aim(a, d);
+  setHeroTarget(a, d);                           // a hero turns to the one it attacks (figures.js), shots and throws too
   if (!a || !d || a.ranged) return false;
   const s = style(a.swing), dir = toward(a.x, a.y, d.x, d.y), rig = rigWith(refKey(a), "attack");
   if (rig) {

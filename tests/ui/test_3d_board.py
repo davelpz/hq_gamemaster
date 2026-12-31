@@ -450,6 +450,7 @@ def test_the_hud_hotbar(page):
     expect(treasure.locator(".cap")).to_have_text("Treasure")
     expect(treasure.locator(".lb")).to_be_hidden()
     assert treasure.get_attribute("title").startswith("Search treasure")
+    expect(page.locator("#actions button[data-key='Enter']")).to_be_visible()
     bar = page.locator("#actions").bounding_box()
     end = page.locator("#actions button[data-key='Enter']").bounding_box()
     assert end["x"] >= bar["x"] + bar["width"], (bar, end)          # beside the bar, not on it
@@ -471,3 +472,20 @@ def test_the_hud_corners_and_quiet_status(page):
     page.evaluate("import('/js/board/core.js').then(m => m.setStatus('Reconnecting...'))")
     expect(page.locator("#status")).to_be_visible()
     expect(page.locator("#log .who").first).to_be_visible()
+
+
+def test_the_hud_small_touches(page, live_server):
+    """Issue #200, phase 5: the drawn cursors are served and used in 3D (the sword over what pick.js marks as a
+    monster), and a hero's Attack badge pops when its number changes."""
+    expect = sync_api.expect
+    go_3d(page)
+    for name in ("cursor-gauntlet.svg", "cursor-gauntlet-gold.svg", "cursor-sword.svg"):
+        assert page.request.get(f"{live_server.url}/img/{name}").status == 200, name
+    cur = page.evaluate("""(() => { const c = document.querySelector('#view3dBox canvas'); c.style.cursor = '';
+      const plain = getComputedStyle(c).cursor; c.dataset.cur = 'attack'; const sword = getComputedStyle(c).cursor;
+      c.dataset.cur = ''; return [plain, sword]; })()""")
+    assert "cursor-gauntlet.svg" in cur[0] and "cursor-sword.svg" in cur[1], cur
+    badge = page.locator('.hero[data-hero="barbarian"] .badge.atk')
+    expect(badge).not_to_have_class(re.compile(r"\bpop\b"))
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"bonusAttack": 1}}})
+    expect(badge).to_have_class(re.compile(r"\bpop\b"))

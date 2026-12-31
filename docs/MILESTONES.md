@@ -376,8 +376,12 @@ quest plaque, the turn banner and the middle call-out as gold lettering with no 
 Phase 2: Body pips and Mind diamonds on the hero cards, a lost point flashing as it goes, and round Attack and
 Defend badges (0.7.68). Phase 3: the hotbar, square slots with short captions and a click, and End turn as a round
 button beside it (0.7.69). Phase 4: round corner and camera buttons, the status only when the connection drops, the
-floating log with coloured names that fades when quiet, and the dice tray kept off the banner (0.7.70). Next: the
-small touches (phase 5).
+floating log with coloured names that fades when quiet, and the dice tray kept off the banner (0.7.70). Phase 5:
+drawn cursors (gauntlet, sword over a monster), badges and the round pop when they change, red Body pips on the
+monster cards, and the monster rail moved below the round corner buttons (0.7.71).
+Found in play on 30 Dec: a hero now turns to the monster it attacks (it faced the nearest one listed first) and
+keeps facing it through a killing blow; the badge numbers moved off the ring; the Abomination, Barbarian and Dwarf
+portraits re-centred (models.json `portrait.dx`). Issue #200 done.
 
 ## Game feel (9 Dec 2026, issue #59)
 

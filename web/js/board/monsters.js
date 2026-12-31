@@ -110,11 +110,12 @@ function renderMonsters() {
 // the log: board.css, 1100px), the portraits giving way; past what fits with a portrait worth seeing, two columns.
 const CARD_REST = 84, MIN_PT = 40, MAX_PT = 100;            // px: a card without its portrait (the shield point included), with the gap under it
 function fitRail(n) {
-  const rail = $("monRail"), free = window.innerHeight - (window.innerWidth <= 1100 ? 150 : 286);
+  // 30px more than before #200 phase 4: the round camera buttons and their keys stand taller (board.css mon-rail top).
+  const rail = $("monRail"), free = window.innerHeight - (window.innerWidth <= 1100 ? 180 : 316);
   const two = n > Math.max(1, Math.floor(free / (CARD_REST + MIN_PT)));
   const rows = Math.max(1, two ? Math.ceil(n / 2) : n);
   rail.classList.toggle("two", two);
-  rail.style.setProperty("--mpt", `${Math.max(MIN_PT - 6, Math.min(MAX_PT, Math.floor(free / rows) - CARD_REST))}px`);
+  rail.style.setProperty("--mpt", `${Math.max(MIN_PT - 12, Math.min(MAX_PT, Math.floor(free / rows) - CARD_REST))}px`);
 }
 window.addEventListener("resize", () => fitRail(cards.size));
 
