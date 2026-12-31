@@ -1,6 +1,7 @@
 /* title.css: the title screen's looks (js/title/backdrop.js). Each look is a class on #title: .ts-hall (The Hall,
    the default), .ts-gaze (Zargon's Gaze) and .ts-plain (the first title screen, styled in board.css). The menu and
-   panels are the ones board.css styles; this file only restyles them and lays out the backdrop layers. */
+   panels are the ones board.css styles; this file restyles them (the panels in the game HUD's frame, issue #210)
+   and lays out the backdrop layers. */
 
 /* ---------- shared: the backdrop layers and the entrance ---------- */
 #title .ts-stage, #title .ts-flash, #title .ts-vignette {
@@ -27,12 +28,6 @@
 @media (prefers-reduced-motion: reduce) {
   #title .ts-head, #title .ts-item, #title .ts-logo, #title .ts-vignette { animation: none !important; }
 }
-
-/* The panels other than the menu (Load, New campaign, Settings, Credits) sit on a dark card in the 3D looks,
-   so their own light text stays readable over the backdrops. */
-#title:not(.ts-plain):not([data-panel="menu"]) .ts-box { background: rgba(14,11,18,.9); border: 1px solid #4e4258;
-  border-radius: 14px; padding: 22px 26px; box-shadow: 0 30px 80px rgba(0,0,0,.7); width: min(760px, 100%); }
-#title:not(.ts-plain):not([data-panel="menu"]) .ts-logo { font-size: clamp(32px, 4.5vw, 46px); }
 
 /* ---------- The Hall: heroes in torchlight, the menu down the left ---------- */
 #title.ts-hall, #title.ts-gaze { background: #07050a; backdrop-filter: none; }
@@ -96,3 +91,207 @@
 @media (max-width: 760px) {
   #title.ts-hall[data-panel="menu"], #title.ts-gaze[data-panel="menu"] { place-items: center; padding: 24px; }
 }
+
+/* ---------- The panels in the game HUD's look (issue #210) ----------
+   Every panel but the menu sits in one forged frame: iron with gold rivets, more solid than the backdrop, its name
+   on a plaque across the top edge, a round iron Back in the corner (Esc), gold for the main action and red for
+   Delete. The logo and version stay on the menu. In The Hall the panel stands on the left, where the menu is, so the
+   heroes stay in view; in the other looks it is centred. The drawn cursor, a slide-in and the click (title.js). */
+#title { cursor: url("../img/cursor-gauntlet.svg") 12 2, auto; }
+#title button:not(:disabled), #title label:has(input:not(:disabled)) { cursor: url("../img/cursor-gauntlet-gold.svg") 12 2, pointer; }
+#title:not([data-panel="menu"]) .ts-head, #title:not([data-panel="menu"]) .ts-ver { display: none; }
+#title.ts-hall:not([data-panel="menu"]) { place-items: center start; padding-left: max(24px, 5vw); }
+#title:not([data-panel="menu"]) .ts-box { position: relative; width: min(840px, 100%); max-height: calc(100vh - 56px); box-sizing: border-box;
+  padding: 74px 34px 24px; gap: 14px; justify-items: stretch; border-radius: 12px; border: 3px solid transparent;
+  background: linear-gradient(180deg, rgba(30,23,20,.97), rgba(12,9,8,.98)) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box;
+  box-shadow: 0 0 0 1px #000, 0 30px 70px rgba(0,0,0,.8); animation: tsp-in .22s ease-out; }
+#title:not([data-panel="menu"]) .ts-box::before { content: ""; position: absolute; inset: 7px; pointer-events: none; border-radius: 8px;
+  background: radial-gradient(circle, #f3d58a 0 2px, #c79a3e 3px, #5a3a10 5px, transparent 6px) 0 0 / 14px 14px no-repeat,
+              radial-gradient(circle, #f3d58a 0 2px, #c79a3e 3px, #5a3a10 5px, transparent 6px) 100% 0 / 14px 14px no-repeat,
+              radial-gradient(circle, #f3d58a 0 2px, #c79a3e 3px, #5a3a10 5px, transparent 6px) 0 100% / 14px 14px no-repeat,
+              radial-gradient(circle, #f3d58a 0 2px, #c79a3e 3px, #5a3a10 5px, transparent 6px) 100% 100% / 14px 14px no-repeat; }
+@keyframes tsp-in { from { opacity: 0; transform: translateX(-18px); } }
+@media (prefers-reduced-motion: reduce) { #title:not([data-panel="menu"]) .ts-box { animation: none; } }
+#title[data-panel="book"] .ts-box, #title[data-panel="new"] .ts-box { width: min(920px, 100%); }
+#title[data-panel="credits"] .ts-box { width: min(780px, 100%); }
+#title[data-panel="armory"] .ts-box { width: min(960px, 100%); padding-top: 34px; }
+#title .ts-panel { min-height: 0; }
+#title .ts-panel > h2 { position: absolute; left: 50%; top: -24px; transform: translateX(-50%); margin: 0; padding: 10px 48px; white-space: nowrap;
+  font: 900 22px var(--f-display); letter-spacing: .16em; text-transform: uppercase; color: #ffe7a8; text-shadow: 0 2px 0 #000;
+  background: linear-gradient(#3a2a1e, #1a120c); border: 2px solid #c79a3e; box-shadow: 0 0 0 1px #000, 0 6px 14px rgba(0,0,0,.8);
+  clip-path: polygon(6% 0, 94% 0, 100% 50%, 94% 100%, 6% 100%, 0 50%); }
+.ts-back { position: absolute; left: 22px; top: 18px; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none;
+  font: 700 11px var(--f-display); letter-spacing: .1em; text-transform: uppercase; color: #a8987a; }
+.ts-back svg { box-sizing: border-box; width: 46px; height: 46px; padding: 11px; border-radius: 50%; color: #e7c573; border: 2px solid #6b5432;
+  background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 1px #000, 0 4px 10px rgba(0,0,0,.6); }
+.ts-back:hover svg, .ts-back:focus-visible svg { border-color: #c79a3e; box-shadow: 0 0 0 1px #000, 0 0 14px rgba(231,197,115,.45); }
+.ts-back:focus-visible { outline: none; }
+
+/* Buttons inside the panels: iron pills; gold for the main action (.brass), red for Delete. */
+/* :where() keeps these plain, so .brass, .ts-del and the panels' own sizes below win over them */
+#title :where(.ts-panel:not(.ts-menu)) button:where(:not(.ts-back, .st-tab, .nc-hero, .nc-book, .ts-newslot)) {
+  min-height: 40px; padding: 0 20px; border-radius: 20px; font: 700 13px var(--f-display); letter-spacing: .06em; color: #e7c573;
+  border: 2px solid #6b5432; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 1px #000, 0 3px 8px rgba(0,0,0,.6); }
+#title .ts-panel button.brass { color: #2a1a08; border-color: #8a6420;
+  background: linear-gradient(#ffe7a8, #c79a3e); text-shadow: 0 1px 0 rgba(255,240,200,.6); }
+#title :where(.ts-panel:not(.ts-menu)) button:where(:hover:not(:disabled, .ts-back, .st-tab, .nc-hero, .nc-book, .ts-newslot)) { border-color: #c79a3e; box-shadow: 0 0 0 1px #000, 0 0 12px rgba(231,197,115,.4); }
+#title :where(.ts-panel:not(.ts-menu)) button:where(:disabled:not(.st-tab)) { opacity: .45; }
+#title .ts-foot { justify-content: flex-end; margin: 4px -34px -8px; padding: 14px 30px 0; border-top: 1px solid rgba(232,200,130,.14); }
+#title .ts-foot button { min-width: 110px; }
+#title .ts-msg { color: #f0d9b5; font-style: italic; }
+#title:not([data-panel="menu"]) .ts-msg:empty { display: none; }
+
+/* ---------- Load campaign: save slots ---------- */
+#title .ts-slots { max-height: calc(100vh - 230px); gap: 14px; padding: 14px 4px 4px; }
+#title .ts-slot { position: relative; grid-template-columns: auto 1fr auto; gap: 20px; padding: 16px 20px; border-radius: 10px; border: 3px solid transparent;
+  background: linear-gradient(180deg, #241b16, #120d0b) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box; box-shadow: 0 0 0 1px #000; }
+#title .ts-slot.open { background: linear-gradient(180deg, #2a2019, #120d0b) padding-box, linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #e7c573) border-box;
+  box-shadow: 0 0 0 1px #000, 0 0 22px rgba(231,197,115,.4); }
+#title .ts-slot .ts-tag { position: absolute; top: -12px; right: 24px; padding: 3px 12px; border-radius: 12px; font: 700 11px var(--f-display);
+  letter-spacing: .08em; color: #2a1a08; background: linear-gradient(#ffe7a8, #c79a3e); box-shadow: 0 0 0 1px #000; }
+#title .ts-party { gap: 6px; min-width: 0; }
+#title .ts-pt { width: 44px; height: 54px; margin: 0; border-radius: 999px 999px 6px 6px; border: 0; background: #120d0c;
+  box-shadow: 0 0 0 2px var(--c, #6b5432), 0 0 0 3px #000; }
+#title .ts-pt img { object-position: 50% 15%; }
+#title .ts-name { font: 900 21px var(--f-display); letter-spacing: .06em; color: #ffe7a8; }
+#title .ts-meta { font-size: 14px; color: #e8dcc2; }
+#title .ts-meta.dim { font-style: italic; font-size: 13px; color: #a8987a; opacity: 1; }
+#title .ts-info { display: grid; gap: 4px; min-width: 0; }
+.ts-prog { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 700 11px var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: #c9b27c; }
+.ts-pips { display: flex; gap: 3px; }
+.ts-pips i { width: 9px; height: 13px; border-radius: 2px; background: #241a14; box-shadow: inset 0 0 0 1px #4a3a26; }
+.ts-pips i.on { background: linear-gradient(#ffe7a8, #c79a3e); box-shadow: 0 0 5px rgba(231,197,115,.5); }
+#title .ts-acts { display: flex; align-items: center; gap: 10px; }
+#title .ts-panel button.ts-del { width: 42px; min-height: 42px; height: 42px; padding: 0; display: grid; place-items: center; color: #ffd9cf;
+  border-color: #a0402c; background: radial-gradient(circle at 50% 35%, #6a2018, #1e0806 80%); }
+#title .ts-panel button.ts-del.armed { width: auto; padding: 0 14px; font-size: 12px; box-shadow: 0 0 0 1px #000, 0 0 14px rgba(255,90,60,.6); }
+.ts-newslot { min-height: 70px; border-radius: 10px; border: 2px dashed #5a4630; background: rgba(0,0,0,.25);
+  font: 700 15px var(--f-display); letter-spacing: .08em; color: #c9b27c; }
+.ts-newslot:hover { border-color: #c79a3e; color: #ffe7a8; }
+
+/* ---------- The quest book: seals beside a parchment or the party ---------- */
+#title .ts-qb { width: 100%; }
+#title .ts-qb .ts-sub { margin: 0; font-style: italic; color: #c9b27c; }
+#title .ts-qb .qb-body { max-height: calc(100vh - 250px); overflow-y: auto; }
+.qb-cols { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.qb-cols:not(:has(.qb-side)) { grid-template-columns: minmax(0, 1fr); }
+#title .qb-list { gap: 2px; }
+#title .qb-q { min-height: 40px; padding: 0 10px; background: none; border-radius: 6px; gap: 12px; }
+#title .qb-n { flex: none; width: 30px; height: 30px; font: 900 14px var(--f-display); color: #c9b27c; background: #1a130f; box-shadow: inset 0 0 0 2px #3a2c1e; }
+#title .qb-name { flex: 1; min-width: 0; font: 700 14px var(--f-display); color: #e8dcc2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title .qb-tag { margin-left: 0; font: 700 10px var(--f-display); letter-spacing: .08em; color: #a8987a; }
+#title .qb-q.done .qb-n { color: #2a1a08; background: radial-gradient(circle at 35% 30%, #ffe7a8, #c79a3e 60%, #7a5418); box-shadow: 0 0 0 1px #000; }
+#title .qb-q.done .qb-tag { color: #c9b27c; }
+#title .qb-q.next, #title .qb-q.here { background: linear-gradient(90deg, rgba(231,197,115,.18), rgba(231,197,115,0)); box-shadow: inset 2px 0 0 #e7c573; }
+#title .qb-q.next .qb-n, #title .qb-q.here .qb-n { width: 34px; height: 34px; color: #fff; background: radial-gradient(circle at 35% 30%, #ff9a7a, #b8231f 60%, #5a0c08);
+  box-shadow: 0 0 0 2px #ffe7a8, 0 0 16px rgba(255,120,80,.8); }
+#title .qb-q.next .qb-name, #title .qb-q.here .qb-name { color: #ffe7a8; }
+#title .qb-q.next .qb-tag, #title .qb-q.here .qb-tag { color: #ffb49a; }
+#title .qb-q.lost .qb-n { color: #fff; background: #6a1a14; box-shadow: 0 0 0 2px #d0543c; }
+#title .qb-q.locked, #title .qb-q.missing { opacity: 1; }
+#title .qb-q.locked .qb-name, #title .qb-q.missing .qb-name { color: #7a6a54; }
+#title .qb-q.locked .qb-n, #title .qb-q.missing .qb-n { color: #6b5a44; }
+#title .qb-q button { min-height: 32px; padding: 0 14px; }
+.qb-side { display: grid; gap: 10px; align-content: start; }
+.qb-k { font: 900 12px var(--f-display); letter-spacing: .14em; text-transform: uppercase; color: #c9b27c; }
+.qb-parch { min-height: 360px; padding: 24px 26px; border-radius: 6px; color: #3a2414; grid-template-rows: auto auto 1fr auto;
+  background: radial-gradient(ellipse at 50% 40%, #f3e2b8, #d9bf86 80%, #b8955a); box-shadow: inset 0 0 30px rgba(90,50,10,.45), 0 10px 24px rgba(0,0,0,.6); }
+.qb-parch .qb-k { color: #7a2414; }
+.qb-parch h3 { margin: 0; font: 900 24px/1.2 var(--f-display); color: #3a1a0c; }
+.qb-parch p { margin: 0; font-size: 17px; line-height: 1.55; font-style: italic; }
+.qb-round { font: 700 13px var(--f-display); color: #5a3a1c; }
+#title .qb-side .qb-party { grid-template-columns: minmax(0, 1fr); }
+#title .qb-hero { border-radius: 8px; border: 2px solid #4a3a26; background: linear-gradient(180deg, #241b16, #120d0b); }
+#title .qb-hn { font: 700 15px var(--f-display); color: #ffe7a8; }
+#title .qb-gold { color: #ffd76a; }
+#title .qb-done { font: 700 16px var(--f-display); color: #ffe7a8; }
+
+/* ---------- New campaign: a party select screen ---------- */
+#title .nc-steps { gap: 0; margin: 0 0 4px; }
+#title .nc-steps li { position: relative; display: grid; justify-items: center; gap: 4px; width: 150px; padding: 0; border: 0; border-radius: 0; background: none;
+  font: 700 11px var(--f-display); letter-spacing: .1em; text-transform: uppercase; color: #7a6a54; }
+#title .nc-steps li::before { content: counter(st); width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; position: relative; z-index: 1;
+  font: 900 15px var(--f-display); color: #7a6a54; background: #1a130f; box-shadow: 0 0 0 2px #6b5432, 0 0 0 3px #000; }
+#title .nc-steps li + li::after { content: ""; position: absolute; top: 17px; right: 50%; width: 100%; height: 2px; background: #3a2c1e; }
+#title .nc-steps li.done, #title .nc-steps li.on { color: #c9b27c; background: none; }
+#title .nc-steps li.done::before { color: #2a1a08; background: linear-gradient(#ffe7a8, #c79a3e); }
+#title .nc-steps li.on::before { color: #fff; background: radial-gradient(circle at 35% 30%, #ff9a7a, #b8231f 60%, #5a0c08); }
+#title .nc-steps li.on { color: #ffe7a8; }
+#title .nc-steps li.done + li::after, #title .nc-steps li.on::after { background: #c79a3e; }
+#title .nc-body { max-height: calc(100vh - 300px); padding: 4px 2px; border: 0; background: none; gap: 14px; }
+#title .nc-q { text-align: center; font-size: 15px; color: #c9b27c; }
+#title .nc-book { padding: 14px 18px; border-radius: 10px; border: 3px solid transparent; color: #f0e3c6;
+  background: linear-gradient(180deg, #241b16, #120d0b) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box; }
+#title .nc-book .nc-bt { font-weight: 900; color: #ffe7a8; letter-spacing: .06em; }
+#title .nc-book small { color: #a8987a; font-style: italic; }
+#title .nc-heroes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+#title .nc-hero { gap: 6px; padding: 12px 10px 14px; border-radius: 80px 80px 10px 10px; border: 3px solid transparent; color: #f0e3c6; opacity: .62;
+  background: linear-gradient(180deg, #241b16, #120d0b) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box; box-shadow: 0 0 0 1px #000; }
+#title .nc-hero:hover:not(:disabled) { opacity: .9; }
+#title .nc-hero[aria-pressed="true"] { opacity: 1; background: linear-gradient(180deg, #2a2019, #120d0b) padding-box, linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #e7c573) border-box;
+  box-shadow: 0 0 0 1px #000, 0 0 18px rgba(231,197,115,.35); }
+#title .nc-hero .ts-pt.big { width: 110px; height: 132px; margin: 0; border-radius: 999px 999px 8px 8px; box-shadow: 0 0 0 3px var(--c, #6b5432), 0 0 0 4px #000; }
+#title .nc-hero .nc-hn { font: 900 16px var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: #ffe7a8; }
+#title .nc-hero .nc-role { font-style: italic; color: #c9b27c; text-align: center; }
+.nc-vit { display: grid; justify-items: center; gap: 3px; }
+.nc-bp, .nc-mp { display: flex; gap: 2px; }
+.nc-bp i { width: 8px; height: 11px; border-radius: 2px; background: linear-gradient(#ff7a6e, #b8231f); }
+.nc-mp i { width: 7px; height: 7px; margin: 2px; transform: rotate(45deg); background: linear-gradient(135deg, #a8c4ff, #3a5fc0); }
+#title .nc-stats { color: #a8987a; }
+#title .nc-stats b { color: #e8dcc2; }
+#title .nc-hero > .nc-n, #title .nc-order .nc-n { width: 26px; height: 26px; font: 900 13px var(--f-display); color: #2a1a08; background: linear-gradient(#ffe7a8, #c79a3e); box-shadow: 0 0 0 1px #000; }
+#title .nc-order li { gap: 12px; padding: 8px 10px; border-radius: 8px; border: 2px solid #4a3a26; background: linear-gradient(180deg, #241b16, #120d0b); }
+#title .nc-ot { font: 700 15px var(--f-display); color: #ffe7a8; }
+#title .nc-hname, #title .nc-namel input { color: #ffe7a8; background: #0c0807; border: 1px solid #6b5432; border-radius: 4px; font-style: italic; }
+#title .nc-mv button { width: 34px; min-height: 34px; height: 34px; padding: 0; display: grid; place-items: center; }
+#title .nc-namel { font: 700 13px var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: #c9b27c; }
+#title .nc-namel input { font: italic 500 17px var(--f-body); letter-spacing: 0; text-transform: none; }
+#title .nc-sum { padding: 14px 18px; border-radius: 8px; border: 2px solid #4a3a26; background: rgba(0,0,0,.3); }
+#title .nc-sum .dim { font: 700 11px var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: #a8987a; }
+
+/* ---------- Settings: a game options screen ---------- */
+#title .ts-panel.st { width: 100%; }
+#title .st-body { border: 0; border-radius: 0; background: none; overflow: visible; }
+#title .st-tabs { gap: 4px; padding: 0; background: none; border-bottom: 2px solid #c79a3e; }
+#title .st-tab { padding: 10px 18px; border-radius: 8px 8px 0 0; border: 2px solid #4a3a26; border-bottom: 0; margin-bottom: 0;
+  font: 700 14px var(--f-display); letter-spacing: .06em; color: #c9b27c; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); }
+#title .st-tab[aria-selected="true"] { color: #ffe7a8; border-color: #c79a3e; background: radial-gradient(circle at 50% 35%, #5a4420, #1a1208 80%); }
+#title .st-pane { padding: 18px 2px 4px; height: calc(100vh - 300px); max-height: 600px; }
+#title .st-head h3 { font: 900 19px var(--f-display); letter-spacing: .08em; color: #ffe7a8; }
+#title .st-lead, #title .st-help, #title .st-note { font-style: italic; color: #a8987a; }
+#title .st-label { font: 700 15px var(--f-display); letter-spacing: .03em; color: #f0e3c6; }
+#title .st-row { padding: 8px 0; border-bottom: 1px solid rgba(232,200,130,.1); }
+#title .st-sec { font-family: var(--f-display); color: #c9b27c; border-top-color: rgba(232,200,130,.2); }
+#title .st-scope { font: 700 11px var(--f-display); letter-spacing: .08em; }
+#title .st-scope.camp { color: #2a1a08; background: linear-gradient(#ffe7a8, #c79a3e); border-color: #8a6420; }
+#title .st-scope.here { color: #c9b27c; background: #120d0c; border-color: #6b5432; }
+#title .st-seg { padding: 3px; gap: 3px; border-radius: 20px; border: 0; background: #0c0807; box-shadow: inset 0 0 0 1px #4a3a26; }
+#title .st-seg span { padding: 6px 15px; border-radius: 16px; font: 700 13px var(--f-display); letter-spacing: .04em; color: #c9b27c; }
+#title .st-seg input:checked + span { color: #2a1a08; background: linear-gradient(#ffe7a8, #c79a3e); }
+#title .st-switch { width: 52px; height: 26px; }
+#title .st-switch span { background: #120d0c; box-shadow: inset 0 0 0 2px #4a3a26; }
+#title .st-switch span::after { width: 20px; height: 20px; background: radial-gradient(circle at 35% 30%, #8a7350, #3a2c1e); box-shadow: 0 0 0 1px #000; }
+#title .st-switch input:checked + span { background: linear-gradient(#5a4420, #2a1a08); box-shadow: inset 0 0 0 2px #c79a3e; }
+#title .st-switch input:checked + span::after { left: 29px; background: radial-gradient(circle at 35% 30%, #fff3c8, #c79a3e); }
+#title .st-card { border-radius: 10px; border: 3px solid transparent; padding: 14px 16px;
+  background: linear-gradient(180deg, #241b16, #120d0b) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box; }
+#title .st-card.on { background: linear-gradient(180deg, #2a2019, #120d0b) padding-box, linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #e7c573) border-box;
+  box-shadow: 0 0 0 1px #000, 0 0 18px rgba(231,197,115,.3); }
+#title .st-ic { border-radius: 50%; color: #c9b27c; background: radial-gradient(circle at 40% 35%, #4a3a2a, #140e0c); box-shadow: 0 0 0 2px #6b5432, 0 0 0 3px #000; }
+#title .st-card.on .st-ic { color: #ffe7a8; box-shadow: 0 0 0 2px #c79a3e, 0 0 0 3px #000; }
+#title .st-card-title { font: 700 16px var(--f-display); color: #ffe7a8; }
+#title .st-facts span { padding: 0; background: none; font-style: italic; color: #a8987a; }
+#title .st-facts span + span::before { content: "·"; margin-right: 6px; }
+#title .st-radio { border-color: #6b5432; }
+#title .st-keys kbd { color: #ffe7a8; border-color: #6b5432; background: #120d0c; }
+
+/* ---------- Credits: a parchment scroll ---------- */
+#title .ts-credits { width: 100%; padding: 0; border: 0; background: none; }
+.ts-scroll { position: relative; margin: 14px 0 20px; padding: 30px 40px; display: grid; gap: 14px; text-align: center; color: #3a2414;
+  background: radial-gradient(ellipse at 50% 40%, #f3e2b8, #d9bf86 80%, #b8955a); box-shadow: inset 0 0 30px rgba(90,50,10,.45); }
+.ts-scroll::before, .ts-scroll::after { content: ""; position: absolute; left: -16px; right: -16px; height: 22px; border-radius: 11px;
+  background: linear-gradient(#8a5a2a, #3a220c 60%, #6a4418); box-shadow: 0 4px 10px rgba(0,0,0,.6); }
+.ts-scroll::before { top: -16px; } .ts-scroll::after { bottom: -16px; }
+.ts-scroll h3 { margin: 0; font: 900 13px var(--f-display); letter-spacing: .16em; text-transform: uppercase; color: #7a2414; }
+.ts-scroll p { margin: 2px 0 0; font-size: 16px; line-height: 1.4; }
+#title .ts-scroll .ts-tm { font-style: italic; font-size: 13px; color: #5a3a1c; }

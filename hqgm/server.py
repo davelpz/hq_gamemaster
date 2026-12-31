@@ -474,6 +474,7 @@ def create_app(save_file: Path | None = None, speaker: tts.Speaker | None = None
             docs = read_docs(slots.save_file(entry["slug"])) if slots else {}
         info = summary(docs)
         info["questBookTitle"] = sets.quest_book_title(info["questBook"] or sets.BASE)
+        info["questBookSize"] = sets.quest_book_size(info["questBook"] or sets.BASE)   # the Load slot's pips (#210)
         return entry | info
 
     @app.get("/api/campaigns")
