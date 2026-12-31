@@ -14,4 +14,4 @@ function statHtml(kind, value, title, max) {
   return `<span class="stat ${kind}" title="${title}">${STAT[kind]}<span>${value}${max != null ? `<small>/${max}</small>` : ""}</span></span>`;
 }
 
-export { statHtml };
+export { statHtml, STAT };

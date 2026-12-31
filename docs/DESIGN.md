@@ -205,6 +205,9 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     forged-iron plates with corner rivets (dice, action bar, log), arched portrait frames (gold for the active
     hero), Zargon as a round medallion, shield-shaped monster cards, the quest title on a parchment plaque, the
     turn banner and the middle call-out as gold lettering with no box, and a vignette over the board's edges.
+    A hero card shows Body as red pips and Mind as blue diamonds, one per point up to the maximum (a lost point
+    stays as an empty pip, and flashes white as it goes: `vitalsHtml` in view.js remembers the loss across
+    re-renders), with Attack and Defend as round badges on the portrait's corners (gold when a bonus applies).
   - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d/portraits.js, a small
     second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
     `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model

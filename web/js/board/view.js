@@ -12,7 +12,7 @@ import { aimLayer, aimList, aimWords, chooseAim, numberBadge } from "./aim.js";
 import { renderAimBar } from "./target.js";
 import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
 import { actionIcon, renderZargonCard, sweepBanner } from "./hud.js";
-import { statHtml } from "./stats.js";
+import { statHtml, STAT } from "./stats.js";
 import { pointedIds, renderMonsters } from "./monsters.js";
 import { phoneBadge } from "./phones.js";
 import { throwDice } from "./diceroll.js";
@@ -491,6 +491,7 @@ function renderHeroCards() {
       <div class="pt">${pt}</div>
       <div class="stats">${statHtml("atk", h.attack + (h.bonusAttack || 0), "Attack dice")}${statHtml("def", h.defend, "Defend dice")}${statHtml("body", h.body, `Body ${h.body}/${h.maxBody}`)}${statHtml("mind", h.mind, `Mind ${h.mind}/${h.maxMind}`)}</div>
       <div class="nm">${esc(hm.label)}${phoneBadge(id)}</div>
+      ${vitalsHtml(id, h)}
       <div class="top">
         <span class="name"><span class="dot" style="background:${hm.color}"></span>${esc(hm.label)}${h.name ? ` <small class="htype">${esc(hm.type)}</small>` : ""}${h.alive||h.escaped?"":" ✝"}${phoneBadge(id)}</span>
         <span class="gauges">
@@ -521,6 +522,36 @@ function renderHeroCards() {
   box.innerHTML = L.map(e => e.h ? `<div class="h">${esc(e.m)}</div>` : `<div class="${e.z?"z":""}"><span class="r">R${e.r}</span> ${esc(e.m)}</div>`).join("");
   box.scrollTop = box.scrollHeight;
 }
+// The 3D HUD's hero card (issue #200, phase 2): Body as a row of red pips and Mind as blue diamonds, one per
+// point up to the hero's maximum (a lost point stays as a dark empty pip), and Attack and Defend as round
+// badges on the portrait's lower corners. The 2D sidebar hides all of it and keeps its gauges.
+// A point lost since the last render flashes white and fades to empty. The board re-renders often (every state
+// update), so the loss is remembered with its time in `vitalsSeen`, and a render inside the flash gives the new
+// pip a negative animation-delay: the flash carries on where it was instead of starting over.
+const FLASH_MS = 900;
+const vitalsSeen = {};      // hero id -> { body, mind, lost: { body: [from, to, at], mind: [...] } }
+function vitalsHtml(id, h) {
+  const now = performance.now(), seen = vitalsSeen[id] || (vitalsSeen[id] = { body: h.body, mind: h.mind, lost: {} });
+  for (const k of ["body", "mind"]) {
+    if (h[k] < seen[k]) seen.lost[k] = [h[k], seen[k], now];          // points h[k] .. seen[k]-1 just went
+    else if (h[k] > seen[k]) delete seen.lost[k];                      // healed: nothing left to flash
+    seen[k] = h[k];
+  }
+  const row = (k, cls, max) => {
+    const [from, to, at] = seen.lost[k] || [0, 0, 0], age = now - at;
+    let out = "";
+    for (let i = 0; i < Math.max(max, h[k]); i++) {
+      const flash = i >= from && i < to && age < FLASH_MS;
+      out += `<i class="${cls}${i >= h[k] ? " lost" : ""}${flash ? " flash" : ""}"${flash ? ` style="animation-delay:-${Math.round(age)}ms"` : ""}></i>`;
+    }
+    return `<span class="${k}row" title="${k === "body" ? "Body" : "Mind"} ${h[k]}/${max}">${out}</span>`;
+  };
+  const atk = h.attack + (h.bonusAttack || 0);
+  return `<div class="vitals">${row("body", "pip", h.maxBody)}${row("mind", "mp", h.maxMind)}</div>
+      <span class="badge atk${h.bonusAttack ? " up" : ""}" title="Attack ${atk} dice${h.bonusAttack ? ` (+${h.bonusAttack})` : ""}">${atk}${STAT.atk}</span>
+      <span class="badge def" title="Defend ${h.defend} dice">${h.defend}${STAT.def}</span>`;
+}
+
 // The 3D HUD's rail: an escorted ally (Quest 2's Sir Ragnar) as a small card hanging off the right edge of his
 // escort's card, so it shows who leads him; it moves when the escort changes. Hidden in the 2D sidebar, where
 // the escort's "Escorting ..." chip says the same. It glows while it is his move (after the escort's own turn).
