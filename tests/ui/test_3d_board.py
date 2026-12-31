@@ -451,8 +451,11 @@ def test_the_hud_hotbar(page):
     expect(treasure.locator(".lb")).to_be_hidden()
     assert treasure.get_attribute("title").startswith("Search treasure")
     expect(page.locator("#actions button[data-key='Enter']")).to_be_visible()
+    # bounding_box() does not wait: it gives None for a box not laid out yet, as once under the full parallel run.
+    wait_until(page, "(() => { const r = document.querySelector('#actions').getBoundingClientRect(); return r.width > 0; })()")
     bar = page.locator("#actions").bounding_box()
     end = page.locator("#actions button[data-key='Enter']").bounding_box()
+    assert bar and end, (bar, end)
     assert end["x"] >= bar["x"] + bar["width"], (bar, end)          # beside the bar, not on it
     assert end["width"] > 70                                         # the round button, not a slot
 
