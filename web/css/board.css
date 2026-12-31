@@ -1048,3 +1048,53 @@ body.is3d .actions button[data-key="Enter"]:hover:not(:disabled) .sq { backgroun
   linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #7a5a22) border-box; box-shadow: 0 0 0 1px #000, 0 0 0 5px #3a2c1e, 0 0 0 6px #000, 0 0 20px rgba(255,90,90,.45); }
 body.is3d #actions button[data-key="Enter"] .hk { top: 59px; right: 50%; transform: translateX(50%); color: #ffc0c0; }
 @media (prefers-reduced-motion: reduce) { body.is3d .actions button { transition: none; } }
+
+/* ---------- Game HUD corners and the floating log (issue #200, phase 4) ----------
+   Top right, under the quest plaque: Phones and Menu as round iron buttons (their words become the tooltip), then the
+   camera's three round buttons, each with its key under it. The status line shows only when something is wrong
+   (core.js setStatus marks "Synced" ok). The log floats over the board with no plate, names in their colours, and
+   fades when nothing new has come for a while (view.js quietLog); open (L) it is the parchment drawer. */
+body.is3d .viewbar { top: 62px; gap: 8px; align-items: flex-start; }
+body.is3d .viewbar > button, body.is3d .viewbar .v3 button { all: unset; box-sizing: border-box; cursor: pointer; position: relative; width: 38px; height: 38px;
+  border-radius: 50%; display: grid; place-items: center; color: #e7c573; font: 700 18px/1 var(--f-body);
+  background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 2px #6b5432, 0 0 0 3px #000, 0 4px 10px rgba(0,0,0,.8);
+  transition: transform .1s, box-shadow .12s, color .12s; }
+body.is3d .viewbar > button:hover, body.is3d .viewbar .v3 button:hover { color: #ffe7a8; box-shadow: 0 0 0 2px #e7c573, 0 0 0 3px #000, 0 0 12px rgba(231,197,115,.45); }
+body.is3d .viewbar > button:active, body.is3d .viewbar .v3 button:active { transform: scale(.93); }
+body.is3d .viewbar > button:focus-visible, body.is3d .viewbar .v3 button:focus-visible { outline: 2px solid #ffe7a8; outline-offset: 3px; }
+body.is3d .viewbar .menu-btn { margin-right: 0; order: 2; }
+body.is3d .viewbar .phones-btn { order: 1; }
+body.is3d .viewbar .menu-btn .lbl, body.is3d .viewbar .phones-btn > span { display: none; }
+body.is3d .viewbar .phones-btn svg { width: 18px; height: 18px; }
+body.is3d .viewbar .phones-btn .pcount { position: absolute; top: -5px; right: -6px; min-width: 16px; height: 16px; line-height: 16px; font-size: 11px; padding: 0 4px; box-shadow: 0 0 0 1px #000; }
+body.is3d .viewbar .v3 { order: 0; gap: 8px; margin: 0 8px 0 0; padding-bottom: 14px; }
+body.is3d .viewbar .v3 button { width: 34px; height: 34px; }
+body.is3d .viewbar .v3 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+body.is3d .viewbar .v3 svg .dot { fill: currentColor; stroke: none; }
+body.is3d .viewbar .v3 button::after { content: attr(data-k); position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+  font: 700 10px/1 var(--f-display); color: #c9b27c; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.viewbar .v3 svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
+.viewbar .v3 svg .dot { fill: currentColor; stroke: none; }
+/* the status line: only when it is not "Synced" (a lost connection, an error) */
+body.is3d .footer .status.ok { display: none; }
+body.is3d .footer .status:not(.ok):not(:empty) { padding: 3px 9px; border-radius: 6px; background: rgba(90,14,24,.85); color: #ffd9d9; box-shadow: 0 0 0 1px #c4505e; }
+/* Quest, Last note, Last card: small iron pills under the log */
+body.is3d .footer button { font: 700 11px var(--f-display); letter-spacing: .06em; color: #e7c573; border-radius: 12px; padding: 3px 11px;
+  background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); border: 1px solid #6b5432; box-shadow: 0 0 0 1px #000, 0 3px 8px rgba(0,0,0,.7); }
+body.is3d .footer button:hover { border-color: #e7c573; color: #ffe7a8; }
+/* the floating log: no plate while closed; the lines carry their own shadow */
+body.is3d .hud-log:not(.open) { background: none; border-color: transparent; box-shadow: none; transition: opacity .8s; }
+body.is3d .hud-log:not(.open) .log { font: 500 15px/1.35 var(--f-body); color: #efe4cc; text-shadow: 0 1px 2px #000, 0 0 8px #000, 0 0 14px rgba(0,0,0,.9); }
+body.is3d .hud-log:not(.open) .log .r { color: #b9ae9c; }
+body.is3d .hud-log .log .who { font-weight: 700; text-shadow: 0 1px 2px #000, 0 0 8px #000; }
+body.is3d .hud-log:not(.open) .log .who { filter: brightness(1.45) saturate(1.1); }     /* dark hero colours stay readable over the board */
+body.is3d .hud-log.quiet:not(.open):not(:hover) { opacity: .35; }
+body.is3d .log-toggle { border-radius: 12px; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 1px #000, 0 3px 8px rgba(0,0,0,.7); }
+/* open: a parchment drawer */
+body.is3d .hud-log.open { border: 3px solid transparent; background: linear-gradient(180deg, #efe0bd, #dcc795) padding-box, var(--iron) border-box; }
+body.is3d .hud-log.open .log { color: #3a2410; }
+body.is3d .hud-log.open .log .r { color: #8a6a3a; }
+body.is3d .hud-log.open .log .z { color: #8a1a1a; }
+body.is3d .hud-log.open .log .h { color: #6b4a1a; border-top-color: rgba(90,58,24,.35); }
+body.is3d .hud-log.open .log .who { text-shadow: none; filter: brightness(.6) saturate(1.3); }
+@media (prefers-reduced-motion: reduce) { body.is3d .hud-log, body.is3d .viewbar button { transition: none; } }

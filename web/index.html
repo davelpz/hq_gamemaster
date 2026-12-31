@@ -31,12 +31,13 @@
     <div class="phones-panel" id="phonesPanel" hidden></div>
     <div class="toast" id="toast" aria-live="assertive"><div class="big"></div><div class="small"></div></div>
     <div class="viewbar" role="group" aria-label="Board view">
-      <button type="button" id="menuBtn" class="menu-btn" title="The title screen: continue, load or start a campaign, and Settings (2D or 3D, sound, graphics)">&#x2630; Menu</button>
+      <button type="button" id="menuBtn" class="menu-btn" title="The title screen: continue, load or start a campaign, and Settings (2D or 3D, sound, graphics)" aria-label="Menu"><span class="ico" aria-hidden="true">&#x2630;</span> <span class="lbl">Menu</span></button>
       <button type="button" id="phonesBtn" class="phones-btn">Phones</button>
       <span class="v3">
-        <button type="button" id="orbitL" title="Orbit left (Q)">&#x27F2;</button>
-        <button type="button" id="orbitR" title="Orbit right (E)">&#x27F3;</button>
-        <button type="button" id="focus3d" title="Center on the active hero (F). R turns the active hero; + and - zoom.">Focus</button>
+        <!-- In the 3D HUD (issue #200, phase 4) three round buttons, each with its key under it: turn left, centre, turn right. -->
+        <button type="button" id="orbitL" title="Orbit left (Q)" aria-label="Orbit left" data-k="Q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a8 8 0 1 1-1 7"/><path d="M6 3v5h5"/></svg></button>
+        <button type="button" id="focus3d" title="Center on the active hero (F). R turns the active hero; + and - zoom." aria-label="Focus" data-k="F"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" class="dot"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+        <button type="button" id="orbitR" title="Orbit right (E)" aria-label="Orbit right" data-k="E"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a8 8 0 1 0 1 7"/><path d="M18 3v5h-5"/></svg></button>
       </span>
     </div>
   </div>

@@ -66,7 +66,8 @@ const peek = () => location.hash === "#zargon";
 const $ = id => document.getElementById(id);
 const edgeKey = (d,x,y) => d + ":" + x + ":" + y;  // V:x:y = between (x-1,y)|(x,y); H:x:y = between (x,y-1)/(x,y)
 
-function setStatus(t) { $("status").textContent = t; }
+// The 3D HUD hides the status line while all is well (issue #200, phase 4: "Synced" only when the connection drops).
+function setStatus(t) { const el = $("status"); el.textContent = t; el.classList.toggle("ok", /^(Synced|Connected)\b/.test(t)); }
 function showMsg(t) { const m = $("msg"); if (!t) { m.hidden = true; return; } m.hidden = false; m.textContent = t; }
 
 // ---------- Geometry helpers ----------
