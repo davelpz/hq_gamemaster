@@ -6,7 +6,7 @@ import { endQuest } from "./ending.js";
 import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, monsterName, parseDoor, peek, reg, requestRender, rockSet, S, send, shownHero, shownLog, shownMonsters, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
 import { KEYS, markKey } from "./keys.js";
 import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
-import { openHero, openHeroId } from "./hero.js";
+import { closeHero, openHero, openHeroId } from "./hero.js";
 import { openSpells } from "./spells.js";
 import { aimLayer, aimList, aimWords, chooseAim, numberBadge } from "./aim.js";
 import { renderAimBar } from "./target.js";
@@ -504,7 +504,7 @@ function renderHeroCards() {
     const h = shownHero(id), hm = HERO_META[id];        // held as they were while a blow still plays (fx.js)
     const hurt = h.alive && h.body <= Math.max(1, Math.floor(h.maxBody / 3));
     const pt = ui.portraits[id] ? `<img alt="" src="${ui.portraits[id]}">` : `<span class="init">${esc(hm.init)}</span>`;
-    return `<button type="button" class="hero${S.active===id && S.phase==="heroes"?" active":""}${h.alive?"":h.escaped?" escaped":" dead"}${hurt?" hurt":""}" data-hero="${id}" aria-label="${esc(hm.label)} details" style="--hc:${hm.color}">
+    return `<button type="button" class="hero${S.active===id && S.phase==="heroes"?" active":""}${openHeroId===id?" peek":""}${h.alive?"":h.escaped?" escaped":" dead"}${hurt?" hurt":""}" data-hero="${id}" aria-label="${esc(hm.label)} details" style="--hc:${hm.color}">
       <div class="pt">${pt}</div>
       <div class="stats">${statHtml("atk", h.attack + (h.bonusAttack || 0), "Attack dice")}${statHtml("def", h.defend, "Defend dice")}${statHtml("body", h.body, `Body ${h.body}/${h.maxBody}`)}${statHtml("mind", h.mind, `Mind ${h.mind}/${h.maxMind}`)}</div>
       <div class="nm">${esc(hm.label)}${phoneBadge(id)}</div>
@@ -528,7 +528,9 @@ function renderHeroCards() {
       ${fxChips(h)}
     </button>`;
   }).join("");
-  $("heroes").querySelectorAll("[data-hero]").forEach(b => b.addEventListener("click", () => openHero(b.dataset.hero)));
+  // A click on the open hero's card closes the window; on another hero's card it shows that hero (issue #206).
+  $("heroes").querySelectorAll("[data-hero]").forEach(b => b.addEventListener("click", () =>
+    openHeroId === b.dataset.hero ? closeHero() : openHero(b.dataset.hero)));
   renderZargonCard(S);
   renderMonsters();
   document.body.classList.toggle("has-ally", Object.values(S.allies || {}).some(x => x.escort));   // the dice step aside

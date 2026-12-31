@@ -489,3 +489,27 @@ def test_the_hud_small_touches(page, live_server):
     expect(badge).not_to_have_class(re.compile(r"\bpop\b"))
     mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"bonusAttack": 1}}})
     expect(badge).to_have_class(re.compile(r"\bpop\b"))
+
+
+def test_the_hero_drawer_switches_heroes_from_the_rail(page):
+    """Issue #206: in 3D the hero window is a drawer beside the rail. With the Barbarian's open, a click on the Dwarf's
+    card shows the Dwarf (it only closed the Barbarian's before: the click landed on the drawer's backdrop, Dave
+    31 Dec 2026); a click on the open hero's card closes it; a click on the board outside closes it too."""
+    expect = sync_api.expect
+    go_3d(page)
+    page.locator('#heroes [data-hero="barbarian"]').click()
+    expect(page.locator("#heroModalTitle")).to_contain_text("Barbarian")
+    expect(page.locator('#heroes [data-hero="barbarian"]')).to_have_class(re.compile(r"\bpeek\b"))
+    drawer = page.locator("#heroModalBody").bounding_box()
+    rail = page.locator('#heroes [data-hero="barbarian"]').bounding_box()
+    assert drawer["x"] >= rail["x"] + rail["width"], (rail, drawer)   # beside the rail, not over it
+    page.locator('#heroes [data-hero="dwarf"]').click()
+    expect(page.locator("#heroModal")).to_be_visible()
+    expect(page.locator("#heroModalTitle")).to_contain_text("Dwarf")
+    expect(page.locator('#heroes .peek')).to_have_count(1)
+    page.locator('#heroes [data-hero="dwarf"]').click()
+    expect(page.locator("#heroModal")).to_be_hidden()
+    page.locator('#heroes [data-hero="elf"]').click()
+    expect(page.locator("#heroModalTitle")).to_contain_text("Elf")
+    page.mouse.click(1100, 450)
+    expect(page.locator("#heroModal")).to_be_hidden()

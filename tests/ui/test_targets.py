@@ -96,6 +96,7 @@ def test_holy_water_is_aimed_like_a_spell(page, live_server):
     mcp_merge(live_server.mcp_url, {"monsters": {"ga": {"t": "zombie", "x": 3, "y": 15, "n": None}}})
     page.wait_for_function("S.monsters.ga.t === 'zombie'")
     page.locator('#heroes [data-hero="wizard"]').click()
+    page.locator('#heroModal [data-tab="items"]').click()
     page.locator('#heroModal button[data-use="0"]').click()
     expect(page.locator("#heroModal")).to_be_hidden()
     expect(page.locator("#board [data-aim]")).to_have_count(1)                  # the zombie beside the Wizard, no goblin

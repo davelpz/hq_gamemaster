@@ -83,6 +83,9 @@ function takePortraits() {
     if (asked.has(id)) continue;
     asked.add(id);
     view.portrait(id).then(url => { if (url) { ui.portraits[id] = url; if (S) requestRender(); if (armoryOpen) renderArmory(); } }).catch(() => {});
+    // The hero window shows the hero much larger than the rail (about 290 by 270, more on a sharp screen): its own
+    // photo at twice that, so it is not the rail's small one stretched and blurred (Dave, 31 Dec 2026).
+    if (HERO_META[id]) view.portrait(id, 600, 560).then(url => { if (url) { ui.bigPortraits[id] = url; if (S) requestRender(); } }).catch(() => {});
   }
 }
 

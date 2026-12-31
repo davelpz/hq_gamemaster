@@ -21,7 +21,8 @@ Shape (``None`` parts are left out by the board)::
 
     {"heroes": {hid: {"spells": [{name, school, target, text, used, targets}], "items": [{name, use, target, targets}],
                       # targets: {"monsters": [ids], "heroes": [ids], "doors": [keys]}, see card_targets
-                      "taken": bool}},                       # equipment taken (Quest 6): no spells, no items
+                      "taken": bool,                         # equipment taken (Quest 6): no spells, no items
+                      "armor": [{name, slot, counts}]}},     # armor worn, by gear slot (armor_slots)
      "turn": None | {
          "hero": hid,
          "move": None | {"ends": ["x,y", ...], "prev": {"x,y": "x,y"}},     # paths: follow prev back
@@ -389,10 +390,30 @@ def turn_options(state: GameState) -> dict[str, Any] | None:
     return out
 
 
+ARMOR_SLOTS = ("helmet", "armor", "shield", "bracers")
+
+
+def armor_slots(state: GameState, hid: str) -> list[dict[str, Any]]:
+    """The armor the hero wears, each piece with the slot it fills on the hero window's gear tab (issue #206):
+    its card's ``slot`` in data/cards.json (helmet, armor, shield, bracers; any other counts as body armor), and
+    ``counts`` false for a shield that does not count with the weapon in hand (a Battle Axe or Staff, the card's
+    ``notWith``). Display only: the Defend dice are hqgm.rules.campaign's."""
+    h = state["heroes"][hid]
+    weapon = h.get("weapon")
+    held = (cards.find(weapon) or {}) if weapon else {}
+    out = []
+    for a in equipment.armor_pieces(h):
+        card = cards.find(a, "armory") or cards.find(a, "artifacts") or {}
+        slot = card.get("slot") if card.get("slot") in ARMOR_SLOTS else "armor"
+        out.append({"name": a, "slot": slot,
+                    "counts": not (slot == "shield" and "Shield" in (held.get("notWith") or []))})
+    return out
+
+
 def hero_options(state: GameState) -> dict[str, Any]:
     """Everything the board offers: each hero's cards, and the active hero's turn options."""
     return {"heroes": {hid: {"spells": spellbook(state, hid), "items": item_options(state, hid),
-                             "taken": equipment.taken(state["heroes"][hid])}
+                             "taken": equipment.taken(state["heroes"][hid]), "armor": armor_slots(state, hid)}
                        for hid in state.get("order") or list(state.get("heroes") or {})
                        if hid in (state.get("heroes") or {})},
             "turn": turn_options(state), "dying": death_saves(state), "ending": ending.view(state),

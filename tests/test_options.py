@@ -190,6 +190,22 @@ def test_a_hero_whose_equipment_is_taken_is_offered_no_spells_items_or_weapons()
     assert o["turn"]["canCast"] is True and o["heroes"]["wizard"]["items"][0]["use"] is True
 
 
+def test_worn_armor_is_listed_by_its_gear_slot():
+    """The hero window's gear tab (issue #206) puts each armor piece in the slot its card names; a shield that does
+    not count with a Battle Axe in hand is still shown, marked so."""
+    s = corridor(orc("or1", 13, 12), hero="dwarf")
+    s["heroes"]["dwarf"].update(armorPieces=["Helmet", "Chain Mail", "Shield", "Bracers", "Borin’s Armor"],
+                                weapon="Shortsword")
+    o = op.hero_options(s)
+    assert o["heroes"]["dwarf"]["armor"] == [
+        {"name": "Helmet", "slot": "helmet", "counts": True}, {"name": "Chain Mail", "slot": "armor", "counts": True},
+        {"name": "Shield", "slot": "shield", "counts": True}, {"name": "Bracers", "slot": "bracers", "counts": True},
+        {"name": "Borin’s Armor", "slot": "armor", "counts": True}]
+    s["heroes"]["dwarf"]["weapon"] = "Battle Axe"
+    assert op.hero_options(s)["heroes"]["dwarf"]["armor"][2] == {"name": "Shield", "slot": "shield", "counts": False}
+    assert op.hero_options(s)["heroes"]["barbarian"]["armor"] == []
+
+
 def test_worn_artifacts_are_marked_for_the_equipment_section():
     """A ring, cloak or talisman the hero may wear is ``worn`` (shown with the equipment); a potion is not, and
     a cloak the Elf carries for the Wizard is only carried."""
