@@ -375,7 +375,9 @@ rivets, arched portraits (gold for the active hero), Zargon's medallion, shield-
 quest plaque, the turn banner and the middle call-out as gold lettering with no box, and a vignette (0.7.67).
 Phase 2: Body pips and Mind diamonds on the hero cards, a lost point flashing as it goes, and round Attack and
 Defend badges (0.7.68). Phase 3: the hotbar, square slots with short captions and a click, and End turn as a round
-button beside it (0.7.69). Next: round corner buttons and a floating log.
+button beside it (0.7.69). Phase 4: round corner and camera buttons, the status only when the connection drops, the
+floating log with coloured names that fades when quiet, and the dice tray kept off the banner (0.7.70). Next: the
+small touches (phase 5).
 
 ## Game feel (9 Dec 2026, issue #59)
 

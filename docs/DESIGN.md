@@ -211,6 +211,10 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     The actions are a hotbar: square iron slots with the key in the corner and a caption (a short one for the long
     labels, view.js `SHORT`; the full label stays as the tooltip), Roll to move lit gold, and End turn a round red
     button beside the bar (still in #actions, for keys.js). A slot presses down and plays `click` (make_sfx.py).
+    Top right, Phones and Menu are round icon buttons and the camera three more (turn left, centre, turn right) with
+    their keys under them. The status line shows only when it is not "Synced" (core.js `setStatus` marks it ok).
+    The log floats with no plate, hero names in their colours (view.js `heroNames`), and fades after 8 s without a
+    new line (`quietLog`); open (L) it is a parchment drawer. In a narrow window the dice tray stays under the banner.
   - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d/portraits.js, a small
     second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
     `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model

@@ -81,8 +81,12 @@ function placeTray(box, hid) {
   // The 3D HUD's tray is position: fixed (no offsetParent), so its top is measured from the window.
   const parent = box.offsetParent;
   const top = card.getBoundingClientRect().top - (parent ? parent.getBoundingClientRect().top : 0);
-  box.style.top = Math.max(12, Math.round(top)) + "px";
+  // A narrow window (board.css, 1100px) puts the banner beside the rail as well: keep the tray under it.
+  const floor = innerWidth <= 1100 ? Math.round($("banner").getBoundingClientRect().bottom) + 8 : 12;
+  box.style.top = Math.max(floor, Math.round(top)) + "px";
 }
+// The window changing size can move the banner (board.css, 1100px): place the tray again.
+window.addEventListener("resize", () => { if (S && S.dice) placeTray($("dice"), S.dice.hero); });
 const FACES = ["skull","skull","skull","white","white","black"];
 function faceInner(f) { return f === "skull" ? "&#9760;" : f === "white" ? shieldSvg("#fff","#222") : shieldSvg("#1b1b1b","#1b1b1b"); }
 const reduceMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
@@ -528,8 +532,28 @@ function renderHeroCards() {
   // log
   const L = shownLog().slice(-40);             // without a spell's result until it lands
   const box = $("log");
-  box.innerHTML = L.map(e => e.h ? `<div class="h">${esc(e.m)}</div>` : `<div class="${e.z?"z":""}"><span class="r">R${e.r}</span> ${esc(e.m)}</div>`).join("");
+  box.innerHTML = L.map(e => e.h ? `<div class="h">${esc(e.m)}</div>` : `<div class="${e.z?"z":""}"><span class="r">R${e.r}</span> ${heroNames(esc(e.m))}</div>`).join("");
   box.scrollTop = box.scrollHeight;
+  quietLog(L.length ? L[L.length - 1].m + L.length : "");
+}
+// Each hero's name in a log line in the hero's colour (the 3D HUD's floating log, issue #200 phase 4; the 2D log too).
+// Over escaped text: the names are plain words, so they match the same after esc().
+function heroNames(html) {
+  const names = (S.order || []).map(id => [HERO_META[id] && HERO_META[id].label, HERO_META[id] && HERO_META[id].color]).filter(n => n[0]);
+  if (!names.length) return html;
+  const color = Object.fromEntries(names), re = new RegExp(`\\b(${names.map(n => n[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "g");
+  return html.replace(re, n => `<b class="who" style="color:${color[n]}">${n}</b>`);
+}
+// The floating log fades after a few seconds without a new line (board.css .quiet), and comes back with the next one.
+let logLast = null, logTimer = 0;
+const LOG_QUIET_MS = 8000;
+function quietLog(last) {
+  if (last === logLast) return;
+  logLast = last;
+  const el = $("hudLog");
+  el.classList.remove("quiet");
+  clearTimeout(logTimer);
+  logTimer = setTimeout(() => el.classList.add("quiet"), LOG_QUIET_MS);
 }
 // The 3D HUD's hero card (issue #200, phase 2): Body as a row of red pips and Mind as blue diamonds, one per
 // point up to the hero's maximum (a lost point stays as a dark empty pip), and Attack and Defend as round

@@ -223,6 +223,7 @@ def test_a_zargon_turn_plays_in_the_3d_view(page, live_server):
         res = mcp_call(live_server.mcp_url, "zargon_turn", {
             "actions": [{"monster": "wm1", "to": [3, 15], "attack": "wizard"}], "narration": "An orc charges!"})
         assert res["ok"], res
+        wait_until(page, "!!(S.fx && S.fx.ev)")      # the new state reaches the page after the call returns
         assert page.evaluate("S.fx.ev.map(e => e.type)") == ["move", "mattack"]
         assert page.evaluate("S.fx.ev[0].path.length") == 4                  # three steps: start, two between, end
         page.locator("#cbx button.cbbtn").click()
@@ -453,3 +454,20 @@ def test_the_hud_hotbar(page):
     end = page.locator("#actions button[data-key='Enter']").bounding_box()
     assert end["x"] >= bar["x"] + bar["width"], (bar, end)          # beside the bar, not on it
     assert end["width"] > 70                                         # the round button, not a slot
+
+
+def test_the_hud_corners_and_quiet_status(page):
+    """Issue #200, phase 4: in 3D, Menu, Phones and the camera are round icon buttons (the camera's with their keys
+    under them), "Synced" is hidden while the connection is fine and shows when it is not, and the log's hero names
+    are in the heroes' colours."""
+    expect = sync_api.expect
+    go_3d(page)
+    for sel in ("#menuBtn", "#phonesBtn", "#orbitL", "#focus3d", "#orbitR"):
+        box = page.locator(sel).bounding_box()
+        assert abs(box["width"] - box["height"]) < 1 and box["width"] < 44, (sel, box)       # round, not a word
+    expect(page.locator("#menuBtn .lbl")).to_be_hidden()
+    expect(page.locator("#status")).to_contain_text("Synced")
+    expect(page.locator("#status")).to_be_hidden()
+    page.evaluate("import('/js/board/core.js').then(m => m.setStatus('Reconnecting...'))")
+    expect(page.locator("#status")).to_be_visible()
+    expect(page.locator("#log .who").first).to_be_visible()
