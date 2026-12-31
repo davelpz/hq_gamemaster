@@ -232,10 +232,18 @@ def trap() -> np.ndarray:
     return finish(hall(out, 0.22))
 
 
+def click() -> np.ndarray:
+    """A hotbar slot pressed (the 3D HUD, issue #200): a soft wooden tock with a little iron in it, short and quiet."""
+    sec = 0.12
+    tock = partials(sec, [620, 1340, 2450], [0.018, 0.012, 0.007], [1, 0.45, 0.2])
+    tap = highpass(noise(sec), 2500) * decay(sec, 0.004) * 0.25
+    return finish(tock + tap, peak=0.5, fade=0.01)
+
+
 SOUNDS = {
     "dice": dice, "swing": swing, "hit": hit, "block": block, "slay": slay, "fall": fall,
     "step1": lambda: step(0), "step2": lambda: step(1), "step3": lambda: step(2),
-    "door": door, "shot": shot, "trap": trap,
+    "door": door, "shot": shot, "trap": trap, "click": click,
 }
 
 

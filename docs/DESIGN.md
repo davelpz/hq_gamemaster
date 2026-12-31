@@ -208,6 +208,9 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     A hero card shows Body as red pips and Mind as blue diamonds, one per point up to the maximum (a lost point
     stays as an empty pip, and flashes white as it goes: `vitalsHtml` in view.js remembers the loss across
     re-renders), with Attack and Defend as round badges on the portrait's corners (gold when a bonus applies).
+    The actions are a hotbar: square iron slots with the key in the corner and a caption (a short one for the long
+    labels, view.js `SHORT`; the full label stays as the tooltip), Roll to move lit gold, and End turn a round red
+    button beside the bar (still in #actions, for keys.js). A slot presses down and plays `click` (make_sfx.py).
   - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d/portraits.js, a small
     second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
     `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model
