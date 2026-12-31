@@ -509,27 +509,52 @@ body.is3d .hud-log.open { z-index: 12; }                       /* the whole log 
 @media (max-width: 1100px) { body.is3d.has-mons .hud-top, body.is3d.has-mons .hud-bottom { max-width: calc(100vw - 310px); } }
 @media (prefers-reduced-motion: reduce) { body.is3d .mon { animation: none; } }
 
-/* The larger card: the picture, the stats in words, and each monster with its own Body. */
-.modal.mondetail { position: relative; width: min(760px, 100%); display: flex; flex-wrap: wrap; gap: 22px; padding: 22px; border-color: #a83243; background: linear-gradient(180deg, #2c1719, #140c0d); }
-.md-pt { flex: none; width: 250px; height: 300px; border-radius: 12px; overflow: hidden; border: 1px solid #6b5432; background: radial-gradient(ellipse at 50% 35%, #7a242e, #160a0b 75%); }
+/* The larger card (issue #208): an iron panel in the hero drawer's style (#206), its frame red for a monster. The name
+   in Cinzel, an arched portrait beside Attack, Defend, Mind and Move as medallions (.med, from the hero drawer's rules
+   below), and a row per monster with its Body as pips and a round crosshair that selects it. In 3D it slides out from
+   the monster rail with a pointer at the clicked card (--aim, monsters.js aimDrawer) and the board stays in view; in
+   2D it is a centred window. */
+.modal.mondetail { position: relative; width: min(470px, 100%); display: grid; gap: 14px; padding: 16px 20px 18px; overflow: visible;
+  border-radius: 10px; border: 3px solid transparent; color: #f0e3c6;
+  background: linear-gradient(180deg, rgba(38,20,18,.98), rgba(14,9,8,.98)) padding-box, linear-gradient(160deg, #a0503e, #3a1a14 45%, #7a3a2c) border-box;
+  box-shadow: 0 0 0 1px #000, 0 20px 50px #000c; }
+.md-head { padding-right: 52px; }
+.modal.mondetail h2 { display: block; font: 900 24px/1.15 var(--f-display); letter-spacing: .1em; text-transform: uppercase; color: #ffcfb8; text-shadow: 0 2px 0 #000; }
+.md-head p { margin: 3px 0 0; font-style: italic; font-size: 15px; color: #c99a7c; }
+.md-x { position: absolute; right: 16px; top: 14px; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 50%;
+  color: #e7c573; border: 2px solid #6b5432; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 1px #000, 0 3px 8px #000a; }
+.md-top { display: flex; align-items: center; gap: 18px; }
+.md-pt { flex: none; width: 120px; height: 146px; border-radius: 8px 8px 60px 60px; overflow: hidden; box-shadow: 0 0 0 3px #a0503e, 0 0 0 4px #000;
+  background: radial-gradient(ellipse at 50% 35%, #7a242e, #160a0b 75%); }
 .md-pt img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.md-main { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.md-head { padding-right: 48px; }
-.modal.mondetail h2 { display: block; font: 800 30px/1.15 var(--f-display); letter-spacing: .04em; color: #f3e2b5; }
-.md-head p { margin: 4px 0 0; font-size: 17px; color: #cdbfa8; }
-.md-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.md-stats > div { display: grid; justify-items: center; gap: 3px; padding: 9px 0 7px; border-radius: 8px; background: #1b1011; border: 1px solid #4d2429; }
-.modal.mondetail .md-stats .stat { display: grid; justify-items: center; font-size: 24px; font-weight: 800; line-height: 1.1; gap: 3px; }
-.modal.mondetail .md-stats .stat svg { width: 24px; height: 24px; }
-.md-stats small { font-size: 14px; color: #cdbfa8; }
-.md-note { margin: 0; font-size: 16px; line-height: 1.4; color: #e8dcc2; }
+.md-meds { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.md-meds .med .mv { position: relative; width: 50px; height: 50px; font-size: 20px; }
+.md-meds .med .mv svg { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: #140e0c; }
+.md-meds .k, .md-k { font: 700 11px var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: #c9b27c; }
+.md-k { color: #ff8a7a; margin-bottom: -6px; }
+.md-note { margin: 0; font-size: 15px; line-height: 1.4; color: #e8dcc2; }
 .md-rows { display: grid; gap: 6px; }
-.md-row { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 7px 8px 7px 14px; border-radius: 8px; background: #1b1011; border: 1px solid #4d2429; font-size: 16px; }
-.md-who { flex: 1 1 auto; min-width: 0; font-size: 17px; font-weight: 700; }
-.md-fx { color: #a9c2f5; font-weight: 500; }
-.md-row b { white-space: nowrap; }
-.mondetail button.brass { min-height: 44px; padding: 0 16px; font-size: 16px; }
-.md-x { position: absolute; right: 14px; top: 14px; width: 44px; height: 44px; padding: 0; border-radius: 10px; border-color: #6b5432; background: #2a1c1b; }
+.md-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 8px 6px 12px; border-radius: 8px; background: rgba(0,0,0,.35);
+  box-shadow: inset 0 0 0 1px rgba(160,80,62,.4); }
+.md-who { flex: none; font: 700 15px var(--f-display); color: #f0e3c6; }
+.md-pips { display: flex; flex-wrap: wrap; gap: 3px; }
+.md-pips .pip { width: 12px; height: 16px; border-radius: 3px; background: linear-gradient(#ff7a6e, #b8231f); box-shadow: 0 0 5px rgba(255,80,60,.5); }
+.md-pips .pip.lost { background: #2a1512; box-shadow: inset 0 0 0 1px #6a2a22; }
+.md-row b { white-space: nowrap; font-size: 13px; color: #c9b27c; font-variant-numeric: tabular-nums; }
+.md-fx { flex: 1; min-width: 0; font-style: italic; font-size: 14px; color: #a9c2f5; }
+.md-aim { flex: none; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: #ffd9cf; border: 2px solid transparent;
+  background: radial-gradient(circle at 50% 35%, #6a2018, #1e0806 80%) padding-box, linear-gradient(160deg, #ff9a80, #8a2418 45%, #d0543c) border-box; }
+.md-aim:hover { box-shadow: 0 0 10px rgba(255,110,80,.6); }
+/* 3D: a drawer beside the monster rail (right: 12px, 124px wide), the board in view; the back still takes a click
+   outside, to close. The rail sits above the back while it is open, so another card switches the drawer. */
+body.is3d #monModal { background: none; place-items: start end; padding: 16px 160px 16px 0; }
+body.is3d .modal.mondetail { max-height: calc(100vh - 32px); animation: md-in .18s ease-out; }
+body.is3d .modal.mondetail::after { content: ""; position: absolute; right: -17px; top: calc(var(--aim, 60px) - 14px); width: 0; height: 0;
+  border: 14px solid transparent; border-left-color: #7a3a2c; border-right: 0; }
+@keyframes md-in { from { transform: translateX(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { body.is3d .modal.mondetail { animation: none; } }
+body.is3d:has(#monModal:not([hidden])) .mon-rail { z-index: 51; }
+body.is3d .mon.peek { box-shadow: 0 0 0 1px #000, 0 0 0 2px #ff8a6a, 0 0 22px rgba(255,90,60,.6); transform: translateX(-6px); }
 
 /* ---------- Title screen (board/title.js, issue #67) ----------
    Over a dim, blurred view of the game; above the modals and the quest scroll, which wait until Continue. */

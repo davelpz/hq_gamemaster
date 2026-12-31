@@ -1,6 +1,8 @@
 // board/monsters.js: the monster cards (issue #175): who is on the board and what they can do, at a glance. In 3D
 // they are a rail down the right side, facing the heroes' rail; in 2D small cards under the heroes in the sidebar
-// (the same elements: board.css "Monster cards" places them). A click opens the larger card.
+// (the same elements: board.css "Monster cards" places them). A click opens the larger card: in 3D a drawer that
+// slides out from the rail with a pointer at the clicked card (issue #208, the mirror of the hero drawer), in 2D a
+// centred window with the same look.
 //
 // One card per kind of monster, with a count: three goblins have the same numbers, so they share a card. A monster
 // with a name of its own, or with other numbers than the rest of its type, gets its own.
@@ -12,7 +14,7 @@
 // The larger card leaves out what the players should find out by playing (Dave, 19 Dec 2026): the Dread spells a
 // monster knows, what it is immune to, and the one weapon that harms it.
 import { $, esc, monsterFacts, monsterName, requestRender, S, shownMonsters, ui } from "./core.js";
-import { statHtml } from "./stats.js";
+import { STAT, statHtml } from "./stats.js";
 import { monsterArt } from "../phone/art.js";
 
 const STATS = [["atk", "Attack", "attack"], ["def", "Defend", "defend"], ["body", "Body", "maxBody"], ["mind", "Mind", "mind"], ["move", "Move", "move"]];
@@ -99,7 +101,7 @@ function renderMonsters() {
     }
     const html = cardHtml(g);
     if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; b.setAttribute("aria-label", cardLabel(g)); }
-    b.className = `mon${g.named ? " named" : ""}${g.list.some(m => m.id === ui.selected) ? " sel" : ""}${g.list.some(m => m.id === attacker) ? " striking" : ""}`;
+    b.className = `mon${g.named ? " named" : ""}${g.list.some(m => m.id === ui.selected) ? " sel" : ""}${g.list.some(m => m.id === attacker) ? " striking" : ""}${g.key === openKey ? " peek" : ""}`;
     if (rail.children[i] !== b) rail.insertBefore(b, rail.children[i] || null);      // only a card out of place moves
   });
   fitRail(list.length);
@@ -126,27 +128,47 @@ function setAttacker(id) {
   if (S) renderMonsters();
 }
 
-// ---------- The larger card ----------
+// ---------- The larger card (issue #208: a drawer from the rail) ----------
+// The header (name, what it is, Close), the portrait beside Attack, Defend, Mind and Move as medallions, what its kind
+// means for the rules, then "On the board": a row per monster with its Body as pips, what is on it now, and a round
+// crosshair that selects it on the board. Body is in the rows, not a medallion: each monster has its own.
 const COUNT = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+const MEDS = [["Attack", "attack", "atk"], ["Defend", "defend", "def"], ["Mind", "mind", "mind"], ["Move", "move", "move"]];
+const CROSSHAIR = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>`;
+const CLOSE = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
+const pips = m => Array.from({ length: m.maxBody }, (_, i) => `<i class="pip${i < m.body ? "" : " lost"}"></i>`).join("");
 let detailHtml = "";
 function drawDetail(g) {
   if (!g) { closeMonster(); return; }                  // the last of them has gone
   const m = g.list[0], n = g.list.length, facts = monsterFacts(m), tags = facts.about;
   const kind = [g.named ? facts.kind : n > 1 ? `${COUNT[n] || n} on the board` : "", ...tags.map(t => t.label)].filter(Boolean).join(" · ");
   const row = x => {
-    const name = n > 1 ? monsterName(x) : "Body left", fx = monsterFacts(x).effects.join(", ");
-    return `<div class="md-row"><span class="md-who">${esc(name)}${fx ? `<span class="md-fx"> · ${esc(fx)}</span>` : ""}</span>${hearts(x)}<b>${x.body} of ${x.maxBody}</b>${
-      n > 1 ? `<button type="button" class="brass" data-select="${esc(x.id)}" aria-label="Select ${esc(name)} on the board">Select</button>` : ""}</div>`;
+    const name = monsterName(x), fx = monsterFacts(x).effects.join(", ");
+    return `<div class="md-row"><span class="md-who">${esc(name)}</span><span class="md-pips" title="Body ${x.body} of ${x.maxBody}">${pips(x)}</span>` +
+      `<b>${x.body} of ${x.maxBody}</b><span class="md-fx">${esc(fx)}</span>` +
+      `<button type="button" class="md-aim" data-select="${esc(x.id)}" aria-label="Select ${esc(name)} on the board" title="Select on the board">${CROSSHAIR}</button></div>`;
   };
-  const html = `<div class="md-pt">${picture(m, false)}</div>
-    <div class="md-main"><div class="md-head"><h2 id="monModalTitle">${esc(g.name)}</h2>${kind ? `<p>${esc(kind)}</p>` : ""}</div>
-      <div class="md-stats">${STATS.map(([k, label, f]) => `<div>${statHtml(k, m[f], label)}<small>${label}</small></div>`).join("")}</div>
-      ${tags.map(t => `<p class="md-note">${esc(t.note)}</p>`).join("")}
-      <div class="md-rows">${g.list.map(row).join("")}</div>
-      ${n > 1 ? "" : `<button type="button" class="brass md-one" data-select="${esc(m.id)}">Select on the board</button>`}</div>
-    <button type="button" class="md-x" data-close aria-label="Close">&#x2715;</button>`;
+  const html = `<div class="md-head"><h2 id="monModalTitle">${esc(g.name)}</h2>${kind ? `<p>${esc(kind)}</p>` : ""}</div>
+    <button type="button" class="md-x" data-close aria-label="Close">${CLOSE}</button>
+    <div class="md-top"><div class="md-pt">${picture(m, false)}</div>
+      <div class="md-meds">${MEDS.map(([label, f, k]) => `<div class="med ${k}"><span class="mv">${STAT[k]}<span>${esc(m[f])}</span></span><span class="k">${label}</span></div>`).join("")}</div></div>
+    ${tags.map(t => `<p class="md-note">${esc(t.note)}</p>`).join("")}
+    <div class="md-k">On the board</div>
+    <div class="md-rows">${g.list.map(row).join("")}</div>`;
   if (html !== detailHtml) { $("monModalBody").innerHTML = html; detailHtml = html; }
   $("monModal").hidden = false;
+  aimDrawer(g.key);
+}
+// 3D: the drawer stands level with the clicked card, as near as the window allows (below the top HUD's 16px, its
+// bottom on screen), and its pointer (--aim, board.css) aims at the card's middle. A card low on the rail would
+// otherwise point below a short drawer. In 2D it is a centred window: no offset, no pointer.
+function aimDrawer(key) {
+  const card = cards.get(key), body = $("monModalBody");
+  if (!card || !document.body.classList.contains("is3d")) { body.style.marginTop = ""; return; }
+  const r = card.getBoundingClientRect(), mid = r.top + r.height / 2, h = body.offsetHeight;
+  const top = Math.max(16, Math.min(window.innerHeight - h - 16, Math.round(mid - 80)));
+  body.style.marginTop = `${top - 16}px`;                             // #monModal's own 16px padding is the rest
+  body.style.setProperty("--aim", `${Math.max(24, Math.min(h - 24, Math.round(mid - top)))}px`);
 }
 const monsterOpen = () => openKey !== null;
 function closeMonster() { openKey = null; detailHtml = ""; $("monModal").hidden = true; requestRender(); }
@@ -154,7 +176,9 @@ function closeMonster() { openKey = null; detailHtml = ""; $("monModal").hidden 
 $("monRail").addEventListener("click", e => {
   const b = e.target instanceof Element && e.target.closest(".mon");
   if (!(b instanceof HTMLElement)) return;
-  openKey = b.dataset.key || null;
+  const key = b.dataset.key || null;
+  if (key === openKey) { closeMonster(); return; }
+  openKey = key;
   requestRender();
 });
 // Pointing is for a mouse: a finger's tap would leave the marks up after it.

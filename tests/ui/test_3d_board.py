@@ -516,3 +516,36 @@ def test_the_hero_drawer_switches_heroes_from_the_rail(page):
     expect(page.locator("#heroModalTitle")).to_contain_text("Elf")
     page.mouse.click(1100, 450)
     expect(page.locator("#heroModal")).to_be_hidden()
+
+
+def test_the_monster_drawer_opens_beside_the_rail_and_switches(page, live_server):
+    """Issue #208: in 3D the monster details are a drawer beside the monster rail, level with the clicked card, which
+    glows. A click on another card switches it, on the open one closes it; the crosshair selects that monster."""
+    expect = sync_api.expect
+    go_3d(page)
+    h = page.evaluate("S.heroes.barbarian")
+    def mon(i, t, dx, body, full, **kw):
+        return {"id": i, "t": t, "x": h["x"] + dx, "y": h["y"], "body": body, "maxBody": full, "attack": 3,
+                "defend": 3, "mind": 2, "move": 6, **kw}
+    mcp_merge(live_server.mcp_url, {"monsters": {"or1": mon("or1", "orc", 1, 1, 1), "ab1": mon("ab1", "abomination", 2, 1, 2)}})
+    rail, box = page.locator("#monRail"), page.locator("#monModal")
+    rail.locator(".mon", has_text="Abomination").click()
+    expect(page.locator("#monModalTitle")).to_have_text("Abomination")
+    expect(rail.locator(".mon.peek")).to_have_count(1)
+    expect(box.locator(".md-meds .med")).to_have_count(4)
+    expect(box.locator(".md-row .pip")).to_have_count(2)
+    expect(box.locator(".md-row .pip.lost")).to_have_count(1)
+    drawer = page.locator("#monModalBody").bounding_box()
+    card = rail.locator(".mon.peek").bounding_box()
+    assert drawer and card and drawer["x"] + drawer["width"] <= card["x"], (drawer, card)     # beside the rail
+    assert drawer["y"] <= card["y"] + card["height"] / 2 <= drawer["y"] + drawer["height"], (drawer, card)
+    rail.locator(".mon", has_text="Orc").click()
+    expect(page.locator("#monModalTitle")).to_have_text("Orc")
+    expect(rail.locator(".mon.peek")).to_have_count(1)
+    rail.locator(".mon", has_text="Orc").click()
+    expect(box).to_be_hidden()
+    expect(rail.locator(".mon.peek")).to_have_count(0)
+    rail.locator(".mon", has_text="Abomination").click()
+    box.locator('[data-select="ab1"]').click()
+    expect(box).to_be_hidden()
+    expect(rail.locator(".mon.sel")).to_contain_text("Abomination")
