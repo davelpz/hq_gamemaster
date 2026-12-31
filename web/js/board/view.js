@@ -16,6 +16,7 @@ import { statHtml, STAT } from "./stats.js";
 import { pointedIds, renderMonsters } from "./monsters.js";
 import { phoneBadge } from "./phones.js";
 import { throwDice } from "./diceroll.js";
+import { sfx } from "./sfx.js";
 
 // ---------- Rendering ----------
 const svgNS = "http://www.w3.org/2000/svg";
@@ -393,7 +394,13 @@ function renderSide() {
   // ``key``: the shortcut action in board/keys.js (roll, undo, attack, cast, treasure, doors, traps, ask, end).
   const btn = (label, fn, dis, cls, key) => {
     const x = document.createElement("button"); x.type = "button";
-    x.innerHTML = actionIcon(label) + `<span>${esc(label)}</span>`; x.title = label;
+    // In 3D the icon sits in a square slot (.sq) and a long label also has a short caption (.cap) under it; the 2D
+    // sidebar shows the label alone (board.css). The full label stays in the button for the tooltip and the tests.
+    const short = SHORT[label];
+    x.innerHTML = `<span class="sq">${actionIcon(label)}</span><span class="lb">${esc(label)}</span>` +
+      (short ? `<span class="cap" aria-hidden="true">${esc(short)}</span>` : ""); x.title = label;
+    if (short) x.classList.add("has-cap");
+    x.addEventListener("pointerdown", () => { if (!x.disabled && is3d) sfx("click", { gain: .5, gap: 60 }); });
     x.disabled = !!dis; if (cls) x.className = cls;
     if (dis && !ui.busy && !/^Rolled /.test(label)) x.classList.add("na");   // not possible now (a roll stays: it shows the number)
     if (key) markKey(x, key);
@@ -481,6 +488,8 @@ function renderSide() {
   $("hint").textContent = hint;
   renderHeroCards();
 }
+// The 3D hotbar's captions for labels too long for a slot (issue #200, phase 3); the tooltip keeps the full label.
+const SHORT = { "Search treasure": "Treasure", "Search doors": "Doors", "Search traps": "Traps", "Take back move": "Take back" };
 function renderHeroCards() {
   // heroes
   $("heroes").innerHTML = S.order.map(id => {

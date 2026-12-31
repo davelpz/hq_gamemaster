@@ -374,7 +374,8 @@ Dave: the 3D HUD looked like part of a web page. Mockup approved 30 Dec; five ph
 rivets, arched portraits (gold for the active hero), Zargon's medallion, shield-shaped monster cards, a parchment
 quest plaque, the turn banner and the middle call-out as gold lettering with no box, and a vignette (0.7.67).
 Phase 2: Body pips and Mind diamonds on the hero cards, a lost point flashing as it goes, and round Attack and
-Defend badges (0.7.68). Next: the hotbar, round corner buttons and a floating log.
+Defend badges (0.7.68). Phase 3: the hotbar, square slots with short captions and a click, and End turn as a round
+button beside it (0.7.69). Next: round corner buttons and a floating log.
 
 ## Game feel (9 Dec 2026, issue #59)
 

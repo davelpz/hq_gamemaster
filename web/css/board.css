@@ -41,7 +41,8 @@ body.is3d .viewbar .v3 { display: flex; }
 .side .log { flex: 1 1 0; min-height: 90px; }
 /* The HUD wrappers (index.html) take no room of their own in the sidebar; the 3D HUD below places them. */
 .hud-top, .hud-bottom, .hud-rail, .hud-log { display: contents; }
-.zcard, .log-toggle, .hero .pt, .hero .stats, .hero .nm, .actions .ic, .allycard, .hero .vitals, .hero .badge { display: none; }
+.zcard, .log-toggle, .hero .pt, .hero .stats, .hero .nm, .actions .ic, .allycard, .hero .vitals, .hero .badge, .actions .cap { display: none; }
+.actions .sq { display: contents; }
 body.is3d .actions .ic { display: block; }
 .side { background: var(--stone-2); border-left: 1px solid #3a3242; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; min-height: 0; overflow-y: auto; }
 h1 { font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-spacing: .06em; margin: 0; color: var(--brass); text-wrap: balance; }
@@ -997,3 +998,53 @@ body.is3d .hero .badge.def svg { color: #c9c3b8; }
 body.is3d .hero .badge.atk.up { color: #ffe7a8; box-shadow: 0 0 0 2px #e7c573, 0 0 0 3px #000, 0 0 10px rgba(231,197,115,.7); }
 body.is3d .hero.active .badge { box-shadow: 0 0 0 2px #e7c573, 0 0 0 3px #000, 0 3px 6px rgba(0,0,0,.7); }
 @media (prefers-reduced-motion: reduce) { body.is3d .pip.flash, body.is3d .mp.flash { animation: none; } }
+
+/* ---------- Game HUD hotbar (issue #200, phase 3) ----------
+   The action buttons become a hotbar: each icon in a square iron slot with its key cut into the corner and a small
+   caption under it (a short one for the long labels: view.js SHORT), on one iron bar. A slot presses down when
+   clicked (and plays a soft click: view.js). End turn stands apart at the bar's right end as a round red button, so
+   it is never taken for an action; it stays in #actions (keys.js and the tests find it there). 2D is unchanged. */
+body.is3d .actions { position: relative; align-items: flex-start; gap: 10px; padding: 10px 14px 8px; }
+body.is3d .actions:has(> button[data-key="Enter"]) { margin-right: 104px; }      /* the bar and the round button stay centred together */
+body.is3d .actions button { all: unset; box-sizing: border-box; cursor: pointer; position: relative; display: grid; justify-items: center;
+  align-content: start; gap: 5px; width: 74px; transition: transform .1s; }
+/* the older bar's colours for these kinds (above) are on the slot now, not the button */
+body.is3d .actions button.primary, body.is3d .actions button.brass { background: none; border: 0; color: inherit; }
+body.is3d .actions button .sq { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 7px; border: 3px solid transparent;
+  background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box;
+  box-shadow: inset 0 2px 6px rgba(0,0,0,.9), 0 3px 6px rgba(0,0,0,.6); transition: box-shadow .12s, background .12s; }
+body.is3d .actions button .ic { width: 30px; height: 30px; color: #e7c573; }
+body.is3d .actions button .lb, body.is3d .actions button .cap { display: block; max-width: 92px; text-align: center; font: 700 11px/1.15 var(--f-display);
+  letter-spacing: .03em; color: #f0e3c6; text-shadow: 0 1px 2px #000, 0 0 6px #000; }
+body.is3d .actions button.has-cap .lb { display: none; }
+body.is3d .actions button.wide { width: auto; min-width: 74px; }
+body.is3d #actions .hk { top: 6px; right: calc(50% - 26px); border: 0; padding: 0; opacity: 1; font: 800 8px/1 var(--f-display); color: #b89a62;
+  text-shadow: 0 1px 0 #000; text-transform: uppercase; }
+body.is3d .actions button:hover:not(:disabled) { transform: translateY(-2px); background: none; box-shadow: none; }
+body.is3d .actions button:hover:not(:disabled) .sq { background: radial-gradient(circle at 50% 35%, #4a3a2e, #18110e 80%) padding-box,
+  linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #e7c573) border-box; box-shadow: inset 0 2px 6px rgba(0,0,0,.9), 0 0 14px rgba(231,197,115,.45); }
+body.is3d .actions button:active:not(:disabled) { transform: translateY(1px) scale(.95); }
+body.is3d .actions button:focus-visible .sq { outline: 2px solid #ffe7a8; outline-offset: 2px; }
+body.is3d .actions button:disabled { cursor: default; opacity: .45; }
+/* the first attack: a blood-iron slot */
+body.is3d .actions button.primary .sq { background: radial-gradient(circle at 50% 35%, #5a1c24, #1a0709 80%) padding-box,
+  linear-gradient(160deg, #e0707c, #7a1a28 45%, #c4505e) border-box; }
+body.is3d .actions button.primary .ic { color: #ffd9d9; }
+/* Roll to move (and an ally's roll): gold, lit, since it is what a turn starts with */
+body.is3d .actions button.brass .sq { background: radial-gradient(circle at 50% 35%, #5a4420, #1a1208 80%) padding-box,
+  linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #e7c573) border-box; box-shadow: inset 0 2px 6px rgba(0,0,0,.8), 0 0 16px rgba(231,197,115,.55); }
+body.is3d .actions button.brass .ic { color: #ffe7a8; }
+body.is3d .actions button.brass .lb, body.is3d .actions button.brass .cap { color: #ffe7a8; }
+body.is3d .actions button.brass:disabled { opacity: .8; }                       /* "Rolled 7" stays readable */
+body.is3d .actions button.brass:disabled .sq { box-shadow: inset 0 2px 6px rgba(0,0,0,.8); }
+/* End turn: a round red button beside the bar */
+/* (#actions: the shortcut keys' rule above sets position by id) */
+body.is3d #actions button[data-key="Enter"] { position: absolute; left: calc(100% + 18px); bottom: 2px; width: 86px; }
+body.is3d .actions button[data-key="Enter"] .sq { width: 76px; height: 76px; border-radius: 50%; border-width: 3px;
+  background: radial-gradient(circle at 50% 35%, #a8303e, #4a0f19 75%) padding-box, linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #7a5a22) border-box;
+  box-shadow: 0 0 0 1px #000, 0 0 0 5px #3a2c1e, 0 0 0 6px #000, 0 8px 18px rgba(0,0,0,.85); }
+body.is3d .actions button[data-key="Enter"] .ic { width: 34px; height: 34px; color: #ffd9d9; }
+body.is3d .actions button[data-key="Enter"]:hover:not(:disabled) .sq { background: radial-gradient(circle at 50% 35%, #c23848, #5a1220 75%) padding-box,
+  linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #7a5a22) border-box; box-shadow: 0 0 0 1px #000, 0 0 0 5px #3a2c1e, 0 0 0 6px #000, 0 0 20px rgba(255,90,90,.45); }
+body.is3d #actions button[data-key="Enter"] .hk { top: 59px; right: 50%; transform: translateX(50%); color: #ffc0c0; }
+@media (prefers-reduced-motion: reduce) { body.is3d .actions button { transition: none; } }

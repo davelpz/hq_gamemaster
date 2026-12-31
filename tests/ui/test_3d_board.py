@@ -437,3 +437,19 @@ def test_the_monster_rail_marks_attacks_and_fits(page, live_server):
     for c in rail.locator(".mon").all():
         box = c.bounding_box()
         assert box and log and box["y"] + box["height"] <= log["y"], (box, log)
+
+
+def test_the_hud_hotbar(page):
+    """Issue #200, phase 3: in 3D the actions are slots with short captions for the long labels (the full label stays
+    in the button: the tooltip, the tests), and End turn is a round button beside the bar, not in it."""
+    expect = sync_api.expect
+    go_3d(page)
+    treasure = page.locator("#actions button", has_text="Search treasure")
+    expect(treasure.locator(".cap")).to_be_visible()
+    expect(treasure.locator(".cap")).to_have_text("Treasure")
+    expect(treasure.locator(".lb")).to_be_hidden()
+    assert treasure.get_attribute("title").startswith("Search treasure")
+    bar = page.locator("#actions").bounding_box()
+    end = page.locator("#actions button[data-key='Enter']").bounding_box()
+    assert end["x"] >= bar["x"] + bar["width"], (bar, end)          # beside the bar, not on it
+    assert end["width"] > 70                                         # the round button, not a slot

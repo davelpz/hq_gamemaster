@@ -11,7 +11,7 @@
 // that (the AudioContext is resumed on the first gesture).
 import { $, S, shownState } from "./core.js";
 
-const NAMES = ["dice", "swing", "hit", "block", "slay", "fall", "step1", "step2", "step3", "door", "shot", "trap"];
+const NAMES = ["dice", "swing", "hit", "block", "slay", "fall", "step1", "step2", "step3", "door", "shot", "trap", "click"];
 const LEVELS = [0, 0.25, 0.5, 1];                     // Off, Low, Medium, High
 const LEVEL_NAMES = ["off", "low", "medium", "high"];
 const KEY = "hq.sfx";
