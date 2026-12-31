@@ -6,6 +6,7 @@ Split out of tests/test_ui_smoke.py (issue #160); the fixtures are in conftest.p
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -434,10 +435,20 @@ def test_the_monster_rail_marks_attacks_and_fits(page, live_server):
     kinds = ["goblin", "skeleton", "zombie", "abomination", "mummy", "gargoyle", "dread_sorcerer"]
     mcp_merge(live_server.mcp_url, {"monsters": {f"x{i}": mon(f"x{i}", t, 10 + i, 1) for i, t in enumerate(kinds)}})
     expect(rail.locator(".mon")).to_have_count(9)
-    log = page.locator("#hudLog").bounding_box()
-    for c in rail.locator(".mon").all():
-        box = c.bounding_box()
-        assert box and log and box["y"] + box["height"] <= log["y"], (box, log)
+    log, = boxes(page, "#hudLog")
+    cards = page.evaluate("[...document.querySelectorAll('#monRail .mon')].map(e => e.getBoundingClientRect().bottom)")
+    assert len(cards) == 9 and all(bottom <= log["y"] for bottom in cards), (cards, log)
+
+
+def boxes(page, *sels: str) -> list[dict]:
+    """The boxes of the first element of each selector, measured together in the page once each is laid out.
+    Playwright's bounding_box() does not wait and gives None when the element is being replaced at that moment: the
+    rails and the action bar redraw after a click or a state change, which made these tests flaky in the full run."""
+    sel = json.dumps(sels)
+    laid_out = "s => { const e = document.querySelector(s); return !!e && e.getBoundingClientRect().width > 0; }"
+    wait_until(page, f"{sel}.every({laid_out})")
+    return page.evaluate(f"""{sel}.map(s => {{ const r = document.querySelector(s).getBoundingClientRect();
+        return {{ x: r.x, y: r.y, width: r.width, height: r.height }}; }})""")
 
 
 def test_the_hud_hotbar(page):
@@ -451,11 +462,7 @@ def test_the_hud_hotbar(page):
     expect(treasure.locator(".lb")).to_be_hidden()
     assert treasure.get_attribute("title").startswith("Search treasure")
     expect(page.locator("#actions button[data-key='Enter']")).to_be_visible()
-    # bounding_box() does not wait: it gives None for a box not laid out yet, as once under the full parallel run.
-    wait_until(page, "(() => { const r = document.querySelector('#actions').getBoundingClientRect(); return r.width > 0; })()")
-    bar = page.locator("#actions").bounding_box()
-    end = page.locator("#actions button[data-key='Enter']").bounding_box()
-    assert bar and end, (bar, end)
+    bar, end = boxes(page, "#actions", "#actions button[data-key='Enter']")
     assert end["x"] >= bar["x"] + bar["width"], (bar, end)          # beside the bar, not on it
     assert end["width"] > 70                                         # the round button, not a slot
 
@@ -466,8 +473,8 @@ def test_the_hud_corners_and_quiet_status(page):
     are in the heroes' colours."""
     expect = sync_api.expect
     go_3d(page)
-    for sel in ("#menuBtn", "#phonesBtn", "#orbitL", "#focus3d", "#orbitR"):
-        box = page.locator(sel).bounding_box()
+    sels = ("#menuBtn", "#phonesBtn", "#orbitL", "#focus3d", "#orbitR")
+    for sel, box in zip(sels, boxes(page, *sels), strict=True):
         assert abs(box["width"] - box["height"]) < 1 and box["width"] < 44, (sel, box)       # round, not a word
     expect(page.locator("#menuBtn .lbl")).to_be_hidden()
     expect(page.locator("#status")).to_contain_text("Synced")
@@ -503,8 +510,7 @@ def test_the_hero_drawer_switches_heroes_from_the_rail(page):
     page.locator('#heroes [data-hero="barbarian"]').click()
     expect(page.locator("#heroModalTitle")).to_contain_text("Barbarian")
     expect(page.locator('#heroes [data-hero="barbarian"]')).to_have_class(re.compile(r"\bpeek\b"))
-    drawer = page.locator("#heroModalBody").bounding_box()
-    rail = page.locator('#heroes [data-hero="barbarian"]').bounding_box()
+    drawer, rail = boxes(page, "#heroModalBody", '#heroes [data-hero="barbarian"]')
     assert drawer["x"] >= rail["x"] + rail["width"], (rail, drawer)   # beside the rail, not over it
     page.locator('#heroes [data-hero="dwarf"]').click()
     expect(page.locator("#heroModal")).to_be_visible()
@@ -535,9 +541,8 @@ def test_the_monster_drawer_opens_beside_the_rail_and_switches(page, live_server
     expect(box.locator(".md-meds .med")).to_have_count(4)
     expect(box.locator(".md-row .pip")).to_have_count(2)
     expect(box.locator(".md-row .pip.lost")).to_have_count(1)
-    drawer = page.locator("#monModalBody").bounding_box()
-    card = rail.locator(".mon.peek").bounding_box()
-    assert drawer and card and drawer["x"] + drawer["width"] <= card["x"], (drawer, card)     # beside the rail
+    drawer, card = boxes(page, "#monModalBody", "#monRail .mon.peek")
+    assert drawer["x"] + drawer["width"] <= card["x"], (drawer, card)     # beside the rail
     assert drawer["y"] <= card["y"] + card["height"] / 2 <= drawer["y"] + drawer["height"], (drawer, card)
     rail.locator(".mon", has_text="Orc").click()
     expect(page.locator("#monModalTitle")).to_have_text("Orc")
