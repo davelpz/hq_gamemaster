@@ -172,7 +172,7 @@ function addFigures() {
     const x = h.x + .5 + off[0], z = h.y + .5 + off[1];
     let g;
     if (drawn) {
-      g = modelFigure(id, x, z, id, manual[id] ? null : towardNearestMonster(h.x, h.y, mons), "h:" + id);
+      g = modelFigure(id, x, z, id, manual[id] ? null : heroAim(id, h, mons), "h:" + id);
       dress(g, "h:" + id, h);                 // what its spells look like (magic.js), before anything else joins the model
       g.add(facingArrow());
     } else if (FIGURE_VIEWS[id]) {
@@ -219,6 +219,7 @@ function modelFigure(type, x, z, id, aim = null, rig = null) {
   g.position.set(x, 0, z);
   const m = (rig && rigFor(rig, type)) || models[type].clone();
   m.name = "model";
+  if (id) m.rotation.y = aim ?? QUARTER[facing[id] ?? FACE_DEFAULT];   // turned from the start, not at the next frame
   g.add(m);
   figures.add(g);
   if (id) modelFigs.push({ group: g, id, aim });
@@ -237,6 +238,18 @@ function towardNearestMonster(x, y, mons) {
     if (ok && d < bd) { bd = d; best = m; }
   }
   return best ? Math.atan2(best.x - x, best.y - y) : null;
+}
+// Where a hero model faces: the nearest monster (above), else the way it last faced one while it stays on that
+// square. So a hero who kills the monster in front of it keeps facing that way, instead of snapping back to its
+// facing (south by default) the moment the monster leaves the board, which is during its attack clip (Dave, 30 Dec
+// 2026: the hero ended its swing turned a quarter away). It takes up its facing again once it steps off the square.
+const lastAim = {};                         // hero id -> {x, y, aim}
+function heroAim(id, h, mons) {
+  const aim = towardNearestMonster(h.x, h.y, mons), last = lastAim[id];
+  if (aim != null) { lastAim[id] = { x: h.x, y: h.y, aim }; return aim; }
+  if (last && last.x === h.x && last.y === h.y) return last.aim;
+  delete lastAim[id];
+  return null;
 }
 // The model rotation (about y) that turns a figure on square (x, y) to the nearest living hero; south if none.
 // Who each monster last fought (monster id -> {k: "h"|"a", id}), set by anim.js aim when a battle plays: it keeps

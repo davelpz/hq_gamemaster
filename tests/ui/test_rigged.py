@@ -121,3 +121,37 @@ def test_the_game_events_play_the_clips(page, live_server):
       return {{ ms: performance.now() - t0, time: r.cur ? r.cur.action.time : -1 }}; }}""")
     assert res["time"] >= .8 or res["time"] == -1, res
     assert res["ms"] >= 600, res
+
+
+# The way the rigged Barbarian faces in the world, in whole degrees (0 south, -90 west).
+YAW = (f"(() => {{ const o = b3d.rig('{KEY}').root, q = o.quaternion.clone(); o.getWorldQuaternion(q);"
+       " const f = o.position.clone().set(0, 0, 1).applyQuaternion(q);"
+       " return Math.round(Math.atan2(f.x, f.z) * 180 / Math.PI); })()")
+
+
+def test_a_hero_keeps_facing_the_monster_it_killed(page, live_server):
+    """The monster a blow kills leaves the board while the attack clip still plays: the hero keeps facing where it
+    stood instead of turning back to its own facing (south) mid-swing (Dave, 30 Dec 2026)."""
+    page.emulate_media(reduced_motion="no-preference")
+    go_3d(page)
+    wait_until(page, LOADED, timeout=LOAD_3D)
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 4, "y": 14, "weapon": "Broadsword"}}})
+    assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [3, 14]})["ok"]
+    mcp_merge(live_server.mcp_url, {"monsters": {"wm1": {"body": 1, "maxBody": 1}}})
+    page.wait_for_function("b3d.state().monsters && b3d.state().monsters.wm1 && b3d.state().monsters.wm1.body === 1")
+    # Placed by a merge, the Barbarian walks to his square first (facing the way he goes): wait until he stands.
+    wait_until(page, f"b3d.stats().anims === 0 && {YAW} === -90")      # turned to the orc, to his west
+    click_3d(page, 3.5, 14.5, 0.5, until="ui.selected === 'wm1'")
+    # Every way it faces, frame by frame, from the attack until the clip is over.
+    page.evaluate(f"window._yaw = new Set(); window._done = false;"
+                  f" (function t() {{ window._yaw.add({YAW}); if (!window._done) requestAnimationFrame(t); }})()")
+    previous = dice.set_rng(AllSkulls())
+    try:
+        page.locator("#actions button", has_text="Attack Orc").click()
+        page.wait_for_function("S.turn.actionDone === true")
+    finally:
+        dice.set_rng(previous)
+    wait_until(page, "!b3d.state().monsters.wm1 && b3d.rigState('h:barbarian').playing === 'idle'", timeout=15000)
+    page.wait_for_timeout(500)
+    yaws = page.evaluate("window._done = true, [...window._yaw]")
+    assert yaws == [-90], yaws
