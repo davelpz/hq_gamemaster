@@ -50,6 +50,19 @@ function party() {
         <span class="qb-gold">${h.gold || 0} gold</span></div><div class="qb-kit">${kit.join("") || '<span class="dim">No kit yet</span>'}</div></div>`;
   }).join("");
 }
+// The quest's seal (issue #210): a gold tick when won, a padlock when it cannot be played yet, else its number.
+const TICK = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`;
+const LOCK = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+const seal = (q, here) => here ? String(q.n) : q.status === "done" ? TICK : q.status === "locked" || q.status === "missing" ? LOCK : String(q.n);
+// Beside the list: during a quest, its parchment (the public board's, as the players heard it at the start); between
+// quests, the party's gold and kit. The parchments of other quests are not sent (GET /api/questbook gives names only).
+function side(playing) {
+  if (book.between) return `<aside class="qb-side"><div class="qb-k">The party</div><div class="qb-party">${party()}</div></aside>`;
+  const b = S && S.board;
+  if (!playing || !b) return "";
+  return `<aside class="qb-side qb-parch"><div class="qb-k">Quest ${playing} · In progress</div><h3>${esc(b.name || "")}</h3>
+      ${b.parchment ? `<p>${esc(b.parchment)}</p>` : ""}<div class="qb-round">Round ${S.round || 1}</div></aside>`;
+}
 function draw() {
   if (!book || !book.ok) { $("tsQbBody").innerHTML = `<p class="qb-wait">The quest book could not be read.</p>`; return; }
   $("tsQbTitle").textContent = book.title;
@@ -59,12 +72,12 @@ function draw() {
     const here = playing && q.n === book.playing;
     const can = book.between && (q.n === book.next || book.replay.includes(q.n));
     const tag = here ? "In progress" : STATUS[q.status] || q.status;
-    return `<li class="qb-q ${esc(q.status)}${here ? " here" : ""}"><span class="qb-n">${q.n}</span>
+    return `<li class="qb-q ${esc(q.status)}${here ? " here" : ""}"><span class="qb-n" aria-label="Quest ${q.n}">${seal(q, here)}</span>
         <span class="qb-name">${esc(q.name || (here && S.board && S.board.name) || "Quest " + q.n)}</span><span class="qb-tag">${esc(tag)}</span>
         ${can ? `<button type="button" class="brass" data-start="${q.n}">${q.status === "lost" ? "Play again" : "Start"}</button>` : ""}</li>`;
   }).join("");
   const done = book.finished ? `<p class="qb-done">Every quest in the book is done. Well fought!</p>` : "";
-  $("tsQbBody").innerHTML = `${book.between ? `<div class="qb-party">${party()}</div>` : ""}${done}<ol class="qb-list">${rows}</ol>`;
+  $("tsQbBody").innerHTML = `${done}<div class="qb-cols"><ol class="qb-list">${rows}</ol>${side(playing)}</div>`;
 }
 
 // Start a quest: the title screen closes and the game goes on with the new quest.

@@ -17,6 +17,7 @@ import { closeArmory, openArmory } from "./armory.js";
 import { newCampaignBack, openNewCampaign } from "./newcampaign.js";
 import { openQuestBook, setTitleBook } from "./questbook.js";
 import { drawSettings } from "./settings.js";
+import { sfx } from "./sfx.js";
 import { titleHidden, titlePanel, titleShown } from "../title/backdrop.js";
 
 const IN_GAME = "hq.inGame";
@@ -112,21 +113,35 @@ function portraits(party, names = {}) {
     return `<span class="ts-pt" style="--c:${esc(m.color)}" title="${esc(tip)}">${pic}</span>`;
   }).join("");
 }
+// The Load list (issue #210): a save slot per campaign, like a console game's. The party's arched portraits, the name,
+// the quest book and where the party stands, the quests won as pips out of the book's size, when it was last played.
+// The open campaign glows with a "Playing now" seal and Continue; the others have Load and a round red Delete,
+// which asks first (two clicks, as before). The last slot starts a new campaign.
+const TRASH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>`;
+function progress(c) {
+  const size = c.questBookSize || 0;
+  if (!size) return "";
+  const pips = Array.from({ length: size }, (_, i) => `<i class="${i < c.completed ? "on" : ""}"></i>`).join("");
+  return `<div class="ts-prog" title="${c.completed} of ${size} quests won"><span class="ts-pips" aria-hidden="true">${pips}</span><span>${c.completed} of ${size} quests</span></div>`;
+}
 function renderLoad() {
   const list = $("tsSlots");
   if (!campaigns) { list.innerHTML = `<p class="ts-none">This server plays one save file, so there are no campaigns to load.</p>`; return; }
-  list.innerHTML = campaigns.slots.map(c => {
+  const slots = campaigns.slots.map(c => {
     const open = c.slug === campaigns.current;
     const done = `${c.completed} quest${c.completed === 1 ? "" : "s"} completed`;
-    const del = open ? "" : `<button type="button" class="ts-del" data-del="${esc(c.slug)}" title="Delete this campaign (a copy is kept in saves/deleted/)">${armed === c.slug ? "Click again to delete" : "Delete"}</button>`;
-    return `<div class="ts-slot${open ? " open" : ""}" data-slug="${esc(c.slug)}">
+    const del = open ? "" : `<button type="button" class="ts-del${armed === c.slug ? " armed" : ""}" data-del="${esc(c.slug)}" aria-label="Delete ${esc(c.name)}" title="Delete this campaign (a copy is kept in saves/deleted/)">${armed === c.slug ? "Click again to delete" : TRASH}</button>`;
+    return `<div class="ts-slot${open ? " open" : ""}" data-slug="${esc(c.slug)}">${open ? '<span class="ts-tag">Playing now</span>' : ""}
       <div class="ts-party">${portraits(c.party || [], c.names || {})}</div>
-      <div class="ts-info"><div class="ts-name">${esc(c.name)}${open ? ' <span class="ts-tag">Open now</span>' : ""}</div>
+      <div class="ts-info"><div class="ts-name">${esc(c.name)}</div>
         <div class="ts-meta">${esc(c.questBookTitle || "")} · ${esc(done)}${questLine(c) ? " · " + esc(questLine(c)) : ""}</div>
+        ${progress(c)}
         <div class="ts-meta dim">Last played ${esc(when(c.lastPlayed))}</div></div>
       <div class="ts-acts"><button type="button" class="brass" data-load="${esc(c.slug)}">${open ? "Continue" : "Load"}</button>${del}</div>
     </div>`;
-  }).join("") || `<p class="ts-none">No campaigns saved yet.</p>`;
+  }).join("");
+  list.innerHTML = (slots || `<p class="ts-none">No campaigns saved yet.</p>`) +
+    `<button type="button" class="ts-newslot" data-new>+ New campaign</button>`;
 }
 async function post(url, body, method = "POST") {
   try {
@@ -169,6 +184,14 @@ $("tsSlots").addEventListener("click", e => {
   const load = e.target.closest("[data-load]"), del = e.target.closest("[data-del]");
   if (load) openCampaign(load.dataset.load);
   else if (del) deleteCampaign(del.dataset.del);
+  else if (e.target.closest("[data-new]")) panel("new");
+});
+// New campaign's round Back steps back like Escape (a step within it, or to the menu); the others are [data-back].
+for (const b of document.querySelectorAll("#title [data-esc]")) b.addEventListener("click", () => titleEscape());
+// The game's click under every button of the title screen, as on the 3D action bar (view.js).
+$("title").addEventListener("pointerdown", e => {
+  const b = e.target instanceof Element && e.target.closest("button");
+  if (b && !b.disabled) sfx("click", { gain: .5, gap: 60 });
 });
 $("ncBack").addEventListener("click", () => { if (!newCampaignBack()) panel("menu"); });
 $("menuBtn").addEventListener("click", () => showTitle());

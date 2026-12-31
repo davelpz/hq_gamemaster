@@ -110,6 +110,8 @@ def test_the_quest_book_starts_the_next_quest_between_quests(page, live_server):
     expect(page.locator("#tsBookPanel")).to_be_visible()
     expect(page.locator("#tsQbSub")).to_have_text("Quest 1 is in progress.")
     expect(page.locator("#tsQbBody [data-start]")).to_have_count(0)
+    expect(page.locator("#tsQbBody .qb-parch h3")).to_have_text("The Trial")          # its parchment beside the list (#210)
+    expect(page.locator("#tsQbBody .qb-parch")).to_contain_text("Quest 1 · In progress")
     page.locator("#tsBookPanel [data-back]").click()
     expect(page.locator("#tsMenu")).to_be_visible()
     page.locator("#tsContinue").click()
@@ -291,6 +293,34 @@ def test_an_open_board_follows_a_switch_of_campaign_and_back(page, live_server):
 
 
 @pytest.mark.slots
+def test_the_title_panels_wear_the_game_frame(page, live_server):
+    """Issue #210: the panels sit in the game's frame without the logo, which stays on the menu. A Load slot shows
+    the quests won as pips out of the book's 14 and ends with a New campaign slot; New campaign's round Back steps
+    back like Escape (a step, then the menu); Credits is a scroll."""
+    expect = sync_api.expect
+    page.locator("#menuBtn").click()
+    expect(page.locator("#title .ts-head")).to_be_visible()
+    page.locator("#tsLoadBtn").click()
+    expect(page.locator("#title .ts-head")).to_be_hidden()
+    slot = page.locator("#tsSlots .ts-slot.open")
+    expect(slot.locator(".ts-pips i")).to_have_count(14)
+    expect(slot.locator(".ts-prog")).to_contain_text("0 of 14 quests")
+    page.locator("#tsSlots [data-new]").click()
+    steps = page.locator("#tsNewPanel .nc-steps li.on")
+    expect(steps).to_have_attribute("data-step", "book")
+    page.locator("#ncNext").click()
+    expect(steps).to_have_attribute("data-step", "party")
+    page.locator("#tsNewPanel [data-esc]").click()
+    expect(steps).to_have_attribute("data-step", "book")
+    page.locator("#tsNewPanel [data-esc]").click()
+    expect(page.locator("#tsMenu")).to_be_visible()
+    page.locator("#tsCreditsBtn").click()
+    expect(page.locator("#tsCredits .ts-scroll h3")).to_have_count(4)
+    page.locator("#tsCredits [data-back]").click()
+    expect(page.locator("#tsMenu")).to_be_visible()
+
+
+@pytest.mark.slots
 def test_the_title_screen_loads_starts_and_deletes_campaigns(page, live_server):
     """Issues #67 and #68: the menu button brings back the title screen; New campaign walks through the quest
     book, the party (picked from hero cards, in turn order) and a name, then goes into the new campaign; Load
@@ -333,7 +363,7 @@ def test_the_title_screen_loads_starts_and_deletes_campaigns(page, live_server):
     slots = page.locator("#tsSlots .ts-slot")
     expect(slots).to_have_count(2)
     expect(slots.first).to_contain_text("Second run")
-    expect(slots.first).to_contain_text("Open now")
+    expect(slots.first).to_contain_text("Playing now")                   # its seal (issue #210)
     expect(slots.first.locator(".ts-del")).to_have_count(0)               # the open campaign cannot be deleted
     expect(slots.first.locator(".ts-pt")).to_have_count(2)
     expect(slots.nth(1)).to_contain_text("The Quest Book · 0 quests completed · Quest 1: The Trial")

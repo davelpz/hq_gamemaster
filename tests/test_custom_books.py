@@ -74,7 +74,7 @@ def test_a_campaign_plays_the_book_in_its_order(story, tmp_path):
         assert [(q["n"], q["name"], q["status"]) for q in book["quests"]] == [
             (1, "The Rescue of Sir Ragnar (copy)", "next"), (2, "The Trial (copy)", "locked"), (3, None, "missing")]
         slot = next(s for s in c.get("/api/campaigns").json()["slots"] if s["slug"] == "road")
-        assert slot["questBookTitle"] == "The Dark Road"
+        assert slot["questBookTitle"] == "The Dark Road" and slot["questBookSize"] == 3
 
 
 def test_the_editor_saves_books_and_a_phone_cannot(story, tmp_path):

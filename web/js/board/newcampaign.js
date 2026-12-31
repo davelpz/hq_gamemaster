@@ -72,6 +72,7 @@ function drawParty() {
     return `<button type="button" class="nc-hero" data-hero="${esc(h.id)}" aria-pressed="${picked}"${!picked && full ? " disabled" : ""}>
       ${picked ? `<span class="nc-n">${at + 1}</span>` : ""}${portrait(h.id)}
       <span class="nc-hn">${esc(h.label)}</span><small class="nc-role">${esc(h.role || "")}</small>
+      <span class="nc-vit" aria-hidden="true"><span class="nc-bp">${"<i></i>".repeat(h.body)}</span><span class="nc-mp">${"<i></i>".repeat(h.mind)}</span></span>
       <span class="nc-stats"><span>Body <b>${h.body}</b></span><span>Mind <b>${h.mind}</b></span><span>Attack <b>${h.attack}</b></span><span>Defend <b>${h.defend}</b></span></span>
     </button>`;
   }).join("");

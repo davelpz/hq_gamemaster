@@ -107,21 +107,22 @@
     </div>
     <div class="ts-panel" id="tsLoad" data-panel="load" hidden>
       <h2>Load campaign</h2>
+      <button type="button" class="ts-back" data-back aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Esc</span></button>
       <div class="ts-slots" id="tsSlots"></div>
-      <div class="ts-foot"><button type="button" data-back>Back</button></div>
     </div>
     <div class="ts-panel nc" id="tsNewPanel" data-panel="new" hidden>
       <h2>New campaign</h2>
+      <button type="button" class="ts-back" data-esc aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Esc</span></button>
       <ol class="nc-steps"><li data-step="book">Quest book</li><li data-step="party">Party</li><li data-step="confirm">Start</li></ol>
       <div class="nc-body" id="ncBody"></div>
       <div class="ts-foot"><button type="button" id="ncBack">Cancel</button><button type="button" class="brass" id="ncNext">Next</button></div>
     </div>
     <div class="ts-panel ts-qb" id="tsBookPanel" data-panel="book" hidden>
       <h2 id="tsQbTitle">The Quest Book</h2>
+      <button type="button" class="ts-back" data-back aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Esc</span></button>
       <div class="ts-sub" id="tsQbSub"></div>
       <div class="qb-body" id="tsQbBody"></div>
       <div class="qb-msg ts-qbmsg" id="tsQbMsg" aria-live="polite"></div>
-      <div class="ts-foot"><button type="button" data-back>Back</button></div>
     </div>
     <div class="ts-panel ts-armory" id="tsArmoryPanel" data-panel="armory" hidden>
       <div class="modal in-title" id="armoryBody" role="region" aria-label="The armory"></div>
@@ -129,20 +130,22 @@
     </div>
     <div class="ts-panel st" id="tsSettings" data-panel="settings" hidden>
       <h2>Settings</h2>
+      <button type="button" class="ts-back" data-back aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Esc</span></button>
       <div class="st-body" id="stBody"></div>
-      <div class="ts-foot"><button type="button" data-back>Back</button></div>
     </div>
     <div class="ts-panel ts-credits" id="tsCredits" data-panel="credits" hidden>
       <h2>Credits</h2>
-      <p><b>Zargon</b> is played by Claude (Anthropic), through the table's game tools.</p>
-      <p><b>3D figures, furniture, room dressing and textures</b> were made for this table (image to 3D with Tripo),
-        our own art, not copies of the official miniatures.</p>
-      <p><b>Sound effects</b> are synthesised by the table itself (scripts/make_sfx.py). <b>Voices</b>: Kokoro
-        (Apache 2.0) when installed, otherwise your browser's own voice.</p>
-      <p><b>3D</b>: three.js (MIT). <b>Fonts</b>: Cinzel and Alegreya Sans (SIL Open Font License).</p>
-      <p class="ts-tm">HeroQuest is a trademark of Hasbro. This is an unofficial table for playing your own copy of the
-        game, with its rules, quests and cards; it is not made, endorsed or supported by Hasbro or Avalon Hill.</p>
-      <div class="ts-foot"><button type="button" data-back>Back</button></div>
+      <button type="button" class="ts-back" data-back aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Esc</span></button>
+      <div class="ts-scroll">
+        <section><h3>Zargon</h3><p>Played by Claude (Anthropic), through the table's game tools.</p></section>
+        <section><h3>Figures, furniture and textures</h3><p>Made for this table (image to 3D with Tripo), our own art, not
+          copies of the official miniatures.</p></section>
+        <section><h3>Sound and voices</h3><p>Sound effects synthesised by the table itself (scripts/make_sfx.py). Voices:
+          Kokoro (Apache 2.0) when installed, otherwise your browser's own voice.</p></section>
+        <section><h3>3D and fonts</h3><p>three.js (MIT). Cinzel and Alegreya Sans (SIL Open Font License).</p></section>
+        <p class="ts-tm">HeroQuest is a trademark of Hasbro. This is an unofficial table for playing your own copy of the
+          game, with its rules, quests and cards; it is not made, endorsed or supported by Hasbro or Avalon Hill.</p>
+      </div>
     </div>
     <div class="ts-msg" id="tsMsg" aria-live="polite"></div>
   </div>
