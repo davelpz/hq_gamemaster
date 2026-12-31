@@ -178,7 +178,8 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     hero's turn began. Pointing at a card marks its monsters on the board (`pointedIds`, drawn by view.js and
     board3d/pick.js), a selected monster lights its card, and the card glows red while that monster attacks or casts
     (fx.js `setAttacker`). A card keeps a monster's Body until the battle panel shows the blow (`ui.heldCards`). A
-    click opens a larger card: the stats in words, each monster's Body and effects, and Select, which picks that one
+    click opens a larger card (issue #208): in 3D a drawer beside the rail, level with the clicked card, in 2D a centred
+    window; the stats as medallions, each monster's Body as pips with its effects, and a crosshair that picks that one
     on the board. What a kind means for the rules (Undead) comes from data/monsters.json `tags` through /api/roster.
     The card never mentions Dread spells, immunities or the one weapon that harms a monster: the players find out by
     playing. The pictures are the phone's (`web/portraits/`), so the 2D board loads no 3D for them.

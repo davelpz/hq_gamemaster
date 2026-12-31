@@ -392,6 +392,14 @@ puts each card in its slot (helmet, weapon, bracers; armor, shield, worn artifac
 small slot under it, and the chosen card below with its buttons. The board's options gained `heroes[id].armor`
 (each worn piece's slot). The Abomination portrait framed again (0.7.72).
 
+## Monster details as a drawer (31 Dec 2026, issue #208)
+
+Dave: the monster details (click a monster card) looked like a web page too. Of three mockups he picked E, the mirror
+of the hero drawer: in 3D it slides out from the monster rail, level with the clicked card, which glows. The name in
+Cinzel, an arched portrait beside Attack, Defend, Mind and Move as medallions, and "On the board": a row per monster
+with its Body as pips, its effects and a round crosshair that selects it. Another card switches the drawer, the open
+one closes it. In 2D a centred window with the same look (0.7.73).
+
 ## Game feel (9 Dec 2026, issue #59)
 
 Figures already walked square by square, numbers floated and slain monsters sank (phase 5). Added: a red
