@@ -73,8 +73,8 @@ function renderArmory() {
   }).join("");
   const filters = ARMORY_KINDS.map(([k, label]) => `<button type="button" class="chip school${k === armoryKind ? " on" : ""}" data-akind="${k}" aria-pressed="${k === armoryKind}">${label}</button>`).join("")
     + `<label class="abuy"><input type="checkbox" data-abuyable ${armoryBuyable ? "checked" : ""}> Only what ${esc(theHero(armoryHero))} can buy</label>`;
-  $("armoryBody").innerHTML = `<div class="mhead"><div><h2>The Armory</h2>
-      <div class="sub">Between quests. Gold is shared out as each hero earned it; a hero may own several weapons and fights with one.</div></div></div>
+  // The panel's plaque says "The Armory" (index.html, issue #210); this is the line under it.
+  $("armoryBody").innerHTML = `<p class="ar-lead">Between quests. Gold is shared out as each hero earned it; a hero may own several weapons and fights with one.</p>
     <div class="mbody">
       <div class="ar-party">${tabs}</div>
       <div class="ar-head">${pic(armoryHero, true)}

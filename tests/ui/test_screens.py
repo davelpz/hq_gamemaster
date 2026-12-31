@@ -74,6 +74,10 @@ def test_armory_between_quests(page, live_server):
     expect(armory.locator('button[data-buy="Plate Mail"]')).to_be_disabled()
     page.locator("#tsArmoryPanel [data-back]").click()                # Done: back to the between-quests menu
     expect(page.locator("#tsMenu")).to_be_visible()
+    open_armory(page)
+    expect(page.locator("#tsArmoryPanel > h2")).to_have_text("The Armory")    # its plaque (issue #210)
+    page.locator("#tsArmoryPanel [data-esc]").click()                 # the round Back in its corner
+    expect(page.locator("#tsMenu")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator("#title")).to_be_visible()                    # between quests the title stays up
     campaign = mcp_call(live_server.mcp_url, "get_campaign", {})

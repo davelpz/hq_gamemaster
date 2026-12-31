@@ -129,12 +129,12 @@
 
 /* Buttons inside the panels: iron pills; gold for the main action (.brass), red for Delete. */
 /* :where() keeps these plain, so .brass, .ts-del and the panels' own sizes below win over them */
-#title :where(.ts-panel:not(.ts-menu)) button:where(:not(.ts-back, .st-tab, .nc-hero, .nc-book, .ts-newslot)) {
+#title :where(.ts-panel:not(.ts-menu)) button:where(:not(.ts-back, .st-tab, .nc-hero, .nc-book, .ts-newslot, .card, .ar-hero, .chip)) {
   min-height: 40px; padding: 0 20px; border-radius: 20px; font: 700 13px var(--f-display); letter-spacing: .06em; color: #e7c573;
   border: 2px solid #6b5432; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 1px #000, 0 3px 8px rgba(0,0,0,.6); }
 #title .ts-panel button.brass { color: #2a1a08; border-color: #8a6420;
   background: linear-gradient(#ffe7a8, #c79a3e); text-shadow: 0 1px 0 rgba(255,240,200,.6); }
-#title :where(.ts-panel:not(.ts-menu)) button:where(:hover:not(:disabled, .ts-back, .st-tab, .nc-hero, .nc-book, .ts-newslot)) { border-color: #c79a3e; box-shadow: 0 0 0 1px #000, 0 0 12px rgba(231,197,115,.4); }
+#title :where(.ts-panel:not(.ts-menu)) button:where(:hover:not(:disabled, .ts-back, .st-tab, .nc-hero, .nc-book, .ts-newslot, .card, .ar-hero, .chip)) { border-color: #c79a3e; box-shadow: 0 0 0 1px #000, 0 0 12px rgba(231,197,115,.4); }
 #title :where(.ts-panel:not(.ts-menu)) button:where(:disabled:not(.st-tab)) { opacity: .45; }
 #title .ts-foot { justify-content: flex-end; margin: 4px -34px -8px; padding: 14px 30px 0; border-top: 1px solid rgba(232,200,130,.14); }
 #title .ts-foot button { min-width: 110px; }
@@ -295,3 +295,48 @@
 .ts-scroll h3 { margin: 0; font: 900 13px var(--f-display); letter-spacing: .16em; text-transform: uppercase; color: #7a2414; }
 .ts-scroll p { margin: 2px 0 0; font-size: 16px; line-height: 1.4; }
 #title .ts-scroll .ts-tm { font-style: italic; font-size: 13px; color: #5a3a1c; }
+
+/* ---------- The Armory (between quests) ---------- */
+#title[data-panel="armory"] .ts-box { padding-top: 74px; }
+#title #armoryBody { max-height: calc(100vh - 250px); }
+#title #armoryBody .mbody { padding: 0 4px; }
+#title .ar-lead { margin: 0 0 14px; text-align: center; font-style: italic; color: #c9b27c; }
+#title .ar-party { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
+#title .ar-hero { min-width: 0; padding: 8px 14px 8px 8px; border-radius: 40px 10px 10px 40px; border: 3px solid transparent; color: #f0e3c6;
+  background: linear-gradient(180deg, #241b16, #120d0b) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box; box-shadow: 0 0 0 1px #000; }
+#title .ar-hero.on { background: linear-gradient(180deg, #2a2019, #120d0b) padding-box, linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #e7c573) border-box;
+  box-shadow: 0 0 0 1px #000, 0 0 16px rgba(231,197,115,.35); }
+#title .ar-who b { font: 700 15px var(--f-display); letter-spacing: .04em; color: #ffe7a8; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title .ar-who small { font-style: italic; color: #a8987a; }
+#title .ar-gold { color: #ffd76a; }
+#title .ar-pt { box-shadow: 0 0 0 2px var(--c, #6b5432), 0 0 0 3px #000; }
+#title .ar-pt.big { width: 96px; height: 112px; border-radius: 999px 999px 8px 8px; box-shadow: 0 0 0 3px var(--c, #6b5432), 0 0 0 4px #000, 0 6px 16px rgba(0,0,0,.6); }
+#title .ar-pt.big img { object-position: 50% 15%; }
+#title .ar-name { font-weight: 900; letter-spacing: .06em; color: #ffe7a8; }
+#title .ar-sub { font-style: italic; color: #c9b27c; }
+#title .arename input { color: #ffe7a8; background: #0c0807; border: 1px solid #6b5432; border-radius: 4px; font-style: italic; }
+#title .arename small { font-style: italic; color: #a8987a; }
+/* Attack, Defend, Body and Mind as the hero drawer's medallions: the number in an iron disc, its name under it. */
+#title #armoryBody .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 16px; }
+#title #armoryBody .tile { display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; padding: 0; border: 0; background: none; box-shadow: none; }
+#title #armoryBody .tile .v { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font: 900 24px var(--f-display); color: #ffe7a8;
+  background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 2px #c79a3e, 0 0 0 3px #000, 0 4px 10px rgba(0,0,0,.6); }
+#title #armoryBody .tile .k { font: 700 11px var(--f-display); letter-spacing: .12em; text-transform: uppercase; color: #c9b27c; }
+#title #armoryBody .sec { margin: 6px 0 10px; padding-bottom: 6px; font: 900 12px var(--f-display); letter-spacing: .14em; text-transform: uppercase; color: #c9b27c;
+  border-bottom: 1px solid rgba(232,200,130,.18); }
+#title #armoryBody .cardgrid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+#title #armoryBody .cardcell .cap { color: #ffd76a; }
+#title #armoryBody .fxchip { color: #2a1a08; background: linear-gradient(#ffe7a8, #c79a3e); border-color: #8a6420; }
+#title #armoryBody button.mini { min-height: 30px; padding: 0 14px; border-radius: 15px; font-size: 12px; }
+#title #armoryBody button.mini[data-buy]:not(:disabled) { color: #2a1a08; border-color: #8a6420; background: linear-gradient(#ffe7a8, #c79a3e); }
+#title #armoryBody .chip.school { padding: 6px 14px; border-radius: 16px; font: 700 12px var(--f-display); letter-spacing: .04em; color: #c9b27c;
+  border: 2px solid #4a3a26; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); }
+#title #armoryBody .chip.school.on { color: #2a1a08; border-color: #8a6420; background: linear-gradient(#ffe7a8, #c79a3e); }
+#title #armoryBody .abuy { font-style: italic; color: #c9b27c; }
+#title #armoryBody .abuy input { accent-color: #c79a3e; }
+#title #armoryBody .spellmsg { font-style: italic; color: #f0d9b5; }
+#title .ar-hero { gap: 8px; padding-right: 10px; }
+#title .ar-hero .ar-pt { width: 40px; height: 40px; }
+#title .ar-who b { font-size: 14px; letter-spacing: .02em; }
+#title #armoryBody button.mini { white-space: nowrap; }
+#title #armoryBody button.mini:disabled { padding: 0 10px; font-size: 10px; letter-spacing: .02em; }
