@@ -13,13 +13,13 @@ sync_api = pytest.importorskip("playwright.sync_api")
 from ui_helpers import (  # noqa: E402
     LOAD_3D,
     cast_on,
-    choose_view,
     dismiss_card,
     end_turn_and_expect,
     go_3d,
     keep_cards_up,
     mcp_call,
     mcp_merge,
+    start_3d,
     wait_until,
 )
 
@@ -92,8 +92,7 @@ def test_a_spell_plays_after_its_card_is_closed(page, live_server, rig):
     end_turn_and_expect(page, "Wizard's turn")
     # In 3D, noting what the view is asked to play (15 Dec 2026: the event's id overwrote the animation's name on
     # the way, so the 3D view was asked for an unknown spell and no fire was ever drawn).
-    choose_view(page, "3d")
-    page.wait_for_function("window.b3d && b3d.stats().figures > 0", timeout=LOAD_3D)
+    start_3d(page)
     page.evaluate("""import('/js/board3d/board3d.js').then(m => { const play = m.fx.spell; window.played = [];
         m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms }); return ms; }; })""")
     cast_on(page, "Fire of Wrath", "m:wm1")
@@ -143,7 +142,6 @@ def test_a_wounded_monster_keeps_its_body_until_the_spell_lands(page, live_serve
     page.wait_for_function(f"S.monsters.wm1.body === {full - 1}")          # the server has the wound
     shown = "import('/js/board/core.js').then(m => m.shownState().monsters.wm1.body)"
     assert page.evaluate(shown) == full
-    expect(page.locator("#board title", has_text=f"Body {full}").first).to_be_attached()
     dismiss_card(page, "Fire of Wrath")
     wait_until(page, f"{shown}.then(b => b === {full - 1})")
     page.wait_for_function("!ui.heldLog.length && !ui.heldDice && !Object.keys(ui.heldMonsters).length")
@@ -179,8 +177,7 @@ def test_a_heros_lasting_spell_waits_for_its_animation(page, live_server):
     expect = sync_api.expect
     for who in ("Dwarf", "Elf", "Wizard"):
         end_turn_and_expect(page, f"{who}'s turn")
-    choose_view(page, "3d")
-    page.wait_for_function("window.b3d && b3d.stats().figures > 0", timeout=LOAD_3D)
+    start_3d(page)
     mcp_merge(live_server.mcp_url, {"spells": {"wizard": ["Earth", "Fire", "Water"]}})
     page.evaluate("""import('/js/board3d/board3d.js').then(m => { const play = m.fx.spell; window.played = [];
         m.fx.spell = r => { const ms = play(r); window.played.push({ ...r, ms, looks: b3d.stats().looks }); return ms; }; })""")

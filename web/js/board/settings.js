@@ -17,7 +17,7 @@
 // Who plays Zargon is the campaign's, not this browser's: game/state autoZargon and zargonVoice (issue #105), sent to
 // the server so every screen at the table shows the same. The three choices on the Zargon tab are made of those two.
 import { $, act, esc, S } from "./core.js";
-import { backend3d, hasWebGL2, saveSetting, setMode, settings3d, viewMode } from "./view3d.js";
+import { backend3d, hasWebGL2, saveSetting, settings3d } from "./view3d.js";
 import { setVoice, setVoiceSource, voiceOn, voiceSources } from "./voice.js";
 import { setSfxLevel, SFX_LEVELS, sfxLevel } from "./sfx.js";
 import { KEYS } from "./keys.js";
@@ -128,13 +128,12 @@ function rendererNote() {
   return now ? `Drawing with ${now}.` : "";
 }
 function boardTab() {
-  const s = settings3d(), flat = viewMode() !== "3d", off = flat ? "off" : "";
+  // The board is always the 3D table (the 2D view went, issue #214): no View row; a note when it cannot be drawn.
+  const s = settings3d(), off = "";
   return head("Board & 3D", "here") +
-    row("View", "The flat board, or the table in 3D.",
-        seg("stView", viewMode(), [["2d", "2D"], ["3d", "3D", !hasWebGL2]], "View")) +
-    (hasWebGL2 ? "" : `<p class="st-note">This browser has no WebGL 2, so the 3D view cannot be drawn.</p>`) +
+    (hasWebGL2 ? "" : `<p class="st-note">This browser has no WebGL 2, so the 3D board cannot be drawn.</p>`) +
     row("Title screen", "The scene behind the menu.", seg("stTitle", titleStyle(), TITLE_STYLES.map(([v, t]) => [v, t.replace(/ \(no 3D\)$/, "")]), "Title screen")) +
-    `<div class="st-sec${flat ? " off" : ""}" id="st3d">3D table${flat ? `<span> &middot; used in the 3D view</span>` : ""}</div>` +
+    `<div class="st-sec" id="st3d">3D table</div>` +
     row("Graphics", "Light: fewer pixels, smaller shadows and only the nearest torches, for slower computers.",
         seg("stGfx", s.gfx, [["full", "Full"], ["light", "Light"]], "Graphics"), off) +
     row("Walls", "Cutaway lowers the walls between you and the spot you look at.",
@@ -144,7 +143,7 @@ function boardTab() {
     row("Camera follows the action", "Glides to the hero whose turn it is, and on Zargon's turn to each monster that moves or attacks.",
         toggle("stFollow", s.follow, "Camera follows the action"), off) +
     row("Torchlight", "Flickering light from the torches on the walls.", toggle("stTorch", s.torches, "Torchlight"), off) +
-    `<details class="st-adv${flat ? " off" : ""}"><summary>Advanced</summary>` +
+    `<details class="st-adv"><summary>Advanced</summary>` +
     row("Renderer", "Auto uses WebGPU when this computer has it, otherwise WebGL 2.", seg("stRenderer", rendererChoice(), RENDERERS, "Renderer")) +
     `<p class="st-note" id="stRendererNote">${rendererNote()}</p></details>`;
 }
@@ -203,7 +202,6 @@ $("stBody").addEventListener("change", e => {
       try { localStorage.setItem(LAST_VOICE, v); } catch {}
       act("zargon_voice", { model: v }).then(drawZargon);
       break;
-    case "stView": setMode(v); drawSettings(); break;          // drawn again: the 3D group greys out or comes back
     case "stTitle": setTitleStyle(v); break;
     case "stVoice": setVoice(v); drawSettings(); break;
     case "stVoiceSrc": setVoiceSource(v); break;

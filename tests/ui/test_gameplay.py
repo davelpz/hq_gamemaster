@@ -15,7 +15,7 @@ from hqgm import backups, dice
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
-from ui_helpers import LOAD_3D, QUEST1, AllSkulls, end_turn_and_expect, expect_picked, mcp_call, mcp_merge, pick  # noqa: E402
+from ui_helpers import LOAD_3D, QUEST1, AllSkulls, end_turn_and_expect, expect_picked, mcp_call, mcp_merge, pick, wait_until  # noqa: E402
 
 
 @pytest.mark.smoke
@@ -262,7 +262,7 @@ def test_a_found_trap_on_the_board_jump_squares_and_disarm(page, live_server):
     # A found, unsprung pit east of the Dwarf (2,14), as a search for traps would leave it.
     mcp_merge(live_server.mcp_url, {"traps": {"3,14": {"x": 3, "y": 14, "kind": "pit", "sprung": False}}})
     end_turn_and_expect(page, "Dwarf's turn")
-    page.wait_for_function("[...document.querySelectorAll('#board title')].some(t => t.textContent === 'Found: pit trap')")
+    page.wait_for_function("[...document.querySelectorAll('#miniMap title')].some(t => t.textContent === 'Found: pit trap')")
     previous = dice.set_rng(AllSkulls())             # red dice 1 + 1 = 2 moves; the disarm die a skull
     try:
         page.locator("#actions button", has_text="Roll to move").click()
@@ -284,7 +284,7 @@ def test_sir_ragnar_is_drawn_and_his_escort_moves_him(page, live_server):
     mcp_merge(live_server.mcp_url, {"allies": {"ragnar": {
         "id": "ragnar", "name": "Sir Ragnar", "x": 3, "y": 14, "body": 2, "maxBody": 2, "defend": 2,
         "moveDice": 1, "escort": "barbarian", "alive": True}}})
-    expect(page.locator('#board g.ally[data-ally="ragnar"]')).to_have_count(1)
+    expect(page.locator('#miniMap [data-ally="ragnar"]')).to_have_count(1)
     expect(page.locator('#heroes [data-hero="barbarian"] .ally-chip')).to_contain_text("Escorting Sir Ragnar")
     previous = dice.set_rng(AllSkulls())             # the red die a 1
     try:
@@ -294,7 +294,9 @@ def test_sir_ragnar_is_drawn_and_his_escort_moves_him(page, live_server):
         dice.set_rng(previous)
     expect(page.locator("#actions button", has_text="Roll to move")).to_have_count(0)   # own turn over
     assert page.evaluate("S.options.turn.ally.ends.includes('3,15')")
-    page.locator('#board rect.ally-reach[x="123"][y="603"]').click()                    # square 3,15
+    # what a click on square 3,15 in 3D does (view3d.js picked); the 3D clicks have their own tests (test_3d_board.py)
+    page.evaluate("""Promise.all([import('/js/board/turn.js'), import('/js/board/core.js')])
+        .then(([t, c]) => t.moveAlly(c.S.allies.ragnar, '3,15'))""")
     page.wait_for_function("S.allies.ragnar.y === 15 && S.turn.allyLeft === 0")
     assert mcp_call(live_server.mcp_url, "place_monster", {"type": "orc", "at": [4, 15]})["ok"]
     end_turn_and_expect(page, "Dwarf's turn")
@@ -331,7 +333,7 @@ def test_fog_of_war_covers_what_the_heroes_have_not_explored(page, live_server):
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     assert page.evaluate("exploredSet().size") == 16                 # room O, 4 x 4
-    assert page.locator("#board path.fog").count() == 1
+    sync_api.expect(page.locator("#miniMap path.fog")).to_have_count(1)
     previous = dice.set_rng(AllSkulls())
     try:
         page.locator("#actions button", has_text="Roll to move").click()
@@ -402,7 +404,7 @@ def test_a_right_click_shows_no_browser_menu_except_in_a_text_box(page, live_ser
         el.dispatchEvent(ev);
         return ev.defaultPrevented;
     }"""
-    for sel in ("#actions button", "#heroes .hero", "#board", "#menuBtn", "body"):
+    for sel in ("#actions button", "#heroes .hero", "#view3dBox", "#menuBtn", "body"):
         assert page.evaluate(blocked, sel) is True, sel
     page.locator("#menuBtn").click()
     page.locator("#tsNew").click()
@@ -487,9 +489,10 @@ def test_monster_cards_show_who_is_on_the_board(page, live_server):
     expect(warriors.locator(".top .ht.lost")).to_have_count(1)
     expect(rail.locator(".mon").nth(1).locator(".ht")).to_have_count(0)                  # 1 Body: no hearts
     warriors.hover()
-    expect(page.locator("#board .mon-mark")).to_have_count(2)
-    page.locator("#status").hover()
-    expect(page.locator("#board .mon-mark")).to_have_count(0)
+    pointed = "import('/js/board/monsters.js').then(m => m.pointedIds().length)"     # what the 3D view marks
+    wait_until(page, f"{pointed}.then(n => n === 2)")
+    page.mouse.move(5, 5)
+    wait_until(page, f"{pointed}.then(n => n === 0)")
     mcp_merge(live_server.mcp_url, {"monsters": {"ga8": {"__delete__": True}}})
     expect(rail.locator(".mon .name")).to_have_text(["Orc", "Dread Warrior ×2"])
     assert not errors, errors

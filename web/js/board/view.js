@@ -1,32 +1,24 @@
-// board/view.js: Drawing: the dice tray, the board (squares, furniture, traps, doors, figures, the move highlights
-// from S.options) and the side panel with the action buttons.
+// board/view.js: Drawing: the dice tray and the side panel (the 3D HUD) with the action buttons. The board itself is
+// the 3D view's (view3d.js) and the minimap's (map.js); the flat SVG board went with the 2D view (issue #214).
 // Split out of the single board.js (issue #8); the modules share state through core.js.
 import { openAsk } from "./ask.js";
 import { endQuest } from "./ending.js";
-import { $, allyMeta, CS, esc, escortedBy, exploredSet, FURN_LABEL, fxChips, H, hasFx, HERO_META, isWallEdge, K, knownTraps, MON_META, monsterName, parseDoor, peek, reg, requestRender, rockSet, S, send, shownHero, shownLog, shownMonsters, T, theFig, theHero, TOPT, TRAP_NAME, ui, W } from "./core.js";
+import { $, allyMeta, esc, escortedBy, fxChips, HERO_META, knownTraps, monsterName, S, send, shownHero, shownLog, T, theFig, theHero, TOPT, TRAP_NAME, ui } from "./core.js";
 import { KEYS, markKey } from "./keys.js";
-import { aliveOrder, attack, endTurn, moveAlly, moveHero, openDoor, request, rollMove, undoMove } from "./turn.js";
+import { aliveOrder, attack, endTurn, request, rollMove, undoMove } from "./turn.js";
 import { closeHero, openHero, openHeroId } from "./hero.js";
 import { openSpells } from "./spells.js";
-import { aimLayer, aimList, aimWords, chooseAim, numberBadge } from "./aim.js";
+import { aimList, aimWords } from "./aim.js";
 import { renderAimBar } from "./target.js";
-import { heroFxActive, lungeOf, pendingReady, showAttack } from "./fx.js";
+import { pendingReady, showAttack } from "./fx.js";
 import { actionIcon, renderZargonCard, sweepBanner } from "./hud.js";
 import { statHtml, STAT } from "./stats.js";
-import { pointedIds, renderMonsters } from "./monsters.js";
+import { renderMonsters } from "./monsters.js";
 import { phoneBadge } from "./phones.js";
 import { throwDice } from "./diceroll.js";
 import { sfx } from "./sfx.js";
 
 // ---------- Rendering ----------
-const svgNS = "http://www.w3.org/2000/svg";
-function el(tag, attrs, parent, text) {
-  const e = document.createElementNS(svgNS, tag);
-  for (const [k,v] of Object.entries(attrs||{})) e.setAttribute(k, v);
-  if (text != null) e.textContent = text;
-  if (parent) parent.appendChild(e);
-  return e;
-}
 function shieldSvg(fill, stroke) {
   return `<svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/></svg>`;
 }
@@ -92,234 +84,6 @@ function faceInner(f) { return f === "skull" ? "&#9760;" : f === "white" ? shiel
 const reduceMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
 
 
-function renderBoard() {
-  const svg = $("board"); svg.innerHTML = "";
-  svg.setAttribute("viewBox", `0 0 ${W*CS} ${H*CS}`);
-  const g = el("g", {}, svg);
-  const rock = rockSet();
-  const myTurn = S && S.phase === "heroes" && S.turn && !ui.busy && !ui.aim;     // choosing a target: no moves
-  // floor
-  for (let y=0; y<H; y++) for (let x=0; x<W; x++) {
-    const r = reg(x,y);
-    let fill = r ? "#e8dbbd" : "#b3ac9f";
-    if (peek() && rock.has(K(x,y))) fill = "#6b5560";
-    el("rect", { x:x*CS, y:y*CS, width:CS, height:CS, fill, stroke:"#00000022", "stroke-width":1 }, g);
-  }
-  // stairs
-  const stairs = S.board && S.board.stairs;
-  if (stairs) {
-    const sx = stairs.x*CS, sy = stairs.y*CS;
-    el("rect", { x:sx+2, y:sy+2, width:CS*2-4, height:CS*2-4, fill:"#8a7f70", stroke:"#3a2f28", "stroke-width":2 }, g);
-    for (let i=1; i<6; i++) el("line", { x1:sx+4, y1:sy+i*CS*2/6, x2:sx+CS*2-4, y2:sy+i*CS*2/6, stroke:"#3a2f28", "stroke-width":2 }, g);
-  }
-  // reachable highlight (S.options.turn.move / .ally, from the server)
-  const to = myTurn ? TOPT() : null;
-  const escorted = to && to.ally ? (S.allies || {})[to.ally.id] : null;
-  if (escorted) {
-    for (const k of to.ally.ends) {
-      const [x,y] = k.split(",").map(Number);
-      const r = el("rect", { x:x*CS+3, y:y*CS+3, width:CS-6, height:CS-6, rx:5, fill:"#d1a84c55", stroke:"#d1a84c", "stroke-width":1.5, class:"cell-hot ally-reach" }, g);
-      r.addEventListener("click", () => moveAlly(escorted, k));
-    }
-  } else if (to && to.move) {
-    for (const k of to.move.ends) {
-      const [x,y] = k.split(",").map(Number);
-      const r = el("rect", { x:x*CS+3, y:y*CS+3, width:CS-6, height:CS-6, rx:5, fill:"#d1a84c55", stroke:"#d1a84c", "stroke-width":1.5, class:"cell-hot" }, g);
-      r.addEventListener("click", () => moveHero(k));
-    }
-  }
-  // furniture
-  const furn = Object.values(S.furniture||{});
-  const hidF = [];   // the #zargon peek view no longer gets hidden furniture (the quest map stays on the server)
-  for (const [list, ghost] of [[furn,false],[hidF,true]]) for (const f of list) {
-    const gg = el("g", { opacity: ghost ? .35 : 1 }, g);
-    el("rect", { x:f.x*CS+4, y:f.y*CS+4, width:f.w*CS-8, height:f.h*CS-8, rx:4, fill: f.t==="chest" ? "#8b5a2b" : "#6e5a4b", stroke:"#2b211b", "stroke-width":2, "stroke-dasharray": ghost ? "5 4" : "" }, gg);
-    const lbl = FURN_LABEL[f.t];
-    const tall = f.h > f.w, room = (tall ? f.h : f.w) * CS - 10;
-    const fs = Math.max(7, Math.min(12, room / (lbl.length * 0.56)));
-    const tx = (f.x+f.w/2)*CS, ty = (f.y+f.h/2)*CS;
-    el("text", { x:tx, y:ty+fs*0.35, "text-anchor":"middle", "font-size": fs.toFixed(1), fill:"#f2ebdb", "font-weight":700, transform: tall ? `rotate(-90 ${tx} ${ty})` : "" }, gg, lbl);
-  }
-  // blocked squares
-  const blk = Object.values(S.blocked||{});
-  const hidB = [];
-  for (const [list, ghost] of [[blk,false],[hidB,true]]) for (const b of list) {
-    const gg = el("g", { opacity: ghost ? .35 : 1 }, g);
-    el("rect", { x:b.x*CS+1, y:b.y*CS+1, width:CS-2, height:CS-2, fill:"#4a4040", stroke:"#1e1818", "stroke-width":2 }, gg);
-    el("path", { d:`M${b.x*CS+6} ${b.y*CS+6} L${b.x*CS+CS-6} ${b.y*CS+CS-6} M${b.x*CS+CS-6} ${b.y*CS+6} L${b.x*CS+6} ${b.y*CS+CS-6}`, stroke:"#9b8f8f", "stroke-width":3 }, gg);
-  }
-  // Quest 10's mine entrance (S.mine, set when a hero first enters its room): a dark shaft in a timber frame with
-  // gold glittering at its lip. A marker only: heroes may stand on it.
-  if (S.mine && S.mine.x != null) {
-    const x = S.mine.x*CS, y = S.mine.y*CS;
-    const gg = el("g", { "pointer-events": "none" }, g);
-    el("rect", { x:x+3, y:y+3, width:CS-6, height:CS-6, rx:2, fill:"#120c08", stroke:"#7a5230", "stroke-width":4 }, gg);
-    el("rect", { x:x+9, y:y+9, width:CS-18, height:CS-18, fill:"#000", opacity:.6 }, gg);
-    for (const [cx,cy] of [[.3,.72],[.45,.78],[.6,.7],[.38,.62],[.53,.6]])
-      el("circle", { cx:x+cx*CS, cy:y+cy*CS, r:CS*.08, fill:"#e8c25a", stroke:"#7a5a1a", "stroke-width":1 }, gg);
-    el("title", {}, gg, "The entrance to the mine");
-  }
-  // traps the heroes know about (S.traps). Found: dashed outline; sprung pit: the hole; rubble: fallen stone.
-  for (const t of knownTraps()) {
-    const x = t.x*CS, y = t.y*CS;
-    const gg = el("g", { "pointer-events": "none" }, g);
-    if (t.kind === "chest") {
-      el("circle", { cx:x+CS-9, cy:y+9, r:8, fill:"#c2410c", stroke:"#2b1a0e", "stroke-width":1.5 }, gg);
-      el("text", { x:x+CS-9, y:y+13, "text-anchor":"middle", "font-size":12, "font-weight":800, fill:"#fff" }, gg, "!");
-    } else if (t.kind === "pit" && t.sprung) {
-      el("rect", { x:x+3, y:y+3, width:CS-6, height:CS-6, rx:4, fill:"#1c1512", stroke:"#5b3a26", "stroke-width":3 }, gg);
-      el("rect", { x:x+9, y:y+9, width:CS-18, height:CS-18, rx:3, fill:"#000", opacity:.55 }, gg);
-    } else if (t.kind === "block" && t.sprung) {
-      el("rect", { x:x+1, y:y+1, width:CS-2, height:CS-2, fill:"#6b625a", stroke:"#2a2420", "stroke-width":2 }, gg);
-      for (const [cx,cy,r] of [[.3,.32,.17],[.68,.3,.14],[.45,.66,.2],[.75,.72,.12]])
-        el("circle", { cx:x+cx*CS, cy:y+cy*CS, r:r*CS, fill:"#8d8378", stroke:"#3a322c", "stroke-width":1.5 }, gg);
-    } else {
-      el("rect", { x:x+4, y:y+4, width:CS-8, height:CS-8, rx:4, fill:"#c2410c22", stroke:"#c2410c", "stroke-width":2, "stroke-dasharray":"5 3" }, gg);
-      el("text", { x:x+CS/2, y:y+CS/2+5, "text-anchor":"middle", "font-size":14, "font-weight":800, fill:"#c2410c" }, gg,
-        t.kind === "pit" ? "PIT" : t.kind === "spear" ? "\u2191" : "\u25bc");
-    }
-    el("title", {}, gg, (t.sprung ? "Sprung " : "Found: ") + TRAP_NAME[t.kind]);
-  }
-  // Quest 13's loose ceiling, where a hero has stepped (S.looseCeiling): cracks and a few fallen stones on the
-  // floor (not the falling-block tile, which the book never places), so the heroes can steer round it.
-  for (const k of S.looseCeiling || []) {
-    const [lx, ly] = k.split(",").map(Number), x = lx*CS, y = ly*CS;
-    const gg = el("g", { "pointer-events": "none" }, g);
-    el("path", { d: `M${x+CS*.18} ${y+CS*.22} L${x+CS*.42} ${y+CS*.45} L${x+CS*.36} ${y+CS*.7} M${x+CS*.42} ${y+CS*.45} L${x+CS*.78} ${y+CS*.38}`,
-      stroke: "#3a322c", "stroke-width": 1.6, fill: "none", opacity: .8 }, gg);
-    for (const [cx, cy, r] of [[.66,.68,.07],[.28,.78,.05],[.74,.22,.05],[.52,.58,.04]])
-      el("circle", { cx: x+cx*CS, cy: y+cy*CS, r: r*CS, fill: "#8d8378", stroke: "#3a322c", "stroke-width": 1 }, gg);
-    el("title", {}, gg, "Loose ceiling: roll 1 red die on stepping here (4 to 6 costs 1 Body; only a 6 with a helmet)");
-  }
-  for (const j of (to && to.jumps) || []) {
-    const [lx,ly] = j.to;
-    const r = el("rect", { x:lx*CS+5, y:ly*CS+5, width:CS-10, height:CS-10, rx:5, fill:"#4f7fd955", stroke:"#4f7fd9", "stroke-width":2, "stroke-dasharray":"4 3", class:"cell-hot" }, g);
-    el("title", {}, r, `Jump the ${TRAP_NAME[(S.traps[K(j.trap[0], j.trap[1])] || {}).kind] || "trap"} to here (2 moves, fails on a skull)`);
-    r.addEventListener("click", () => { if (!ui.busy) send("jump", { hero: S.active, trap: j.trap, to: j.to }); });
-  }
-  // walls
-  const wallPath = [];
-  for (let y=0; y<H; y++) for (let x=0; x<=W; x++) if (isWallEdge("V",x,y)) wallPath.push(`M${x*CS} ${y*CS}V${(y+1)*CS}`);
-  for (let y=0; y<=H; y++) for (let x=0; x<W; x++) if (isWallEdge("H",x,y)) wallPath.push(`M${x*CS} ${y*CS}H${(x+1)*CS}`);
-  el("path", { d: wallPath.join(""), stroke:"#7e1d2a", "stroke-width":5, "stroke-linecap":"square", fill:"none" }, g);
-  // fog of war over everything unexplored (walls included); known doors, figures and reach highlights on top
-  const known = exploredSet();
-  if (known) {
-    const fog = [];
-    // Each square overlaps its neighbours by 1px (no seams); on the board's outer edge it reaches 4px further
-    // to hide the outer wall's stroke, without eating into the walls of explored rooms inside.
-    for (let y=0; y<H; y++) for (let x=0; x<W; x++) if (!known.has(K(x,y))) {
-      const x0 = x*CS - (x === 0 ? 4 : 1), y0 = y*CS - (y === 0 ? 4 : 1);
-      const x1 = (x+1)*CS + (x === W-1 ? 4 : 1), y1 = (y+1)*CS + (y === H-1 ? 4 : 1);
-      fog.push(`M${x0} ${y0}H${x1}V${y1}H${x0}z`);
-    }
-    if (fog.length) el("path", { d: fog.join(""), fill: "#15110f", class: "fog", "pointer-events": "none" }, g);
-  }
-  // doors
-  // Only doors the heroes know about are in S.doors; the key says where each one is. A found secret door
-  // (S.secretFound) is grey stone instead of wood.
-  const secretFound = new Set(S.secretFound || []);
-  for (const d of Object.keys(S.doors || {}).map(parseDoor)) {
-    const st = S.doors[d.key];
-    const vert = d.d === "V";
-    const cx = vert ? d.x*CS : (d.x+.5)*CS, cy = vert ? (d.y+.5)*CS : d.y*CS;
-    const w = vert ? 12 : 26, hgt = vert ? 26 : 12;
-    const gg = el("g", { opacity: st ? 1 : .35 }, g);
-    if (st === "open") {
-      el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, fill:"#e8dbbd", stroke:"none" }, gg);
-      el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, fill:"none", stroke:"#8b5a2b", "stroke-width":2, "stroke-dasharray":"3 3" }, gg);
-      if (secretFound.has(d.key)) el("title", {}, gg, "A secret door, found and open");
-    } else {
-      const canOpen = !!to && st === "closed" && (to.doors || []).includes(d.key);
-      const r = el("rect", { x:cx-w/2, y:cy-hgt/2, width:w, height:hgt, rx:2, fill: canOpen ? "#d1a84c" : secretFound.has(d.key) ? "#8d867e" : "#8b5a2b", stroke:"#2b1a0e", "stroke-width":2, class: canOpen ? "cell-hot" : "" }, gg);
-      if (canOpen) { r.addEventListener("click", () => openDoor(d.key)); el("title", {}, r, "Open this door"); }
-    }
-  }
-  // fallen heroes: tipped-over token with a skull badge (cosmetic only, does not block movement)
-  for (const id of S.order) {
-    const hh = shownHero(id); if (!hh || hh.alive || hh.escaped) continue;    // an escaped hero has left the board
-    const cx = (hh.x+.5)*CS, cy = (hh.y+.5)*CS;
-    const f = heroFxActive(id, "fall");
-    const gg = el("g", { "pointer-events": "none" }, g);
-    if (f) el("circle", { cx, cy, r:15, class:"fx-ring red", style:`animation-delay:-${f}ms` }, gg);
-    el("ellipse", { cx, cy:cy+5, rx:17, ry:7, fill:"rgba(40,20,20,.28)" }, gg);
-    const tok = el("g", { class: "htok " + (f ? "falling" : "lying"), style: f ? `animation-delay:-${f}ms` : "" }, gg);
-    el("circle", { cx, cy, r:15, fill: HERO_META[id].color, stroke:"#4a4252", "stroke-width":2.5, opacity:.72 }, tok);
-    el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff", opacity:.9 }, tok, HERO_META[id].init);
-    el("circle", { cx:cx+12, cy:cy-10, r:8, fill:"#2a0f12", stroke:"#e0483f", "stroke-width":1.5 }, gg);
-    el("text", { x:cx+12, y:cy-6, "text-anchor":"middle", "font-size":11, fill:"#f2ebdb" }, gg, "\u2620");
-    el("title", {}, gg, `${HERO_META[id].label} has fallen here`);
-  }
-  // monsters
-  const mons = Object.values(shownMonsters());
-  const hidM = [];
-  const near = new Set((to && to.near) || []), pointed = new Set(pointedIds());
-  const canStrike = S.turn && (!S.turn.actionDone || (to && to.again));   // a second attack (Orc's Bane) rings too
-  for (const [list, ghost] of [[mons,false],[hidM,true]]) for (const m of list) {
-    const adj = !ghost && near.has(m.id);
-    const gg = el("g", { opacity: ghost ? .4 : 1, class: (!ghost) ? "cell-hot" : "" }, g);
-    const lu = !ghost && lungeOf("m:" + m.id);
-    if (lu) { gg.classList.add("lunge"); gg.setAttribute("style", `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms`); }
-    const cx = (m.x+.5)*CS, cy = (m.y+.5)*CS;
-    el("circle", { cx, cy, r:16, fill: m.name ? "#1f4d2c" : "#2f6a3c", stroke: ui.selected===m.id ? "#d1a84c" : (adj && canStrike ? "#e0483f" : "#0f2416"), "stroke-width": ui.selected===m.id || (adj && canStrike) ? 4 : 2.5, "stroke-dasharray": ghost ? "4 3" : "" }, gg);
-    el("text", { x:cx, y:cy+5, "text-anchor":"middle", "font-size":13, "font-weight":700, fill:"#f2ebdb" }, gg, MON_META[m.t][1]);
-    if (!ghost && m.maxBody > 1) for (let i=0; i<m.maxBody; i++)
-      el("rect", { x:cx-(m.maxBody*7)/2+i*7, y:cy+12, width:5, height:5, fill: i < m.body ? "#6fae6a" : "#4b3f3f" }, gg);
-    if (m.name) el("text", { x:cx, y:cy-19, "text-anchor":"middle", "font-size":11, "font-weight":700, fill:"#1f4d2c" }, gg, m.name);
-    const asleep = hasFx(m, "sleep"), skips = m.skipRound != null && m.skipRound === S.round;
-    if (!ghost && m.n) gg.insertAdjacentHTML("beforeend", numberBadge(cx, cy, m.n));      // "Goblin 2"
-    if (asleep || skips) el("text", { x:m.n ? cx-14 : cx+14, y:cy-10, "text-anchor":"middle", "font-size":12, "font-weight":800, fill:"#86a3e0" }, gg, asleep ? "Zz" : "~");
-    if (pointed.has(m.id)) el("path", { d:`M${cx-9} ${cy-31}h18l-9 13z`, fill:"#e7c573", stroke:"#000", "stroke-width":1.5, class:"mon-mark" }, gg);
-    if (!ghost) gg.addEventListener("click", () => { ui.selected = ui.selected===m.id ? null : m.id; requestRender(); });
-    el("title", {}, gg, `${monsterName(m)}  Move ${m.move} · Attack ${m.attack} · Defend ${m.defend} · Body ${m.body ?? m.maxBody}${asleep ? " · ASLEEP" : ""}${skips ? " · misses its next turn" : ""}`);
-  }
-  // allies (Sir Ragnar): a knight's token with Body pips; a fallen ally lies with a skull badge
-  for (const a of Object.values(S.allies || {})) {
-    const am = allyMeta(a), cx = (a.x+.5)*CS, cy = (a.y+.5)*CS;
-    const gg = el("g", { class: "ally", "data-ally": a.id }, g);
-    const lu = lungeOf("a:" + a.id);
-    if (lu) { gg.classList.add("lunge"); gg.setAttribute("style", `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms`); }
-    if (a.alive === false) {
-      el("ellipse", { cx, cy:cy+5, rx:17, ry:7, fill:"rgba(40,20,20,.28)" }, gg);
-      el("circle", { cx, cy, r:15, fill: am.color, stroke:"#4a4252", "stroke-width":2.5, opacity:.6 }, gg);
-      el("text", { x:cx+12, y:cy-6, "text-anchor":"middle", "font-size":11, fill:"#f2ebdb" }, gg, "\u2620");
-      el("title", {}, gg, `${am.label} has fallen here`);
-      continue;
-    }
-    if (escorted && escorted.id === a.id) el("circle", { cx, cy, r:19, fill:"none", stroke:"#d1a84c", "stroke-width":3 }, gg);
-    el("rect", { x:cx-15, y:cy-15, width:30, height:30, rx:7, fill: am.color, stroke:"#f2ebdb", "stroke-width":2 }, gg);
-    el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff" }, gg, am.init);
-    for (let i=0; i<a.maxBody; i++)
-      el("rect", { x:cx-(a.maxBody*7)/2+i*7, y:cy+12, width:5, height:5, fill: i < a.body ? "#6fae6a" : "#4b3f3f" }, gg);
-    const esc_ = a.escort && HERO_META[a.escort] ? ` · moved by ${theHero(a.escort)}` : "";
-    el("title", {}, gg, `${am.label}  Body ${a.body}/${a.maxBody} · Defend ${a.defend} · cannot attack${esc_}${a.safe ? " · on the stairway" : ""}`);
-  }
-  // heroes (offset when sharing the stairs)
-  const placed = {}, at = {};          // at: where each is drawn, for the target rings
-  for (const id of S.order) {
-    const hh = shownHero(id); if (!hh.alive) continue;
-    const k = K(hh.x,hh.y); const n = placed[k] = (placed[k]||0) + 1;
-    const off = n > 1 ? [[0,0],[8,-8],[-8,8],[8,8]][n-1] : [0,0];
-    const cx = (hh.x+.5)*CS + off[0], cy = (hh.y+.5)*CS + off[1];
-    at["h:" + id] = [cx, cy];
-    const active = S.active === id;
-    const lu = lungeOf("h:" + id);
-    const hg = el("g", lu ? { class: "lunge", style: `--lx:${lu.dx}px;--ly:${lu.dy}px;animation-delay:-${lu.ms}ms` } : {}, g);
-    if (active) el("circle", { cx, cy, r:19, fill:"none", stroke:"#d1a84c", "stroke-width":3 }, hg);
-    const r = heroFxActive(id, "rise");
-    if (r) el("circle", { cx, cy, r:15, class:"fx-ring green", style:`animation-delay:-${r}ms` }, hg);
-    const tok = el("g", { class: "htok" + (r ? " rising" : ""), style: r ? `animation-delay:-${r}ms` : "" }, hg);
-    // A stone statue (Quest 7's purple flask): the token turns grey until the hero comes back to life.
-    el("circle", { cx, cy, r:15, fill: hasFx(hh, "stone") ? "#8d8b86" : HERO_META[id].color, stroke:"#f2ebdb", "stroke-width":2 }, tok);
-    el("text", { x:cx, y:cy+6, "text-anchor":"middle", "font-size":17, "font-weight":800, fill:"#fff" }, tok, HERO_META[id].init);
-  }
-  // choosing a spell's target (issue #180): the rest goes dark, and only the targets answer
-  const list = ui.aim && aimList(ui.aim);
-  if (list) {
-    g.insertAdjacentHTML("beforeend", aimLayer(list, ui.aim.chosen, [W*CS, H*CS], "", at));
-    g.querySelectorAll("[data-aim]").forEach(x => x.addEventListener("click", () => { chooseAim(ui.aim, x.getAttribute("data-aim")); requestRender(); }));
-  }
-}
 
 function renderSide() {
   $("qname").textContent = S && S.board ? `Quest ${S.board.quest}: ${S.board.name}` : "HeroQuest";
@@ -644,4 +408,4 @@ function attackLabels(h, m, opts) {
 // (target.js). The server checks school, once per quest, line of sight and the turn, rolls and applies the card
 // (hqgm/rules/spells.py); a refusal shows in the target bar in words.
 
-export { attackLabels, el, faceHtml, faceInner, FACES, lastDiceSig, pie, reduceMotion, renderBoard, renderDice, renderHeroCards, renderSide, shieldSvg, svgNS };
+export { attackLabels, faceHtml, faceInner, FACES, lastDiceSig, pie, reduceMotion, renderDice, renderHeroCards, renderSide, shieldSvg };

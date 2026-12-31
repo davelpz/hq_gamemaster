@@ -28,6 +28,7 @@ function focusActive() {
 // turn. prefers-reduced-motion jumps instead of gliding.
 const FOLLOW_SLACK = 3.5;
 let panAnim = null, dragging = false, followed = { active: null, round: null };
+let looked = null;     // where the big map sent the camera from (lookAt): follow leaves it there until the hero moves
 function panTo(x, z, ms = 650) {
   const to = new THREE.Vector3(Math.max(0, Math.min(W, x)), controls.target.y, Math.max(0, Math.min(H, z)));
   if (reducedMotion()) { const d = to.clone().sub(controls.target); controls.target.add(d); camera.position.add(d); saveCamera(); wake(); return; }
@@ -38,6 +39,9 @@ function follow() {
   if (!opt.follow || !S || S.phase !== "heroes" || dragging || !framed) return;
   const h = S.active && S.heroes && S.heroes[S.active];
   if (!h || !h.alive) return;
+  // Looking somewhere from the big map holds until the active hero moves or the turn changes (looked: lookAt).
+  if (looked && looked.active === S.active && looked.round === S.round && looked.x === h.x && looked.y === h.y) return;
+  looked = null;
   const newTurn = followed.active !== S.active || followed.round !== S.round;
   followed = { active: S.active, round: S.round };
   const goal = panAnim ? panAnim.to : controls.target;
@@ -54,6 +58,14 @@ function watch(x, z) {
   if (Math.hypot(x - goal.x, z - goal.z) <= FOLLOW_SLACK) return 0;
   panTo(x, z, WATCH_MS);
   return reducedMotion() ? 0 : pace(WATCH_MS);
+}
+// The big map (board/map.js, issue #214): a click on a square glides the camera there, whatever the follow setting
+// (the player asked for it). Returns how long the glide takes in ms.
+function lookAt(x, z) {
+  const h = S && S.active && S.heroes && S.heroes[S.active];
+  looked = h ? { active: S.active, round: S.round, x: h.x, y: h.y } : null;
+  panTo(x, z);
+  return reducedMotion() ? 0 : pace(650);
 }
 // Each frame: carry the camera along a glide (target and camera move together, so the view keeps its angle).
 function stepPan(now) {
@@ -132,4 +144,4 @@ function zoomBy(k) {
   controls.update(); saveCamera(); wake();
 }
 
-export { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy };
+export { focus, follow, frameOrFollow, lookAt, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy };

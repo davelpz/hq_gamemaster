@@ -1,26 +1,29 @@
-// board/view3d.js: the 2D / 3D switch over the map (phase 2 of the 3D board, issue #23). In 3D the map is drawn
-// by the 3D view (js/board3d/board3d.js) instead of the SVG board; the side panel, dice, cards, scrolls and
-// pop-ups stay as they are. The choice and the 3D camera are remembered per browser (localStorage).
+// board/view3d.js: the 3D view over the map (the 3D board, issues #23 to #30). The map is drawn by the 3D view
+// (js/board3d/board3d.js); the HUD, dice, cards, scrolls and pop-ups are the page's. The 3D options and the camera
+// are remembered per browser (localStorage).
+//
+// The 2D board is gone (issue #214, Dave 31 Dec 2026: nobody played in it): the big screen needs WebGL 2, and says
+// so when it has none (the phones do not: they have their own map). The board drawn flat lives on as the HUD's
+// minimap (board/map.js).
+//
+// The browser tests that are not about 3D set localStorage "hq.no3d" (tests/ui/conftest.py): the page is the same
+// HUD, but no 3D scene or models load, so they run fast and need no graphics card. start3d() (go_3d in the tests)
+// loads the 3D view after all.
 //
 // Playing from 3D (phase 3, issue #24): the 3D view draws what S.options offers and reports clicks (onPick); this
 // module answers them with the same calls the 2D board makes (moveHero, moveAlly, the jump intent, openDoor,
 // selecting a monster for the side panel's attack buttons). No rules here either.
 //
-// three.js and the models (about 130 MB) are loaded only when 3D is on screen (a dynamic import), so a 2D board
-// starts as fast as before.
-//
-// Phase 8 (issue #29): 3D is the default view where the browser has WebGL 2 (2D when it does not, or when the 3D
-// view fails to start). The 3D options (graphics, walls, camera speed, torchlight, textures, follow) are remembered
-// per browser with the 2D / 3D choice and the camera. Both are chosen on the Settings screen (board/settings.js,
-// Menu > Settings); the game screen keeps only the camera buttons (orbit, Focus), which are play, not settings.
+// The 3D options (graphics, walls, camera speed, torchlight, textures, follow) are chosen on the Settings screen
+// (board/settings.js, Menu > Settings); the game screen keeps only the camera buttons (orbit, Focus).
 import { armoryOpen, renderArmory } from "./armory.js";
 import { $, HERO_META, requestRender, S, send, setStatus, shownState, T, TOPT, ui } from "./core.js";
 import { aimList, chooseAim } from "./aim.js";
-import { held, toast } from "./fx.js";
+import { held } from "./fx.js";
 import { pointedIds } from "./monsters.js";
 import { moveAlly, moveHero, openDoor } from "./turn.js";
 
-const MODE_KEY = "hq.boardView", CAMERA_KEY = "hq.camera3d", SETTINGS_KEY = "hq.settings3d";
+const CAMERA_KEY = "hq.camera3d", SETTINGS_KEY = "hq.settings3d";
 const OLD_GFX_KEY = "hq.graphics3d";      // before phase 8 the graphics choice was saved on its own
 const DEFAULTS = { gfx: "full", walls: "cut", camSpeed: 1, torches: true, tex: "painted", follow: true };
 const store = {
@@ -46,7 +49,8 @@ let view = null, loading = null;
 // The title screen's 3D looks cover the whole window (title/backdrop.js): while one is up the board's own 3D view
 // stops drawing, so the two scenes never render at once.
 let covered = false;
-let mode = hasWebGL2 && store.get(MODE_KEY) !== "2d" ? "3d" : "2d";
+// The test switch (above): no 3D until start3d().
+let wanted = store.get("hq.no3d") !== "1";
 
 function load() {
   if (!loading) {
@@ -58,15 +62,12 @@ function load() {
       window.b3d = m.debug;               // for the console and tests/test_ui_smoke.py
       if (S) m.update(S, context());
       takePortraits();
-      m.setRunning(mode === "3d" && !covered);
+      m.setRunning(!covered);
       return m;
     }).catch(err => {
-      // No 3D on this computer after all (the WebGL context was refused, a file failed): back to the flat board,
-      // for this visit only, so a passing problem does not turn 3D off for good.
+      // No 3D on this computer after all (the WebGL context was refused, a file failed): say so on the board.
       view = null; loading = null;
-      const why = String(err.message || err);
-      toast("The 3D view could not start", "Showing the 2D board. " + why + " To try again: Menu, Settings, View 3D.");
-      setMode("2d", false);
+      no3d("The 3D board could not start: " + String(err.message || err) + " Reload the page to try again.");
     });
   }
   return loading;
@@ -89,15 +90,17 @@ function takePortraits() {
   }
 }
 
-function setMode(m, remember = true) {
-  mode = m;
-  if (remember) store.set(MODE_KEY, m);
-  const is3d = m === "3d";
-  document.body.classList.toggle("is3d", is3d);
-  $("view3dBox").hidden = !is3d;
-  if (is3d) load();
-  if (view) { view.setRunning(is3d && !covered); if (is3d && S) view.update(shownState(), context()); }
-  if (S) requestRender();                 // the sidebar or the HUD: the action bar and rail draw a little differently
+// The board without 3D: a notice in its place (no WebGL 2, or the 3D view failed). The HUD stays, so the game can
+// still be followed, but the board itself is the 3D view.
+function no3d(why) {
+  const box = $("view3dBox");
+  box.innerHTML = `<div class="no3d"><b>This board needs 3D graphics</b><span>${why}</span></div>`;
+}
+// Load and show the 3D view (at start, and for the tests that switched it off, go_3d).
+function start3d() {
+  wanted = true;
+  if (!hasWebGL2) { no3d("This browser has no WebGL 2. Try an up-to-date Chrome, Edge, Firefox or Safari, or turn on hardware acceleration in its settings."); return Promise.resolve(null); }
+  return load();
 }
 
 // What the 3D view may offer now: the same test as the 2D board's highlights (the heroes' phase, a turn in
@@ -119,7 +122,7 @@ function lookAtTargets(aim) {
 
 // Called by render() with every new game/state; only the 3D view on screen is kept up to date.
 function render3d() {
-  if (!view || mode !== "3d" || !S) return;
+  if (!view || !S) return;
   const c = context();
   view.update(shownState(), c);
   lookAtTargets(c.aim);
@@ -128,7 +131,7 @@ function render3d() {
 
 // The board effects of js/board/fx.js, played in 3D too when 3D is on screen (phase 5, issue #26). move resolves
 // when the monster has walked its route, so fx.js plays Zargon's turn one monster at a time.
-const on3d = () => !!view && mode === "3d";
+const on3d = () => !!view;
 const fx3d = {
   aim: (a, d) => { if (on3d()) view.fx.aim(a, d); },
   // onImpact: called when the blow lands, if the 3D attacker times it (a rigged hero's clip); true if it will.
@@ -182,7 +185,7 @@ function picked(p) {
 
 // Q / E orbit, F centers on the active hero, R turns them, + / - zoom (only in 3D, not while a pop-up is open).
 document.addEventListener("keydown", e => {
-  if (mode !== "3d" || !view || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (!view || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.target.closest && e.target.closest("input, textarea, select")) return;
   if (document.querySelector(".modal-back:not([hidden]), #qnote:not([hidden]), #cardView:not([hidden]), #title:not([hidden])")) return;
   const k = e.key.toLowerCase();
@@ -209,20 +212,26 @@ function saveSetting(key, value) {
   if (key === "gfx") view.setGraphics(value); else view.setOption(key, value);
 }
 
-setMode(mode, false);
+document.body.classList.add("is3d");      // the HUD's layout (board.css); the name is from when 2D was the other
+$("view3dBox").hidden = false;
+if (wanted) start3d();
 
-// For the Settings screen (board/settings.js, issue #70): the view and the 3D options, read and set here so they
-// are stored where they always were.
-const viewMode = () => mode;
+// For the Settings screen (board/settings.js, issue #70): the 3D options, read and set here so they are stored where
+// they always were.
 const settings3d = () => ({ ...settings });
 
 // The title screen's 3D look is up (on) or gone: pause or resume the board's 3D view.
 function coverBoard(on) {
   covered = on;
-  if (view) view.setRunning(mode === "3d" && !on);
+  if (view) view.setRunning(!on);
 }
+
+// For the minimap and the big map (board/map.js, issue #214): what the camera sees of the board (null while the 3D
+// view is not on screen), and gliding the camera to board square (x, y).
+const cameraView = () => (view ? view.viewShape() : null);
+const lookAtSquare = (x, y) => (view ? view.lookAt(x + .5, y + .5) : 0);
 
 // What the 3D view draws with: "webgpu", "webgl", or null while it has not loaded.
 const backend3d = () => (view ? view.backend : null);
 
-export { backend3d, coverBoard, fx3d, hasWebGL2, render3d, saveSetting, setMode, settings3d, viewMode };
+export { backend3d, cameraView, coverBoard, fx3d, hasWebGL2, lookAtSquare, render3d, saveSetting, settings3d, start3d };

@@ -106,7 +106,7 @@ function setSfxBtn() {
   b.title = `Sound effects: ${LEVEL_NAMES[level]}. Click for ${LEVEL_NAMES[(level + 1) % LEVELS.length]}`;
 }
 const sfxBtn = $("sfxBtn");
-// Set the level (0 Off to 3 High): the die button cycles it, the Settings screen (issue #70) picks one.
+// Set the level (0 Off to 3 High): the note button cycles it, the Settings screen (issue #70) picks one.
 function setSfxLevel(n) {
   if (LEVELS[n] === undefined) return;
   level = n;

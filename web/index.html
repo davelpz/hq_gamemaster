@@ -21,18 +21,23 @@
 <body>
 <div class="app">
   <div class="board-wrap">
-    <svg id="board" viewBox="0 0 1040 760" role="img" aria-label="HeroQuest gameboard"></svg>
-    <div class="view3d-box" id="view3dBox" hidden></div>
+    <div class="view3d-box" id="view3dBox"></div>
     <div class="overlay-msg" id="msg" hidden></div>
-    <svg id="fxsvg" viewBox="0 0 1040 760" aria-hidden="true"></svg>
     <!-- Choosing a spell's target (board/target.js, issue #180): in place of the action buttons. -->
     <div class="aim-bar" id="aimBar" role="group" aria-label="Choose a target" hidden></div>
     <div class="cbx" id="cbx" hidden role="status" aria-live="polite"></div>
     <div class="phones-panel" id="phonesPanel" hidden></div>
     <div class="toast" id="toast" aria-live="assertive"><div class="big"></div><div class="small"></div></div>
     <div class="viewbar" role="group" aria-label="Board view">
+      <!-- The minimap (board/map.js, issue #214): only in 3D. A click or M opens the big map (#mapModal). -->
+      <button type="button" id="mapBtn" class="minimap" title="The map (M): what the heroes have seen" aria-label="Open the map" aria-haspopup="dialog" aria-expanded="false">
+        <span class="mm-face"><svg id="miniMap" viewBox="0 0 360 360" aria-hidden="true" preserveAspectRatio="xMidYMid slice"></svg></span>
+        <span class="mm-tag" aria-hidden="true">Map &middot; M</span>
+      </button>
       <button type="button" id="menuBtn" class="menu-btn" title="The title screen: continue, load or start a campaign, and Settings (2D or 3D, sound, graphics)" aria-label="Menu"><span class="ico" aria-hidden="true">&#x2630;</span> <span class="lbl">Menu</span></button>
       <button type="button" id="phonesBtn" class="phones-btn">Phones</button>
+      <!-- Voice and sound effects: in 3D two more round buttons on the minimap's ring (issue #214). -->
+      <button type="button" class="voice-btn" id="voiceBtn" aria-pressed="false" title="Voice off: click to hear call-outs" aria-label="Voice off"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="on-w" d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/><path class="off-x" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button><button type="button" class="voice-btn sfx-btn" id="sfxBtn" title="Sound effects" aria-label="Sound effects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V5l10-2v12"/><circle class="pip" cx="6.5" cy="17" r="2.6"/><circle class="pip" cx="16.5" cy="15" r="2.6"/><path class="off-x" d="M3 21L21 3"/></svg></button>
       <span class="v3">
         <!-- In the 3D HUD (issue #200, phase 4) three round buttons, each with its key under it: turn left, centre, turn right. -->
         <button type="button" id="orbitL" title="Orbit left (Q)" aria-label="Orbit left" data-k="Q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a8 8 0 1 1-1 7"/><path d="M6 3v5h5"/></svg></button>
@@ -42,7 +47,7 @@
     </div>
   </div>
   <aside class="side">
-    <div class="quest"><h1 id="qname">HeroQuest</h1><span class="qright"><small id="round"></small><button type="button" class="voice-btn" id="voiceBtn" aria-pressed="false" title="Voice off: click to hear call-outs" aria-label="Voice off"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="on-w" d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/><path class="off-x" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button><button type="button" class="voice-btn sfx-btn" id="sfxBtn" title="Sound effects" aria-label="Sound effects"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle class="pip" cx="9" cy="9" r="1.3"/><circle class="pip" cx="15" cy="15" r="1.3"/><circle class="pip" cx="15" cy="9" r="1.3"/><circle class="pip" cx="9" cy="15" r="1.3"/><path class="off-x" d="M3 21L21 3"/></svg></button></span></div>
+    <div class="quest"><h1 id="qname">HeroQuest</h1><span class="qright"><small id="round"></small></span></div>
     <!-- The hud-* wrappers group the sidebar's parts for the 3D game HUD (issue #57: board.css, "Game HUD"). In the
          2D view they are display: contents, so the sidebar lays out exactly as before. -->
     <div class="hud-top">
@@ -69,7 +74,6 @@
       <span class="status" id="status"></span>
       <span style="display:flex;gap:6px"><button id="questBtn" type="button" hidden>Quest</button><button id="lastNoteBtn" type="button" hidden>Last note</button><button id="lastCardBtn" type="button" hidden>Last card</button></span>
     </div>
-    <small class="app-version ver2d" id="appVersion2d" title="The version the server runs"></small>
   </aside>
 </div>
 <!-- The quest book between quests (board/questbook.js, issue #69). -->
@@ -77,6 +81,23 @@
 <div class="modal-back" id="dyingModal" hidden><div class="modal dying" role="alertdialog" aria-modal="true" aria-labelledby="dyingTitle" id="dyingModalBody"></div></div>
 <div class="modal-back" id="askModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="askTitle" id="askModalBody"></div></div>
 <div class="modal-back" id="endModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="endTitle" id="endModalBody"></div></div>
+<!-- The big map (board/map.js, issue #214): the explored board in the game's frame; a click on a square sends the
+     3D camera there. -->
+<div class="modal-back" id="mapModal" hidden><div class="modal bigmap" role="dialog" aria-modal="true" aria-labelledby="bigMapTitle">
+  <h2 id="bigMapTitle">Map</h2>
+  <button type="button" class="bm-close" id="bmClose" title="Close the map (Esc or M)" aria-label="Close the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="bm-bar">
+    <span class="bm-quest" id="bigMapQuest"></span>
+    <button type="button" id="bmIn" title="Zoom in" aria-label="Zoom in">+</button>
+    <button type="button" id="bmOut" title="Zoom out" aria-label="Zoom out">&minus;</button>
+    <button type="button" id="bmCentre" class="bm-pill">Centre on <span></span></button>
+    <button type="button" id="bmWhole" class="bm-pill">What the heroes have seen</button>
+  </div>
+  <div class="bm-body">
+    <div class="bm-pane"><svg id="bigMap" viewBox="0 0 1040 760" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The map of what the heroes have seen"></svg></div>
+    <aside class="bm-side" id="bigMapSide"></aside>
+  </div>
+</div></div>
 <div class="modal-back" id="monModal" hidden><div class="modal mondetail" role="dialog" aria-modal="true" aria-labelledby="monModalTitle" id="monModalBody"></div></div>
 <div class="modal-back" id="heroModal" hidden><div class="modal hd" role="dialog" aria-modal="true" aria-labelledby="heroModalTitle" id="heroModalBody"></div></div>
 <div class="qnote" id="qnote" hidden role="dialog" aria-modal="true" aria-label="Quest note">

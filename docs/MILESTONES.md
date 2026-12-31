@@ -411,6 +411,16 @@ Credits as a scroll. The drawn cursor and the click sound on the title screen to
 had only the frame: its name on the plaque with a round Back, the party as framed tabs, the hero's stats as
 medallions, gold filters and Buy buttons, and the card pictures without the button frame (0.7.75).
 
+## Minimap and big map; retiring the 2D view (31 Dec 2026, issue #214)
+
+Dave never plays in the 2D view. From a mockup (option A) the 3D HUD got a round minimap in the top-right corner, the
+board drawn flat in dark stone and gold around the spot the camera looks at with a wedge for what it sees, the round
+buttons on the ring's arc; a click or M opens the big map in the game's frame, and a click on a square sends the
+camera there; voice and sound effects moved onto the ring. Phase 2 removed the 2D view: the board is always 3D
+and needs WebGL 2 (Dave, 31 Dec 2026), with a notice in its place when it has none; the 2D board's drawing, clicks
+and effects, the View setting and the 2D version label are gone. The browser tests not about 3D run the same HUD
+with no 3D loaded (`hq.no3d`), so they stay fast (0.7.76).
+
 ## Game feel (9 Dec 2026, issue #59)
 
 Figures already walked square by square, numbers floated and slain monsters sank (phase 5). Added: a red

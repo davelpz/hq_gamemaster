@@ -26,11 +26,9 @@ button.primary { background: var(--blood); border-color: #a83243; }
 button.brass { background: var(--brass); color: #231a08; border-color: #e7c573; }
 .app { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: 100%; }
 .board-wrap { position: relative; display: flex; align-items: center; justify-content: center; padding: 10px; min-height: 0; }
-#board { width: 100%; height: 100%; display: block; }
 /* The 2D / 3D switch (js/board/view3d.js). In 3D the canvas takes the SVG board's place; the overlays stay on top. */
 .view3d-box { position: absolute; inset: 10px; border-radius: 8px; overflow: hidden; }
 .view3d-box canvas.view3d { width: 100%; height: 100%; display: block; }
-body.is3d #board, body.is3d #fxsvg { display: none; }
 .viewbar { position: absolute; top: 16px; left: 16px; display: flex; gap: 4px; z-index: 5; }
 .viewbar button { padding: 3px 9px; font-size: 13px; background: rgba(51,44,60,.88); }
 .viewbar button[aria-pressed="true"] { background: var(--brass); color: #231a08; border-color: #e7c573; }
@@ -200,8 +198,6 @@ h1 { font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-sp
 .footer { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; color: var(--ink-dim); }
 .status { font-size: 13px; color: var(--ink-dim); }
 /* The build the server runs (main.js showVersion): in the 2D sidebar's footer; the 3D view shows it on Settings. */
-.ver2d { display: block; text-align: right; font-size: 11px; color: var(--ink-dim); opacity: .7; }
-body.is3d .ver2d { display: none; }
 .toast { position: absolute; left: 50%; top: 42%; transform: translate(-50%,-50%); background: rgba(23,20,28,.95); border: 2px solid var(--brass); border-radius: 12px; padding: 18px 34px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .35s; box-shadow: 0 10px 40px #000a; }
 .toast.show { opacity: 1; }
 .toast .big { font-family: var(--f-display); font-weight: 800; font-size: 30px; color: var(--brass); }
@@ -210,34 +206,12 @@ body.is3d .ver2d { display: none; }
 .toast.fall .big { color: #f06b62; }
 .toast.rise { border-color: #5fbf73; box-shadow: 0 0 0 4px rgba(95,191,115,.25), 0 10px 40px #000a; }
 .toast.rise .big { color: #8fe0a0; }
-.htok { transform-box: fill-box; transform-origin: center; }
-.htok.lying { transform: scale(1, .62) rotate(90deg); }
-.htok.falling { animation: hq-fall calc(1.1s * var(--slow)) cubic-bezier(.5,0,.6,1.4) both; }
-.htok.rising { animation: hq-rise calc(.9s * var(--slow)) ease-out both; }
-.fx-ring { transform-box: fill-box; transform-origin: center; fill: none; stroke-width: 4; opacity: 0; }
-.fx-ring.red { stroke: #e0483f; animation: hq-ring calc(1.2s * var(--slow)) ease-out; }
-.fx-ring.green { stroke: #5fbf73; animation: hq-ring calc(1.2s * var(--slow)) ease-out; }
-@keyframes hq-fall { 0% { transform: none; } 45% { transform: rotate(105deg) scale(1.05); } 70% { transform: scale(1, .55) rotate(86deg); } 100% { transform: scale(1, .62) rotate(90deg); } }
-@keyframes hq-rise { 0% { transform: scale(1, .62) rotate(90deg); } 60% { transform: rotate(-8deg) scale(1.12); } 100% { transform: none; } }
-@keyframes hq-ring { 0% { opacity: .95; transform: scale(.7); } 100% { opacity: 0; transform: scale(2.1); } }
 .banner .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--brass); margin-bottom: 1px; }
 .log .h { color: var(--brass); font-weight: 700; border-top: 1px solid #3a3242; padding-top: 4px; margin-top: 2px; }
 .overlay-msg { position: absolute; inset: auto 16px 16px 16px; background: rgba(23,20,28,.92); border: 1px solid #4a4155; border-radius: 8px; padding: 10px 14px; font-size: 15px; }
 svg text { font-family: var(--f-body); }
-.cell-hot { cursor: pointer; }
 @media (max-width: 900px) { .app { grid-template-columns: 1fr; grid-template-rows: 60% 40%; } }
-#fxsvg { position: absolute; inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); pointer-events: none; overflow: visible; }
 :root { --slow: 1.1; }  /* global animation slow-down; keep in step with SLOW in the script */
-.lunge { animation: hq-lunge calc(.5s * var(--slow)) ease-in-out both; }
-@keyframes hq-lunge { 0% { transform: translate(0,0); } 40% { transform: translate(var(--lx), var(--ly)); } 100% { transform: translate(0,0); } }
-.fx-flash { transform-origin: 0 0; animation: hq-flash calc(.6s * var(--slow)) ease-out forwards; }
-@keyframes hq-flash { 0% { opacity: .9; transform: scale(.8); } 100% { opacity: 0; transform: scale(1.9); } }
-.fx-float { animation: hq-float calc(1.4s * var(--slow)) ease-out forwards; paint-order: stroke; stroke: #1a0d10; stroke-width: 4px; font-weight: 800; }
-@keyframes hq-float { 0% { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-38px); } }
-.fx-crack { transform-origin: 0 0; animation: hq-crack calc(.45s * var(--slow)) ease-in forwards; }
-@keyframes hq-crack { 0% { opacity: 1; transform: scale(1); } 40% { opacity: 1; transform: scale(1.18) rotate(6deg); } 100% { opacity: 0; transform: scale(.6) rotate(-10deg); } }
-.fx-frag { transform-origin: 0 0; animation: hq-frag calc(.8s * var(--slow)) cubic-bezier(.2,.7,.4,1) forwards; }
-@keyframes hq-frag { 0% { opacity: 1; transform: translate(0,0) rotate(0); } 100% { opacity: 0; transform: translate(var(--fx), var(--fy)) rotate(var(--fr)); } }
 .cbx { position: absolute; left: 50%; transform: translateX(-50%); width: min(580px, 94%); background: rgba(18,15,22,.95); border: 2px solid var(--brass); border-radius: 16px; padding: 14px 18px 14px; box-shadow: 0 18px 60px #000c; z-index: 20; cursor: pointer; opacity: 0; transition: opacity .18s; }
 .cbx[hidden] { display: none; }
 .cbx.top { top: 18px; } .cbx.bottom { bottom: 18px; }
@@ -311,7 +285,7 @@ svg text { font-family: var(--f-body); }
 .qnote.ending .eyebrow { font-size: 14px; color: #9a6b0c; }
 @keyframes hq-unroll { 0% { transform: scaleY(0); } 100% { transform: scaleY(1); } }
 @keyframes hq-ink { 0% { opacity: 0; transform: translateY(4px); } 100% { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .qnote .paper { transform: none !important; animation: none !important; } .qnote .paper > * { opacity: 1 !important; animation: none !important; } * { transition: none !important; } .htok.falling, .htok.rising, .fx-ring, .lunge, .die.tumble, .die.landed, .cbx .res.slam, .fx-frag, .fx-crack, .fx-float, .fx-flash { animation: none !important; } .cbx .res { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .qnote .paper { transform: none !important; animation: none !important; } .qnote .paper > * { opacity: 1 !important; animation: none !important; } * { transition: none !important; } .die.tumble, .die.landed, .cbx .res.slam { animation: none !important; } .cbx .res { opacity: 1; } }
 
 /* ---------- M6: effects, spell picker, item actions ---------- */
 .fxchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
@@ -486,7 +460,8 @@ body.is3d.has-ally .dice { left: 238px; }
 .mon.striking { border-color: #ff5a4c; box-shadow: inset 0 0 0 1px #ff5a4c, 0 0 14px rgba(255,70,50,.6); }
 
 body.is3d .mon-rail { top: 92px; right: 12px; display: grid; grid-template-columns: 124px; gap: 8px; max-height: none; overflow: visible; }
-body.is3d .mon-rail.two { grid-template-columns: 124px 124px; direction: rtl; }       /* the first cards stay at the edge */
+body.is3d .mon-rail.two { grid-template-columns: 124px 124px; direction: rtl; }
+body.is3d .mon-rail.three { grid-template-columns: 124px 124px 124px; direction: rtl; }       /* the first cards stay at the edge */
 body.is3d .mon-rail:empty { display: none; }
 body.is3d .mon { direction: ltr; padding: 0; gap: 0; display: block; width: 124px; border-radius: 10px; background: linear-gradient(180deg, rgba(44,23,25,.95), rgba(20,12,13,.95));
   box-shadow: 0 0 0 1px #000, 0 8px 24px rgba(0,0,0,.55); transition: transform .2s, box-shadow .2s; animation: mon-in calc(.45s * var(--slow)) cubic-bezier(.2,.9,.3,1.1); }
@@ -507,6 +482,7 @@ body.is3d .mon:hover:not(:disabled), body.is3d .mon.sel { border-color: #e7c573;
 body.is3d .mon.striking { border-color: #ff5a4c; box-shadow: 0 0 0 1px #000, 0 0 0 2px #ff5a4c, 0 0 28px rgba(255,70,50,.75); transform: translateX(-6px); }
 body.is3d .hud-log.open { z-index: 12; }                       /* the whole log opens over the cards */
 @media (max-width: 1100px) { body.is3d.has-mons .hud-top, body.is3d.has-mons .hud-bottom { max-width: calc(100vw - 310px); } }
+@media (max-width: 1100px) { body.is3d.has-mons:has(#monRail.three) .hud-top, body.is3d.has-mons:has(#monRail.three) .hud-bottom { max-width: calc(100vw - 444px); } }
 @media (prefers-reduced-motion: reduce) { body.is3d .mon { animation: none; } }
 
 /* The larger card (issue #208): an iron panel in the hero drawer's style (#206), its frame red for a monster. The name
@@ -896,7 +872,6 @@ body.is3d .aim-bar { width: min(796px, calc(100vw - 330px)); }
 .ab-btns button { height: 52px; padding: 0 20px; border-radius: 12px; font-size: 18px; font-weight: 700; white-space: nowrap; color: #f2ebdb; background: #332d3c; border: 1px solid #5d5369; }
 .ab-btns .ab-cast { padding: 0 28px; font-size: 19px; color: #fff; background: linear-gradient(#b02c3c, #7c1522); border-color: #e0606c; }
 .ab-btns button:hover:not(:disabled) { filter: brightness(1.15); }
-#board .aimpick { cursor: pointer; }
 .aim-dark { position: absolute; inset: 0; pointer-events: none; background: rgba(5,3,8,.76); mask-composite: intersect; z-index: 2; }
 .aim-dark[hidden] { display: none; }
 /* where the bar would lie over the log */
@@ -1233,3 +1208,100 @@ body.is3d .hero.peek { box-shadow: 0 0 0 1px #000, 0 0 0 2px #e7c573, 0 0 22px r
 /* While the drawer is open the rail sits above its backdrop, so a click on another hero's card opens that hero's
    drawer instead of landing on the backdrop and only closing this one (Dave, 31 Dec 2026). */
 body.is3d:has(#heroModal:not([hidden])) .hud-rail { z-index: 51; }
+
+/* ---------- The minimap (issue #214) ----------
+   The top-right corner in 3D: a round map in a gold ring (board/map.js draws it and follows the camera), the view
+   bar's round buttons on the arc to its left and below, the quest's plaque under it and the monster rail under that.
+   In 2D the map is hidden and the view bar is as it was. */
+.viewbar .minimap { display: none; }
+body.is3d .viewbar { position: fixed; top: 0; right: 0; width: 330px; height: 300px; display: block; pointer-events: none; z-index: 11; }
+body.is3d .viewbar > button, body.is3d .viewbar .v3 button { position: absolute; pointer-events: auto; }
+body.is3d .viewbar .v3 { display: contents; }
+body.is3d .viewbar .minimap { all: unset; box-sizing: border-box; display: block; position: absolute; top: 14px; right: 28px; width: 224px; height: 224px;
+  border-radius: 50%; padding: 12px; cursor: pointer; pointer-events: auto;
+  background: conic-gradient(from 20deg, #ffe7a8, #c79a3e 18%, #5a4630 30%, #c79a3e 45%, #ffe7a8 55%, #8a6420 70%, #c79a3e 85%, #ffe7a8);
+  box-shadow: 0 0 0 2px #000, 0 10px 26px rgba(0,0,0,.75); transition: box-shadow .12s; }
+body.is3d .viewbar .minimap:hover { box-shadow: 0 0 0 2px #000, 0 0 18px rgba(231,197,115,.55), 0 10px 26px rgba(0,0,0,.75); }
+body.is3d .viewbar .minimap:focus-visible { outline: 2px solid #ffe7a8; outline-offset: 4px; }
+body.is3d .minimap .mm-face { position: relative; display: block; width: 200px; height: 200px; border-radius: 50%; overflow: hidden;
+  border: 2px solid #1a120c; box-sizing: border-box; background: #0d0a08; }
+body.is3d .minimap .mm-face::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 22px 8px rgba(0,0,0,.85); pointer-events: none; }
+body.is3d .minimap svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+body.is3d .minimap .mm-tag { position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%); white-space: nowrap; padding: 2px 10px; border-radius: 10px;
+  font: 700 11px var(--f-display); letter-spacing: .1em; text-transform: uppercase; color: #2a1a08; background: linear-gradient(#ffe7a8, #c79a3e); box-shadow: 0 0 0 1px #000; }
+/* the buttons on the ring's arc (centre about 140px from the right, 126px from the top) */
+body.is3d .viewbar .menu-btn { top: 16px; right: 246px; width: 42px; height: 42px; order: 0; }
+body.is3d .viewbar .phones-btn { top: 74px; right: 270px; order: 0; }
+body.is3d .viewbar #orbitL { top: 136px; right: 272px; }
+body.is3d .viewbar #focus3d { top: 194px; right: 252px; }
+body.is3d .viewbar #orbitR { top: 238px; right: 206px; }
+body.is3d .viewbar .v3 button { width: 38px; height: 38px; }
+/* voice and sound effects on the ring's lower right; lit gold while on */
+body.is3d .viewbar #voiceBtn { top: 204px; right: 22px; }
+body.is3d .viewbar #sfxBtn { top: 240px; right: 50px; margin: 0; }
+body.is3d .viewbar > button[hidden] { display: none; }
+body.is3d .viewbar .voice-btn svg { width: 18px; height: 18px; }
+body.is3d .viewbar .voice-btn.on { color: #2a1a08; background: radial-gradient(circle at 50% 35%, #ffe7a8, #c79a3e 80%); }
+/* the quest's plaque under the ring, the monster rail under that */
+body.is3d .quest { top: 292px; right: 12px; max-width: 330px; }
+body.is3d .quest small { white-space: nowrap; }
+body.is3d .mon-rail { top: 350px; }
+body.is3d .minimap .mm-wedge { pointer-events: none; }
+body.is3d .minimap .mm-active { animation: mm-pulse 1.6s ease-in-out infinite; }
+@keyframes mm-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { body.is3d .minimap .mm-active { animation: none; } }
+
+/* the big map: the game's forged frame, the map pane on the left, the heroes, monsters and key on the right */
+#mapModal { z-index: 60; }
+.modal.bigmap { position: relative; box-sizing: border-box; width: min(1240px, 94vw); height: min(820px, 90vh); max-width: none; max-height: none; padding: 34px 26px 22px;
+  display: flex; flex-direction: column; gap: 12px; color: #e8dcc2; border: 4px solid transparent; border-radius: 10px;
+  background: linear-gradient(180deg, #221a15, #120d0c) padding-box, var(--iron) border-box; box-shadow: 0 0 0 2px #000, 0 20px 60px rgba(0,0,0,.85);
+  overflow: visible; margin-top: 24px; animation: bm-in .18s ease-out; }
+@keyframes bm-in { from { opacity: 0; transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .modal.bigmap { animation: none; } }
+.modal.bigmap h2 { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 34px; border: 3px solid transparent; border-radius: 6px;
+  font: 900 20px var(--f-display); letter-spacing: .2em; text-transform: uppercase; color: #3a2410;
+  background: radial-gradient(ellipse at 50% 40%, #f1e2bc, #d2b783 80%, #b89660) padding-box, var(--iron) border-box; box-shadow: 0 0 0 1px #000, 0 6px 14px rgba(0,0,0,.6); }
+.bm-close { all: unset; box-sizing: border-box; position: absolute; top: 12px; right: 14px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  color: #e7c573; border: 2px solid #6b5432; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 1px #000; }
+.bm-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.bm-close:hover, .bm-close:focus-visible { border-color: #c79a3e; color: #ffe7a8; outline: none; box-shadow: 0 0 0 1px #000, 0 0 14px rgba(231,197,115,.45); }
+.bm-close::after { content: "Esc"; position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%); font: 700 10px var(--f-display); color: #a8987a; }
+.bm-bar { display: flex; align-items: center; gap: 8px; padding-right: 56px; min-height: 36px; }
+.bm-quest { margin-right: auto; font: 700 14px var(--f-display); letter-spacing: .08em; color: #c9b27c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-bar button { all: unset; box-sizing: border-box; cursor: pointer; height: 34px; min-width: 34px; padding: 0 12px; border-radius: 17px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: 700 13px var(--f-display); letter-spacing: .05em; color: #e7c573; border: 2px solid #6b5432; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 1px #000; white-space: nowrap; }
+.bm-bar button:not(.bm-pill) { padding: 0; width: 34px; font-size: 20px; border-radius: 50%; }
+.bm-bar button:hover, .bm-bar button:focus-visible { border-color: #c79a3e; color: #ffe7a8; outline: none; }
+.bm-bar button[hidden] { display: none; }
+.bm-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 250px; gap: 16px; }
+.bm-pane { position: relative; min-width: 0; min-height: 0; border-radius: 8px; overflow: hidden; background: #0d0a08; box-shadow: inset 0 0 0 2px #3a2d22, inset 0 0 40px rgba(0,0,0,.9); }
+#bigMap { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none;
+  cursor: url("../img/cursor-gauntlet-gold.svg") 12 2, crosshair; }
+.bm-side { overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 4px; }
+.bm-k { margin: 8px 0 2px; font: 700 12px var(--f-display); letter-spacing: .14em; text-transform: uppercase; color: #c9a75a; border-bottom: 1px solid rgba(201,167,90,.3); padding-bottom: 3px; }
+.bm-k:first-child { margin-top: 0; }
+.bm-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 8px; cursor: pointer; }
+.bm-row:hover:not(:disabled), .bm-row:focus-visible { background: rgba(231,197,115,.1); outline: none; }
+.bm-row:disabled { opacity: .55; cursor: default; }
+.bm-dot { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 800 14px var(--f-body); color: #fff; box-shadow: 0 0 0 2px #f2ebdb; }
+.bm-dot.foe { background: #2f6a3c; font-size: 12px; box-shadow: 0 0 0 2px #0f2416; }
+.bm-who { display: grid; min-width: 0; }
+.bm-who b { font: 700 15px var(--f-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-who small { font-size: 12px; color: #a8987a; }
+.bm-turn { margin-left: auto; padding: 1px 8px; border-radius: 9px; font: 700 10px var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: #2a1a08; background: linear-gradient(#ffe7a8, #c79a3e); }
+.bm-none { margin: 2px 8px; font-style: italic; color: #a8987a; }
+.bm-key { display: flex; align-items: center; gap: 10px; padding: 2px 8px; font-size: 13px; color: #cbbd9f; }
+.bm-sw { flex: none; width: 22px; height: 14px; border-radius: 3px; }
+.bm-sw.wall { height: 0; border-top: 4px solid #e7c573; border-radius: 0; }
+.bm-sw.door { background: #8b5a2b; box-shadow: 0 0 0 1px #2b1a0e; }
+.bm-sw.secret { background: #8d867e; box-shadow: 0 0 0 1px #2b1a0e; }
+.bm-sw.stairs { background: repeating-linear-gradient(180deg, #6b5a44 0 3px, #c9b27c 3px 5px); }
+.bm-sw.blocked { background: #14100d; box-shadow: inset 0 0 0 1px #6b5a44; }
+.bm-sw.trap { border: 2px dashed #e0603c; box-sizing: border-box; }
+.bm-hint { margin: 10px 8px 0; font-size: 13px; font-style: italic; color: #a8987a; }
+@media (max-width: 1100px) { .bm-body { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } .bm-side { max-height: 30vh; } }
+
+/* No 3D (view3d.js no3d): the board needs WebGL 2; this notice stands in its place. */
+.no3d { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; padding: 0 20%; text-align: center; color: #cbbd9f; font-size: 17px; }
+.no3d b { font: 700 24px var(--f-display); color: #e7c573; }

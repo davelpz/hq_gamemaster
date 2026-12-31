@@ -10,7 +10,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 
 from test_phone import close_phones, open_phone  # noqa: E402, F401  (close_phones: an autouse fixture)
-from ui_helpers import aim_at, dismiss_card, go_3d, keep_cards_up, mcp_merge, pick_spell  # noqa: E402
+from ui_helpers import aim_at, dismiss_card, go_3d, keep_cards_up, mcp_merge, pick_spell, wait_until  # noqa: E402
 
 
 def goblin(i: str, x: int, y: int, **kw) -> dict:
@@ -29,6 +29,9 @@ def wizards_turn(live_server, page, **extra) -> None:
     page.wait_for_function("S.active === 'wizard' && Object.keys(S.monsters).length === 4")
 
 
+# Who a spell can be cast on now (aim.js aimList): what the 3D view lights up (the flat board went, issue #214).
+AIM = "import('/js/board/aim.js').then(a => a.aimList(ui.aim).map(t => t.name).sort())"
+
 def test_a_goblin_is_chosen_by_its_number_and_nothing_is_spent_until_cast_it(page, live_server):
     """Dave, 20 Dec 2026: with three goblins in a room there was no way to know which one the spell was for."""
     keep_cards_up(page)
@@ -36,16 +39,15 @@ def test_a_goblin_is_chosen_by_its_number_and_nothing_is_spent_until_cast_it(pag
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     wizards_turn(live_server, page)
-    expect(page.locator("#board .numb")).to_have_count(4)                       # the numbers show all the time
+    page.wait_for_function("Object.values(S.monsters).filter(m => m.n).length === 4")   # numbered, all the time
     pick_spell(page, "Ball of Flame")
     title, sub = page.locator("#aimBar .ab-title"), page.locator("#aimBar .ab-sub")
     expect(sub).to_have_text("Click a monster with a red ring. The Wizard can see 3.")
     expect(page.locator("#banner")).to_contain_text("Casting Ball of Flame")
-    lit = page.locator("#board [data-aim]")
-    assert sorted(lit.evaluate_all("gs => gs.map(g => g.getAttribute('aria-label'))")) == ["Goblin 1", "Goblin 2", "Goblin 3"]
+    # who can be clicked (aim.js aimList: what the 3D view lights up; the board has no flat copy since issue #214)
+    assert page.evaluate(AIM) == ["Goblin 1", "Goblin 2", "Goblin 3"]
     expect(page.locator("#actions button")).to_have_count(0)                    # the bar stands in for the buttons
     expect(page.locator("#aimBar .ab-cast")).to_have_count(0)
-    expect(page.locator("#board .cell-hot[fill='#d1a84c55']")).to_have_count(0)     # and no square to walk to
     # Choose one, then another: the question follows, and only Cast it casts.
     aim_at(page, "m:ga")
     expect(title).to_have_text("Ball of Flame on Goblin 1?")
@@ -99,7 +101,7 @@ def test_holy_water_is_aimed_like_a_spell(page, live_server):
     page.locator('#heroModal [data-tab="items"]').click()
     page.locator('#heroModal button[data-use="0"]').click()
     expect(page.locator("#heroModal")).to_be_hidden()
-    expect(page.locator("#board [data-aim]")).to_have_count(1)                  # the zombie beside the Wizard, no goblin
+    wait_until(page, AIM + ".then(n => n.length === 1)")                          # the zombie beside the Wizard, no goblin
     aim_at(page, "m:ga")
     expect(page.locator("#aimBar .ab-title")).to_have_text("Holy Water on the Zombie?")
     page.locator("#aimBar .ab-cast").click()
