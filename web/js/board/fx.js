@@ -1,8 +1,8 @@
 // board/fx.js: Combat animation (state.fx), the battle panel, toasts and hero fall / rise effects.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
-import { $, CS, esc, figMeta, H, HERO_META, MON_META, monsterName, parseDoor, requestRender, S, shownHero, T, ui } from "./core.js";
+import { $, esc, figMeta, H, HERO_META, MON_META, monsterName, parseDoor, requestRender, S, shownHero, T, ui } from "./core.js";
 import { defend } from "./turn.js";
-import { el, faceInner, FACES, reduceMotion, renderBoard, renderSide } from "./view.js";
+import { faceInner, FACES, reduceMotion, renderSide } from "./view.js";
 import { combatLine, narrationDone, prefetch, say, who } from "./voice.js";
 import { fx3d } from "./view3d.js";
 import { sfx, steps } from "./sfx.js";
@@ -22,11 +22,7 @@ import { setAttacker } from "./monsters.js";
 // for a ranged attack, and the moves. held: what the 3D view should still show as it was until its effect plays:
 // a monster on its old square until its move plays (moves), a slain monster until its burst (ghosts).
 const held = { moves: {}, ghosts: {} };
-let lastFxId, fxQ = [], fxBusy = false, fxSkip = null; const lunges = {};
-function lungeOf(key) {
-  const l = lunges[key]; if (!l) return null;
-  const dt = performance.now() - l.t; return dt < T(520) ? { dx: l.dx, dy: l.dy, ms: Math.max(1, Math.round(dt)) } : null;
-}
+let lastFxId, fxQ = [], fxBusy = false, fxSkip = null;
 function fxWho(w) {
   if (!w) return { label: "Unknown", color: "#555", init: "?" };
   if (w.k === "h") { const hm = HERO_META[w.id]; return { label: hm.label, color: hm.color, init: hm.init }; }
@@ -216,38 +212,20 @@ async function tumbleDice(holder, faces, mark, glow, skipped) {
   }
   clearInterval(iv);
 }
-function fxSvg(tag, attrs, parent) { return el(tag, attrs, parent || $("fxsvg")); }
+// The board effects play in the 3D view (view3d.js fx3d); the 2D board's own copies went with it (issue #214).
 function fxFloat(x, y, text, color) {
   fx3d.float(x, y, text, color);
-  const t = fxSvg("text", { x: (x+.5)*CS, y: (y+.5)*CS - 20, "text-anchor": "middle", "font-size": 22, fill: color, class: "fx-float" }); t.textContent = text;
-  setTimeout(() => t.remove(), T(1500));
 }
 // ``from``: the attacker, when the ring answers a blow: the 3D figure hit jolts back, one that blocked braces (#195).
 // ``wounded``: false for a red ring that is not damage yet (a monster's skulls before the Defend roll).
 function fxFlash(x, y, color, from = null, wounded = true) {
   fx3d.flash(x, y, color, from, wounded);
   sfx({ "#e0483f": "hit", "#5fbf73": "block" }[color] || "", { gap: 120 });
-  // Everything is drawn around a local origin inside a translated group, so scale/rotate pivot on the square's centre.
-  const g = fxSvg("g", { transform: `translate(${(x+.5)*CS},${(y+.5)*CS})` });
-  fxSvg("circle", { cx: 0, cy: 0, r: 17, fill: "none", stroke: color, "stroke-width": 5, class: "fx-flash" }, g);
-  setTimeout(() => g.remove(), T(700));
 }
 function fxBurst(w) {
   delete held.ghosts[w.id];
   sfx("slay");
   fx3d.burst(w);
-  const who = fxWho(w);
-  const g = fxSvg("g", { transform: `translate(${(w.x+.5)*CS},${(w.y+.5)*CS})` });
-  const crack = fxSvg("g", { class: "fx-crack" }, g);
-  fxSvg("circle", { cx: 0, cy: 0, r: 16, fill: who.color, stroke: "#0f2416", "stroke-width": 2.5 }, crack);
-  fxSvg("path", { d: "M-9 -12 L-2 -2 L-7 4 L3 13 M-2 -2 L9 -6", stroke: "#f2ebdb", "stroke-width": 2, fill: "none" }, crack);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + Math.random() * .4, d = 30 + Math.random() * 30;
-    const sz = 4 + Math.random() * 5;
-    fxSvg("rect", { x: -sz/2, y: -sz/2, width: sz, height: sz, fill: i % 3 ? who.color : "#f2ebdb", class: "fx-frag",
-      style: `--fx:${(Math.cos(a)*d).toFixed(1)}px;--fy:${(Math.sin(a)*d).toFixed(1)}px;--fr:${Math.round(Math.random()*360)}deg;animation-delay:${T(180 + Math.random()*80)}ms` }, g);
-  }
-  setTimeout(() => g.remove(), T(1200));
 }
 // onImpact: what happens when the blow lands. Returns true if the 3D attacker calls it from its own swing (a rigged
 // hero's attack clip, board3d/rigged.js); otherwise the caller times it (showAttack's blow).
@@ -256,11 +234,7 @@ function fxLunge(a, d, onImpact = null) {
   if (a && d) sfx(a.ranged ? "shot" : "swing", { gain: .7 });
   if (a && d && a.ranged) fx3d.shot(a, d);
   if (!a || !d || a.ranged) return false;      // shooting or throwing: nobody steps forward
-  const timed = fx3d.lunge(a, d, onImpact);
-  const dx = Math.sign(d.x - a.x) * CS * .38, dy = Math.sign(d.y - a.y) * CS * .38;
-  lunges[(a.k === "h" ? "h:" : "m:") + a.id] = { dx, dy, t: performance.now() };
-  renderBoard(); setTimeout(() => { if (S) renderBoard(); }, T(560));
-  return timed;
+  return fx3d.lunge(a, d, onImpact);
 }
 // A spell with an animation (the server's "spell" event, hqgm/rules/spells.py), played once its card is closed
 // (Dave, 14 Dec 2026: the card used to hide the monster falling). The fire flies or rises in 3D, the resist dice
@@ -521,25 +495,21 @@ function nextToast() {
   t.classList.add("show"); clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.classList.remove("show"); setTimeout(nextToast, 380); }, T(kind ? 3600 : 3200));
 }
-// Fall / rise effects: detected by comparing each hero's alive flag between renders. A hero who leaves by the
-// stairs in an escape quest (escaped, hqgm.rules.ending) is not alive either: that is an "escape", not a fall.
-let prevAlive = null; const heroFx = {};
+// Fall / rise events (the toasts and sounds in main.js): detected by comparing each hero's alive flag between renders.
+// A hero who leaves by the stairs in an escape quest (escaped, hqgm.rules.ending) is not alive either: that is an
+// "escape", not a fall.
+let prevAlive = null;
 const FX_MS = T(1300);
-function heroFxActive(id, type) {
-  const f = heroFx[id]; if (!f || f.type !== type) return 0;
-  const dt = performance.now() - f.t; return dt < FX_MS ? Math.max(1, Math.round(dt)) : 0;
-}
 function checkHeroFx() {
   const now = {}; for (const id of Object.keys(S.heroes || {})) now[id] = !!shownHero(id).alive;   // held: not fallen yet
   const events = [];
   if (prevAlive) for (const id of Object.keys(now)) {
     if (prevAlive[id] === true && now[id] === false && S.heroes[id].escaped) events.push(["escape", id]);
-    else if (prevAlive[id] === true && now[id] === false) { heroFx[id] = { type: "fall", t: performance.now() }; events.push(["fall", id]); }
-    else if (prevAlive[id] === false && now[id] === true) { heroFx[id] = { type: "rise", t: performance.now() }; events.push(["rise", id]); }
+    else if (prevAlive[id] === true && now[id] === false) events.push(["fall", id]);
+    else if (prevAlive[id] === false && now[id] === true) events.push(["rise", id]);
   }
   prevAlive = now;
-  if (events.length) setTimeout(() => { if (S) renderBoard(); }, FX_MS + 50);
   return events;
 }
 
-export { checkFx, checkHeroFx, defWaiter, held, dieSpan, FX_MS, fxBurst, fxBusy, fxFlash, fxFloat, fxLunge, fxQ, fxSkip, fxSvg, fxUnplayed, fxWait, fxWho, heroFxActive, lastFxId, lungeOf, maybeResume, nextFx, nextToast, overlayUp, pendingReady, playFx, prevAlive, resumedPids, showAttack, toast, toastBusy, toastQ, toastTimer, tumbleDice, waitDefense, waitOverlays, waitPending };
+export { checkFx, checkHeroFx, defWaiter, held, dieSpan, FX_MS, fxBurst, fxBusy, fxFlash, fxFloat, fxLunge, fxQ, fxSkip, fxUnplayed, fxWait, fxWho, lastFxId, maybeResume, nextFx, nextToast, overlayUp, pendingReady, playFx, prevAlive, resumedPids, showAttack, toast, toastBusy, toastQ, toastTimer, tumbleDice, waitDefense, waitOverlays, waitPending };

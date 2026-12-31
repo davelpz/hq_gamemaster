@@ -154,14 +154,21 @@ def open_armory(page):
 
 def go_3d(page) -> None:
     sync_api.expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    start_3d(page)
+
+
+def start_3d(page) -> None:
+    """Load the 3D view. The page fixture switches it off ("hq.no3d", conftest.py) so the tests that are not about
+    3D run fast without it (issue #214: the board has no 2D view any more); this turns it on, for this page and its
+    reloads, and waits until the dungeon and the figures are drawn."""
     if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
         pytest.skip("no WebGL 2 in this headless browser")
-    choose_view(page, "3d")
+    page.evaluate("localStorage.setItem('hq.no3d', '0'); import('/js/board/view3d.js').then(m => m.start3d())")
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=LOAD_3D)
 
 
 def open_settings(page) -> None:
-    """Menu > Settings: the one place the view and the 3D options are chosen (the game screen has no switch)."""
+    """Menu > Settings: the one place the 3D options are chosen (the game screen has no switch)."""
     if not page.locator("#title").is_visible():
         page.locator("#menuBtn").click()
     page.locator("#tsSettingsBtn").click()
@@ -190,12 +197,6 @@ def back_to_game(page) -> None:
     page.keyboard.press("Escape")
     page.locator("#tsContinue").click()
     sync_api.expect(page.locator("#title")).to_be_hidden()
-
-
-def choose_view(page, view: str) -> None:
-    open_settings(page)
-    pick(page, "stView", view)
-    back_to_game(page)
 
 
 def click_3d(page, x: float, z: float, y: float = 0, *, until: str) -> None:
@@ -238,17 +239,24 @@ def pick_spell(page, spell: str) -> None:
 
 
 def aim_at(page, key: str) -> None:
-    """Choose a target, as a player does: ``key`` "m:wm1" is a click on that monster, on the 2D board or in 3D;
-    "h:elf" the hero's picture in the bar."""
+    """Choose a target: ``key`` "h:elf" is the hero's picture in the bar; "m:wm1" a click on that monster in 3D, or,
+    with the 3D view off (the page fixture), what that click does (aim.js chooseAim), since the board has no flat
+    copy to click any more (issue #214)."""
     kind, ident = key.split(":", 1)
     if kind == "h":
         page.locator(f'#aimBar [data-aim="{key}"]').click()
-    elif page.evaluate("document.body.classList.contains('is3d')"):
+    elif page.evaluate("!!window.b3d"):
         m = page.evaluate(f"S.monsters[{ident!r}]")
         click_3d(page, m["x"] + .5, m["y"] + .5, .4, until=f"ui.aim && ui.aim.chosen === {key!r}")
     else:
-        page.locator(f'#board [data-aim="{key}"]').click()
+        choose_aim(page, key)
     sync_api.expect(page.locator("#aimBar .ab-cast")).to_be_visible()
+
+
+def choose_aim(page, key: str) -> None:
+    """Pick target ``key`` of the spell being aimed as the board's click does (aim.js chooseAim), without the 3D view."""
+    page.evaluate("""key => Promise.all([import('/js/board/aim.js'), import('/js/board/core.js')]).then(([a, c]) => {
+        a.chooseAim(c.ui.aim, key); c.requestRender(); })""", key)
 
 
 def cast_on(page, spell: str, key: str) -> None:

@@ -110,13 +110,17 @@ function renderMonsters() {
 }
 // The 3D rail's size for n cards: they share what is free between the view buttons and the log (a narrow window hides
 // the log: board.css, 1100px), the portraits giving way; past what fits with a portrait worth seeing, two columns.
-const CARD_REST = 84, MIN_PT = 40, MAX_PT = 100;            // px: a card without its portrait (the shield point included), with the gap under it
+const CARD_REST = 84, MIN_PT = 40, MAX_PT = 100, MINIMAP = 258;            // px: a card without its portrait (the shield point included), with the gap under it
 function fitRail(n) {
-  // 30px more than before #200 phase 4: the round camera buttons and their keys stand taller (board.css mon-rail top).
-  const rail = $("monRail"), free = window.innerHeight - (window.innerWidth <= 1100 ? 180 : 316);
-  const two = n > Math.max(1, Math.floor(free / (CARD_REST + MIN_PT)));
-  const rows = Math.max(1, two ? Math.ceil(n / 2) : n);
-  rail.classList.toggle("two", two);
+  // 30px more than before #200 phase 4: the round camera buttons and their keys stand taller; MINIMAP more since the
+  // minimap ring sits over the rail (issue #214, board.css mon-rail top).
+  const rail = $("monRail"), free = window.innerHeight - (window.innerWidth <= 1100 ? 180 : 316) - MINIMAP;
+  // One column while the cards fit with a portrait worth seeing, then two, then three (the minimap leaves less room).
+  const fit = Math.max(1, Math.floor(free / (CARD_REST + MIN_PT)));
+  const cols = n <= fit ? 1 : n <= 2 * fit ? 2 : 3;
+  const rows = Math.max(1, Math.ceil(n / cols));
+  rail.classList.toggle("two", cols === 2);
+  rail.classList.toggle("three", cols === 3);
   rail.style.setProperty("--mpt", `${Math.max(MIN_PT - 12, Math.min(MAX_PT, Math.floor(free / rows) - CARD_REST))}px`);
 }
 window.addEventListener("resize", () => fitRail(cards.size));

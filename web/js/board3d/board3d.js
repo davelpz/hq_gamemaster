@@ -74,7 +74,7 @@ import { decorModels, furnModels, loadModels, models, pieces } from "./models.js
 import { aimShadows, assignedAt, assignLights, dropLights, LIGHTING, lightPool, lightsUsed, shadowStats, staleShadows, stepShadows, torches } from "./lights.js";
 import { buildDungeon, flames, flickerFlames, loadPainted, painted, updateCutaway } from "./dungeon.js";
 import { addFigures, modelFigs, standees, turnActive, updateModels, updateStandees } from "./figures.js";
-import { focus, follow, frameOrFollow, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
+import { focus, follow, frameOrFollow, lookAt, watch, orbitAnim, orbitBy, panAnim, restoreCamera, setView, shake, shakeAnim, shakeOffset, stepOrbit, stepPan, zoomBy } from "./camera.js";
 import { fogEdgeCount, veilsMade } from "./reveal.js";
 import { aim, anims, applyAnims, burst, cast, checkFalls, effects, effectsMade, figGroups, flash, float, lunge, move, movesMade, poseOf, rise, shot, startGlides } from "./anim.js";
 import { buildMarks, clearHover, hover, hoverEl, marks, pickables, pickAt, reach, ringFor, screenOf, setOnPick } from "./pick.js";
@@ -301,6 +301,21 @@ const debug = {
   figPos: key => { const g = figGroups.get(key); return g ? { x: g.position.x, y: g.position.y, z: g.position.z } : null; },
 };
 
+// What the camera sees of the board, for the minimap's wedge (board/map.js, issue #214): where the four corners of
+// the screen meet the floor, in board units {x, y} (top left, top right, bottom right, bottom left), and the spot it
+// looks at. A corner that looks above the horizon, or very far, is cut 30 units along its ray, so the wedge stays
+// a short shape on the map rather than running off to infinity.
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), viewRay = new THREE.Raycaster();
+function viewShape() {
+  const corners = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) => {
+    viewRay.setFromCamera(new THREE.Vector2(x, y), camera);
+    const hit = viewRay.ray.intersectPlane(floorPlane, new THREE.Vector3());
+    const p = hit && hit.distanceTo(camera.position) < 30 ? hit : viewRay.ray.at(30, new THREE.Vector3());
+    return { x: p.x, y: p.z };
+  });
+  return { target: { x: controls.target.x, y: controls.target.z }, corners };
+}
+
 // The combat and movement effects, for the page's fx (js/board/fx.js through view3d.js).
 // flash and burst also throw particles (particles.js): sparks on a hit or block, a dust puff for a kill. spell plays
 // a spell's fire, light or wind ({fx, from, at, dread}; storm.js has
@@ -310,4 +325,4 @@ const fx = { aim, cast, float, lunge, move, rise, shake, shot, strike, watch,
   flash: (x, y, color, from, wounded) => { flash(x, y, color, from, wounded); onFlash(x, y, color); },
   burst: w => { burst(w); if (w) puff(w.x, w.y); } };
 
-export { backend, build, canvas, debug, focus, fx, init, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, zoomBy };
+export { backend, build, canvas, debug, focus, fx, init, lookAt, opt, orbitBy, portrait, setGraphics, setOption, setRunning, turnActive, update, viewShape, zoomBy };

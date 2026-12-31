@@ -61,7 +61,7 @@ The repo is on GitHub (private): https://github.com/davelpz/hq_gamemaster, defau
 ## Versioning
 
 The version is `__version__` in `hqgm/__init__.py`, the one place it is written (pyproject.toml reads it).
-The board shows it with the git commit (the title screen, under the 2D sidebar), the server prints it at
+The board shows it with the git commit (the title screen), the server prints it at
 start, and Claude's `get_situation` returns it as `build`; "changed" in it means the server runs uncommitted
 code. `hqgm/version.py` builds that label.
 
@@ -160,6 +160,6 @@ The floor and wall textures are seamless square pictures in `web/models/textures
 ## Definition of done for a milestone
 
 Tests green (a full suite run on the finished milestone, browser tests included; CI green on the PR), `ruff check` and `mypy` clean,
-smoke test passes, the board still plays a full hero turn and a Zargon turn in both views (2D and 3D;
+smoke test passes, the board still plays a full hero turn and a Zargon turn in 3D and in the HUD with no 3D loaded (the tests' `hq.no3d`;
 `tests/ui/` covers both), docs updated
 (MILESTONES.md status line, DESIGN.md if the design changed, ZARGON_PROJECT_INSTRUCTIONS.md if tools changed).

@@ -45,9 +45,10 @@ def page(live_server):
             pytest.skip("no Chromium, Edge or Chrome available to Playwright")
         ctx = browser.new_context(reduced_motion="reduce", viewport={"width": 1400, "height": 900})
         ctx.add_init_script(ON_WEBGL)
-        # 3D is the default view (phase 8); most tests click the 2D board, so a fresh browser starts there here.
-        # (Only when nothing is saved yet: a test that picks 3D and reloads keeps it.)
-        ctx.add_init_script("if (localStorage.getItem('hq.boardView') === null) localStorage.setItem('hq.boardView', '2d')")
+        # The board is the 3D view (the 2D one went, issue #214). Most tests are not about 3D: they switch it off
+        # ("hq.no3d", board/view3d.js), so the HUD plays without three.js or the models and the tests run fast;
+        # go_3d / start_3d turn it on. (Only when nothing is saved yet: a test that starts 3D and reloads keeps it.)
+        ctx.add_init_script("if (localStorage.getItem('hq.no3d') === null) localStorage.setItem('hq.no3d', '1')")
         pg = ctx.new_page()
         pg.set_default_timeout(ACTION_TIMEOUT)
         errors: list[str] = []

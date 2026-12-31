@@ -17,12 +17,12 @@ from ui_helpers import (  # noqa: E402
     close_ending,
     end_turn_and_expect,
     expect_picked,
-    go_3d,
     mcp_call,
     mcp_merge,
     open_armory,
     pick,
     post_json,
+    start_3d,
 )
 
 
@@ -47,14 +47,11 @@ def test_who_speaks_for_zargon_is_chosen_in_settings(page, live_server):
     page.wait_for_function("S.zargonVoice === 'sonnet'")
 
 
-def test_the_version_shows_in_the_2d_footer_and_on_the_title_screen(page, live_server):
-    """Dave, 10 Dec 2026: a way to see the version on the board (hqgm/version.py, /api/version). In 3D the
-    footer is hidden; the title screen (Menu) shows it in either view."""
+def test_the_version_shows_on_the_title_screen(page, live_server):
+    """Dave, 10 Dec 2026: a way to see the version on the board (hqgm/version.py, /api/version): the title screen
+    (Menu) shows it. (The 2D sidebar's footer showed it too, until the 2D view went, issue #214.)"""
     from hqgm import __version__
     expect = sync_api.expect
-    expect(page.locator("#appVersion2d")).to_contain_text("v" + __version__)
-    go_3d(page)
-    expect(page.locator("#appVersion2d")).to_be_hidden()
     page.locator("#menuBtn").click()
     expect(page.locator("#appVersionTitle")).to_contain_text("v" + __version__)
 
@@ -400,8 +397,8 @@ def test_the_title_screen_loads_starts_and_deletes_campaigns(page, live_server):
 
 def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_server):
     """Issue #70: Settings on the title screen (Menu > Settings, the only place since Dave, 10 Dec 2026) sets the
-    view, the voice, the sound effects and the 3D options. Each applies at once, shows on the in-game controls,
-    and is still set after a reload (stored where it always was)."""
+    voice, the sound effects and the 3D options (the 2D / 3D view was one until the 2D view went, issue #214). Each
+    applies at once, shows on the in-game controls, and is still set after a reload (stored where it always was)."""
     expect = sync_api.expect
     page.locator("#menuBtn").click()
     page.locator("#tsSettingsBtn").click()
@@ -412,15 +409,16 @@ def test_the_settings_screen_applies_each_setting_and_remembers_it(page, live_se
     expect(page.locator("#voiceBtn")).to_have_attribute("aria-pressed", "true")
     pick(page, "stWalls", "low")
     page.locator("#stTorch").uncheck()
-    pick(page, "stView", "3d")
-    page.wait_for_function("document.body.classList.contains('is3d')")
-    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
+    expect(page.locator("#stView")).to_have_count(0)                     # no View row: the board is 3D
+    page.keyboard.press("Escape")
+    page.locator("#tsContinue").click()
+    start_3d(page)
     assert page.evaluate("[b3d.opt.walls, b3d.opt.torches]") == ["low", False]
+    page.locator("#menuBtn").click()
 
     page.reload()                                                         # the title was up: it shows again
     expect(page.locator("#title")).to_be_visible()
     page.locator("#tsSettingsBtn").click()
-    expect_picked(page, "stView", "3d")
     expect_picked(page, "stSfx", "0")
     expect(page.locator("#stVoice")).to_be_checked()
     expect_picked(page, "stWalls", "low")

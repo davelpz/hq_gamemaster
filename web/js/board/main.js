@@ -1,7 +1,7 @@
 // board/main.js: Entry point: render(), restart, the Escape key, boot. Loaded by index.html as a module.
 // Split out of the single board.js (issue #8); the modules share state through core.js.
 import { $, act, adopt, busyWhile, exploredSet, HERO_META, loadRoster, onRender, S, setStatus, showMsg, theHero, ui } from "./core.js";
-import { renderBoard, renderDice, renderSide } from "./view.js";
+import { renderDice, renderSide } from "./view.js";
 import { checkNote, checkReveal, closeCard, closeNote, onDeck } from "./cards.js";
 import { checkSpeech, combatLine, say } from "./voice.js";
 import { closeHero, openHeroId } from "./hero.js";
@@ -13,6 +13,7 @@ import { moveHero, openDoor } from "./turn.js";
 import { openSpells } from "./spells.js";
 import { cancelAim, checkAim } from "./target.js";
 import { render3d } from "./view3d.js";
+import { closeMap, mapOpen, renderMaps } from "./map.js";
 import { checkDying } from "./dying.js";
 import { closeAsk } from "./ask.js";
 import { checkEnding, closeEnding } from "./ending.js";
@@ -32,6 +33,7 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (ui.title) { titleEscape(); return; }
   if (phonesOpen()) { closePhones(); return; }
+  if (mapOpen()) { closeMap(); return; }
   if (!$("qnote").hidden) closeNote(); else if (!$("cardView").hidden) closeCard(); else if (!$("askModal").hidden) closeAsk(); else if (!$("endModal").hidden) closeEnding();
   else if (spellPick) closeSpells(); else if (monsterOpen()) closeMonster(); else if (ui.aim) cancelAim(); else if (openHeroId) closeHero();
 });
@@ -42,11 +44,11 @@ function render() {
   checkAim();
   // Behind the title screen the board draws, but nothing pops up, plays or speaks; the first render after
   // Continue does it all, as if the page had just been opened (old notes, cards and lines are not replayed).
-  if (ui.title) { renderBoard(); render3d(); renderSide(); renderDice(); return; }
+  if (ui.title) { render3d(); renderSide(); renderDice(); renderMaps(); return; }
   checkFx();                       // first, so newly queued attacks lock their Defend buttons before the sidebar draws,
   const fx = checkHeroFx();        // and hold a struck hero as they were before the fall check reads them
   maybeResume();
-  renderBoard(); render3d(); renderSide(); renderDice(); checkReveal();
+  render3d(); renderSide(); renderDice(); renderMaps(); checkReveal();
   // A quest note (a scroll: what was found, what happened) waits until the battle animation is over: it tells
   // the outcome (Dave, 12 Dec 2026: Clay's Star of the West scroll opened while his dice still rolled). fx.js
   // renders again when the last animation ends. Cards do not wait: a spell or potion card shows the action
@@ -125,8 +127,8 @@ window.addEventListener("hashchange", render);
   }, err => { clearTimeout(timer); showMsg("Lost connection to the game server (" + err.code + "). Reconnecting…"); });
 })();
 
-// The build the server runs (/api/version, hqgm/version.py), on the title screen and the 2D sidebar's
-// footer. Asked again on every reconnect: a restarted server may run newer code than the page was loaded from.
+// The build the server runs (/api/version, hqgm/version.py), on the title screen (the 2D sidebar's footer went
+// with the 2D view, issue #214). Asked again on every reconnect: a restarted server may run newer code than the page was loaded from.
 async function showVersion() {
   try {
     const v = await (await fetch("/api/version")).json();

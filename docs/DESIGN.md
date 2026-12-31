@@ -101,7 +101,8 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
                                         a flat map (shared with the phone); target.js the big screen's bar for it
                               fx.js     combat animation, battle panel, toasts
                               main.js   render(), restart, Escape, boot
-                              view3d.js the 2D or 3D view over the map and the 3D options (section 3.1)
+                              view3d.js the 3D view over the map and the 3D options (section 3.1)
+                              map.js    the 3D HUD's minimap and big map: the board drawn flat (section 3.1)
                             renders, animates, sends intents; draws S.options (no rules)
     js/phone/               the phone controller (section 3.3): main.js (connection, which heroes, which screen,
                               alerts), screens.js (the screens as HTML), art.js (portraits, icons, hearts, dice),
@@ -153,15 +154,19 @@ sets.py                 game sets (data/sets.json): what a campaign turns on, wh
 One process, one event loop: the MCP Streamable HTTP route is lifted into the FastAPI router and its
 session manager runs inside the app lifespan (`server.py`). No threads, no extra locks.
 
-### 3.1 The view layer: 2D and 3D
+### 3.1 The view layer: 3D
 
-The map has two views over the same `game/state` (tracking issue #30). Both are drawing only: the rules, the
-options (`S.options`) and every intent stay on the server, as for the SVG board.
+The map is drawn in 3D over `game/state` (tracking issue #30): drawing only, the rules, the options (`S.options`)
+and every intent stay on the server. There was a flat 2D SVG board too, until issue #214 (Dave, 31 Dec 2026:
+nobody played in it); the board drawn flat lives on as the HUD's minimap and big map (`map.js`, below).
 
-- **3D**: `js/board3d/` (entry `board3d.js`), a three.js scene, the default view (phase 8, issue #29). The view, 2D or 3D,
-  is chosen on the Settings screen (Menu > Settings); `js/board/view3d.js` swaps the SVG for the canvas. The game
-  screen has no switch or settings panel (Dave, 10 Dec 2026): only Menu and, in 3D, the camera buttons. `render()` hands each new state to it
-  (`update(state)`) while 3D is on screen.
+- **3D**: `js/board3d/` (entry `board3d.js`), a three.js scene; `js/board/view3d.js` loads it and answers its
+  clicks. The game screen has no switch or settings panel (Dave, 10 Dec 2026): Menu, the camera buttons and the
+  minimap. `render()` hands each new state to it (`update(state)`).
+  The big screen needs WebGL 2 (Dave, 31 Dec 2026): without it, or if the 3D view fails to start, a notice stands
+  in the board's place (`view3d.js no3d`) and the HUD stays. The phones need none (their own flat map). The browser
+  tests that are not about 3D set localStorage `hq.no3d` (tests/ui/conftest.py), so no 3D loads; `start3d()`
+  (`go_3d` / `start_3d` in the tests) loads it.
   - Renderer (issue #135, step 2): three.js's `WebGPURenderer` with `forceWebGL: true`, so it draws through WebGL 2
     as before and looks the same; a later step offers real WebGPU behind a setting. The import map's `"three"` is
     `three.webgpu.js` (and `"three/tsl"` the node functions), so the add-ons and every module share one copy. It
@@ -219,6 +224,15 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     Drawn cursors in 3D (`web/img/cursor-*.svg`): a steel gauntlet, a gold one over what can be clicked, a sword
     over a monster (pick.js sets the canvas's `data-cur`; it also clears the cursor OrbitControls writes on it). A
     hero's Attack or Defend badge and the round pop when they change; monster cards count Body in the same red pips.
+  - Minimap and big map (issue #214, map.js): in 3D the top-right corner is a round map in a gold ring, the board
+    drawn flat (`drawMap`: what the 2D board drew, in dark stone and gold, without its clicks) around the spot the
+    camera looks at, one square past the board's edge at most, with a dotted wedge for what the camera sees (board3d.js
+    `viewShape`, where the screen's corners meet the floor). The map stays north-up; the wedge turns. Menu, Phones and
+    the camera buttons sit on the ring's arc, the quest's plaque under it, the monster rail under that. A click or M
+    opens the big map in the game's frame: drag, scroll to zoom, "Centre on" the active hero, "What the heroes have
+    seen", the heroes and monsters in sight listed beside it. A click on a square glides the camera there (camera.js
+    `lookAt`), and follow leaves it there until the active hero moves or the turn changes. Only what the browser was
+    sent is drawn: the fog covers what the heroes have not seen.
   - Hero window (issue #206, hero.js): a drawer that opens beside the rail in 3D, its pointer at the clicked card
     (which glows, `peek`), the board in view behind it; a centred window in 2D. Stats as pips and medallions, then
     tabs: Gear (the portrait between six slots filled from each card's `slot`: S.options `heroes[id].armor`, built by
@@ -238,17 +252,12 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
   `web/sounds/` are made by `scripts/make_sfx.py` (synthesised, so they are ours); any can be replaced by a
   recorded CC0 clip of the same name, and a missing one is silent. The Effects button beside the voice button
   steps Off, Low, Medium, High (localStorage `hq.sfx`).
-- **2D**: the SVG board (`js/board/view.js`): chosen in Settings, and the fallback. A browser without WebGL 2
-  starts in 2D with 3D greyed out in Settings; if the 3D view fails to start (its script, or the WebGL context), the
-  board shows 2D with a toast for that visit only, so 3D is tried again next time.
-  - Loaded on demand: three.js and the models load only when 3D is on screen (a dynamic import), so a 2D
-    board starts as fast as before.
+  - Loaded with a dynamic import, so the page and the HUD are up before three.js and the models.
   - Layers: the dungeon (floor, walls, doors, furniture, traps, torches) is rebuilt only when what it draws
     from changes (the fog, doors, furniture, traps, options); the figures on every update.
   - Frame loop: every frame while something moves (the camera, cutaway walls), about 11 a second otherwise
     (torch flicker), none while hidden.
-  - Remembered per browser (`localStorage`): the 2D or 3D choice (`hq.boardView`, 3D when unset), the
-    camera (`hq.camera3d`) and the settings (`hq.settings3d`).
+  - Remembered per browser (`localStorage`): the camera (`hq.camera3d`) and the settings (`hq.settings3d`).
   - Settings (phase 8): a panel under the view bar (the Settings button, 3D only). Graphics (below), walls
     (cutaway, full height, low), camera speed (slow, normal, fast: the orbit, zoom and pan speeds) and
     torchlight on or off. Each applies at once (`setGraphics`, `setOption`).
@@ -1108,7 +1117,7 @@ Choosing a card sets the voice before `autoZargon`, so a turn that starts at onc
   rules) and the TypeScript checker (`jsconfig.json`, checkJs, nothing emitted) from `node_modules` (`npm ci`;
   versions pinned in `package.json` and `package-lock.json`). The board has no type annotations, so only the
   checker's error codes that always mean a mistake fail (missing names, imports or exports, a const assigned, a
-  name declared twice); `--all` lists the rest. CI runs it, and the browser tests marked `smoke` (2D).
+  name declared twice); `--all` lists the rest. CI runs it, and the browser tests marked `smoke` (with no 3D, `hq.no3d`).
 - Static checks: `ruff check hqgm tests scripts` and `mypy` (the rules against the TypedDicts in
   `hqgm/rules/schema.py`, plus actions, roster, cards, quests and migrations; `actions.game_state` is where the
   store's plain dicts become typed). Both must be clean, like the tests. `tests/test_schema.py` checks at run

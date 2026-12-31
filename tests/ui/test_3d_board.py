@@ -21,7 +21,6 @@ from ui_helpers import (  # noqa: E402
     SETTINGS_NOW,
     AllSkulls,
     back_to_game,
-    choose_view,
     click_3d,
     end_turn_and_expect,
     expect_picked,
@@ -35,21 +34,19 @@ from ui_helpers import (  # noqa: E402
 )
 
 
-def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
-    """Phase 2 of the 3D board (issue #23): choosing 3D (Menu > Settings) draws the same game in three.js, follows
-    state pushes, remembers the choice in this browser, and goes back to the SVG board."""
+def test_the_3d_view_draws_the_game_and_follows_it(page, live_server):
+    """Phase 2 of the 3D board (issue #23): the 3D view draws the game in three.js and follows state pushes. Since
+    the 2D view went (issue #214) it is the only board; the tests that are not about 3D switch it off ("hq.no3d"),
+    so three.js is not loaded until go_3d starts it."""
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
         pytest.skip("no WebGL 2 in this headless browser")
     assert page.evaluate("window.b3d") is None                      # three.js is not loaded until 3D is chosen
     expect(page.locator("#view3dBtn")).to_have_count(0)             # no switch on the game screen (Dave, 10 Dec)
-    choose_view(page, "3d")
-    page.wait_for_function("window.b3d && b3d.stats().dungeon > 0 && b3d.stats().figures > 0", timeout=LOAD_3D)
-    expect(page.locator("#board")).to_be_hidden()
+    go_3d(page)
     expect(page.locator("#view3dBox canvas")).to_be_visible()
     assert page.evaluate("b3d.stats().running") is True
-    assert page.evaluate("localStorage.getItem('hq.boardView')") == "3d"
 
     # A change made by Claude reaches the 3D view (the figures layer follows every push).
     mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"x": 3, "y": 16}}})
@@ -92,12 +89,6 @@ def test_the_3d_switch_draws_the_game_and_follows_it(page, live_server):
     page.wait_for_function("b3d.stats().particles.glow === 0 && b3d.stats().particles.smoke === 0", timeout=LOAD_3D)
     page.evaluate(fx % "spell({fx: 'fireball', from: [3, 16], at: [6, 16]})")
     page.wait_for_function("b3d.stats().particles.glow > 0")
-
-    choose_view(page, "2d")
-    expect(page.locator("#board")).to_be_visible()
-    expect(page.locator("#view3dBox")).to_be_hidden()
-    assert page.evaluate("b3d.stats().running") is False            # no frame loop while hidden
-    assert page.evaluate("localStorage.getItem('hq.boardView')") == "2d"
 
 
 def test_a_hero_turn_and_a_door_from_the_3d_view(page, live_server):
@@ -262,7 +253,6 @@ def test_the_3d_settings_apply_at_once_and_are_remembered(page, live_server):
     if page.locator("#qnote.open").is_visible():
         page.locator("#qnote").click()
     page.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
-    expect(page.locator("#board")).to_be_hidden()                    # still 3D
     assert page.evaluate(SETTINGS_NOW) == ["light", "low", False, 1.6, "drawn"]
     open_settings(page)
     expect_picked(page, "stWalls", "low")
@@ -290,9 +280,10 @@ def test_the_renderer_choice_is_kept_and_asks_for_a_reload(page, live_server):
     assert page.evaluate("import('/js/renderer.js').then(m => m.rendererChoice())") == "auto"
 
 
-def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(page, live_server):
-    """Phase 8 (issue #29): 3D is the default view. If the 3D view cannot start (here its script is blocked), the
-    board shows the 2D view with a note, and does not remember 2D, so 3D is tried again next time."""
+def test_a_new_browser_starts_in_3d_and_says_so_when_3d_cannot_start(page, live_server):
+    """Phase 8 (issue #29): a new browser draws the board in 3D. If the 3D view cannot start (here its script is
+    blocked), the board says so in its place; there is no 2D board to fall back to since issue #214 (Dave: the big
+    screen may need WebGL). The HUD stays."""
     expect = sync_api.expect
     if not page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
         pytest.skip("no WebGL 2 in this headless browser")
@@ -306,16 +297,13 @@ def test_a_new_browser_starts_in_3d_and_falls_back_to_2d_when_3d_cannot_start(pa
                 pg.route("**/js/board3d/board3d.js", lambda route: route.abort())
             pg.goto(live_server.url)
             expect(pg.locator("#banner")).to_contain_text("Barbarian's turn")
+            expect(pg.locator("body")).to_have_class(re.compile(r"\bis3d\b"))
             if not broken:
                 pg.wait_for_function("window.b3d && b3d.stats().dungeon > 0", timeout=LOAD_3D)
-                expect(pg.locator("#board")).to_be_hidden()
-                expect(pg.locator("body")).to_have_class(re.compile(r"\bis3d\b"))
+                expect(pg.locator("#view3dBox .no3d")).to_have_count(0)
             else:
-                expect(pg.locator("#board")).to_be_visible()
-                expect(pg.locator("body")).not_to_have_class(re.compile(r"\bis3d\b"))
-                expect(pg.locator("#toast .big")).to_have_text("The 3D view could not start")
-                expect(pg.locator("#toast .small")).to_contain_text("Menu, Settings")
-                assert pg.evaluate("localStorage.getItem('hq.boardView')") is None
+                expect(pg.locator("#view3dBox .no3d")).to_contain_text("This board needs 3D graphics")
+                expect(pg.locator("#view3dBox .no3d")).to_contain_text("Reload the page")
         finally:
             ctx.close()
 
@@ -431,7 +419,7 @@ def test_the_monster_rail_marks_attacks_and_fits(page, live_server):
         expect(rail.locator(".mon.striking")).to_have_count(0)
     finally:
         dice.set_rng(previous)
-    # Every kind at once: two columns, all of them above the log.
+    # Every kind at once: two or three columns (the minimap above, issue #214), all of them above the log.
     kinds = ["goblin", "skeleton", "zombie", "abomination", "mummy", "gargoyle", "dread_sorcerer"]
     mcp_merge(live_server.mcp_url, {"monsters": {f"x{i}": mon(f"x{i}", t, 10 + i, 1) for i, t in enumerate(kinds)}})
     expect(rail.locator(".mon")).to_have_count(9)
@@ -554,3 +542,58 @@ def test_the_monster_drawer_opens_beside_the_rail_and_switches(page, live_server
     box.locator('[data-select="ab1"]').click()
     expect(box).to_be_hidden()
     expect(rail.locator(".mon.sel")).to_contain_text("Abomination")
+
+
+def test_the_minimap_follows_the_camera(page):
+    """Issue #214: in 3D a round minimap in the top-right corner draws the board around the spot the camera looks at,
+    with the heroes on it and a wedge for what the camera sees; the wedge turns when the camera orbits. Only what the
+    heroes have seen is drawn: the fog covers the rest."""
+    expect = sync_api.expect
+    go_3d(page)
+    mini = page.locator("#miniMap")
+    expect(page.locator("#mapBtn")).to_be_visible()
+    expect(mini.locator(".mm-hero")).to_have_count(4)
+    expect(mini.locator(".fog")).to_have_count(1)
+    wait_until(page, "(document.querySelector('#miniMap .mm-wedge').getAttribute('points') || '').length > 0")
+    before = mini.locator(".mm-wedge").get_attribute("points")
+    page.keyboard.press("e")
+    wait_until(page, f"document.querySelector('#miniMap .mm-wedge').getAttribute('points') !== {json.dumps(before)}")
+    ring, quest, rail_top = boxes(page, "#mapBtn", ".side .quest", "#orbitR")
+    assert quest["y"] >= ring["y"] + ring["height"], (ring, quest)       # the quest's plaque under the ring
+    assert quest["y"] >= rail_top["y"] + rail_top["height"], (rail_top, quest)   # and clear of the round buttons
+
+
+def test_the_big_map_opens_and_sends_the_camera(page):
+    """Issue #214: a click on the minimap, or M, opens the big map in the game's frame with the heroes listed; a click
+    on a square glides the camera there and closes the map, and the camera stays there until the active hero moves
+    (follow used to pull it back on the next update); M and Escape close it."""
+    expect = sync_api.expect
+    go_3d(page)
+    modal = page.locator("#mapModal")
+    page.locator("#mapBtn").click()
+    expect(modal).to_be_visible()
+    expect(page.locator("#bigMapTitle")).to_have_text("Map")
+    expect(page.locator("#bigMapSide .bm-row")).to_have_count(4)     # the heroes; no monster is in sight yet
+    expect(page.locator("#bigMapSide")).to_contain_text("None in sight")
+    expect(page.locator("#bmCentre")).to_contain_text("Barbarian")
+    page.keyboard.press("m")
+    expect(modal).to_be_hidden()
+    page.keyboard.press("m")
+    expect(modal).to_be_visible()
+    page.locator("#bmWhole").click()
+    before = page.evaluate("b3d.controls.target.toArray()")
+    # the board square (20, 10), far from the heroes at the start of Quest 1, in screen pixels of the big map
+    pt = page.evaluate("""() => { const svg = document.getElementById('bigMap'), m = svg.getScreenCTM();
+        const p = new DOMPoint(20.5 * 40, 10.5 * 40).matrixTransform(m); return [p.x, p.y]; }""")
+    page.mouse.click(pt[0], pt[1])
+    expect(modal).to_be_hidden()
+    wait_until(page, "Math.abs(b3d.controls.target.x - 20.5) < .05 && Math.abs(b3d.controls.target.z - 10.5) < .05")
+    assert before != page.evaluate("b3d.controls.target.toArray()")
+    # the camera's follow does not pull it straight back to the Barbarian on the next update (he has not moved)
+    page.evaluate("import('/js/board/core.js').then(m => m.requestRender())")
+    page.wait_for_timeout(900)
+    assert abs(page.evaluate("b3d.controls.target.x") - 20.5) < .05
+    page.keyboard.press("m")
+    expect(modal).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(modal).to_be_hidden()
