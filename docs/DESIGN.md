@@ -218,6 +218,12 @@ options (`S.options`) and every intent stay on the server, as for the SVG board.
     Drawn cursors in 3D (`web/img/cursor-*.svg`): a steel gauntlet, a gold one over what can be clicked, a sword
     over a monster (pick.js sets the canvas's `data-cur`; it also clears the cursor OrbitControls writes on it). A
     hero's Attack or Defend badge and the round pop when they change; monster cards count Body in the same red pips.
+  - Hero window (issue #206, hero.js): a drawer that opens beside the rail in 3D, its pointer at the clicked card
+    (which glows, `peek`), the board in view behind it; a centred window in 2D. Stats as pips and medallions, then
+    tabs: Gear (the portrait between six slots filled from each card's `slot`: S.options `heroes[id].armor`, built by
+    options.py `armor_slots`, and the worn artifacts, `items[i].worn`; extra weapons or rings as small slots, the chosen
+    card shown below with Give, Use or Put on), Items (what is carried) and Spells (casters). No rules in the board:
+    the weapon for an attack is still picked on the action bar.
   - Portraits: photographed from each figure's 3D model when it loads (`portrait(id)` in board3d/portraits.js, a small
     second renderer, front view, head and shoulders; `models.json` may tune the frame per figure with
     `"portrait": {"from", "to", "dx"}`), kept in `ui.portraits`. Zargon's card uses a `zargon` figure model

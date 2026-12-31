@@ -383,6 +383,15 @@ Found in play on 30 Dec: a hero now turns to the monster it attacks (it faced th
 keeps facing it through a killing blow; the badge numbers moved off the ring; the Abomination, Barbarian and Dwarf
 portraits re-centred (models.json `portrait.dx`). Issue #200 done.
 
+## Hero window as a drawer (30 Dec 2026, issue #206)
+
+Dave: the hero window (click a portrait) still looked like a web dialog. Of four mockups he picked D: a drawer
+beside the hero rail with gear slots around the portrait. Body and Mind as pips, Attack, Defend and Gold as
+medallions, tabs for Gear, Items and Spells, the hand fixes (-1 and +1 Body) in a quiet "Table fix" row. The Gear tab
+puts each card in its slot (helmet, weapon, bracers; armor, shield, worn artifacts), a second weapon or ring as a
+small slot under it, and the chosen card below with its buttons. The board's options gained `heroes[id].armor`
+(each worn piece's slot). The Abomination portrait framed again (0.7.72).
+
 ## Game feel (9 Dec 2026, issue #59)
 
 Figures already walked square by square, numbers floated and slain monsters sank (phase 5). Added: a red

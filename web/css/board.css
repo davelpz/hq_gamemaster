@@ -1124,3 +1124,87 @@ body.is3d .mon .pt .bodies .ht.lost { background: #3a1c1c; box-shadow: inset 0 0
 /* the round corner buttons (phase 4) and the camera's keys under them reach lower than the old row: the monster rail
    starts below them (monsters.js fitRail counts the same 30px) */
 body.is3d .mon-rail { top: 122px; }
+
+/* ---------- The hero window: a drawer with gear slots (issue #206) ----------
+   hero.js builds it. In both views it is an iron panel: the name in Cinzel, Body and Mind as pips, Attack, Defend and
+   Gold as medallions, three tabs, and on the Gear tab the hero's portrait between six slots. In 3D it opens beside the
+   hero rail with a pointer at the clicked card (--aim, hero.js aimDrawer) and the board stays in view behind it;
+   in 2D it stays a centred window. */
+.modal.hd { width: min(500px, 100%); display: flex; flex-direction: column; overflow: visible; position: relative; border-radius: 10px;
+  border: 3px solid transparent; color: #f0e3c6;
+  background: linear-gradient(180deg, #221a16, #0e0a09) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box;
+  box-shadow: 0 0 0 1px #000, 0 20px 50px #000c; }
+.modal.hd .mhead { border-bottom: 1px solid rgba(232,200,130,.18); padding: 16px 18px 12px; }
+.modal.hd h2 { font-family: var(--f-display); font-weight: 900; font-size: 24px; letter-spacing: .1em; text-transform: uppercase; color: #ffe7a8; }
+.modal.hd .sub { padding-left: 0; font-style: italic; color: #c9b27c; font-size: 14px; }
+.modal.hd .x, .modal.hd .mfoot button { border-radius: 50%; width: 40px; height: 40px; color: #e7c573; border: 2px solid #6b5432;
+  background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); box-shadow: 0 0 0 1px #000, 0 3px 8px #000a; }
+.modal.hd .mbody { padding: 14px 18px; gap: 14px; overflow-y: auto; min-height: 0; flex: 1; }
+.modal.hd .k { font-family: var(--f-display); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #c9b27c; }
+.hstats { display: flex; align-items: center; gap: 12px; }
+.hvit { flex: 1; min-width: 0; display: grid; gap: 7px; }
+.hvit > div { display: flex; align-items: center; gap: 8px; }
+.hvit .k { width: 42px; flex: none; }
+.hvit .bk { color: #ff8a7a; } .hvit .mk { color: #a8c4ff; }
+.hvit b { margin-left: auto; font-size: 14px; color: #e8dcc2; font-variant-numeric: tabular-nums; }
+.hvit .bodyrow, .hvit .mindrow { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.hvit .pip { width: 12px; height: 16px; border-radius: 3px; background: linear-gradient(#ff7a6e, #b8231f); box-shadow: 0 0 5px rgba(255,80,60,.5); }
+.hvit .mp { width: 10px; height: 10px; margin: 3px; transform: rotate(45deg); background: linear-gradient(135deg, #a8c4ff, #3a5fc0); box-shadow: 0 0 5px rgba(110,150,255,.55); }
+.hvit .pip.lost, .hvit .mp.lost { background: #2a1d1a; box-shadow: inset 0 0 0 1px #4a3226; }
+.med { display: grid; justify-items: center; gap: 3px; }
+.med .mv { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font: 900 19px var(--f-display); color: #fff;
+  background: radial-gradient(circle at 40% 35%, #4a3a2a, #140e0c); box-shadow: 0 0 0 2px #c79a3e, 0 0 0 3px #000; }
+.med .mv.up { color: #9fe39f; }
+.med.gold .mv { color: #ffd76a; font-size: 16px; }
+.htabs { display: flex; gap: 2px; border-bottom: 1px solid rgba(232,200,130,.25); }
+.htab { font: 700 13px var(--f-display); letter-spacing: .05em; color: #c9b27c; padding: 9px 16px; border-radius: 7px 7px 0 0;
+  border: 2px solid #4a3a26; border-bottom: 0; background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%); }
+.htab.on { color: #ffe7a8; border-color: #c79a3e; background: radial-gradient(circle at 50% 35%, #5a4420, #1a1208 80%); }
+.hpane { display: grid; gap: 12px; }
+.hpane .chips { margin: 0; }
+.doll { display: grid; grid-template-columns: 76px minmax(0, 1fr) 76px; gap: 12px; align-items: start; }
+.gside { display: grid; gap: 8px; }
+.gcell { display: grid; justify-items: center; gap: 3px; }
+.glbl { font: 700 10px var(--f-display); letter-spacing: .06em; text-transform: uppercase; color: #a8987a; text-align: center; }
+.gslot { width: 72px; height: 72px; box-sizing: border-box; padding: 4px; border-radius: 8px; display: grid; place-items: center; color: #5a4a36;
+  border: 3px solid transparent; overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #3a2d26, #120d0c 80%) padding-box, linear-gradient(160deg, #8a7350, #3a2c1e 45%, #5a4630) border-box;
+  box-shadow: inset 0 2px 8px rgba(0,0,0,.9); }
+.gslot svg { width: 30px; height: 30px; }
+.gslot.full { cursor: pointer; background: radial-gradient(circle at 50% 35%, #4a3a2e, #18110e 80%) padding-box, linear-gradient(160deg, #a08a60, #4a3a26 45%, #7a6440) border-box; }
+.gslot.full.sel { background: radial-gradient(circle at 50% 35%, #4a3a2e, #18110e 80%) padding-box, linear-gradient(160deg, #ffe7a8, #c79a3e 45%, #e7c573) border-box;
+  box-shadow: inset 0 2px 8px rgba(0,0,0,.9), 0 0 14px rgba(231,197,115,.55); }
+.gslot img, .gmini img { height: 100%; width: auto; display: block; border-radius: 3px; }
+.gmore { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 76px; }
+.gmini { width: 34px; height: 44px; padding: 2px; box-sizing: border-box; border-radius: 5px; border: 2px solid #5a4630; background: #120d0c; display: grid; place-items: center; overflow: hidden; }
+.gmini.sel { border-color: #e7c573; box-shadow: 0 0 8px rgba(231,197,115,.6); }
+.dpt { height: 270px; border-radius: 999px 999px 10px 10px; overflow: hidden; box-shadow: 0 0 0 3px #6b5432, 0 0 0 4px #000;
+  background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--hc, #6b5432) 45%, #2a1a14), #0c0807 75%); }
+.dpt img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; display: block; }
+.gdetail { display: flex; gap: 14px; align-items: flex-start; padding: 12px; border-radius: 8px; background: rgba(0,0,0,.35); box-shadow: inset 0 0 0 1px rgba(231,197,115,.35); }
+.gdetail .cardcell { width: 96px; flex: none; }
+.gdetail .cardcell .cap { display: none; }
+.gtext { display: grid; gap: 4px; min-width: 0; }
+.gtext .glbl { text-align: left; color: #e7c573; }
+.gtext b { font: 900 18px var(--f-display); color: #fff; }
+.modal.hd .mfoot { align-items: center; gap: 8px; border-top: 1px solid rgba(232,200,130,.15); padding: 10px 18px 14px; }
+.modal.hd .mfoot .fixlbl { margin-right: auto; font-style: italic; font-size: 13px; color: #a8987a; }
+.modal.hd .mfoot button { width: auto; height: 36px; border-radius: 18px; padding: 0 14px; font: 700 12px var(--f-display); letter-spacing: .04em; }
+.modal.hd .muted { color: #a8987a; font-style: italic; }
+/* 3D: a drawer beside the rail; the board stays in view (the back still takes a click outside, to close) */
+body.is3d #heroModal { background: none; place-items: start; padding: 16px 0 16px 172px; }
+body.is3d .modal.hd { max-height: calc(100vh - 32px); animation: hd-in .18s ease-out; }
+body.is3d .modal.hd::before { content: ""; position: absolute; left: -17px; top: calc(var(--aim, 60px) - 14px); width: 0; height: 0;
+  border: 14px solid transparent; border-right-color: #6b5432; border-left: 0; }
+@keyframes hd-in { from { transform: translateX(-24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { body.is3d .modal.hd { animation: none; } }
+body.is3d .hero.peek { box-shadow: 0 0 0 1px #000, 0 0 0 2px #e7c573, 0 0 22px rgba(231,197,115,.55); }
+/* the slot pictures: a whole card, scaled to the slot's height (a grid item's height:100% would be the card's own) */
+.gslot img { height: 58px; width: auto; max-width: 100%; }
+.gmini img { height: 36px; width: auto; }
+.gdetail .itemacts { justify-content: flex-start; }
+.modal.hd button.mini, .modal.hd button.tgt { font: 700 12px var(--f-display); letter-spacing: .04em; color: #ffe7a8; padding: 6px 14px; border-radius: 16px;
+  border: 2px solid #c79a3e; background: radial-gradient(circle at 50% 35%, #5a4420, #1a1208 80%); }
+/* While the drawer is open the rail sits above its backdrop, so a click on another hero's card opens that hero's
+   drawer instead of landing on the backdrop and only closing this one (Dave, 31 Dec 2026). */
+body.is3d:has(#heroModal:not([hidden])) .hud-rail { z-index: 51; }

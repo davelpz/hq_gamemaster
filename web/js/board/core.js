@@ -207,6 +207,7 @@ export const ui = {
   lastPhase: null,
   lastRound: null,
   portraits: {},     // hero id or "zargon" -> a picture of its 3D model (view3d.js), for the HUD's rail
+  bigPortraits: {},  // hero id -> a larger one, for the hero window's gear tab (issue #206; view3d.js)
   phones: { heroes: {}, phones: 0 },   // who plays from a phone (table/phones, board/phones.js; issue #106)
   resetArmed: false,
   selected: null,

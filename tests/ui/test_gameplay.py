@@ -144,6 +144,7 @@ def test_armor_found_mid_quest_is_put_on_from_the_hero_popup(page, live_server):
                                                        "reason": "Test kit."})["ok"]
     defend = page.evaluate("S.heroes.barbarian.defend")
     page.locator('#heroes [data-hero="barbarian"]').click()
+    page.locator('#heroModal [data-tab="items"]').click()
     page.locator('#heroModal button[data-wear="0"]').click()
     page.wait_for_function("S.heroes.barbarian.armorPieces && S.heroes.barbarian.armorPieces.includes('Helmet')")
     assert page.evaluate("S.heroes.barbarian.defend") == defend + 1
@@ -196,17 +197,46 @@ def test_a_crossbow_shot_is_offered_without_picking_the_monster(page, live_serve
 
 
 def test_the_hero_panel_shows_every_weapon_the_hero_owns(page, live_server):
-    """Playtest (Dave, 24 Nov 2026): the Wizard bought a Staff; the panel showed it but not his Dagger."""
+    """Playtest (Dave, 24 Nov 2026): the Wizard bought a Staff; the panel showed it but not his Dagger. The gear tab
+    (issue #206) shows the weapon in hand in the Weapon slot and the others as small slots under it."""
     expect = sync_api.expect
     expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
     mcp_merge(live_server.mcp_url, {"heroes": {"wizard": {"weapons": ["Dagger", "Staff"], "weapon": "Staff"}}})
     page.wait_for_function("S.heroes.wizard.weapon === 'Staff'")
     page.locator('#heroes [data-hero="wizard"]').click()
-    cells = page.locator("#heroModal .cardgrid").first.locator(".cardcell")
-    expect(cells).to_have_count(2)
-    expect(cells.nth(0).locator("button.card")).to_have_attribute("data-card", "Staff")
-    expect(cells.nth(0).locator(".cap")).to_have_text("Weapon (in use)")
-    expect(cells.nth(1).locator("button.card")).to_have_attribute("data-card", "Dagger")
+    weapon = page.locator('#heroModal .gcell:has(.gslot[data-slot="weapon"])')
+    expect(weapon.locator(".gslot")).to_have_attribute("aria-label", "Weapon: Staff")
+    expect(weapon.locator(".gmini")).to_have_count(1)
+    expect(weapon.locator(".gmini")).to_have_attribute("aria-label", "Dagger")
+    expect(page.locator("#heroModal .gdetail button.card")).to_have_attribute("data-card", "Staff")
+    expect(page.locator("#heroModal .gdetail .gtext")).to_contain_text("Weapon, in hand")
+    weapon.locator(".gmini").click()                                   # the carried one shows below when chosen
+    expect(page.locator("#heroModal .gdetail button.card")).to_have_attribute("data-card", "Dagger")
+    expect(page.locator("#heroModal .gdetail .gtext")).to_contain_text("Weapon, carried")
+    expect(page.locator('#heroModal .gslot[data-slot="helmet"]')).to_have_attribute("aria-label", "Helmet: empty")
+
+
+def test_the_hero_window_puts_armor_and_rings_in_their_slots(page, live_server):
+    """Issue #206: each armor piece sits in the slot its card names, a worn ring in the Rings slot, and a potion on
+    the Items tab, which counts only what is carried."""
+    expect = sync_api.expect
+    expect(page.locator("#banner")).to_contain_text("Barbarian's turn")
+    mcp_merge(live_server.mcp_url, {"heroes": {"barbarian": {"armorPieces": ["Helmet", "Shield"], "armor": "Helmet, Shield"}},
+                                    "items": {"barbarian": ["Ring of Fortitude", "Potion of Healing"]}})
+    page.wait_for_function("(S.items.barbarian || []).length === 2")
+    page.locator('#heroes [data-hero="barbarian"]').click()
+    expect(page.locator('#heroModal .gslot[data-slot="helmet"]')).to_have_attribute("aria-label", "Helmet: Helmet")
+    expect(page.locator('#heroModal .gslot[data-slot="shield"]')).to_have_attribute("aria-label", "Shield: Shield")
+    worn = page.locator('#heroModal .gslot[data-slot="worn"]')
+    expect(worn).to_have_attribute("aria-label", "Rings · cloak: Ring of Fortitude")
+    expect(page.locator('#heroModal .gslot[data-slot="armor"]')).to_have_attribute("aria-label", "Armor: empty")
+    page.locator('#heroModal .gslot[data-slot="shield"]').click()
+    expect(page.locator("#heroModal .gdetail button.card")).to_have_attribute("data-card", "Shield")
+    page.locator('#heroModal [data-tab="items"]').click()
+    expect(page.locator('#heroModal [data-tab="items"]')).to_have_text("Items · 1")
+    expect(page.locator("#heroModal .hpane button.card")).to_have_attribute("data-card", "Potion of Healing")
+    page.locator('#heroModal [data-act="close"]').click()
+    expect(page.locator("#heroModal")).to_be_hidden()
 
 
 def test_throwing_a_dagger_from_the_board(page, live_server):

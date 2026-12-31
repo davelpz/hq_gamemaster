@@ -58,6 +58,7 @@ def test_spells_and_items_from_the_board(page, live_server):
 
     # Hero popup: drink the Potion of Strength, give the Potion of Defense to the Elf.
     page.locator('#heroes [data-hero="wizard"]').click()
+    page.locator('#heroModal [data-tab="items"]').click()           # potions are on the Items tab (issue #206)
     page.locator('#heroModal button[data-use="0"]').click()
     dismiss_card(page, "Potion of Strength")
     expect(page.locator("#heroModal .fxchip")).to_contain_text("+2 attack")
@@ -68,6 +69,7 @@ def test_spells_and_items_from_the_board(page, live_server):
     expect(page.locator('#heroes [data-hero="wizard"] .fxchip')).to_contain_text("+2 attack")
     # A weapon is given the same way (Dave, 12 Dec 2026): the Wizard hands the weapon in his hand to the Dwarf.
     held = page.evaluate("S.heroes.wizard.weapon")
+    page.locator('#heroModal [data-tab="gear"]').click()            # the weapon in hand is chosen on the Gear tab
     page.locator('#heroModal button[data-givew="0"]').click()
     page.locator("#heroModal button.tgt", has_text="Dwarf").click()
     # The Dwarf takes it as a weapon if he can fight with it, or carries it among his items if not. (Wait for
