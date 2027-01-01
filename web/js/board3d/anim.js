@@ -11,7 +11,7 @@ import { models } from "./models.js";
 import { aims, figureKey, setHeroTarget, towardNearestHero } from "./figures.js";
 import { proxyMat } from "./pick.js";
 import { applyPose, CAST, castColor, poseAt, REACTIONS, SHOTS, slashArc, STRIKES, style } from "./moves.js";
-import { rigOf } from "./rigged.js";
+import { rigOf, sinceStep } from "./rigged.js";
 import { build } from "./board3d.js";
 
 const anims = new Map();                  // figure key ("h:barbarian", "m:or1", "a:ragnar") -> a moving figure
@@ -180,12 +180,20 @@ function play(key, name, table, dir) {
 }
 // A callback a rigged figure's clip should call at one of its marks (rigged.js), called at most once. If the mark never
 // comes (the 3D view hidden mid-clip, so its mixer stops), the timer calls it anyway: the game's own sequence (the hit
-// shown, the spell's fire) never stalls on an animation. The timer is only that safety net, never the timing.
+// shown, the spell's fire) never stalls on an animation. The timer is only that safety net, never the timing: while
+// the view is still drawing (its mixers moved on in the last LIVE ms) the mark is on its way, only the frames are
+// slow, so the timer waits on, up to GIVE_UP ms past its time. Calling it early would show the hit before the blow.
+const LIVE = 5000, GIVE_UP = 10000;
 function guard(fn, ms) {
   if (!fn) return null;
-  let done = false;
-  const t = setTimeout(() => go(), ms);
+  let done = false, t = 0;
+  const due = performance.now() + ms;
+  const check = () => {
+    if (!document.hidden && sinceStep() < LIVE && performance.now() < due + GIVE_UP) t = setTimeout(check, 250);
+    else go();
+  };
   const go = () => { if (done) return; done = true; clearTimeout(t); fn(); };
+  t = setTimeout(check, ms);
   return go;
 }
 // The rigged figure with this key, if it has this clip and motion is on; else null (the whole-figure motion plays).

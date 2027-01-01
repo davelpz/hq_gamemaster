@@ -176,15 +176,23 @@ function rigFor(key, id) {
 }
 const rigOf = key => (live.get(key) || {}).rig || null;
 
-// Each frame (board3d.js drawFrame): move every mixer on by the time since the last step, in seconds (at most a tenth,
-// so a hidden tab does not jump ahead). Never backwards: three.js ends a play-once clip at once on a negative step.
+// Each frame (board3d.js drawFrame): move every mixer on by the real time since the last step, in seconds, so a clip
+// keeps to the clock however slowly the frames come: on a slow computer (or the 3D drawn by the processor, as the
+// slow test run does, a frame every two seconds or more) a clip jumps along rather than playing many times too slow
+// while the game's own sequence waits on it. A hidden tab draws no frames: when it shows again the clock starts over
+// there instead of jumping ahead, and a step is at most MAX_STEP (a longer gap is a pause, such as a debugger).
+// Never backwards: three.js ends a play-once clip at once on a negative step.
 // True while a rigged figure is on the board: the view keeps drawing.
-let last = 0;
+const MAX_STEP = 3;
+let last = 0, stepped = 0;
 function stepRigs(now) {
-  const dt = last ? Math.min(.1, Math.max(0, (now - last) / 1000)) : 0;
-  last = now;
+  const dt = last ? Math.min(MAX_STEP, Math.max(0, (now - last) / 1000)) : 0;
+  last = stepped = now;
   for (const l of live.values()) l.rig.update(dt);
   return live.size > 0 && !reducedMotion();
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) last = 0; });
+// How long ago (ms) the mixers last moved on: anim.js's safety timer waits on while the view is still drawing.
+const sinceStep = () => (stepped ? performance.now() - stepped : Infinity);
 
-export { beginRigs, endRigs, failed, hasRig, loadRigged, RIGGED, rigFor, rigHeight, rigOf, setRigged, stepRigs };
+export { beginRigs, endRigs, failed, hasRig, loadRigged, RIGGED, rigFor, rigHeight, rigOf, setRigged, sinceStep, stepRigs };
